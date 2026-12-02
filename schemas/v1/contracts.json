@@ -158191,182 +158191,114 @@
                                         "type": "string"
                                       },
                                       "amounts": {
-                                        "additionalProperties": false,
-                                        "properties": {
-                                          "base": {
-                                            "oneOf": [
-                                              {
-                                                "additionalProperties": false,
-                                                "properties": {
-                                                  "state": {
-                                                    "const": "Missing"
-                                                  }
-                                                },
-                                                "required": [
-                                                  "state"
-                                                ],
-                                                "type": "object"
+                                        "oneOf": [
+                                          {
+                                            "additionalProperties": false,
+                                            "properties": {
+                                              "kind": {
+                                                "const": "Nominal"
                                               },
-                                              {
+                                              "value": {
                                                 "additionalProperties": false,
                                                 "properties": {
-                                                  "state": {
-                                                    "const": "Unknown"
-                                                  }
-                                                },
-                                                "required": [
-                                                  "state"
-                                                ],
-                                                "type": "object"
-                                              },
-                                              {
-                                                "additionalProperties": false,
-                                                "properties": {
-                                                  "state": {
-                                                    "const": "Null"
-                                                  }
-                                                },
-                                                "required": [
-                                                  "state"
-                                                ],
-                                                "type": "object"
-                                              },
-                                              {
-                                                "additionalProperties": false,
-                                                "properties": {
-                                                  "state": {
-                                                    "const": "Absent"
-                                                  }
-                                                },
-                                                "required": [
-                                                  "state"
-                                                ],
-                                                "type": "object"
-                                              },
-                                              {
-                                                "additionalProperties": false,
-                                                "properties": {
-                                                  "state": {
-                                                    "const": "Deleted"
-                                                  }
-                                                },
-                                                "required": [
-                                                  "state"
-                                                ],
-                                                "type": "object"
-                                              },
-                                              {
-                                                "additionalProperties": false,
-                                                "properties": {
-                                                  "state": {
-                                                    "const": "Known"
+                                                  "coefficient": {
+                                                    "maxLength": 40,
+                                                    "pattern": "^-?(0|[1-9][0-9]{0,38})$",
+                                                    "type": "string"
                                                   },
-                                                  "value": {
-                                                    "additionalProperties": false,
-                                                    "properties": {
-                                                      "coefficient": {
-                                                        "maxLength": 40,
-                                                        "pattern": "^-?(0|[1-9][0-9]{0,38})$",
-                                                        "type": "string"
-                                                      },
-                                                      "scale": {
-                                                        "maximum": 18,
-                                                        "minimum": 0,
-                                                        "type": "integer"
-                                                      },
-                                                      "unit_id": {
-                                                        "format": "uuid",
-                                                        "not": {
-                                                          "const": "00000000-0000-0000-0000-000000000000"
-                                                        },
-                                                        "type": "string"
-                                                      }
+                                                  "scale": {
+                                                    "maximum": 18,
+                                                    "minimum": 0,
+                                                    "type": "integer"
+                                                  },
+                                                  "unit_id": {
+                                                    "format": "uuid",
+                                                    "not": {
+                                                      "const": "00000000-0000-0000-0000-000000000000"
                                                     },
-                                                    "required": [
-                                                      "coefficient",
-                                                      "scale",
-                                                      "unit_id"
-                                                    ],
-                                                    "type": "object"
+                                                    "type": "string"
                                                   }
                                                 },
                                                 "required": [
-                                                  "state",
-                                                  "value"
+                                                  "coefficient",
+                                                  "scale",
+                                                  "unit_id"
                                                 ],
                                                 "type": "object"
                                               }
-                                            ]
+                                            },
+                                            "required": [
+                                              "kind",
+                                              "value"
+                                            ],
+                                            "type": "object"
                                           },
-                                          "high": {
-                                            "oneOf": [
-                                              {
-                                                "additionalProperties": false,
-                                                "properties": {
-                                                  "state": {
-                                                    "const": "Missing"
-                                                  }
-                                                },
-                                                "required": [
-                                                  "state"
-                                                ],
-                                                "type": "object"
+                                          {
+                                            "additionalProperties": false,
+                                            "properties": {
+                                              "kind": {
+                                                "const": "Range"
                                               },
-                                              {
+                                              "value": {
                                                 "additionalProperties": false,
                                                 "properties": {
-                                                  "state": {
-                                                    "const": "Unknown"
-                                                  }
-                                                },
-                                                "required": [
-                                                  "state"
-                                                ],
-                                                "type": "object"
-                                              },
-                                              {
-                                                "additionalProperties": false,
-                                                "properties": {
-                                                  "state": {
-                                                    "const": "Null"
-                                                  }
-                                                },
-                                                "required": [
-                                                  "state"
-                                                ],
-                                                "type": "object"
-                                              },
-                                              {
-                                                "additionalProperties": false,
-                                                "properties": {
-                                                  "state": {
-                                                    "const": "Absent"
-                                                  }
-                                                },
-                                                "required": [
-                                                  "state"
-                                                ],
-                                                "type": "object"
-                                              },
-                                              {
-                                                "additionalProperties": false,
-                                                "properties": {
-                                                  "state": {
-                                                    "const": "Deleted"
-                                                  }
-                                                },
-                                                "required": [
-                                                  "state"
-                                                ],
-                                                "type": "object"
-                                              },
-                                              {
-                                                "additionalProperties": false,
-                                                "properties": {
-                                                  "state": {
-                                                    "const": "Known"
+                                                  "base": {
+                                                    "additionalProperties": false,
+                                                    "properties": {
+                                                      "coefficient": {
+                                                        "maxLength": 40,
+                                                        "pattern": "^-?(0|[1-9][0-9]{0,38})$",
+                                                        "type": "string"
+                                                      },
+                                                      "scale": {
+                                                        "maximum": 18,
+                                                        "minimum": 0,
+                                                        "type": "integer"
+                                                      },
+                                                      "unit_id": {
+                                                        "format": "uuid",
+                                                        "not": {
+                                                          "const": "00000000-0000-0000-0000-000000000000"
+                                                        },
+                                                        "type": "string"
+                                                      }
+                                                    },
+                                                    "required": [
+                                                      "coefficient",
+                                                      "scale",
+                                                      "unit_id"
+                                                    ],
+                                                    "type": "object"
                                                   },
-                                                  "value": {
+                                                  "high": {
+                                                    "additionalProperties": false,
+                                                    "properties": {
+                                                      "coefficient": {
+                                                        "maxLength": 40,
+                                                        "pattern": "^-?(0|[1-9][0-9]{0,38})$",
+                                                        "type": "string"
+                                                      },
+                                                      "scale": {
+                                                        "maximum": 18,
+                                                        "minimum": 0,
+                                                        "type": "integer"
+                                                      },
+                                                      "unit_id": {
+                                                        "format": "uuid",
+                                                        "not": {
+                                                          "const": "00000000-0000-0000-0000-000000000000"
+                                                        },
+                                                        "type": "string"
+                                                      }
+                                                    },
+                                                    "required": [
+                                                      "coefficient",
+                                                      "scale",
+                                                      "unit_id"
+                                                    ],
+                                                    "type": "object"
+                                                  },
+                                                  "low": {
                                                     "additionalProperties": false,
                                                     "properties": {
                                                       "coefficient": {
@@ -158396,231 +158328,20 @@
                                                   }
                                                 },
                                                 "required": [
-                                                  "state",
-                                                  "value"
+                                                  "low",
+                                                  "base",
+                                                  "high"
                                                 ],
                                                 "type": "object"
                                               }
-                                            ]
-                                          },
-                                          "low": {
-                                            "oneOf": [
-                                              {
-                                                "additionalProperties": false,
-                                                "properties": {
-                                                  "state": {
-                                                    "const": "Missing"
-                                                  }
-                                                },
-                                                "required": [
-                                                  "state"
-                                                ],
-                                                "type": "object"
-                                              },
-                                              {
-                                                "additionalProperties": false,
-                                                "properties": {
-                                                  "state": {
-                                                    "const": "Unknown"
-                                                  }
-                                                },
-                                                "required": [
-                                                  "state"
-                                                ],
-                                                "type": "object"
-                                              },
-                                              {
-                                                "additionalProperties": false,
-                                                "properties": {
-                                                  "state": {
-                                                    "const": "Null"
-                                                  }
-                                                },
-                                                "required": [
-                                                  "state"
-                                                ],
-                                                "type": "object"
-                                              },
-                                              {
-                                                "additionalProperties": false,
-                                                "properties": {
-                                                  "state": {
-                                                    "const": "Absent"
-                                                  }
-                                                },
-                                                "required": [
-                                                  "state"
-                                                ],
-                                                "type": "object"
-                                              },
-                                              {
-                                                "additionalProperties": false,
-                                                "properties": {
-                                                  "state": {
-                                                    "const": "Deleted"
-                                                  }
-                                                },
-                                                "required": [
-                                                  "state"
-                                                ],
-                                                "type": "object"
-                                              },
-                                              {
-                                                "additionalProperties": false,
-                                                "properties": {
-                                                  "state": {
-                                                    "const": "Known"
-                                                  },
-                                                  "value": {
-                                                    "additionalProperties": false,
-                                                    "properties": {
-                                                      "coefficient": {
-                                                        "maxLength": 40,
-                                                        "pattern": "^-?(0|[1-9][0-9]{0,38})$",
-                                                        "type": "string"
-                                                      },
-                                                      "scale": {
-                                                        "maximum": 18,
-                                                        "minimum": 0,
-                                                        "type": "integer"
-                                                      },
-                                                      "unit_id": {
-                                                        "format": "uuid",
-                                                        "not": {
-                                                          "const": "00000000-0000-0000-0000-000000000000"
-                                                        },
-                                                        "type": "string"
-                                                      }
-                                                    },
-                                                    "required": [
-                                                      "coefficient",
-                                                      "scale",
-                                                      "unit_id"
-                                                    ],
-                                                    "type": "object"
-                                                  }
-                                                },
-                                                "required": [
-                                                  "state",
-                                                  "value"
-                                                ],
-                                                "type": "object"
-                                              }
-                                            ]
-                                          },
-                                          "nominal": {
-                                            "oneOf": [
-                                              {
-                                                "additionalProperties": false,
-                                                "properties": {
-                                                  "state": {
-                                                    "const": "Missing"
-                                                  }
-                                                },
-                                                "required": [
-                                                  "state"
-                                                ],
-                                                "type": "object"
-                                              },
-                                              {
-                                                "additionalProperties": false,
-                                                "properties": {
-                                                  "state": {
-                                                    "const": "Unknown"
-                                                  }
-                                                },
-                                                "required": [
-                                                  "state"
-                                                ],
-                                                "type": "object"
-                                              },
-                                              {
-                                                "additionalProperties": false,
-                                                "properties": {
-                                                  "state": {
-                                                    "const": "Null"
-                                                  }
-                                                },
-                                                "required": [
-                                                  "state"
-                                                ],
-                                                "type": "object"
-                                              },
-                                              {
-                                                "additionalProperties": false,
-                                                "properties": {
-                                                  "state": {
-                                                    "const": "Absent"
-                                                  }
-                                                },
-                                                "required": [
-                                                  "state"
-                                                ],
-                                                "type": "object"
-                                              },
-                                              {
-                                                "additionalProperties": false,
-                                                "properties": {
-                                                  "state": {
-                                                    "const": "Deleted"
-                                                  }
-                                                },
-                                                "required": [
-                                                  "state"
-                                                ],
-                                                "type": "object"
-                                              },
-                                              {
-                                                "additionalProperties": false,
-                                                "properties": {
-                                                  "state": {
-                                                    "const": "Known"
-                                                  },
-                                                  "value": {
-                                                    "additionalProperties": false,
-                                                    "properties": {
-                                                      "coefficient": {
-                                                        "maxLength": 40,
-                                                        "pattern": "^-?(0|[1-9][0-9]{0,38})$",
-                                                        "type": "string"
-                                                      },
-                                                      "scale": {
-                                                        "maximum": 18,
-                                                        "minimum": 0,
-                                                        "type": "integer"
-                                                      },
-                                                      "unit_id": {
-                                                        "format": "uuid",
-                                                        "not": {
-                                                          "const": "00000000-0000-0000-0000-000000000000"
-                                                        },
-                                                        "type": "string"
-                                                      }
-                                                    },
-                                                    "required": [
-                                                      "coefficient",
-                                                      "scale",
-                                                      "unit_id"
-                                                    ],
-                                                    "type": "object"
-                                                  }
-                                                },
-                                                "required": [
-                                                  "state",
-                                                  "value"
-                                                ],
-                                                "type": "object"
-                                              }
-                                            ]
+                                            },
+                                            "required": [
+                                              "kind",
+                                              "value"
+                                            ],
+                                            "type": "object"
                                           }
-                                        },
-                                        "required": [
-                                          "nominal",
-                                          "low",
-                                          "base",
-                                          "high"
-                                        ],
-                                        "type": "object"
+                                        ]
                                       },
                                       "category": {
                                         "anyOf": [
@@ -158761,182 +158482,114 @@
                                     "additionalProperties": false,
                                     "properties": {
                                       "amounts": {
-                                        "additionalProperties": false,
-                                        "properties": {
-                                          "base": {
-                                            "oneOf": [
-                                              {
-                                                "additionalProperties": false,
-                                                "properties": {
-                                                  "state": {
-                                                    "const": "Missing"
-                                                  }
-                                                },
-                                                "required": [
-                                                  "state"
-                                                ],
-                                                "type": "object"
+                                        "oneOf": [
+                                          {
+                                            "additionalProperties": false,
+                                            "properties": {
+                                              "kind": {
+                                                "const": "Nominal"
                                               },
-                                              {
+                                              "value": {
                                                 "additionalProperties": false,
                                                 "properties": {
-                                                  "state": {
-                                                    "const": "Unknown"
-                                                  }
-                                                },
-                                                "required": [
-                                                  "state"
-                                                ],
-                                                "type": "object"
-                                              },
-                                              {
-                                                "additionalProperties": false,
-                                                "properties": {
-                                                  "state": {
-                                                    "const": "Null"
-                                                  }
-                                                },
-                                                "required": [
-                                                  "state"
-                                                ],
-                                                "type": "object"
-                                              },
-                                              {
-                                                "additionalProperties": false,
-                                                "properties": {
-                                                  "state": {
-                                                    "const": "Absent"
-                                                  }
-                                                },
-                                                "required": [
-                                                  "state"
-                                                ],
-                                                "type": "object"
-                                              },
-                                              {
-                                                "additionalProperties": false,
-                                                "properties": {
-                                                  "state": {
-                                                    "const": "Deleted"
-                                                  }
-                                                },
-                                                "required": [
-                                                  "state"
-                                                ],
-                                                "type": "object"
-                                              },
-                                              {
-                                                "additionalProperties": false,
-                                                "properties": {
-                                                  "state": {
-                                                    "const": "Known"
+                                                  "coefficient": {
+                                                    "maxLength": 40,
+                                                    "pattern": "^-?(0|[1-9][0-9]{0,38})$",
+                                                    "type": "string"
                                                   },
-                                                  "value": {
-                                                    "additionalProperties": false,
-                                                    "properties": {
-                                                      "coefficient": {
-                                                        "maxLength": 40,
-                                                        "pattern": "^-?(0|[1-9][0-9]{0,38})$",
-                                                        "type": "string"
-                                                      },
-                                                      "scale": {
-                                                        "maximum": 18,
-                                                        "minimum": 0,
-                                                        "type": "integer"
-                                                      },
-                                                      "unit_id": {
-                                                        "format": "uuid",
-                                                        "not": {
-                                                          "const": "00000000-0000-0000-0000-000000000000"
-                                                        },
-                                                        "type": "string"
-                                                      }
+                                                  "scale": {
+                                                    "maximum": 18,
+                                                    "minimum": 0,
+                                                    "type": "integer"
+                                                  },
+                                                  "unit_id": {
+                                                    "format": "uuid",
+                                                    "not": {
+                                                      "const": "00000000-0000-0000-0000-000000000000"
                                                     },
-                                                    "required": [
-                                                      "coefficient",
-                                                      "scale",
-                                                      "unit_id"
-                                                    ],
-                                                    "type": "object"
+                                                    "type": "string"
                                                   }
                                                 },
                                                 "required": [
-                                                  "state",
-                                                  "value"
+                                                  "coefficient",
+                                                  "scale",
+                                                  "unit_id"
                                                 ],
                                                 "type": "object"
                                               }
-                                            ]
+                                            },
+                                            "required": [
+                                              "kind",
+                                              "value"
+                                            ],
+                                            "type": "object"
                                           },
-                                          "high": {
-                                            "oneOf": [
-                                              {
-                                                "additionalProperties": false,
-                                                "properties": {
-                                                  "state": {
-                                                    "const": "Missing"
-                                                  }
-                                                },
-                                                "required": [
-                                                  "state"
-                                                ],
-                                                "type": "object"
+                                          {
+                                            "additionalProperties": false,
+                                            "properties": {
+                                              "kind": {
+                                                "const": "Range"
                                               },
-                                              {
+                                              "value": {
                                                 "additionalProperties": false,
                                                 "properties": {
-                                                  "state": {
-                                                    "const": "Unknown"
-                                                  }
-                                                },
-                                                "required": [
-                                                  "state"
-                                                ],
-                                                "type": "object"
-                                              },
-                                              {
-                                                "additionalProperties": false,
-                                                "properties": {
-                                                  "state": {
-                                                    "const": "Null"
-                                                  }
-                                                },
-                                                "required": [
-                                                  "state"
-                                                ],
-                                                "type": "object"
-                                              },
-                                              {
-                                                "additionalProperties": false,
-                                                "properties": {
-                                                  "state": {
-                                                    "const": "Absent"
-                                                  }
-                                                },
-                                                "required": [
-                                                  "state"
-                                                ],
-                                                "type": "object"
-                                              },
-                                              {
-                                                "additionalProperties": false,
-                                                "properties": {
-                                                  "state": {
-                                                    "const": "Deleted"
-                                                  }
-                                                },
-                                                "required": [
-                                                  "state"
-                                                ],
-                                                "type": "object"
-                                              },
-                                              {
-                                                "additionalProperties": false,
-                                                "properties": {
-                                                  "state": {
-                                                    "const": "Known"
+                                                  "base": {
+                                                    "additionalProperties": false,
+                                                    "properties": {
+                                                      "coefficient": {
+                                                        "maxLength": 40,
+                                                        "pattern": "^-?(0|[1-9][0-9]{0,38})$",
+                                                        "type": "string"
+                                                      },
+                                                      "scale": {
+                                                        "maximum": 18,
+                                                        "minimum": 0,
+                                                        "type": "integer"
+                                                      },
+                                                      "unit_id": {
+                                                        "format": "uuid",
+                                                        "not": {
+                                                          "const": "00000000-0000-0000-0000-000000000000"
+                                                        },
+                                                        "type": "string"
+                                                      }
+                                                    },
+                                                    "required": [
+                                                      "coefficient",
+                                                      "scale",
+                                                      "unit_id"
+                                                    ],
+                                                    "type": "object"
                                                   },
-                                                  "value": {
+                                                  "high": {
+                                                    "additionalProperties": false,
+                                                    "properties": {
+                                                      "coefficient": {
+                                                        "maxLength": 40,
+                                                        "pattern": "^-?(0|[1-9][0-9]{0,38})$",
+                                                        "type": "string"
+                                                      },
+                                                      "scale": {
+                                                        "maximum": 18,
+                                                        "minimum": 0,
+                                                        "type": "integer"
+                                                      },
+                                                      "unit_id": {
+                                                        "format": "uuid",
+                                                        "not": {
+                                                          "const": "00000000-0000-0000-0000-000000000000"
+                                                        },
+                                                        "type": "string"
+                                                      }
+                                                    },
+                                                    "required": [
+                                                      "coefficient",
+                                                      "scale",
+                                                      "unit_id"
+                                                    ],
+                                                    "type": "object"
+                                                  },
+                                                  "low": {
                                                     "additionalProperties": false,
                                                     "properties": {
                                                       "coefficient": {
@@ -158966,231 +158619,20 @@
                                                   }
                                                 },
                                                 "required": [
-                                                  "state",
-                                                  "value"
+                                                  "low",
+                                                  "base",
+                                                  "high"
                                                 ],
                                                 "type": "object"
                                               }
-                                            ]
-                                          },
-                                          "low": {
-                                            "oneOf": [
-                                              {
-                                                "additionalProperties": false,
-                                                "properties": {
-                                                  "state": {
-                                                    "const": "Missing"
-                                                  }
-                                                },
-                                                "required": [
-                                                  "state"
-                                                ],
-                                                "type": "object"
-                                              },
-                                              {
-                                                "additionalProperties": false,
-                                                "properties": {
-                                                  "state": {
-                                                    "const": "Unknown"
-                                                  }
-                                                },
-                                                "required": [
-                                                  "state"
-                                                ],
-                                                "type": "object"
-                                              },
-                                              {
-                                                "additionalProperties": false,
-                                                "properties": {
-                                                  "state": {
-                                                    "const": "Null"
-                                                  }
-                                                },
-                                                "required": [
-                                                  "state"
-                                                ],
-                                                "type": "object"
-                                              },
-                                              {
-                                                "additionalProperties": false,
-                                                "properties": {
-                                                  "state": {
-                                                    "const": "Absent"
-                                                  }
-                                                },
-                                                "required": [
-                                                  "state"
-                                                ],
-                                                "type": "object"
-                                              },
-                                              {
-                                                "additionalProperties": false,
-                                                "properties": {
-                                                  "state": {
-                                                    "const": "Deleted"
-                                                  }
-                                                },
-                                                "required": [
-                                                  "state"
-                                                ],
-                                                "type": "object"
-                                              },
-                                              {
-                                                "additionalProperties": false,
-                                                "properties": {
-                                                  "state": {
-                                                    "const": "Known"
-                                                  },
-                                                  "value": {
-                                                    "additionalProperties": false,
-                                                    "properties": {
-                                                      "coefficient": {
-                                                        "maxLength": 40,
-                                                        "pattern": "^-?(0|[1-9][0-9]{0,38})$",
-                                                        "type": "string"
-                                                      },
-                                                      "scale": {
-                                                        "maximum": 18,
-                                                        "minimum": 0,
-                                                        "type": "integer"
-                                                      },
-                                                      "unit_id": {
-                                                        "format": "uuid",
-                                                        "not": {
-                                                          "const": "00000000-0000-0000-0000-000000000000"
-                                                        },
-                                                        "type": "string"
-                                                      }
-                                                    },
-                                                    "required": [
-                                                      "coefficient",
-                                                      "scale",
-                                                      "unit_id"
-                                                    ],
-                                                    "type": "object"
-                                                  }
-                                                },
-                                                "required": [
-                                                  "state",
-                                                  "value"
-                                                ],
-                                                "type": "object"
-                                              }
-                                            ]
-                                          },
-                                          "nominal": {
-                                            "oneOf": [
-                                              {
-                                                "additionalProperties": false,
-                                                "properties": {
-                                                  "state": {
-                                                    "const": "Missing"
-                                                  }
-                                                },
-                                                "required": [
-                                                  "state"
-                                                ],
-                                                "type": "object"
-                                              },
-                                              {
-                                                "additionalProperties": false,
-                                                "properties": {
-                                                  "state": {
-                                                    "const": "Unknown"
-                                                  }
-                                                },
-                                                "required": [
-                                                  "state"
-                                                ],
-                                                "type": "object"
-                                              },
-                                              {
-                                                "additionalProperties": false,
-                                                "properties": {
-                                                  "state": {
-                                                    "const": "Null"
-                                                  }
-                                                },
-                                                "required": [
-                                                  "state"
-                                                ],
-                                                "type": "object"
-                                              },
-                                              {
-                                                "additionalProperties": false,
-                                                "properties": {
-                                                  "state": {
-                                                    "const": "Absent"
-                                                  }
-                                                },
-                                                "required": [
-                                                  "state"
-                                                ],
-                                                "type": "object"
-                                              },
-                                              {
-                                                "additionalProperties": false,
-                                                "properties": {
-                                                  "state": {
-                                                    "const": "Deleted"
-                                                  }
-                                                },
-                                                "required": [
-                                                  "state"
-                                                ],
-                                                "type": "object"
-                                              },
-                                              {
-                                                "additionalProperties": false,
-                                                "properties": {
-                                                  "state": {
-                                                    "const": "Known"
-                                                  },
-                                                  "value": {
-                                                    "additionalProperties": false,
-                                                    "properties": {
-                                                      "coefficient": {
-                                                        "maxLength": 40,
-                                                        "pattern": "^-?(0|[1-9][0-9]{0,38})$",
-                                                        "type": "string"
-                                                      },
-                                                      "scale": {
-                                                        "maximum": 18,
-                                                        "minimum": 0,
-                                                        "type": "integer"
-                                                      },
-                                                      "unit_id": {
-                                                        "format": "uuid",
-                                                        "not": {
-                                                          "const": "00000000-0000-0000-0000-000000000000"
-                                                        },
-                                                        "type": "string"
-                                                      }
-                                                    },
-                                                    "required": [
-                                                      "coefficient",
-                                                      "scale",
-                                                      "unit_id"
-                                                    ],
-                                                    "type": "object"
-                                                  }
-                                                },
-                                                "required": [
-                                                  "state",
-                                                  "value"
-                                                ],
-                                                "type": "object"
-                                              }
-                                            ]
+                                            },
+                                            "required": [
+                                              "kind",
+                                              "value"
+                                            ],
+                                            "type": "object"
                                           }
-                                        },
-                                        "required": [
-                                          "nominal",
-                                          "low",
-                                          "base",
-                                          "high"
-                                        ],
-                                        "type": "object"
+                                        ]
                                       },
                                       "calendar_data": {
                                         "additionalProperties": false,
@@ -159300,182 +158742,114 @@
                                                     "type": "string"
                                                   },
                                                   "amounts": {
-                                                    "additionalProperties": false,
-                                                    "properties": {
-                                                      "base": {
-                                                        "oneOf": [
-                                                          {
-                                                            "additionalProperties": false,
-                                                            "properties": {
-                                                              "state": {
-                                                                "const": "Missing"
-                                                              }
-                                                            },
-                                                            "required": [
-                                                              "state"
-                                                            ],
-                                                            "type": "object"
+                                                    "oneOf": [
+                                                      {
+                                                        "additionalProperties": false,
+                                                        "properties": {
+                                                          "kind": {
+                                                            "const": "Nominal"
                                                           },
-                                                          {
+                                                          "value": {
                                                             "additionalProperties": false,
                                                             "properties": {
-                                                              "state": {
-                                                                "const": "Unknown"
-                                                              }
-                                                            },
-                                                            "required": [
-                                                              "state"
-                                                            ],
-                                                            "type": "object"
-                                                          },
-                                                          {
-                                                            "additionalProperties": false,
-                                                            "properties": {
-                                                              "state": {
-                                                                "const": "Null"
-                                                              }
-                                                            },
-                                                            "required": [
-                                                              "state"
-                                                            ],
-                                                            "type": "object"
-                                                          },
-                                                          {
-                                                            "additionalProperties": false,
-                                                            "properties": {
-                                                              "state": {
-                                                                "const": "Absent"
-                                                              }
-                                                            },
-                                                            "required": [
-                                                              "state"
-                                                            ],
-                                                            "type": "object"
-                                                          },
-                                                          {
-                                                            "additionalProperties": false,
-                                                            "properties": {
-                                                              "state": {
-                                                                "const": "Deleted"
-                                                              }
-                                                            },
-                                                            "required": [
-                                                              "state"
-                                                            ],
-                                                            "type": "object"
-                                                          },
-                                                          {
-                                                            "additionalProperties": false,
-                                                            "properties": {
-                                                              "state": {
-                                                                "const": "Known"
+                                                              "coefficient": {
+                                                                "maxLength": 40,
+                                                                "pattern": "^-?(0|[1-9][0-9]{0,38})$",
+                                                                "type": "string"
                                                               },
-                                                              "value": {
-                                                                "additionalProperties": false,
-                                                                "properties": {
-                                                                  "coefficient": {
-                                                                    "maxLength": 40,
-                                                                    "pattern": "^-?(0|[1-9][0-9]{0,38})$",
-                                                                    "type": "string"
-                                                                  },
-                                                                  "scale": {
-                                                                    "maximum": 18,
-                                                                    "minimum": 0,
-                                                                    "type": "integer"
-                                                                  },
-                                                                  "unit_id": {
-                                                                    "format": "uuid",
-                                                                    "not": {
-                                                                      "const": "00000000-0000-0000-0000-000000000000"
-                                                                    },
-                                                                    "type": "string"
-                                                                  }
+                                                              "scale": {
+                                                                "maximum": 18,
+                                                                "minimum": 0,
+                                                                "type": "integer"
+                                                              },
+                                                              "unit_id": {
+                                                                "format": "uuid",
+                                                                "not": {
+                                                                  "const": "00000000-0000-0000-0000-000000000000"
                                                                 },
-                                                                "required": [
-                                                                  "coefficient",
-                                                                  "scale",
-                                                                  "unit_id"
-                                                                ],
-                                                                "type": "object"
+                                                                "type": "string"
                                                               }
                                                             },
                                                             "required": [
-                                                              "state",
-                                                              "value"
+                                                              "coefficient",
+                                                              "scale",
+                                                              "unit_id"
                                                             ],
                                                             "type": "object"
                                                           }
-                                                        ]
+                                                        },
+                                                        "required": [
+                                                          "kind",
+                                                          "value"
+                                                        ],
+                                                        "type": "object"
                                                       },
-                                                      "high": {
-                                                        "oneOf": [
-                                                          {
-                                                            "additionalProperties": false,
-                                                            "properties": {
-                                                              "state": {
-                                                                "const": "Missing"
-                                                              }
-                                                            },
-                                                            "required": [
-                                                              "state"
-                                                            ],
-                                                            "type": "object"
+                                                      {
+                                                        "additionalProperties": false,
+                                                        "properties": {
+                                                          "kind": {
+                                                            "const": "Range"
                                                           },
-                                                          {
+                                                          "value": {
                                                             "additionalProperties": false,
                                                             "properties": {
-                                                              "state": {
-                                                                "const": "Unknown"
-                                                              }
-                                                            },
-                                                            "required": [
-                                                              "state"
-                                                            ],
-                                                            "type": "object"
-                                                          },
-                                                          {
-                                                            "additionalProperties": false,
-                                                            "properties": {
-                                                              "state": {
-                                                                "const": "Null"
-                                                              }
-                                                            },
-                                                            "required": [
-                                                              "state"
-                                                            ],
-                                                            "type": "object"
-                                                          },
-                                                          {
-                                                            "additionalProperties": false,
-                                                            "properties": {
-                                                              "state": {
-                                                                "const": "Absent"
-                                                              }
-                                                            },
-                                                            "required": [
-                                                              "state"
-                                                            ],
-                                                            "type": "object"
-                                                          },
-                                                          {
-                                                            "additionalProperties": false,
-                                                            "properties": {
-                                                              "state": {
-                                                                "const": "Deleted"
-                                                              }
-                                                            },
-                                                            "required": [
-                                                              "state"
-                                                            ],
-                                                            "type": "object"
-                                                          },
-                                                          {
-                                                            "additionalProperties": false,
-                                                            "properties": {
-                                                              "state": {
-                                                                "const": "Known"
+                                                              "base": {
+                                                                "additionalProperties": false,
+                                                                "properties": {
+                                                                  "coefficient": {
+                                                                    "maxLength": 40,
+                                                                    "pattern": "^-?(0|[1-9][0-9]{0,38})$",
+                                                                    "type": "string"
+                                                                  },
+                                                                  "scale": {
+                                                                    "maximum": 18,
+                                                                    "minimum": 0,
+                                                                    "type": "integer"
+                                                                  },
+                                                                  "unit_id": {
+                                                                    "format": "uuid",
+                                                                    "not": {
+                                                                      "const": "00000000-0000-0000-0000-000000000000"
+                                                                    },
+                                                                    "type": "string"
+                                                                  }
+                                                                },
+                                                                "required": [
+                                                                  "coefficient",
+                                                                  "scale",
+                                                                  "unit_id"
+                                                                ],
+                                                                "type": "object"
                                                               },
-                                                              "value": {
+                                                              "high": {
+                                                                "additionalProperties": false,
+                                                                "properties": {
+                                                                  "coefficient": {
+                                                                    "maxLength": 40,
+                                                                    "pattern": "^-?(0|[1-9][0-9]{0,38})$",
+                                                                    "type": "string"
+                                                                  },
+                                                                  "scale": {
+                                                                    "maximum": 18,
+                                                                    "minimum": 0,
+                                                                    "type": "integer"
+                                                                  },
+                                                                  "unit_id": {
+                                                                    "format": "uuid",
+                                                                    "not": {
+                                                                      "const": "00000000-0000-0000-0000-000000000000"
+                                                                    },
+                                                                    "type": "string"
+                                                                  }
+                                                                },
+                                                                "required": [
+                                                                  "coefficient",
+                                                                  "scale",
+                                                                  "unit_id"
+                                                                ],
+                                                                "type": "object"
+                                                              },
+                                                              "low": {
                                                                 "additionalProperties": false,
                                                                 "properties": {
                                                                   "coefficient": {
@@ -159505,231 +158879,20 @@
                                                               }
                                                             },
                                                             "required": [
-                                                              "state",
-                                                              "value"
+                                                              "low",
+                                                              "base",
+                                                              "high"
                                                             ],
                                                             "type": "object"
                                                           }
-                                                        ]
-                                                      },
-                                                      "low": {
-                                                        "oneOf": [
-                                                          {
-                                                            "additionalProperties": false,
-                                                            "properties": {
-                                                              "state": {
-                                                                "const": "Missing"
-                                                              }
-                                                            },
-                                                            "required": [
-                                                              "state"
-                                                            ],
-                                                            "type": "object"
-                                                          },
-                                                          {
-                                                            "additionalProperties": false,
-                                                            "properties": {
-                                                              "state": {
-                                                                "const": "Unknown"
-                                                              }
-                                                            },
-                                                            "required": [
-                                                              "state"
-                                                            ],
-                                                            "type": "object"
-                                                          },
-                                                          {
-                                                            "additionalProperties": false,
-                                                            "properties": {
-                                                              "state": {
-                                                                "const": "Null"
-                                                              }
-                                                            },
-                                                            "required": [
-                                                              "state"
-                                                            ],
-                                                            "type": "object"
-                                                          },
-                                                          {
-                                                            "additionalProperties": false,
-                                                            "properties": {
-                                                              "state": {
-                                                                "const": "Absent"
-                                                              }
-                                                            },
-                                                            "required": [
-                                                              "state"
-                                                            ],
-                                                            "type": "object"
-                                                          },
-                                                          {
-                                                            "additionalProperties": false,
-                                                            "properties": {
-                                                              "state": {
-                                                                "const": "Deleted"
-                                                              }
-                                                            },
-                                                            "required": [
-                                                              "state"
-                                                            ],
-                                                            "type": "object"
-                                                          },
-                                                          {
-                                                            "additionalProperties": false,
-                                                            "properties": {
-                                                              "state": {
-                                                                "const": "Known"
-                                                              },
-                                                              "value": {
-                                                                "additionalProperties": false,
-                                                                "properties": {
-                                                                  "coefficient": {
-                                                                    "maxLength": 40,
-                                                                    "pattern": "^-?(0|[1-9][0-9]{0,38})$",
-                                                                    "type": "string"
-                                                                  },
-                                                                  "scale": {
-                                                                    "maximum": 18,
-                                                                    "minimum": 0,
-                                                                    "type": "integer"
-                                                                  },
-                                                                  "unit_id": {
-                                                                    "format": "uuid",
-                                                                    "not": {
-                                                                      "const": "00000000-0000-0000-0000-000000000000"
-                                                                    },
-                                                                    "type": "string"
-                                                                  }
-                                                                },
-                                                                "required": [
-                                                                  "coefficient",
-                                                                  "scale",
-                                                                  "unit_id"
-                                                                ],
-                                                                "type": "object"
-                                                              }
-                                                            },
-                                                            "required": [
-                                                              "state",
-                                                              "value"
-                                                            ],
-                                                            "type": "object"
-                                                          }
-                                                        ]
-                                                      },
-                                                      "nominal": {
-                                                        "oneOf": [
-                                                          {
-                                                            "additionalProperties": false,
-                                                            "properties": {
-                                                              "state": {
-                                                                "const": "Missing"
-                                                              }
-                                                            },
-                                                            "required": [
-                                                              "state"
-                                                            ],
-                                                            "type": "object"
-                                                          },
-                                                          {
-                                                            "additionalProperties": false,
-                                                            "properties": {
-                                                              "state": {
-                                                                "const": "Unknown"
-                                                              }
-                                                            },
-                                                            "required": [
-                                                              "state"
-                                                            ],
-                                                            "type": "object"
-                                                          },
-                                                          {
-                                                            "additionalProperties": false,
-                                                            "properties": {
-                                                              "state": {
-                                                                "const": "Null"
-                                                              }
-                                                            },
-                                                            "required": [
-                                                              "state"
-                                                            ],
-                                                            "type": "object"
-                                                          },
-                                                          {
-                                                            "additionalProperties": false,
-                                                            "properties": {
-                                                              "state": {
-                                                                "const": "Absent"
-                                                              }
-                                                            },
-                                                            "required": [
-                                                              "state"
-                                                            ],
-                                                            "type": "object"
-                                                          },
-                                                          {
-                                                            "additionalProperties": false,
-                                                            "properties": {
-                                                              "state": {
-                                                                "const": "Deleted"
-                                                              }
-                                                            },
-                                                            "required": [
-                                                              "state"
-                                                            ],
-                                                            "type": "object"
-                                                          },
-                                                          {
-                                                            "additionalProperties": false,
-                                                            "properties": {
-                                                              "state": {
-                                                                "const": "Known"
-                                                              },
-                                                              "value": {
-                                                                "additionalProperties": false,
-                                                                "properties": {
-                                                                  "coefficient": {
-                                                                    "maxLength": 40,
-                                                                    "pattern": "^-?(0|[1-9][0-9]{0,38})$",
-                                                                    "type": "string"
-                                                                  },
-                                                                  "scale": {
-                                                                    "maximum": 18,
-                                                                    "minimum": 0,
-                                                                    "type": "integer"
-                                                                  },
-                                                                  "unit_id": {
-                                                                    "format": "uuid",
-                                                                    "not": {
-                                                                      "const": "00000000-0000-0000-0000-000000000000"
-                                                                    },
-                                                                    "type": "string"
-                                                                  }
-                                                                },
-                                                                "required": [
-                                                                  "coefficient",
-                                                                  "scale",
-                                                                  "unit_id"
-                                                                ],
-                                                                "type": "object"
-                                                              }
-                                                            },
-                                                            "required": [
-                                                              "state",
-                                                              "value"
-                                                            ],
-                                                            "type": "object"
-                                                          }
-                                                        ]
+                                                        },
+                                                        "required": [
+                                                          "kind",
+                                                          "value"
+                                                        ],
+                                                        "type": "object"
                                                       }
-                                                    },
-                                                    "required": [
-                                                      "nominal",
-                                                      "low",
-                                                      "base",
-                                                      "high"
-                                                    ],
-                                                    "type": "object"
+                                                    ]
                                                   },
                                                   "id": {
                                                     "format": "uuid",
@@ -159929,182 +159092,114 @@
                                               "type": "string"
                                             },
                                             "amounts": {
-                                              "additionalProperties": false,
-                                              "properties": {
-                                                "base": {
-                                                  "oneOf": [
-                                                    {
-                                                      "additionalProperties": false,
-                                                      "properties": {
-                                                        "state": {
-                                                          "const": "Missing"
-                                                        }
-                                                      },
-                                                      "required": [
-                                                        "state"
-                                                      ],
-                                                      "type": "object"
+                                              "oneOf": [
+                                                {
+                                                  "additionalProperties": false,
+                                                  "properties": {
+                                                    "kind": {
+                                                      "const": "Nominal"
                                                     },
-                                                    {
+                                                    "value": {
                                                       "additionalProperties": false,
                                                       "properties": {
-                                                        "state": {
-                                                          "const": "Unknown"
-                                                        }
-                                                      },
-                                                      "required": [
-                                                        "state"
-                                                      ],
-                                                      "type": "object"
-                                                    },
-                                                    {
-                                                      "additionalProperties": false,
-                                                      "properties": {
-                                                        "state": {
-                                                          "const": "Null"
-                                                        }
-                                                      },
-                                                      "required": [
-                                                        "state"
-                                                      ],
-                                                      "type": "object"
-                                                    },
-                                                    {
-                                                      "additionalProperties": false,
-                                                      "properties": {
-                                                        "state": {
-                                                          "const": "Absent"
-                                                        }
-                                                      },
-                                                      "required": [
-                                                        "state"
-                                                      ],
-                                                      "type": "object"
-                                                    },
-                                                    {
-                                                      "additionalProperties": false,
-                                                      "properties": {
-                                                        "state": {
-                                                          "const": "Deleted"
-                                                        }
-                                                      },
-                                                      "required": [
-                                                        "state"
-                                                      ],
-                                                      "type": "object"
-                                                    },
-                                                    {
-                                                      "additionalProperties": false,
-                                                      "properties": {
-                                                        "state": {
-                                                          "const": "Known"
+                                                        "coefficient": {
+                                                          "maxLength": 40,
+                                                          "pattern": "^-?(0|[1-9][0-9]{0,38})$",
+                                                          "type": "string"
                                                         },
-                                                        "value": {
-                                                          "additionalProperties": false,
-                                                          "properties": {
-                                                            "coefficient": {
-                                                              "maxLength": 40,
-                                                              "pattern": "^-?(0|[1-9][0-9]{0,38})$",
-                                                              "type": "string"
-                                                            },
-                                                            "scale": {
-                                                              "maximum": 18,
-                                                              "minimum": 0,
-                                                              "type": "integer"
-                                                            },
-                                                            "unit_id": {
-                                                              "format": "uuid",
-                                                              "not": {
-                                                                "const": "00000000-0000-0000-0000-000000000000"
-                                                              },
-                                                              "type": "string"
-                                                            }
+                                                        "scale": {
+                                                          "maximum": 18,
+                                                          "minimum": 0,
+                                                          "type": "integer"
+                                                        },
+                                                        "unit_id": {
+                                                          "format": "uuid",
+                                                          "not": {
+                                                            "const": "00000000-0000-0000-0000-000000000000"
                                                           },
-                                                          "required": [
-                                                            "coefficient",
-                                                            "scale",
-                                                            "unit_id"
-                                                          ],
-                                                          "type": "object"
+                                                          "type": "string"
                                                         }
                                                       },
                                                       "required": [
-                                                        "state",
-                                                        "value"
+                                                        "coefficient",
+                                                        "scale",
+                                                        "unit_id"
                                                       ],
                                                       "type": "object"
                                                     }
-                                                  ]
+                                                  },
+                                                  "required": [
+                                                    "kind",
+                                                    "value"
+                                                  ],
+                                                  "type": "object"
                                                 },
-                                                "high": {
-                                                  "oneOf": [
-                                                    {
-                                                      "additionalProperties": false,
-                                                      "properties": {
-                                                        "state": {
-                                                          "const": "Missing"
-                                                        }
-                                                      },
-                                                      "required": [
-                                                        "state"
-                                                      ],
-                                                      "type": "object"
+                                                {
+                                                  "additionalProperties": false,
+                                                  "properties": {
+                                                    "kind": {
+                                                      "const": "Range"
                                                     },
-                                                    {
+                                                    "value": {
                                                       "additionalProperties": false,
                                                       "properties": {
-                                                        "state": {
-                                                          "const": "Unknown"
-                                                        }
-                                                      },
-                                                      "required": [
-                                                        "state"
-                                                      ],
-                                                      "type": "object"
-                                                    },
-                                                    {
-                                                      "additionalProperties": false,
-                                                      "properties": {
-                                                        "state": {
-                                                          "const": "Null"
-                                                        }
-                                                      },
-                                                      "required": [
-                                                        "state"
-                                                      ],
-                                                      "type": "object"
-                                                    },
-                                                    {
-                                                      "additionalProperties": false,
-                                                      "properties": {
-                                                        "state": {
-                                                          "const": "Absent"
-                                                        }
-                                                      },
-                                                      "required": [
-                                                        "state"
-                                                      ],
-                                                      "type": "object"
-                                                    },
-                                                    {
-                                                      "additionalProperties": false,
-                                                      "properties": {
-                                                        "state": {
-                                                          "const": "Deleted"
-                                                        }
-                                                      },
-                                                      "required": [
-                                                        "state"
-                                                      ],
-                                                      "type": "object"
-                                                    },
-                                                    {
-                                                      "additionalProperties": false,
-                                                      "properties": {
-                                                        "state": {
-                                                          "const": "Known"
+                                                        "base": {
+                                                          "additionalProperties": false,
+                                                          "properties": {
+                                                            "coefficient": {
+                                                              "maxLength": 40,
+                                                              "pattern": "^-?(0|[1-9][0-9]{0,38})$",
+                                                              "type": "string"
+                                                            },
+                                                            "scale": {
+                                                              "maximum": 18,
+                                                              "minimum": 0,
+                                                              "type": "integer"
+                                                            },
+                                                            "unit_id": {
+                                                              "format": "uuid",
+                                                              "not": {
+                                                                "const": "00000000-0000-0000-0000-000000000000"
+                                                              },
+                                                              "type": "string"
+                                                            }
+                                                          },
+                                                          "required": [
+                                                            "coefficient",
+                                                            "scale",
+                                                            "unit_id"
+                                                          ],
+                                                          "type": "object"
                                                         },
-                                                        "value": {
+                                                        "high": {
+                                                          "additionalProperties": false,
+                                                          "properties": {
+                                                            "coefficient": {
+                                                              "maxLength": 40,
+                                                              "pattern": "^-?(0|[1-9][0-9]{0,38})$",
+                                                              "type": "string"
+                                                            },
+                                                            "scale": {
+                                                              "maximum": 18,
+                                                              "minimum": 0,
+                                                              "type": "integer"
+                                                            },
+                                                            "unit_id": {
+                                                              "format": "uuid",
+                                                              "not": {
+                                                                "const": "00000000-0000-0000-0000-000000000000"
+                                                              },
+                                                              "type": "string"
+                                                            }
+                                                          },
+                                                          "required": [
+                                                            "coefficient",
+                                                            "scale",
+                                                            "unit_id"
+                                                          ],
+                                                          "type": "object"
+                                                        },
+                                                        "low": {
                                                           "additionalProperties": false,
                                                           "properties": {
                                                             "coefficient": {
@@ -160134,231 +159229,20 @@
                                                         }
                                                       },
                                                       "required": [
-                                                        "state",
-                                                        "value"
+                                                        "low",
+                                                        "base",
+                                                        "high"
                                                       ],
                                                       "type": "object"
                                                     }
-                                                  ]
-                                                },
-                                                "low": {
-                                                  "oneOf": [
-                                                    {
-                                                      "additionalProperties": false,
-                                                      "properties": {
-                                                        "state": {
-                                                          "const": "Missing"
-                                                        }
-                                                      },
-                                                      "required": [
-                                                        "state"
-                                                      ],
-                                                      "type": "object"
-                                                    },
-                                                    {
-                                                      "additionalProperties": false,
-                                                      "properties": {
-                                                        "state": {
-                                                          "const": "Unknown"
-                                                        }
-                                                      },
-                                                      "required": [
-                                                        "state"
-                                                      ],
-                                                      "type": "object"
-                                                    },
-                                                    {
-                                                      "additionalProperties": false,
-                                                      "properties": {
-                                                        "state": {
-                                                          "const": "Null"
-                                                        }
-                                                      },
-                                                      "required": [
-                                                        "state"
-                                                      ],
-                                                      "type": "object"
-                                                    },
-                                                    {
-                                                      "additionalProperties": false,
-                                                      "properties": {
-                                                        "state": {
-                                                          "const": "Absent"
-                                                        }
-                                                      },
-                                                      "required": [
-                                                        "state"
-                                                      ],
-                                                      "type": "object"
-                                                    },
-                                                    {
-                                                      "additionalProperties": false,
-                                                      "properties": {
-                                                        "state": {
-                                                          "const": "Deleted"
-                                                        }
-                                                      },
-                                                      "required": [
-                                                        "state"
-                                                      ],
-                                                      "type": "object"
-                                                    },
-                                                    {
-                                                      "additionalProperties": false,
-                                                      "properties": {
-                                                        "state": {
-                                                          "const": "Known"
-                                                        },
-                                                        "value": {
-                                                          "additionalProperties": false,
-                                                          "properties": {
-                                                            "coefficient": {
-                                                              "maxLength": 40,
-                                                              "pattern": "^-?(0|[1-9][0-9]{0,38})$",
-                                                              "type": "string"
-                                                            },
-                                                            "scale": {
-                                                              "maximum": 18,
-                                                              "minimum": 0,
-                                                              "type": "integer"
-                                                            },
-                                                            "unit_id": {
-                                                              "format": "uuid",
-                                                              "not": {
-                                                                "const": "00000000-0000-0000-0000-000000000000"
-                                                              },
-                                                              "type": "string"
-                                                            }
-                                                          },
-                                                          "required": [
-                                                            "coefficient",
-                                                            "scale",
-                                                            "unit_id"
-                                                          ],
-                                                          "type": "object"
-                                                        }
-                                                      },
-                                                      "required": [
-                                                        "state",
-                                                        "value"
-                                                      ],
-                                                      "type": "object"
-                                                    }
-                                                  ]
-                                                },
-                                                "nominal": {
-                                                  "oneOf": [
-                                                    {
-                                                      "additionalProperties": false,
-                                                      "properties": {
-                                                        "state": {
-                                                          "const": "Missing"
-                                                        }
-                                                      },
-                                                      "required": [
-                                                        "state"
-                                                      ],
-                                                      "type": "object"
-                                                    },
-                                                    {
-                                                      "additionalProperties": false,
-                                                      "properties": {
-                                                        "state": {
-                                                          "const": "Unknown"
-                                                        }
-                                                      },
-                                                      "required": [
-                                                        "state"
-                                                      ],
-                                                      "type": "object"
-                                                    },
-                                                    {
-                                                      "additionalProperties": false,
-                                                      "properties": {
-                                                        "state": {
-                                                          "const": "Null"
-                                                        }
-                                                      },
-                                                      "required": [
-                                                        "state"
-                                                      ],
-                                                      "type": "object"
-                                                    },
-                                                    {
-                                                      "additionalProperties": false,
-                                                      "properties": {
-                                                        "state": {
-                                                          "const": "Absent"
-                                                        }
-                                                      },
-                                                      "required": [
-                                                        "state"
-                                                      ],
-                                                      "type": "object"
-                                                    },
-                                                    {
-                                                      "additionalProperties": false,
-                                                      "properties": {
-                                                        "state": {
-                                                          "const": "Deleted"
-                                                        }
-                                                      },
-                                                      "required": [
-                                                        "state"
-                                                      ],
-                                                      "type": "object"
-                                                    },
-                                                    {
-                                                      "additionalProperties": false,
-                                                      "properties": {
-                                                        "state": {
-                                                          "const": "Known"
-                                                        },
-                                                        "value": {
-                                                          "additionalProperties": false,
-                                                          "properties": {
-                                                            "coefficient": {
-                                                              "maxLength": 40,
-                                                              "pattern": "^-?(0|[1-9][0-9]{0,38})$",
-                                                              "type": "string"
-                                                            },
-                                                            "scale": {
-                                                              "maximum": 18,
-                                                              "minimum": 0,
-                                                              "type": "integer"
-                                                            },
-                                                            "unit_id": {
-                                                              "format": "uuid",
-                                                              "not": {
-                                                                "const": "00000000-0000-0000-0000-000000000000"
-                                                              },
-                                                              "type": "string"
-                                                            }
-                                                          },
-                                                          "required": [
-                                                            "coefficient",
-                                                            "scale",
-                                                            "unit_id"
-                                                          ],
-                                                          "type": "object"
-                                                        }
-                                                      },
-                                                      "required": [
-                                                        "state",
-                                                        "value"
-                                                      ],
-                                                      "type": "object"
-                                                    }
-                                                  ]
+                                                  },
+                                                  "required": [
+                                                    "kind",
+                                                    "value"
+                                                  ],
+                                                  "type": "object"
                                                 }
-                                              },
-                                              "required": [
-                                                "nominal",
-                                                "low",
-                                                "base",
-                                                "high"
-                                              ],
-                                              "type": "object"
+                                              ]
                                             },
                                             "id": {
                                               "format": "uuid",
@@ -160556,91 +159440,246 @@
                                         "type": "object"
                                       },
                                       "recurrence": {
-                                        "additionalProperties": false,
-                                        "properties": {
-                                          "cadence": {
-                                            "enum": [
-                                              "Once",
-                                              "Daily",
-                                              "Weekly",
-                                              "Monthly",
-                                              "Annual"
+                                        "oneOf": [
+                                          {
+                                            "additionalProperties": false,
+                                            "properties": {
+                                              "kind": {
+                                                "const": "Once"
+                                              },
+                                              "value": {
+                                                "additionalProperties": false,
+                                                "properties": {},
+                                                "required": [],
+                                                "type": "object"
+                                              }
+                                            },
+                                            "required": [
+                                              "kind",
+                                              "value"
                                             ],
-                                            "type": "string"
+                                            "type": "object"
                                           },
-                                          "day": {
-                                            "anyOf": [
-                                              {
-                                                "oneOf": [
-                                                  {
-                                                    "additionalProperties": false,
-                                                    "properties": {
-                                                      "kind": {
-                                                        "const": "Day"
+                                          {
+                                            "additionalProperties": false,
+                                            "properties": {
+                                              "kind": {
+                                                "const": "Daily"
+                                              },
+                                              "value": {
+                                                "additionalProperties": false,
+                                                "properties": {
+                                                  "interval": {
+                                                    "maximum": 4294967295,
+                                                    "minimum": 0,
+                                                    "type": "integer"
+                                                  }
+                                                },
+                                                "required": [
+                                                  "interval"
+                                                ],
+                                                "type": "object"
+                                              }
+                                            },
+                                            "required": [
+                                              "kind",
+                                              "value"
+                                            ],
+                                            "type": "object"
+                                          },
+                                          {
+                                            "additionalProperties": false,
+                                            "properties": {
+                                              "kind": {
+                                                "const": "Weekly"
+                                              },
+                                              "value": {
+                                                "additionalProperties": false,
+                                                "properties": {
+                                                  "interval": {
+                                                    "maximum": 4294967295,
+                                                    "minimum": 0,
+                                                    "type": "integer"
+                                                  }
+                                                },
+                                                "required": [
+                                                  "interval"
+                                                ],
+                                                "type": "object"
+                                              }
+                                            },
+                                            "required": [
+                                              "kind",
+                                              "value"
+                                            ],
+                                            "type": "object"
+                                          },
+                                          {
+                                            "additionalProperties": false,
+                                            "properties": {
+                                              "kind": {
+                                                "const": "Monthly"
+                                              },
+                                              "value": {
+                                                "additionalProperties": false,
+                                                "properties": {
+                                                  "day": {
+                                                    "anyOf": [
+                                                      {
+                                                        "oneOf": [
+                                                          {
+                                                            "additionalProperties": false,
+                                                            "properties": {
+                                                              "kind": {
+                                                                "const": "Day"
+                                                              },
+                                                              "value": {
+                                                                "maximum": 255,
+                                                                "minimum": 0,
+                                                                "type": "integer"
+                                                              }
+                                                            },
+                                                            "required": [
+                                                              "kind",
+                                                              "value"
+                                                            ],
+                                                            "type": "object"
+                                                          },
+                                                          {
+                                                            "additionalProperties": false,
+                                                            "properties": {
+                                                              "kind": {
+                                                                "const": "LastDay"
+                                                              },
+                                                              "value": {
+                                                                "additionalProperties": false,
+                                                                "properties": {},
+                                                                "required": [],
+                                                                "type": "object"
+                                                              }
+                                                            },
+                                                            "required": [
+                                                              "kind",
+                                                              "value"
+                                                            ],
+                                                            "type": "object"
+                                                          }
+                                                        ]
                                                       },
-                                                      "value": {
+                                                      {
+                                                        "type": "null"
+                                                      }
+                                                    ]
+                                                  },
+                                                  "interval": {
+                                                    "maximum": 4294967295,
+                                                    "minimum": 0,
+                                                    "type": "integer"
+                                                  }
+                                                },
+                                                "required": [
+                                                  "interval",
+                                                  "day"
+                                                ],
+                                                "type": "object"
+                                              }
+                                            },
+                                            "required": [
+                                              "kind",
+                                              "value"
+                                            ],
+                                            "type": "object"
+                                          },
+                                          {
+                                            "additionalProperties": false,
+                                            "properties": {
+                                              "kind": {
+                                                "const": "Annual"
+                                              },
+                                              "value": {
+                                                "additionalProperties": false,
+                                                "properties": {
+                                                  "day": {
+                                                    "anyOf": [
+                                                      {
+                                                        "oneOf": [
+                                                          {
+                                                            "additionalProperties": false,
+                                                            "properties": {
+                                                              "kind": {
+                                                                "const": "Day"
+                                                              },
+                                                              "value": {
+                                                                "maximum": 255,
+                                                                "minimum": 0,
+                                                                "type": "integer"
+                                                              }
+                                                            },
+                                                            "required": [
+                                                              "kind",
+                                                              "value"
+                                                            ],
+                                                            "type": "object"
+                                                          },
+                                                          {
+                                                            "additionalProperties": false,
+                                                            "properties": {
+                                                              "kind": {
+                                                                "const": "LastDay"
+                                                              },
+                                                              "value": {
+                                                                "additionalProperties": false,
+                                                                "properties": {},
+                                                                "required": [],
+                                                                "type": "object"
+                                                              }
+                                                            },
+                                                            "required": [
+                                                              "kind",
+                                                              "value"
+                                                            ],
+                                                            "type": "object"
+                                                          }
+                                                        ]
+                                                      },
+                                                      {
+                                                        "type": "null"
+                                                      }
+                                                    ]
+                                                  },
+                                                  "interval": {
+                                                    "maximum": 4294967295,
+                                                    "minimum": 0,
+                                                    "type": "integer"
+                                                  },
+                                                  "month": {
+                                                    "anyOf": [
+                                                      {
                                                         "maximum": 255,
                                                         "minimum": 0,
                                                         "type": "integer"
-                                                      }
-                                                    },
-                                                    "required": [
-                                                      "kind",
-                                                      "value"
-                                                    ],
-                                                    "type": "object"
-                                                  },
-                                                  {
-                                                    "additionalProperties": false,
-                                                    "properties": {
-                                                      "kind": {
-                                                        "const": "LastDay"
                                                       },
-                                                      "value": {
-                                                        "additionalProperties": false,
-                                                        "properties": {},
-                                                        "required": [],
-                                                        "type": "object"
+                                                      {
+                                                        "type": "null"
                                                       }
-                                                    },
-                                                    "required": [
-                                                      "kind",
-                                                      "value"
-                                                    ],
-                                                    "type": "object"
+                                                    ]
                                                   }
-                                                ]
-                                              },
-                                              {
-                                                "type": "null"
+                                                },
+                                                "required": [
+                                                  "interval",
+                                                  "month",
+                                                  "day"
+                                                ],
+                                                "type": "object"
                                               }
-                                            ]
-                                          },
-                                          "interval": {
-                                            "maximum": 4294967295,
-                                            "minimum": 0,
-                                            "type": "integer"
-                                          },
-                                          "month": {
-                                            "anyOf": [
-                                              {
-                                                "maximum": 255,
-                                                "minimum": 0,
-                                                "type": "integer"
-                                              },
-                                              {
-                                                "type": "null"
-                                              }
-                                            ]
+                                            },
+                                            "required": [
+                                              "kind",
+                                              "value"
+                                            ],
+                                            "type": "object"
                                           }
-                                        },
-                                        "required": [
-                                          "cadence",
-                                          "interval",
-                                          "month",
-                                          "day"
-                                        ],
-                                        "type": "object"
+                                        ]
                                       },
                                       "recurrence_version": {
                                         "maximum": 4294967295,
@@ -160972,6 +160011,13 @@
                                         },
                                         "type": "string"
                                       },
+                                      "id": {
+                                        "format": "uuid",
+                                        "not": {
+                                          "const": "00000000-0000-0000-0000-000000000000"
+                                        },
+                                        "type": "string"
+                                      },
                                       "inclusion": {
                                         "enum": [
                                           "IncludedInStartingBalance",
@@ -161020,6 +160066,7 @@
                                       }
                                     },
                                     "required": [
+                                      "id",
                                       "occurrence",
                                       "planned_leg",
                                       "economic_leg",
@@ -161081,182 +160128,114 @@
                                               "type": "string"
                                             },
                                             "amounts": {
-                                              "additionalProperties": false,
-                                              "properties": {
-                                                "base": {
-                                                  "oneOf": [
-                                                    {
-                                                      "additionalProperties": false,
-                                                      "properties": {
-                                                        "state": {
-                                                          "const": "Missing"
-                                                        }
-                                                      },
-                                                      "required": [
-                                                        "state"
-                                                      ],
-                                                      "type": "object"
+                                              "oneOf": [
+                                                {
+                                                  "additionalProperties": false,
+                                                  "properties": {
+                                                    "kind": {
+                                                      "const": "Nominal"
                                                     },
-                                                    {
+                                                    "value": {
                                                       "additionalProperties": false,
                                                       "properties": {
-                                                        "state": {
-                                                          "const": "Unknown"
-                                                        }
-                                                      },
-                                                      "required": [
-                                                        "state"
-                                                      ],
-                                                      "type": "object"
-                                                    },
-                                                    {
-                                                      "additionalProperties": false,
-                                                      "properties": {
-                                                        "state": {
-                                                          "const": "Null"
-                                                        }
-                                                      },
-                                                      "required": [
-                                                        "state"
-                                                      ],
-                                                      "type": "object"
-                                                    },
-                                                    {
-                                                      "additionalProperties": false,
-                                                      "properties": {
-                                                        "state": {
-                                                          "const": "Absent"
-                                                        }
-                                                      },
-                                                      "required": [
-                                                        "state"
-                                                      ],
-                                                      "type": "object"
-                                                    },
-                                                    {
-                                                      "additionalProperties": false,
-                                                      "properties": {
-                                                        "state": {
-                                                          "const": "Deleted"
-                                                        }
-                                                      },
-                                                      "required": [
-                                                        "state"
-                                                      ],
-                                                      "type": "object"
-                                                    },
-                                                    {
-                                                      "additionalProperties": false,
-                                                      "properties": {
-                                                        "state": {
-                                                          "const": "Known"
+                                                        "coefficient": {
+                                                          "maxLength": 40,
+                                                          "pattern": "^-?(0|[1-9][0-9]{0,38})$",
+                                                          "type": "string"
                                                         },
-                                                        "value": {
-                                                          "additionalProperties": false,
-                                                          "properties": {
-                                                            "coefficient": {
-                                                              "maxLength": 40,
-                                                              "pattern": "^-?(0|[1-9][0-9]{0,38})$",
-                                                              "type": "string"
-                                                            },
-                                                            "scale": {
-                                                              "maximum": 18,
-                                                              "minimum": 0,
-                                                              "type": "integer"
-                                                            },
-                                                            "unit_id": {
-                                                              "format": "uuid",
-                                                              "not": {
-                                                                "const": "00000000-0000-0000-0000-000000000000"
-                                                              },
-                                                              "type": "string"
-                                                            }
+                                                        "scale": {
+                                                          "maximum": 18,
+                                                          "minimum": 0,
+                                                          "type": "integer"
+                                                        },
+                                                        "unit_id": {
+                                                          "format": "uuid",
+                                                          "not": {
+                                                            "const": "00000000-0000-0000-0000-000000000000"
                                                           },
-                                                          "required": [
-                                                            "coefficient",
-                                                            "scale",
-                                                            "unit_id"
-                                                          ],
-                                                          "type": "object"
+                                                          "type": "string"
                                                         }
                                                       },
                                                       "required": [
-                                                        "state",
-                                                        "value"
+                                                        "coefficient",
+                                                        "scale",
+                                                        "unit_id"
                                                       ],
                                                       "type": "object"
                                                     }
-                                                  ]
+                                                  },
+                                                  "required": [
+                                                    "kind",
+                                                    "value"
+                                                  ],
+                                                  "type": "object"
                                                 },
-                                                "high": {
-                                                  "oneOf": [
-                                                    {
-                                                      "additionalProperties": false,
-                                                      "properties": {
-                                                        "state": {
-                                                          "const": "Missing"
-                                                        }
-                                                      },
-                                                      "required": [
-                                                        "state"
-                                                      ],
-                                                      "type": "object"
+                                                {
+                                                  "additionalProperties": false,
+                                                  "properties": {
+                                                    "kind": {
+                                                      "const": "Range"
                                                     },
-                                                    {
+                                                    "value": {
                                                       "additionalProperties": false,
                                                       "properties": {
-                                                        "state": {
-                                                          "const": "Unknown"
-                                                        }
-                                                      },
-                                                      "required": [
-                                                        "state"
-                                                      ],
-                                                      "type": "object"
-                                                    },
-                                                    {
-                                                      "additionalProperties": false,
-                                                      "properties": {
-                                                        "state": {
-                                                          "const": "Null"
-                                                        }
-                                                      },
-                                                      "required": [
-                                                        "state"
-                                                      ],
-                                                      "type": "object"
-                                                    },
-                                                    {
-                                                      "additionalProperties": false,
-                                                      "properties": {
-                                                        "state": {
-                                                          "const": "Absent"
-                                                        }
-                                                      },
-                                                      "required": [
-                                                        "state"
-                                                      ],
-                                                      "type": "object"
-                                                    },
-                                                    {
-                                                      "additionalProperties": false,
-                                                      "properties": {
-                                                        "state": {
-                                                          "const": "Deleted"
-                                                        }
-                                                      },
-                                                      "required": [
-                                                        "state"
-                                                      ],
-                                                      "type": "object"
-                                                    },
-                                                    {
-                                                      "additionalProperties": false,
-                                                      "properties": {
-                                                        "state": {
-                                                          "const": "Known"
+                                                        "base": {
+                                                          "additionalProperties": false,
+                                                          "properties": {
+                                                            "coefficient": {
+                                                              "maxLength": 40,
+                                                              "pattern": "^-?(0|[1-9][0-9]{0,38})$",
+                                                              "type": "string"
+                                                            },
+                                                            "scale": {
+                                                              "maximum": 18,
+                                                              "minimum": 0,
+                                                              "type": "integer"
+                                                            },
+                                                            "unit_id": {
+                                                              "format": "uuid",
+                                                              "not": {
+                                                                "const": "00000000-0000-0000-0000-000000000000"
+                                                              },
+                                                              "type": "string"
+                                                            }
+                                                          },
+                                                          "required": [
+                                                            "coefficient",
+                                                            "scale",
+                                                            "unit_id"
+                                                          ],
+                                                          "type": "object"
                                                         },
-                                                        "value": {
+                                                        "high": {
+                                                          "additionalProperties": false,
+                                                          "properties": {
+                                                            "coefficient": {
+                                                              "maxLength": 40,
+                                                              "pattern": "^-?(0|[1-9][0-9]{0,38})$",
+                                                              "type": "string"
+                                                            },
+                                                            "scale": {
+                                                              "maximum": 18,
+                                                              "minimum": 0,
+                                                              "type": "integer"
+                                                            },
+                                                            "unit_id": {
+                                                              "format": "uuid",
+                                                              "not": {
+                                                                "const": "00000000-0000-0000-0000-000000000000"
+                                                              },
+                                                              "type": "string"
+                                                            }
+                                                          },
+                                                          "required": [
+                                                            "coefficient",
+                                                            "scale",
+                                                            "unit_id"
+                                                          ],
+                                                          "type": "object"
+                                                        },
+                                                        "low": {
                                                           "additionalProperties": false,
                                                           "properties": {
                                                             "coefficient": {
@@ -161286,231 +160265,20 @@
                                                         }
                                                       },
                                                       "required": [
-                                                        "state",
-                                                        "value"
+                                                        "low",
+                                                        "base",
+                                                        "high"
                                                       ],
                                                       "type": "object"
                                                     }
-                                                  ]
-                                                },
-                                                "low": {
-                                                  "oneOf": [
-                                                    {
-                                                      "additionalProperties": false,
-                                                      "properties": {
-                                                        "state": {
-                                                          "const": "Missing"
-                                                        }
-                                                      },
-                                                      "required": [
-                                                        "state"
-                                                      ],
-                                                      "type": "object"
-                                                    },
-                                                    {
-                                                      "additionalProperties": false,
-                                                      "properties": {
-                                                        "state": {
-                                                          "const": "Unknown"
-                                                        }
-                                                      },
-                                                      "required": [
-                                                        "state"
-                                                      ],
-                                                      "type": "object"
-                                                    },
-                                                    {
-                                                      "additionalProperties": false,
-                                                      "properties": {
-                                                        "state": {
-                                                          "const": "Null"
-                                                        }
-                                                      },
-                                                      "required": [
-                                                        "state"
-                                                      ],
-                                                      "type": "object"
-                                                    },
-                                                    {
-                                                      "additionalProperties": false,
-                                                      "properties": {
-                                                        "state": {
-                                                          "const": "Absent"
-                                                        }
-                                                      },
-                                                      "required": [
-                                                        "state"
-                                                      ],
-                                                      "type": "object"
-                                                    },
-                                                    {
-                                                      "additionalProperties": false,
-                                                      "properties": {
-                                                        "state": {
-                                                          "const": "Deleted"
-                                                        }
-                                                      },
-                                                      "required": [
-                                                        "state"
-                                                      ],
-                                                      "type": "object"
-                                                    },
-                                                    {
-                                                      "additionalProperties": false,
-                                                      "properties": {
-                                                        "state": {
-                                                          "const": "Known"
-                                                        },
-                                                        "value": {
-                                                          "additionalProperties": false,
-                                                          "properties": {
-                                                            "coefficient": {
-                                                              "maxLength": 40,
-                                                              "pattern": "^-?(0|[1-9][0-9]{0,38})$",
-                                                              "type": "string"
-                                                            },
-                                                            "scale": {
-                                                              "maximum": 18,
-                                                              "minimum": 0,
-                                                              "type": "integer"
-                                                            },
-                                                            "unit_id": {
-                                                              "format": "uuid",
-                                                              "not": {
-                                                                "const": "00000000-0000-0000-0000-000000000000"
-                                                              },
-                                                              "type": "string"
-                                                            }
-                                                          },
-                                                          "required": [
-                                                            "coefficient",
-                                                            "scale",
-                                                            "unit_id"
-                                                          ],
-                                                          "type": "object"
-                                                        }
-                                                      },
-                                                      "required": [
-                                                        "state",
-                                                        "value"
-                                                      ],
-                                                      "type": "object"
-                                                    }
-                                                  ]
-                                                },
-                                                "nominal": {
-                                                  "oneOf": [
-                                                    {
-                                                      "additionalProperties": false,
-                                                      "properties": {
-                                                        "state": {
-                                                          "const": "Missing"
-                                                        }
-                                                      },
-                                                      "required": [
-                                                        "state"
-                                                      ],
-                                                      "type": "object"
-                                                    },
-                                                    {
-                                                      "additionalProperties": false,
-                                                      "properties": {
-                                                        "state": {
-                                                          "const": "Unknown"
-                                                        }
-                                                      },
-                                                      "required": [
-                                                        "state"
-                                                      ],
-                                                      "type": "object"
-                                                    },
-                                                    {
-                                                      "additionalProperties": false,
-                                                      "properties": {
-                                                        "state": {
-                                                          "const": "Null"
-                                                        }
-                                                      },
-                                                      "required": [
-                                                        "state"
-                                                      ],
-                                                      "type": "object"
-                                                    },
-                                                    {
-                                                      "additionalProperties": false,
-                                                      "properties": {
-                                                        "state": {
-                                                          "const": "Absent"
-                                                        }
-                                                      },
-                                                      "required": [
-                                                        "state"
-                                                      ],
-                                                      "type": "object"
-                                                    },
-                                                    {
-                                                      "additionalProperties": false,
-                                                      "properties": {
-                                                        "state": {
-                                                          "const": "Deleted"
-                                                        }
-                                                      },
-                                                      "required": [
-                                                        "state"
-                                                      ],
-                                                      "type": "object"
-                                                    },
-                                                    {
-                                                      "additionalProperties": false,
-                                                      "properties": {
-                                                        "state": {
-                                                          "const": "Known"
-                                                        },
-                                                        "value": {
-                                                          "additionalProperties": false,
-                                                          "properties": {
-                                                            "coefficient": {
-                                                              "maxLength": 40,
-                                                              "pattern": "^-?(0|[1-9][0-9]{0,38})$",
-                                                              "type": "string"
-                                                            },
-                                                            "scale": {
-                                                              "maximum": 18,
-                                                              "minimum": 0,
-                                                              "type": "integer"
-                                                            },
-                                                            "unit_id": {
-                                                              "format": "uuid",
-                                                              "not": {
-                                                                "const": "00000000-0000-0000-0000-000000000000"
-                                                              },
-                                                              "type": "string"
-                                                            }
-                                                          },
-                                                          "required": [
-                                                            "coefficient",
-                                                            "scale",
-                                                            "unit_id"
-                                                          ],
-                                                          "type": "object"
-                                                        }
-                                                      },
-                                                      "required": [
-                                                        "state",
-                                                        "value"
-                                                      ],
-                                                      "type": "object"
-                                                    }
-                                                  ]
+                                                  },
+                                                  "required": [
+                                                    "kind",
+                                                    "value"
+                                                  ],
+                                                  "type": "object"
                                                 }
-                                              },
-                                              "required": [
-                                                "nominal",
-                                                "low",
-                                                "base",
-                                                "high"
-                                              ],
-                                              "type": "object"
+                                              ]
                                             },
                                             "id": {
                                               "format": "uuid",
@@ -161858,6 +160626,13 @@
                                               },
                                               "type": "string"
                                             },
+                                            "id": {
+                                              "format": "uuid",
+                                              "not": {
+                                                "const": "00000000-0000-0000-0000-000000000000"
+                                              },
+                                              "type": "string"
+                                            },
                                             "inclusion": {
                                               "enum": [
                                                 "IncludedInStartingBalance",
@@ -161906,6 +160681,7 @@
                                             }
                                           },
                                           "required": [
+                                            "id",
                                             "occurrence",
                                             "planned_leg",
                                             "economic_leg",
@@ -162201,6 +160977,13 @@
                                           },
                                           "type": "string"
                                         },
+                                        "id": {
+                                          "format": "uuid",
+                                          "not": {
+                                            "const": "00000000-0000-0000-0000-000000000000"
+                                          },
+                                          "type": "string"
+                                        },
                                         "inclusion": {
                                           "enum": [
                                             "IncludedInStartingBalance",
@@ -162249,6 +161032,7 @@
                                         }
                                       },
                                       "required": [
+                                        "id",
                                         "occurrence",
                                         "planned_leg",
                                         "economic_leg",
