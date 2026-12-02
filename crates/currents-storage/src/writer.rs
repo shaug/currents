@@ -50,6 +50,39 @@ pub struct CommitReceipt {
     pub domain_digest: Digest,
     pub result: CommandResultV1,
 }
+/// The caller's verified state at a commit's prior head. `commit` freezes
+/// the plan at `prior`, then calls `check` with the new commit and its
+/// frozen instructions once the native closure and references are written,
+/// before COMMIT. An error from `check` rolls the commit back.
+pub trait CommitBasis {
+    fn prior(&self) -> &DomainState;
+    /// Accepts every commit unless the caller supplies a check.
+    fn check(
+        &mut self,
+        commit: &DomainCommitV1,
+        frozen: &crate::FrozenCommit,
+    ) -> Result<(), EngineError> {
+        let _ = (commit, frozen);
+        Ok(())
+    }
+}
+impl CommitBasis for &DomainState {
+    fn prior(&self) -> &DomainState {
+        self
+    }
+}
+impl<B: CommitBasis> CommitBasis for &mut B {
+    fn prior(&self) -> &DomainState {
+        (**self).prior()
+    }
+    fn check(
+        &mut self,
+        commit: &DomainCommitV1,
+        frozen: &crate::FrozenCommit,
+    ) -> Result<(), EngineError> {
+        (**self).check(commit, frozen)
+    }
+}
 impl Writer {
     pub(crate) fn new(
         accounting: AtomicStore,
@@ -150,14 +183,16 @@ impl Writer {
         Ok(&Self::freeze(&plan.accounting, prior)? == supplied)
     }
 
-    /// `prior` is the verified state at `prepared.prior_head`. The frozen batch
-    /// must be the plan's accounting frozen at that state; any other batch is
-    /// refused with `IntegrityFailure` before anything is staged or written.
+    /// `basis` holds the verified state at `prepared.prior_head`. The frozen
+    /// batch must be the plan's accounting frozen at that state; any other
+    /// batch is refused with `IntegrityFailure` before anything is staged or
+    /// written. The basis's check runs inside the transaction, before COMMIT.
     pub async fn commit(
         &self,
-        prior: &DomainState,
+        mut basis: impl CommitBasis + Send,
         prepared: PreparedCommit,
     ) -> Result<CommitReceipt, CommitFailure> {
+        let prior = basis.prior();
         if prepared.decision_plan.invalidations != prepared.result.effects.invalidations
             || prepared.frozen_batch.preconditions.through != prepared.prior_head
             || prepared
@@ -201,16 +236,18 @@ impl Writer {
                 return Err(CommitFailure::DefinitelyRolledBack(EngineError::invalid()));
             }
         }
-        let mut records = prepared.decision_plan.records;
-        records.push(AuthoritativeRecordV1::FrozenAccountingManifest(
-            currents_accounting::AccountingAdapter::manifest(
-                prepared.manifest_id,
-                &prepared.frozen_batch,
-            )
-            .map_err(CommitFailure::DefinitelyRolledBack)?,
-        ));
+        let manifest = currents_accounting::AccountingAdapter::manifest(
+            prepared.manifest_id,
+            &prepared.frozen_batch,
+        )
+        .map_err(CommitFailure::DefinitelyRolledBack)?;
         let batch = currents_accounting::AccountingAdapter::prepare_closure(&prepared.frozen_batch)
             .map_err(CommitFailure::DefinitelyRolledBack)?;
+        let frozen =
+            crate::FrozenCommit::parse(prior, &manifest, batch.instruction_bytes().to_vec())
+                .map_err(CommitFailure::DefinitelyRolledBack)?;
+        let mut records = prepared.decision_plan.records;
+        records.push(AuthoritativeRecordV1::FrozenAccountingManifest(manifest));
         let mut staged = Vec::new();
         let mut tokens = Vec::new();
         for content in &prepared.evidence {
@@ -244,6 +281,13 @@ impl Writer {
                 },
                 batch,
                 &prepared.control,
+                // The check reads the commit as history stores it, as
+                // replay does.
+                |stored| {
+                    let commit =
+                        serde_json::from_slice(stored).map_err(|_| crate::schema::failure())?;
+                    basis.check(&commit, &frozen)
+                },
             )
             .await?;
         Ok(CommitReceipt {
