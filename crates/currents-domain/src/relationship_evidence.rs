@@ -46,9 +46,9 @@ pub struct RelationshipEvidenceEngine;
 impl RelationshipEvidenceEngine {
     pub fn publish(
         state: &DomainState,
-        batch: ValidatedRelationshipCaptureV1,
+        batch: &ValidatedRelationshipCaptureV1,
     ) -> Result<DecisionPlan, EngineError> {
-        let batch = batch.0;
+        let batch = &batch.0;
         if state.records().contains_key(&batch.receipt.id.into())
             || state.records().contains_key(&batch.capture.id.into())
         {
@@ -56,8 +56,8 @@ impl RelationshipEvidenceEngine {
         }
         Ok(DecisionPlan {
             records: vec![
-                AuthoritativeRecordV1::ImportReceipt(batch.receipt),
-                AuthoritativeRecordV1::RelationshipCapture(batch.capture),
+                AuthoritativeRecordV1::ImportReceipt(batch.receipt.clone()),
+                AuthoritativeRecordV1::RelationshipCapture(batch.capture.clone()),
             ],
             invalidations: vec![],
             accounting: AccountingIntent::NoEffect(NoEffectV1 {

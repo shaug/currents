@@ -134,7 +134,7 @@ async fn relationship_capture_retains_exact_bytes_and_separate_times_without_mon
     .await
     .unwrap();
     let staged = store.stage(&validated.contents()[0].bytes).await.unwrap();
-    let plan = RelationshipEvidenceEngine::publish(&DomainState::default(), validated).unwrap();
+    let plan = RelationshipEvidenceEngine::publish(&DomainState::default(), &validated).unwrap();
     assert!(matches!(plan.accounting, AccountingIntent::NoEffect(_)));
     assert_eq!(plan.records.len(), 2);
     let command = CommandResultV1 {

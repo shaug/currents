@@ -255,7 +255,6 @@ impl CommandPlanner for Planner {
                 approval_scope: ApprovalScopeV1 {
                     accounts: vec![],
                     operation: DecisionKind::Review,
-                    fields: vec!["review".into()],
                 },
                 decision_id: DecisionId::new(body.command_id.uuid()).unwrap(),
                 manifest_id: id(body.command_id.uuid().as_u128() + 200_000),
@@ -330,7 +329,6 @@ impl CommandPlanner for Planner {
             approval_scope: ApprovalScopeV1 {
                 accounts: vec![closure::id::<AccountId>(2), closure::id::<AccountId>(3)],
                 operation: DecisionKind::Catalog,
-                fields: vec!["catalog".into()],
             },
             decision_id: DecisionId::new(body.command_id.uuid()).unwrap(),
             manifest_id: id(600),

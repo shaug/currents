@@ -14,6 +14,9 @@ pub mod test_support;
 
 mod replay;
 pub use replay::ReplayCoordinator;
+#[cfg(feature = "synthetic-test-fixtures")]
+#[doc(hidden)]
+pub use replay::synthetic_replay_commit;
 
 mod import;
 pub use import::ImportEvidence;

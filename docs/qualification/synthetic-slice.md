@@ -21,8 +21,9 @@ observations, addressed parse products and content digest/length descriptors. Ra
 file SHA alone is not batch identity. Raw buffers are excluded from canonical
 preview serialization but counted against existing retained-admission bounds.
 Only matching PublishImport may carry evidence. Service checks its exact
-receipt/checkpoint/batch identity and compares the evidence-engine plan at the
-verified prefix. The existing closure digest commits to descriptor and plan.
+receipt/checkpoint/batch identity, and the planner plans it with the evidence
+engine at the verified prefix. The existing closure digest commits to descriptor
+and plan.
 Writer verifies supplied content against exact required references, stages in
 the same encrypted store and publishes records/content/result atomically. Scoped
 temporary-token cleanup never deletes immutable authority or other intakes.
