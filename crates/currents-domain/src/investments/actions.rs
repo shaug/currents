@@ -159,17 +159,17 @@ fn ratio(held: Amount, split: &SplitV1, exponent: u8) -> Result<(Amount, Amount)
         .exact_ratio(n, d, exponent)
         .ok_or_else(EngineError::precision)?;
     let places = exact
-        .scale
+        .scale()
         .checked_sub(exponent)
         .ok_or_else(|| EngineError::refused("terms"))?;
     let divisor = 10i128
         .checked_pow(u32::from(places))
         .ok_or_else(EngineError::precision)?;
     let kept = exact
-        .coefficient
+        .coefficient()
         .checked_div(divisor)
         .ok_or_else(EngineError::precision)?;
-    Ok((exact, Amount::new(kept, exponent, held.unit_id)?))
+    Ok((exact, Amount::new(kept, exponent, held.unit_id())?))
 }
 
 /// Each item of `items` by its position; a position named twice is refused.
@@ -250,7 +250,7 @@ impl InvestmentEngine {
         if purchase.side != TradeSideV1::Buy {
             return Err(EngineError::refused("purchase.side"));
         }
-        if movement.coefficient <= 0 {
+        if movement.coefficient() <= 0 {
             return Err(EngineError::refused("dividend.legs"));
         }
         if paid.leg.account_id != received.leg.account_id
@@ -432,7 +432,7 @@ impl InvestmentEngine {
                 continue;
             }
             let held = held_before(state, position, security.unit_id, civil, retired)?;
-            if held.coefficient < 0 {
+            if held.coefficient() < 0 {
                 return Err(EngineError::refused("effective").naming(position.id));
             }
             let (exact, kept) = ratio(held, split, exponent)?;
@@ -442,7 +442,7 @@ impl InvestmentEngine {
             let fraction = exact
                 .checked_add(&kept.checked_neg()?, "terms")?
                 .normalized()?;
-            if change.coefficient != 0 {
+            if change.coefficient() != 0 {
                 let adjustment = adjustments
                     .get(&position.id)
                     .ok_or_else(|| EngineError::refused("terms.adjustments").naming(position.id))?;
@@ -466,7 +466,7 @@ impl InvestmentEngine {
                 });
                 recognitions.push(r);
             }
-            if fraction.coefficient != 0 {
+            if fraction.coefficient() != 0 {
                 let paid = cash_in_lieu.get(&position.id).ok_or_else(|| {
                     EngineError::refused("terms.cash_in_lieu").naming(position.id)
                 })?;
@@ -476,8 +476,8 @@ impl InvestmentEngine {
                 if paid.fraction.normalized()? != Quantity::from(fraction)
                     || event.interpretation != SourceValue::Known(interpretation.clone())
                     || event.legs != [leg.id]
-                    || leg.movement.unit_id != carrying.unit_id
-                    || leg.movement.coefficient <= 0
+                    || leg.movement.unit_id() != carrying.unit_id
+                    || leg.movement.coefficient() <= 0
                 {
                     return Err(EngineError::refused("terms.cash_in_lieu").naming(position.id));
                 }

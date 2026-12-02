@@ -397,7 +397,7 @@ fn buy_of(state: &DomainState, rows: &Rows) -> TradeRequestV1 {
 fn trade_posting_in_another_unit_is_corrected_input() {
     let (state, rows) = trading();
     let mut buy = buy_of(&state, &rows);
-    buy.terms.postings[0].amount.unit_id = id::<UnitId>(9_999);
+    buy.terms.postings[0].amount = in_unit(buy.terms.postings[0].amount, id::<UnitId>(9_999));
     let error = InvestmentEngine::recognize(&state, &buy).unwrap_err();
     assert_eq!(error.class, ErrorClass::InvalidReference);
 }
@@ -408,7 +408,11 @@ fn changes(before: &DomainState, after: &DomainState) -> BTreeMap<AccountId, Amo
     let (before, after) = (balances(before), balances(after));
     let mut changed = BTreeMap::new();
     for account in before.keys().chain(after.keys()) {
-        let unit = before.get(account).or(after.get(account)).unwrap().unit_id;
+        let unit = before
+            .get(account)
+            .or(after.get(account))
+            .unwrap()
+            .unit_id();
         let zero = Amount::new(0, 0, unit).unwrap();
         let old = before.get(account).copied().unwrap_or(zero);
         let new = after.get(account).copied().unwrap_or(zero);
@@ -417,7 +421,7 @@ fn changes(before: &DomainState, after: &DomainState) -> BTreeMap<AccountId, Amo
             .unwrap()
             .normalized()
             .unwrap();
-        if delta.coefficient != 0 {
+        if delta.coefficient() != 0 {
             changed.insert(*account, delta);
         }
     }
@@ -507,7 +511,7 @@ fn cur_021_1_buy_commits_cash_and_quantity() {
                 sum.checked_add(&p.original.amount, "amount")
             })
             .unwrap();
-        assert_eq!(total.coefficient, 0);
+        assert_eq!(total.coefficient(), 0);
     }
 
     // Replay accepts the commit.
@@ -2158,7 +2162,7 @@ fn cur_021_quantity_opening_from_holdings() {
         opening
             .postings
             .iter()
-            .all(|p| p.amount.unit_id == unit_id(SECA_UNIT))
+            .all(|p| p.amount.unit_id() == unit_id(SECA_UNIT))
     );
 
     let next = admit(&state, &planned(&state, &plan)).unwrap();
@@ -2340,7 +2344,7 @@ fn cur_021_quantity_opening_replay() {
             native_coefficient: amount(value)
                 .checked_rescale(18)
                 .unwrap()
-                .coefficient
+                .coefficient()
                 .to_string(),
             path: path(account),
             unit: usd(),

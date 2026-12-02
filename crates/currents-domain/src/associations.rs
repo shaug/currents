@@ -253,7 +253,7 @@ pub(crate) fn held_facts<'a>(
 ) -> Result<BTreeSet<FactKeyV1>, EngineError> {
     let mut held = BTreeSet::new();
     for edge in heads.into_iter().flat_map(|h| &h.captured_allocations) {
-        let fact = IdentityEngine::retained_facet(state, &edge.source, edge.allocated.unit_id)?;
+        let fact = IdentityEngine::retained_facet(state, &edge.source, edge.allocated.unit_id())?;
         held.insert(fact.fact_key);
     }
     Ok(held)
@@ -353,7 +353,7 @@ impl IdentityEngine {
                 }
             }
             for edge in &current.captured_allocations {
-                let fact = Self::retained_facet(state, &edge.source, edge.allocated.unit_id)?;
+                let fact = Self::retained_facet(state, &edge.source, edge.allocated.unit_id())?;
                 if facts
                     .insert(fact.fact_key, root)
                     .is_some_and(|owner| owner != root)

@@ -295,7 +295,7 @@ impl AccountingAdapter {
                 .ok_or_else(EngineError::invalid)?;
             let unit = index
                 .units
-                .get(&p.amount.unit_id)
+                .get(&p.amount.unit_id())
                 .ok_or_else(EngineError::invalid)?;
             if mapping.unit_id != unit.id {
                 return Err(EngineError::invalid());

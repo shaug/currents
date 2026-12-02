@@ -129,7 +129,7 @@ pub(crate) fn portions<'a>(
     let mut portions = Portions::new();
     for source in sources {
         let (key, value) = facet_of(state, source, false)?;
-        let zero = Amount::new(0, 0, value.unit_id)?;
+        let zero = Amount::new(0, 0, value.unit_id())?;
         let (first, _, total) = portions.entry(key).or_insert((source, value, zero));
         if (first.observation, first.parse_product) != (source.observation, source.parse_product) {
             return Err(EngineError::refused("parse_product").naming(source.parse_product));
@@ -273,7 +273,7 @@ fn validate(
             return Err(EngineError::refused("legs.sources").naming(leg.id));
         }
         let component = component(state, leg.account_id)?;
-        if component.unit_id != leg.movement.unit_id {
+        if component.unit_id != leg.movement.unit_id() {
             return Err(EngineError::refused("legs.leg.movement").naming(leg.id));
         }
         let current = crate::catalog::CatalogEngine::current(state, component.id)?;
@@ -283,7 +283,7 @@ fn validate(
             return Err(EngineError::refused("legs.leg.account_id").naming(component.id));
         }
         let opening = request.opening().is_some();
-        let definition = crate::catalog::unit(state, leg.movement.unit_id)?;
+        let definition = crate::catalog::unit(state, leg.movement.unit_id())?;
         // Only an opening moves a security quantity on this route, and its
         // evidence is a holding a snapshot lists.
         let quantity = opening && definition.kind == UnitKind::Security;
@@ -291,7 +291,7 @@ fn validate(
             crate::investments::quantity::ordinary_unit(&definition)?;
         }
         leg.movement.checked_rescale(definition.exponent)?;
-        if leg.movement.coefficient == 0 {
+        if leg.movement.coefficient() == 0 {
             return Err(EngineError::refused("legs.leg.movement").naming(leg.id));
         }
         let expected = item
@@ -412,7 +412,7 @@ pub(crate) fn entry(
     let mut sums = BTreeMap::<UnitId, Amount>::new();
     for posting in &terms.postings {
         if !ids.insert(posting.id)
-            || posting.amount.coefficient == 0
+            || posting.amount.coefficient() == 0
             || !known_time(&posting.effective)
             || !known_time(&posting.posting)
         {
@@ -423,7 +423,7 @@ pub(crate) fn entry(
             .accounts
             .get(&posting.account_id)
             .ok_or_else(incomplete)?;
-        let unit = crate::catalog::unit(state, posting.amount.unit_id)?;
+        let unit = crate::catalog::unit(state, posting.amount.unit_id())?;
         if (mode != Admission::Audit
             && crate::catalog::CatalogEngine::current(state, c.id)?
                 .catalog
@@ -441,7 +441,7 @@ pub(crate) fn entry(
         let sum = sums.entry(unit.id).or_insert(Amount::new(0, 0, unit.id)?);
         *sum = sum.checked_add(&posting.amount, paths.0)?;
     }
-    if sums.values().any(|a| a.coefficient != 0) {
+    if sums.values().any(|a| a.coefficient() != 0) {
         return Err(EngineError {
             class: ErrorClass::Unbalanced,
             ..EngineError::refused(paths.0)
@@ -491,7 +491,7 @@ fn monetary(
     // A quantity opening posts only in its security's unit: the quantity
     // account against quantity control, with no currency amount.
     let quantity = match opening {
-        Some(opening) => Some(crate::catalog::unit(state, opening.amount.unit_id)?)
+        Some(opening) => Some(crate::catalog::unit(state, opening.amount.unit_id())?)
             .filter(|u| u.kind == UnitKind::Security)
             .map(|u| u.id),
         None => None,
@@ -504,7 +504,7 @@ fn monetary(
         }
         let c = component(state, posting.account_id)?;
         let catalog = crate::catalog::CatalogEngine::current(state, c.id)?;
-        let u = crate::catalog::unit(state, posting.amount.unit_id)?;
+        let u = crate::catalog::unit(state, posting.amount.unit_id())?;
         match quantity {
             Some(unit) if unit != u.id => {
                 return Err(EngineError::refused("status.terms.postings.amount"));
@@ -564,7 +564,7 @@ fn monetary(
         let sum = legs.entry(item.leg.account_id).or_insert(Amount::new(
             0,
             0,
-            item.leg.movement.unit_id,
+            item.leg.movement.unit_id(),
         )?);
         *sum = sum.checked_add(&item.leg.movement, "legs.leg.movement")?;
     }

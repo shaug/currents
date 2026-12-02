@@ -125,6 +125,16 @@ pub fn amount(value: i128) -> Amount {
     Amount::new(value, 0, id::<UnitId>(1)).unwrap()
 }
 
+/// `amount` with `by` added to its coefficient.
+pub fn shifted(amount: Amount, by: i128) -> Amount {
+    Amount::new(amount.coefficient() + by, amount.scale(), amount.unit_id()).unwrap()
+}
+
+/// `amount`'s digits in `unit`.
+pub fn in_unit(amount: Amount, unit: UnitId) -> Amount {
+    Amount::new(amount.coefficient(), amount.scale(), unit).unwrap()
+}
+
 pub fn interpretation() -> InterpretationV1 {
     InterpretationV1 {
         kind: DecisionKind::Interpretation,

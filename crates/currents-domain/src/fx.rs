@@ -65,11 +65,11 @@ pub(crate) fn exchanges(state: &DomainState, recognition: &RecognitionV1) -> boo
 /// amount in the same unit.
 fn quantize(exact: Money, increment: Money) -> Result<Money, EngineError> {
     let (exact, increment) = (exact.amount(), increment.amount());
-    let scale = exact.scale.max(increment.scale);
-    let step = increment.checked_rescale(scale)?.coefficient;
-    let steps = half_even(exact.checked_rescale(scale)?.coefficient, step)?;
+    let scale = exact.scale().max(increment.scale());
+    let step = increment.checked_rescale(scale)?.coefficient();
+    let steps = half_even(exact.checked_rescale(scale)?.coefficient(), step)?;
     let coefficient = steps.checked_mul(step).ok_or_else(EngineError::precision)?;
-    Money::new(coefficient, scale, exact.unit_id)?.normalized()
+    Money::new(coefficient, scale, exact.unit_id())?.normalized()
 }
 
 /// The quoting source and quote time are known, the price is positive and
@@ -181,7 +181,7 @@ pub(crate) fn request(
             .iter()
             .filter(|p| {
                 p.account_id != leg.account_id
-                    && p.amount.unit_id == leg.movement.unit_id
+                    && p.amount.unit_id() == leg.movement.unit_id()
                     && !charged(&exchange.fees.source, p.account_id)
                     && !charged(&exchange.fees.destination, p.account_id)
             })
@@ -489,7 +489,7 @@ pub(crate) fn rates(
         };
         let (price, civil) =
             valuation_row((observation, facet), &dated, &quote, "rates.observation")?;
-        if price.coefficient <= 0 {
+        if price.coefficient() <= 0 {
             return Err(EngineError::refused("rates.rate.price").naming(rate.observation));
         }
         let expected = FxRateV1 {

@@ -163,22 +163,14 @@ fn recognition(n: u128, amount: i128, scale: u8) -> RecognitionV1 {
             PostingV1 {
                 id: id(n + 2000),
                 account_id: id(2),
-                amount: Amount {
-                    coefficient: amount,
-                    scale,
-                    unit_id: id(1),
-                },
+                amount: Amount::new(amount, scale, id(1)).unwrap(),
                 effective: date("2024-06-30"),
                 posting: date("2024-07-02"),
             },
             PostingV1 {
                 id: id(n + 3000),
                 account_id: id(3),
-                amount: Amount {
-                    coefficient: -amount,
-                    scale,
-                    unit_id: id(1),
-                },
+                amount: Amount::new(-amount, scale, id(1)).unwrap(),
                 effective: date("2024-06-30"),
                 posting: date("2024-07-02"),
             },
@@ -210,28 +202,19 @@ fn cur_009_1() {
     );
     assert!(
         numbers::native_amount(
-            &Amount {
-                coefficient: 1,
-                scale: 18,
-                unit_id: id(9)
-            },
+            &Amount::new(1, 18, id(9)).unwrap(),
             &unit(9, "SECURITY", 18)
         )
         .is_ok()
     );
-    for (n, scale) in [(i128::MIN, 18), (i128::MAX, 0)] {
-        assert!(
-            numbers::native_amount(
-                &Amount {
-                    coefficient: n,
-                    scale,
-                    unit_id: id(1)
-                },
-                &unit(1, "USD", 2)
-            )
-            .is_err()
-        );
-    }
+    assert!(Amount::new(i128::MIN, 18, id(1)).is_err());
+    assert!(
+        numbers::native_amount(
+            &Amount::new(i128::MAX, 0, id(1)).unwrap(),
+            &unit(1, "USD", 2)
+        )
+        .is_err()
+    );
     assert!(numbers::checked_sum(&[i128::MAX, 1, -1, -i128::MAX]).is_err());
     let mut securities = s.clone();
     let security = unit(9, "SECURITY", 18);
@@ -246,7 +229,7 @@ fn cur_009_1() {
     let mut share = recognition(20, 1, 18);
     for (i, p) in share.postings.iter_mut().enumerate() {
         p.account_id = id(20 + i as u128);
-        p.amount.unit_id = id(9);
+        p.amount = Amount::new(p.amount.coefficient(), p.amount.scale(), id(9)).unwrap();
     }
     assert!(
         AccountingAdapter::freeze(
@@ -275,7 +258,8 @@ fn cur_009_1() {
         .map(|i| {
             let mut p = share.postings[i % 2].clone();
             p.id = id(9000 + i as u128);
-            p.amount.coefficient = if i < 2 { i128::MAX } else { -i128::MAX };
+            let coefficient = if i < 2 { i128::MAX } else { -i128::MAX };
+            p.amount = Amount::new(coefficient, p.amount.scale(), p.amount.unit_id()).unwrap();
             p
         })
         .collect();
@@ -286,8 +270,8 @@ fn cur_009_1() {
 
     // Net zero and every signed prefix fit, but native gross totals overflow.
     let mut boundary = share.clone();
-    boundary.postings[0].amount.coefficient = i128::MAX;
-    boundary.postings[1].amount.coefficient = -i128::MAX;
+    boundary.postings[0].amount = Amount::new(i128::MAX, 18, id(9)).unwrap();
+    boundary.postings[1].amount = Amount::new(-i128::MAX, 18, id(9)).unwrap();
     let mut frozen = AccountingAdapter::freeze(
         &AccountingIntent::Recognitions(vec![boundary.clone()]),
         &securities,
@@ -758,7 +742,7 @@ fn cur_015_atomic_multiple_corrections_use_one_prior_prefix() {
         );
         assert_eq!(entry.booking_date, "2024-07-02");
         assert_eq!(entry.value_date, "2024-06-30");
-        assert_eq!(entry.postings[0].original.amount.coefficient, -1);
+        assert_eq!(entry.postings[0].original.amount.coefficient(), -1);
     }
     let mut duplicate = corrections.clone();
     duplicate[1].active_recognition = duplicate[0].active_recognition;
@@ -832,7 +816,8 @@ fn cur_015_initial_recognition_set_preserves_each_effective_date() {
     assert!(AccountingAdapter::freeze(&intent(&[first.clone(), colliding]), &s).is_err());
     assert!(AccountingAdapter::freeze(&intent(&[first.clone(), first]), &s).is_err());
     assert!(AccountingAdapter::freeze(&intent(&[]), &s).is_err());
-    second.postings[0].amount.coefficient = 401;
+    let posting = &mut second.postings[0];
+    posting.amount = Amount::new(401, posting.amount.scale(), posting.amount.unit_id()).unwrap();
     assert!(AccountingAdapter::freeze(&intent(&[second]), &s).is_err());
 }
 

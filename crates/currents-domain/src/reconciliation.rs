@@ -629,7 +629,7 @@ fn activity(
             sign,
             journal_sign(sign, closing)?.checked_add(&expected.checked_neg()?, "lines")?,
         )?;
-        if residual.coefficient != 0 {
+        if residual.coefficient() != 0 {
             reasons.push(ClaimReasonV1::UnexplainedResidual);
             differences.push(residual.normalized()?);
         }
@@ -779,7 +779,7 @@ pub(crate) fn balance<'s>(
         | BalanceKindV1::Payoff
         | BalanceKindV1::AccruedInterest => reason(ClaimReasonV1::IncompatibleBalanceKinds),
     }
-    if source.amount.unit_id != unit {
+    if source.amount.unit_id() != unit {
         reason(ClaimReasonV1::IncompatibleUnits);
     }
 
@@ -814,7 +814,7 @@ pub(crate) fn balance<'s>(
             posted.checked_add(&journal.checked_neg()?, "movement")?,
         )?
         .normalized()?;
-        if difference.coefficient != 0 {
+        if difference.coefficient() != 0 {
             reasons.push(ClaimReasonV1::UnexplainedResidual);
             differences.push(difference);
         } else {
@@ -941,7 +941,7 @@ fn holdings(
     } else if !lines.is_empty() {
         let mut source = Vec::new();
         for (_, quantity, day) in &lines {
-            let security = security_of(state, quantity.unit_id)?;
+            let security = security_of(state, quantity.unit_id())?;
             source.push(HoldingPositionV1 {
                 quantity: Quantity::from(*quantity),
                 basis: actions::basis(state, security, *day)?,
@@ -975,7 +975,7 @@ fn holdings(
         }
         matched_allocations = lines
             .iter()
-            .filter(|(_, quantity, _)| !unmatched.contains(&quantity.unit_id))
+            .filter(|(_, quantity, _)| !unmatched.contains(&quantity.unit_id()))
             .map(|(line, quantity, _)| EvidenceAllocationV1 {
                 observation: line.observation,
                 facet: line.facet,
@@ -1054,7 +1054,7 @@ fn relationship(
     let mut differences = Vec::new();
     for residual in &revision.residuals {
         let residual = residual.normalized()?;
-        if residual.coefficient != 0 {
+        if residual.coefficient() != 0 {
             if !reasons.contains(&ClaimReasonV1::UnexplainedResidual) {
                 reasons.push(ClaimReasonV1::UnexplainedResidual);
             }
@@ -1078,10 +1078,10 @@ fn relationship(
             return Err(incomplete());
         };
         let movement = leg.movement.normalized()?;
-        unit.get_or_insert(movement.unit_id);
+        unit.get_or_insert(movement.unit_id());
         // Additive allocations sum to the leg; a corroborating one restates
         // it whole.
-        let mut additive = Amount::new(0, 0, movement.unit_id)?;
+        let mut additive = Amount::new(0, 0, movement.unit_id())?;
         let mut corroborated = false;
         for (_, allocated, mode) in edges.iter().filter(|(leg, ..)| leg == id) {
             match mode {
@@ -1093,7 +1093,7 @@ fn relationship(
                 }
             }
         }
-        let supported = if additive.coefficient == 0 && corroborated {
+        let supported = if additive.coefficient() == 0 && corroborated {
             movement
         } else {
             additive
@@ -1101,7 +1101,7 @@ fn relationship(
         let unallocated = movement
             .checked_add(&supported.checked_neg()?, "movement")?
             .normalized()?;
-        if unallocated.coefficient != 0 {
+        if unallocated.coefficient() != 0 {
             reasons.push(ClaimReasonV1::UnsupportedLeg(*id));
             differences.push(unallocated);
         }

@@ -193,7 +193,7 @@ async fn cur_016_2_replayed_retirement_blocks_correction() {
             assert_eq!(posting.original.id, prior.original.id);
             assert_eq!(posting.original.account_id, prior.original.account_id);
             let mut expected = prior.original.clone();
-            expected.amount.coefficient = -expected.amount.coefficient;
+            expected.amount = expected.amount.checked_neg().unwrap();
             assert_eq!(posting.original, expected);
         }
     }
@@ -244,7 +244,10 @@ async fn cur_016_2_replayed_retirement_blocks_correction() {
             }))
     });
     reject(|r| r.replacement[0].postings[0].account_id = fixture::id::<AccountId>(9601));
-    reject(|r| r.replacement[0].postings[0].amount.coefficient += 1);
+    reject(|r| {
+        let posting = &mut r.replacement[0].postings[0];
+        posting.amount = fixture::shifted(posting.amount, 1);
+    });
     reject(|r| r.replacement[0].postings[0].effective = fixture::date("2026-10-01"));
     reject(|r| r.replacement[0].lineage = fixture::id(9602));
     let mut wrong_prefix = deduped.clone();
@@ -324,8 +327,10 @@ async fn cur_016_durable_correction_rebuilds_immutable_lineage() {
         .expect("exact authorized correction must pass preflight");
 
     let mut wrong_request = request.clone();
-    wrong_request.replacement[0].postings[0].amount.coefficient -= 1;
-    wrong_request.replacement[0].postings[1].amount.coefficient += 1;
+    wrong_request.replacement[0].postings[0].amount =
+        fixture::shifted(wrong_request.replacement[0].postings[0].amount, -1);
+    wrong_request.replacement[0].postings[1].amount =
+        fixture::shifted(wrong_request.replacement[0].postings[1].amount, 1);
     let wrong_frozen = AccountingAdapter::freeze(
         &AccountingIntent::Corrections(vec![wrong_request]),
         &old_basis,
@@ -506,8 +511,10 @@ async fn cur_016_durable_correction_rebuilds_immutable_lineage() {
                             csv_binding(220).observation
                     }
                     5 => {
-                        replacement.postings[0].amount.coefficient -= 1;
-                        replacement.postings[1].amount.coefficient += 1;
+                        replacement.postings[0].amount =
+                            fixture::shifted(replacement.postings[0].amount, -1);
+                        replacement.postings[1].amount =
+                            fixture::shifted(replacement.postings[1].amount, 1);
                     }
                     _ => {
                         // Remains a coherent civil-date entry, but not the accepted original.
@@ -1038,8 +1045,8 @@ async fn cur_016_segment_commit_rejects_stale_or_altered_plans() {
         panic!("a replacement retires the old opening");
     };
     let postings = &mut correction.replacement[1].postings;
-    postings[0].amount.coefficient -= 1;
-    postings[1].amount.coefficient += 1;
+    postings[0].amount = fixture::shifted(postings[0].amount, -1);
+    postings[1].amount = fixture::shifted(postings[1].amount, 1);
     let wrong_frozen = currents_accounting::AccountingAdapter::freeze(&wrong, &old)
         .expect("balanced wrong economics pass native shape checks");
     assert_eq!(wrong_frozen.preconditions, frozen.preconditions);
@@ -1058,8 +1065,8 @@ async fn cur_016_segment_commit_rejects_stale_or_altered_plans() {
         if let AuthoritativeRecordV1::Recognition(r) = record
             && r.id == fixture::id::<RecognitionId>(3113)
         {
-            r.postings[0].amount.coefficient -= 1;
-            r.postings[1].amount.coefficient += 1;
+            r.postings[0].amount = fixture::shifted(r.postings[0].amount, -1);
+            r.postings[1].amount = fixture::shifted(r.postings[1].amount, 1);
         }
     }
     for record in &mut changed_segment.records {

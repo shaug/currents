@@ -97,7 +97,7 @@ pub(crate) fn derive(
     }
     if draft
         .market_value
-        .is_some_and(|m| m.unit_id() != currency.id || m.amount().scale > currency.exponent)
+        .is_some_and(|m| m.unit_id() != currency.id || m.amount().scale() > currency.exponent)
     {
         return Err(EngineError::refused("market_value"));
     }

@@ -51,7 +51,7 @@ impl CommitmentEngine {
                 PlanningAmountsV1::Nominal(nominal) => vec![nominal],
                 PlanningAmountsV1::Range(r) => vec![&r.low, &r.base, &r.high],
             };
-            if planned.iter().any(|a| a.unit_id != account.unit_id) {
+            if planned.iter().any(|a| a.unit_id() != account.unit_id) {
                 return Err(EngineError::refused(amounts));
             }
         }

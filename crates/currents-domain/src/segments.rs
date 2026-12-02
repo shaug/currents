@@ -95,7 +95,7 @@ fn opening_basis<'s, 'r>(
     if c.account_id != leg.leg.account_id {
         return Err(EngineError::refused("legs").naming(leg.leg.id));
     }
-    if c.unit_id != opening.amount.unit_id {
+    if c.unit_id != opening.amount.unit_id() {
         return Err(EngineError::refused("status.kind.amount").naming(c.id));
     }
     if !matches!(c.opening_boundary, SourceValue::Unknown)
@@ -142,7 +142,7 @@ fn opening_basis<'s, 'r>(
     }
     let mut facts = BTreeSet::new();
     for source in &opening.included_activity {
-        if source.amount.unit_id != c.unit_id
+        if source.amount.unit_id() != c.unit_id
             || source_time(state, source, ObservationKind::Movement)? > cutoff
             || !facts.insert(fact(state, source)?)
         {
@@ -353,7 +353,7 @@ fn join_evidence<K>(
     join: &TransferJoinV1,
     leg: &FinancialLegV1,
 ) -> Result<(), EngineError> {
-    let unit = leg.movement.unit_id;
+    let unit = leg.movement.unit_id();
     let fact = IdentityEngine::captured_facet(state, &join.source, unit)?;
     if fact.status != RelationshipSourceStatusV1::Posted
         || fact.role != RelationshipFacetRoleV1::Movement
@@ -372,7 +372,7 @@ fn join_evidence<K>(
     };
     let joined_source = source(join.source.capture)?;
     for edge in &head.captured_allocations {
-        let held = IdentityEngine::retained_facet(state, &edge.source, edge.allocated.unit_id)?;
+        let held = IdentityEngine::retained_facet(state, &edge.source, edge.allocated.unit_id())?;
         if source(edge.source.capture)? != joined_source || held.group != fact.group {
             return Err(EngineError::refused("backfill.transfers").naming(join.revision));
         }
@@ -394,11 +394,11 @@ fn joined_revision(
 ) -> Result<AssociationRevisionV1, EngineError> {
     let mut residuals = BTreeMap::new();
     for amount in &head.residuals {
-        if residuals.insert(amount.unit_id, *amount).is_some() {
+        if residuals.insert(amount.unit_id(), *amount).is_some() {
             return Err(EngineError::refused("backfill.transfers").naming(head.id));
         }
     }
-    let unit = leg.movement.unit_id;
+    let unit = leg.movement.unit_id();
     let residual = residuals.entry(unit).or_insert(Amount::new(0, 0, unit)?);
     *residual = residual.checked_add(&leg.movement, "backfill.transfers")?;
     let again = |id: &RecognitionId| {
@@ -1054,7 +1054,7 @@ fn successor_plan(
         return Err(EngineError::refused("approved_accounts"));
     }
     let residual = residual(old.component, old.opening, adopted.iter().map(|(_, r)| r))?;
-    if residual.coefficient != 0 {
+    if residual.coefficient() != 0 {
         return Ok(SegmentPreviewV1::UnresolvedResidual(residual));
     }
     let (records, recognitions): (Vec<_>, Vec<_>) = adopted.into_iter().unzip();

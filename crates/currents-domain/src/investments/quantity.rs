@@ -469,7 +469,7 @@ pub(crate) fn holds_quantity(
     recognition: &RecognitionV1,
 ) -> Result<bool, EngineError> {
     for posting in &recognition.postings {
-        if crate::catalog::unit(state, posting.amount.unit_id)?.kind == UnitKind::Security {
+        if crate::catalog::unit(state, posting.amount.unit_id())?.kind == UnitKind::Security {
             return Ok(true);
         }
     }
@@ -519,7 +519,7 @@ pub(crate) type Expected<'a> = BTreeMap<Slot, (Amount, &'a TemporalValue, &'a Te
 /// The unit of `amount`, which must fit the unit's exponent. The engine
 /// never rounds.
 pub(crate) fn exact(state: &DomainState, amount: &Amount) -> Result<UnitDefinition, EngineError> {
-    let unit = crate::catalog::unit(state, amount.unit_id)?;
+    let unit = crate::catalog::unit(state, amount.unit_id())?;
     amount.checked_rescale(unit.exponent)?;
     Ok(unit)
 }
@@ -602,7 +602,9 @@ pub(crate) fn known_leg(
     if leg.allocations != [allocation] {
         return Err(EngineError::refused("allocations").naming(leg.id));
     }
-    if leg.movement.coefficient == 0 || leg.movement.normalized()? != source.amount.normalized()? {
+    if leg.movement.coefficient() == 0
+        || leg.movement.normalized()? != source.amount.normalized()?
+    {
         return Err(EngineError::refused("movement").naming(leg.id));
     }
     if !known_time(&leg.effective) {
@@ -674,7 +676,7 @@ fn expected<'a>(
     let buy = request.side == TradeSideV1::Buy;
     // Postings carry ledger amounts.
     let fee = request.fee.amount();
-    if fee.coefficient < 0 || (cash.is_none() && fee.coefficient != 0) {
+    if fee.coefficient() < 0 || (cash.is_none() && fee.coefficient() != 0) {
         return Err(EngineError::refused("fee"));
     }
     let mut expected = Expected::new();
@@ -685,15 +687,15 @@ fn expected<'a>(
         let gross = movement.checked_add(&fee, "fee")?;
         if buy {
             // The cost, the cash paid less the fee, is positive.
-            if movement.coefficient >= 0 || gross.coefficient >= 0 {
+            if movement.coefficient() >= 0 || gross.coefficient() >= 0 {
                 return Err(EngineError::refused("cash"));
             }
             expected.insert(Slot::Carrying, (movement.checked_neg()?, dates.0, dates.1));
         } else {
-            if movement.coefficient <= 0 {
+            if movement.coefficient() <= 0 {
                 return Err(EngineError::refused("cash"));
             }
-            if fee.coefficient != 0 {
+            if fee.coefficient() != 0 {
                 expected.insert(Slot::Fee, (fee, dates.0, dates.1));
             }
             expected.insert(Slot::Disposal, (gross.checked_neg()?, dates.0, dates.1));
@@ -703,7 +705,7 @@ fn expected<'a>(
     if let Some(quantity) = quantity {
         let leg = &quantity.leg;
         let movement = leg.movement;
-        if (movement.coefficient > 0) != buy {
+        if (movement.coefficient() > 0) != buy {
             return Err(EngineError::refused("quantity"));
         }
         expected.insert(Slot::Quantity, (movement, &leg.effective, &leg.posting));
@@ -763,7 +765,7 @@ pub(crate) fn slotted_entry<K: Copy + Ord>(
     // A posting in another unit than its account's is a wrong request, even
     // when its unit is unknown.
     for posting in &terms.postings {
-        if posting.amount.unit_id != account(state, posting.account_id)?.0.unit_id {
+        if posting.amount.unit_id() != account(state, posting.account_id)?.0.unit_id {
             return Err(EngineError::refused("terms.postings.amount"));
         }
     }
@@ -892,14 +894,14 @@ impl InvestmentEngine {
         let mut facts = BTreeSet::new();
         if let Some(cash) = cash {
             let fact = known_leg(state, event, interpretation, cash, UnitKind::Currency)?;
-            if cash.leg.movement.unit_id != carrying.unit_id || !facts.insert(fact) {
+            if cash.leg.movement.unit_id() != carrying.unit_id || !facts.insert(fact) {
                 return Err(EngineError::refused("cash"));
             }
         }
         if let Some(quantity) = quantity {
             let fact = known_leg(state, event, interpretation, quantity, UnitKind::Security)?;
             if quantity.leg.account_id != position.quantity_account
-                || quantity.leg.movement.unit_id != security.unit_id
+                || quantity.leg.movement.unit_id() != security.unit_id
                 || !facts.insert(fact)
             {
                 return Err(EngineError::refused("quantity"));

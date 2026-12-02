@@ -864,7 +864,7 @@ fn journal(state: &DomainState) -> BTreeMap<AccountId, Amount> {
             continue;
         };
         for posting in &recognition.postings {
-            let zero = Amount::new(0, 0, posting.amount.unit_id).unwrap();
+            let zero = Amount::new(0, 0, posting.amount.unit_id()).unwrap();
             let total = totals.entry(posting.account_id).or_insert(zero);
             *total = total
                 .checked_add(&posting.amount, "amount")
@@ -1113,7 +1113,7 @@ fn cur_024_4_manual_liability_sign() {
             AccountClass::Income | AccountClass::Expense
         ) {
             checked += 1;
-            let total = after.get(&c.account_id).map_or(0, |a| a.coefficient);
+            let total = after.get(&c.account_id).map_or(0, |a| a.coefficient());
             assert_eq!(total, 0, "{:?}", c.account_id);
         }
     }
@@ -2234,7 +2234,7 @@ fn expenses(state: &DomainState) -> Vec<(u32, Amount)> {
     [I, F, G]
         .into_iter()
         .filter_map(|n| balances.get(&account(n)).map(|amount| (n, *amount)))
-        .filter(|(_, amount)| amount.coefficient != 0)
+        .filter(|(_, amount)| amount.coefficient() != 0)
         .collect()
 }
 
@@ -2880,7 +2880,7 @@ fn cur_024_1_unknown_payment_never_reduces_principal() {
     // unknown interest is refused.
     let state = opened();
     let mut whole = unresolved_payment(&state, Some("1000.00"));
-    assert_eq!(whole.terms.postings[2].amount.coefficient, 0);
+    assert_eq!(whole.terms.postings[2].amount.coefficient(), 0);
     whole.terms.postings.pop();
     let before = (
         state.through(),
@@ -3277,7 +3277,7 @@ fn cur_024_1_unresolved_portion_resolved() {
     assert!(
         investments::balances(&state)
             .get(&account(U))
-            .is_none_or(|amount| amount.coefficient == 0)
+            .is_none_or(|amount| amount.coefficient() == 0)
     );
     let response = payment_position(&state, &["M"]);
     assert!(codes(&response).is_empty());
