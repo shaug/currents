@@ -691,6 +691,7 @@ async fn cur_015_initial_multidate_batch_is_atomic_and_replayable() {
         .unwrap();
     let mut replayed = prior;
     replayed.set_accounting(rebuilt);
+    fixtures::hold(&mut replayed, &metadata_commit);
     let final_index = store
         .history()
         .rebuild_commit(&destination, &replayed, &commit, &mut EvidenceHashes::new())

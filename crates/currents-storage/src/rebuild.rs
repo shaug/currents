@@ -2,17 +2,14 @@
 use crate::{EncryptedStore, HistoryReader, history::HistoryAppend};
 use currents_accounting::{AccountingAdapter, ClosureControl};
 use currents_types::{
-    accounting::{
-        AccountingBatchV1, AccountingIndexV1, DateConversionPolicyV1, FrozenAccountingManifestV1,
-        FrozenNativeOperationV1,
-    },
+    accounting::{AccountingBatchV1, AccountingIndexV1, FrozenAccountingManifestV1},
     commands::DomainCommitV1,
     errors::EngineError,
-    ids::{CommitSeq, DatePolicyId},
+    ids::CommitSeq,
     records::AuthoritativeRecordV1,
     state::{DomainState, Records},
 };
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
 /// One commit's frozen instructions, read against the prior prefix before
 /// the projection moves over the commit.
@@ -20,9 +17,6 @@ pub struct FrozenCommit {
     prior_through: CommitSeq,
     instructions: Vec<u8>,
     batch: AccountingBatchV1,
-    /// The prior prefix's date-policy record for each entry policy the
-    /// accounting index lacks.
-    declared: BTreeMap<(DatePolicyId, u32), DateConversionPolicyV1>,
 }
 impl FrozenCommit {
     /// The batch `manifest` freezes, read from its canonical
@@ -33,30 +27,10 @@ impl FrozenCommit {
         instructions: Vec<u8>,
     ) -> Result<Self, EngineError> {
         let batch = AccountingAdapter::from_manifest(manifest, &instructions)?;
-        let mut declared = BTreeMap::new();
-        if let Some(index) = prior.accounting() {
-            for operation in &batch.operations {
-                let FrozenNativeOperationV1::Entry(entry) = operation else {
-                    continue;
-                };
-                let key = (entry.date_policy.id, entry.date_policy.version);
-                if index.date_policies.contains_key(&key) || declared.contains_key(&key) {
-                    continue;
-                }
-                if let Some(policy) = prior
-                    .records()
-                    .of::<DateConversionPolicyV1>()
-                    .find(|p| (p.id, p.version) == key)
-                {
-                    declared.insert(key, policy.clone());
-                }
-            }
-        }
         Ok(Self {
             prior_through: prior.through(),
             instructions,
             batch,
-            declared,
         })
     }
     /// Move the accounting index of `state`, which already holds the
@@ -86,7 +60,7 @@ impl FrozenCommit {
             self.prior_through,
             commit,
             &self.instructions,
-            |wanted| self.declared.get(&(wanted.id, wanted.version)).cloned(),
+            records,
             |index| AccountingAdapter::verify_correspondence(commit, &self.batch, index, records),
         )
     }

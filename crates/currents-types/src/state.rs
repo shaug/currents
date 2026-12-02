@@ -65,6 +65,11 @@ impl Revised for CommitmentV1 {
         &self.revision
     }
 }
+impl Revised for DateConversionPolicyV1 {
+    fn revision(&self) -> &RevisionV1<DatePolicyId> {
+        &self.revision
+    }
+}
 impl Revised for ObservationVersionV1 {
     fn revision(&self) -> &RevisionV1<ObservationId> {
         &self.revision
@@ -200,6 +205,7 @@ fn revision(record: &AuthoritativeRecordV1) -> Option<(RecordId, u32)> {
         Some((revision.identity.into(), revision.version))
     }
     of::<CommitmentV1>(record)
+        .or_else(|| of::<DateConversionPolicyV1>(record))
         .or_else(|| of::<ObservationVersionV1>(record))
         .or_else(|| of::<ManualObservationV1>(record))
         .or_else(|| of::<AccountCatalogRevisionV1>(record))

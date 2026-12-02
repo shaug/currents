@@ -9,7 +9,11 @@ use crate::{
         RecognitionId, UnitId,
     },
     ledger::{AccountClass, PostingV1, UnitDefinition},
-    schema, tagged,
+    policy::DatePolicyReferenceV1,
+    records::RevisionV1,
+    schema,
+    state::Records,
+    tagged,
 };
 use std::collections::{BTreeMap, BTreeSet, btree_map};
 choices!(BookkeepingFallbackV1 {
@@ -36,12 +40,29 @@ impl schema::Schema for DateConversionV1 {
         serde_json::json!({"oneOf":[{"type":"object","additionalProperties":false,"required":["kind"],"properties":{"kind":{"const":"CivilOnly"}}},{"type":"object","additionalProperties":false,"required":["kind","value"],"properties":{"kind":{"const":"Instants"},"value":<InstantConversionV1 as schema::Schema>::schema()}}]})
     }
 }
+// Each revision has its own ID; `revision` names the policy's identity, the
+// revision's version and the revision it replaces.
 dto!(DateConversionPolicyV1 {
     id: DatePolicyId,
-    version: u32,
+    revision: RevisionV1<DatePolicyId>,
     conversion: DateConversionV1,
     bookkeeping: BookkeepingFallbackV1
 });
+impl DateConversionPolicyV1 {
+    /// The reference that names this revision.
+    pub fn reference(&self) -> DatePolicyReferenceV1 {
+        DatePolicyReferenceV1 {
+            identity: self.revision.identity,
+            version: self.revision.version,
+        }
+    }
+    /// The revision of `records` that `reference` names.
+    pub fn named<'a>(records: &'a Records, reference: &DatePolicyReferenceV1) -> Option<&'a Self> {
+        records
+            .revisions(reference.identity)
+            .find(|policy| policy.revision.version == reference.version)
+    }
+}
 dto!(AccountingPrefixV1 {
     through: CommitSeq,
     domain_digest: Digest,
@@ -226,7 +247,6 @@ impl<'a> IntoIterator for &'a RecognitionEntries {
 pub struct AccountingIndexV1 {
     pub prefix: AccountingPrefixV1,
     pub calendar_declared: bool,
-    pub date_policies: BTreeMap<(DatePolicyId, u32), DateConversionPolicyV1>,
     pub units: BTreeMap<UnitId, UnitDefinition>,
     pub accounts: BTreeMap<AccountId, NativeAccountMappingV1>,
     pub recognitions: RecognitionEntries,
@@ -250,7 +270,6 @@ pub struct IndexStep {
     pub recognitions: Vec<RecognitionId>,
     pub reversed: Vec<RecognitionId>,
     pub lineages: Vec<LineageId>,
-    pub date_policies: Vec<(DatePolicyId, u32)>,
 }
 impl IndexStep {
     /// A step that has added nothing yet to an index at `prior`.
@@ -263,7 +282,6 @@ impl IndexStep {
             recognitions: Vec::new(),
             reversed: Vec::new(),
             lineages: Vec::new(),
-            date_policies: Vec::new(),
         }
     }
 }
@@ -276,7 +294,6 @@ impl AccountingIndexV1 {
                 native_head,
             },
             calendar_declared: false,
-            date_policies: BTreeMap::new(),
             units: BTreeMap::new(),
             accounts: BTreeMap::new(),
             recognitions: RecognitionEntries::default(),
@@ -304,9 +321,6 @@ impl AccountingIndexV1 {
         }
         for lineage in step.lineages {
             self.lineages.remove(&lineage);
-        }
-        for key in step.date_policies {
-            self.date_policies.remove(&key);
         }
         self.prefix = step.prior;
     }

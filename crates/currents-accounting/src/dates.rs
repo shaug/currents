@@ -28,7 +28,7 @@ pub(crate) fn civil(
     value: &TemporalValue,
     policy: &DateConversionPolicyV1,
 ) -> Result<Option<Date>, EngineError> {
-    if policy.version == 0 {
+    if policy.revision.version == 0 {
         return Err(EngineError::version());
     }
     let date = match value {

@@ -145,7 +145,7 @@ impl AuthoritativeRecordV1 {
     pub fn version(&self) -> Option<u32> {
         use AuthoritativeRecordV1 as R;
         Some(match self {
-            R::DateConversionPolicy(v) => v.version,
+            R::DateConversionPolicy(v) => v.revision.version,
             R::DatasetPolicy(v) => v.version,
             R::UnitCatalog(v) => v.version,
             R::OwnershipPerimeter(v) => v.version,

@@ -28,8 +28,10 @@ dto!(PolicyReferenceV1 {
     id: DatasetPolicyId,
     version: u32
 });
+// One revision of a date conversion policy, by the policy's identity and the
+// revision's version.
 dto!(DatePolicyReferenceV1 {
-    id: DatePolicyId,
+    identity: DatePolicyId,
     version: u32
 });
 dto!(DatasetDefinitionV1 { id:DatasetId, format_versions:FormatVersionsV1, household_timezone:SourceValue<String>, reporting_currency:UnitId, unit_catalog:UnitCatalogId, ownership_perimeter:Vec<OwnershipV1>, commit_head:CommitSeq, policy_versions:PolicyVersionsV1 });

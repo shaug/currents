@@ -1,7 +1,7 @@
 //! Explicit evidence adoption and recognition, with no ambient clock or identity generation.
 use crate::catalog::{incomplete, journal_sign, known_time};
 use currents_types::{
-    accounting::MAX_POSTINGS,
+    accounting::{DateConversionPolicyV1, MAX_POSTINGS},
     amount::Amount,
     associations::AssociationRevisionV1,
     commands::{AccountingIntent, DecisionPlan, NoEffectV1},
@@ -391,13 +391,8 @@ pub(crate) fn entry(
     if index.prefix.through != state.through() || !index.calendar_declared {
         return Err(incomplete());
     }
-    let policy = index
-        .date_policies
-        .get(&(terms.date_policy.id, terms.date_policy.version))
-        .ok_or_else(incomplete)?;
-    if policy.id != terms.date_policy.id
-        || policy.version != terms.date_policy.version
-        || policy.version == 0
+    let policy = DateConversionPolicyV1::named(state.records(), &terms.date_policy);
+    if policy.is_none_or(|policy| policy.revision.version == 0)
         || !known_time(&terms.bookkeeping_date)
     {
         return Err(incomplete());

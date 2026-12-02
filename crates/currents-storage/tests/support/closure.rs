@@ -16,7 +16,7 @@ use currents_types::{
         RecognitionKind, RecognitionV1, UnitCatalogV1, UnitDefinition, UnitKind,
     },
     policy::{DatePolicyReferenceV1, OwnershipV1},
-    records::AuthoritativeRecordV1,
+    records::{AuthoritativeRecordV1, RevisionV1},
     state::DomainState,
     time::{DateBasis, DateScope, SourceValue, TemporalValue},
 };
@@ -46,7 +46,11 @@ fn date(text: &str) -> TemporalValue {
 fn policy() -> DateConversionPolicyV1 {
     DateConversionPolicyV1 {
         id: id(900),
-        version: 1,
+        revision: RevisionV1 {
+            identity: id(900),
+            version: 1,
+            prior: None,
+        },
         conversion: DateConversionV1::CivilOnly,
         bookkeeping: BookkeepingFallbackV1::Explicit,
     }
@@ -147,7 +151,7 @@ fn recognition(position: usize, replacement: bool) -> RecognitionV1 {
         },
         bookkeeping_date: date("2024-07-02"),
         date_policy: DatePolicyReferenceV1 {
-            id: policy().id,
+            identity: policy().id,
             version: 1,
         },
     }
@@ -237,8 +241,9 @@ pub fn correction(state: &DomainState) -> (AccountingBatchV1, Vec<AuthoritativeR
     (combine(state, reversals), records)
 }
 
-/// Advance only from the real commit returned by storage. A fresh replay uses
-/// the persisted manifest's instruction bytes with the same production API.
+/// Advance only from the real commit returned by storage, then hold its
+/// records. A fresh replay uses the persisted manifest's instruction bytes
+/// with the same production API.
 pub fn advance(state: &mut DomainState, committed: &DomainCommitV1, batch: &AccountingBatchV1) {
     AccountingAdapter::advance_index(
         state,
@@ -246,6 +251,15 @@ pub fn advance(state: &mut DomainState, committed: &DomainCommitV1, batch: &Acco
         &AccountingAdapter::instruction_bytes(batch).unwrap(),
     )
     .unwrap();
+    hold(state, committed);
+}
+
+/// Write the commit's records into `state`, as replay does, so a later batch
+/// finds the date policy the metadata commit declares.
+pub fn hold(state: &mut DomainState, committed: &DomainCommitV1) {
+    for record in &committed.records {
+        state.records_mut().insert(record.id(), record.clone());
+    }
 }
 
 /// CUR015's approved public intent, not fixture-side concatenation of batches.
