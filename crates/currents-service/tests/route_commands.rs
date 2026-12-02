@@ -23,6 +23,7 @@ use currents_types::{
     ids::{AccountId, CommitSeq, DatasetId, Digest, Fraction, RecognitionId, RecordId, UnitId},
     ledger::{AccountClass, DecisionKind, NormalSign, UnitDefinition, UnitKind},
     manual::ManualPositionV1,
+    measure::Money,
     policy::OwnershipV1,
     queries::{AccountScope, AggregateObstructionV1, AggregateV1, PositionResponseV1},
     recognition::{AccountOriginV1, CatalogRequestV1, ControlRoleV1, InternalAccountV1},
@@ -321,7 +322,7 @@ async fn cur_024_wire_commands() {
     };
     let unresolved = record.unresolved.as_ref().unwrap();
     assert_eq!(unresolved.account, account(U));
-    assert_eq!(unresolved.amount, fixture::amount(250));
+    assert_eq!(unresolved.amount, fixture::dollars(250));
     // The payment's one native entry posts to C, M, F and U and never to I.
     let entries =
         &live.accounting().unwrap().recognitions[&fixture::id::<RecognitionId>(RECOGNITION)];
@@ -654,13 +655,13 @@ async fn cur_023_rates_and_holdings_import() {
     assert_eq!(published.rates.len(), 4);
     // The 2026-11-10 rate of 1.10, the latest by the 15th, converts E.
     let after = e_position(&f).await;
-    let dollars = Amount::new(11_000, 2, fixture::id(1)).unwrap();
+    let dollars = Money::new(11_000, 2, fixture::id(1)).unwrap();
     assert_eq!(after.aggregate, AggregateV1::Exact(dollars));
     let [conversion] = after.conversions.as_slice() else {
         panic!("one conversion: {:?}", after.conversions)
     };
     assert_eq!(conversion.observation, published.rates[1].observation);
-    assert_eq!(conversion.converted.map(|m| m.amount()), Some(dollars));
+    assert_eq!(conversion.converted, Some(dollars));
 
     // A snapshot of B whose one position names no declared security.
     let holdings = include_bytes!("../../../fixtures/fx/holdings-q-2026-11-29.json").to_vec();

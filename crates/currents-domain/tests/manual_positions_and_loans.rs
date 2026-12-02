@@ -39,6 +39,7 @@ use currents_types::{
         LoanPortionsV1, LoanUnresolvedPortionV1,
     },
     manual::{ManualObservationV1, ManualPositionV1},
+    measure::Money,
     organization::{AssignmentRemapV1, OrganizationRemapV1},
     policy::{
         DatePolicyReferenceV1, FreshnessSourceV1, FreshnessThresholdV1, OwnershipV1,
@@ -146,6 +147,11 @@ fn decimal(text: &str, unit: u32) -> Amount {
 
 fn usd(text: &str) -> Amount {
     decimal(text, 1)
+}
+
+/// `usd(text)` as money.
+fn usd_money(text: &str) -> Money {
+    investments::money_of(usd(text))
 }
 
 fn share(numerator: i64, denominator: i64) -> SourceValue<Fraction> {
@@ -693,7 +699,7 @@ fn obstructions(aggregate: &AggregateV1) -> Vec<AggregateObstructionV1> {
 }
 
 fn exact(text: &str) -> AggregateV1 {
-    AggregateV1::Exact(usd(text))
+    AggregateV1::Exact(usd_money(text))
 }
 
 fn source(connection: u32) -> SourceIdentityV1 {
@@ -1345,7 +1351,7 @@ fn cur_024_loan_balance_kinds_kept_apart() {
     };
     assert_eq!(discrepancy.evidence_dependencies, vec![id(POSTED)]);
     // M counts 9,300.00 owed.
-    assert_eq!(response.aggregate, AggregateV1::Exact(amount(-9300)));
+    assert_eq!(response.aggregate, AggregateV1::Exact(dollars(-9300)));
 
     // Without the posted balance nothing is selected from S1, and M's
     // anchored balance of 9,450.00 owed decides its amount.
@@ -1362,7 +1368,7 @@ fn cur_024_loan_balance_kinds_kept_apart() {
         panic!("one anchored balance")
     };
     assert_eq!(anchored.amount, SourceValue::Known(amount(-9450)));
-    assert_eq!(response.aggregate, AggregateV1::Exact(amount(-9450)));
+    assert_eq!(response.aggregate, AggregateV1::Exact(dollars(-9450)));
 }
 
 #[test]
@@ -1609,7 +1615,7 @@ fn cur_024_3_unknown_ownership_not_counted() {
     assert_eq!(unknown.ownership_share, SourceValue::Unknown);
     record(&mut state, &unknown);
     let omitted = AggregateV1::KnownSubtotal {
-        known: usd("10000.00"),
+        known: usd_money("10000.00"),
         omitted: vec![AggregateOmissionV1 {
             component: component(H),
             amount: SourceValue::Known(usd("400000.00")),
@@ -1768,7 +1774,7 @@ fn money(value: &Value) -> Amount {
 fn fixture_portions(spec: &Value) -> LoanPortionsV1 {
     let amount = |value: &Value| match value.as_str().unwrap() {
         "Unknown" => LoanAmountV1::Unknown,
-        _ => LoanAmountV1::Known(money(value)),
+        _ => LoanAmountV1::Known(investments::money_of(money(value))),
     };
     LoanPortionsV1 {
         principal: amount(&spec["principal"]),
@@ -1782,7 +1788,7 @@ fn fixture_portions(spec: &Value) -> LoanPortionsV1 {
             .iter()
             .map(|fee| LoanFeeV1 {
                 account: account(ledger(&fee["account"])),
-                amount: money(&fee["amount"]),
+                amount: investments::money_of(money(&fee["amount"])),
             })
             .collect(),
     }
@@ -1791,8 +1797,9 @@ fn fixture_portions(spec: &Value) -> LoanPortionsV1 {
 /// Portions with a principal, interest on I and one fee on F for each of
 /// `fees`, each amount in USD, or `Unknown` for `None`.
 fn portions(principal: Option<&str>, interest: Option<&str>, fees: &[&str]) -> LoanPortionsV1 {
-    let amount =
-        |text: Option<&str>| text.map_or(LoanAmountV1::Unknown, |t| LoanAmountV1::Known(usd(t)));
+    let amount = |text: Option<&str>| {
+        text.map_or(LoanAmountV1::Unknown, |t| LoanAmountV1::Known(usd_money(t)))
+    };
     LoanPortionsV1 {
         principal: amount(principal),
         interest: LoanInterestV1 {
@@ -1803,7 +1810,7 @@ fn portions(principal: Option<&str>, interest: Option<&str>, fees: &[&str]) -> L
             .iter()
             .map(|text| LoanFeeV1 {
                 account: account(F),
-                amount: usd(text),
+                amount: usd_money(text),
             })
             .collect(),
     }
@@ -2095,14 +2102,14 @@ fn loan_payment(
     let known = |value: LoanAmountV1| value.known().expect("a known portion");
     let mut postings = vec![
         (from, cash.amount),
-        (MORTGAGE, known(portions.principal)),
+        (MORTGAGE, known(portions.principal).amount()),
         (
             ledger_of(portions.interest.account),
-            known(portions.interest.amount),
+            known(portions.interest.amount).amount(),
         ),
     ];
     for fee in &portions.fees {
-        postings.push((ledger_of(fee.account), fee.amount));
+        postings.push((ledger_of(fee.account), fee.amount.amount()));
     }
     let cash_leg = leg(2, from, cash.amount, vec![cash.clone()]);
     let principal_leg = leg(3, MORTGAGE, postings[1].1, lender.into_iter().collect());
@@ -2350,8 +2357,8 @@ fn cur_024_loan_payment_refusals() {
     // Pays nothing on the principal: interest takes its 700.00, and neither
     // a principal leg nor a loan posting remains.
     let unpaid = |r: &mut LoanPaymentV1| {
-        r.portions.principal = LoanAmountV1::Known(usd("0.00"));
-        r.portions.interest.amount = LoanAmountV1::Known(usd("950.00"));
+        r.portions.principal = LoanAmountV1::Known(usd_money("0.00"));
+        r.portions.interest.amount = LoanAmountV1::Known(usd_money("950.00"));
         r.terms.postings[2].amount = usd("950.00");
         r.terms.postings.remove(1);
         r.principal_leg = None;
@@ -2361,11 +2368,11 @@ fn cur_024_loan_payment_refusals() {
     LoanEngine::recognize(&state, &mutated(&|r| unpaid(r))).unwrap();
     // Set the interest or the fee, and its posting, to `amount`.
     let interest = |r: &mut LoanPaymentV1, amount: &str| {
-        r.portions.interest.amount = LoanAmountV1::Known(usd(amount));
+        r.portions.interest.amount = LoanAmountV1::Known(usd_money(amount));
         r.terms.postings[2].amount = usd(amount);
     };
     let fee = |r: &mut LoanPaymentV1, amount: &str| {
-        r.portions.fees[0].amount = usd(amount);
+        r.portions.fees[0].amount = usd_money(amount);
         r.terms.postings[3].amount = usd(amount);
     };
     for bad in [
@@ -2373,7 +2380,7 @@ fn cur_024_loan_payment_refusals() {
         // unexplained. A negative fee offsets a larger principal.
         mutated(&|r| fee(r, "40.00")),
         mutated(&|r| {
-            r.portions.principal = LoanAmountV1::Known(usd("800.00"));
+            r.portions.principal = LoanAmountV1::Known(usd_money("800.00"));
             r.terms.postings[1].amount = usd("800.00");
             fee(r, "-50.00");
             r.principal_leg.as_mut().unwrap().leg.movement = usd("800.00");
@@ -2423,7 +2430,7 @@ fn cur_024_loan_payment_refusals() {
             interest(r, "250.001");
             r.portions.fees[0] = LoanFeeV1 {
                 account: account(I),
-                amount: usd("49.999"),
+                amount: usd_money("49.999"),
             };
             r.terms.postings[2].amount = usd("300.00");
             r.terms.postings.pop();
@@ -2527,7 +2534,7 @@ fn cur_024_4_loan_liability_sign() {
     let AggregateV1::Exact(total) = response.aggregate else {
         panic!("an exact aggregate, not {:?}", response.aggregate)
     };
-    assert_eq!(total, usd("1660.00"));
+    assert_eq!(total, usd_money("1660.00"));
     assert_eq!(
         expenses(&state),
         vec![(I, usd("290.00")), (F, usd("50.00"))]
@@ -2577,16 +2584,16 @@ fn cur_024_loan_payment_replay() {
         // The principal reads as interest.
         (
             &|p| {
-                p.portions.principal = LoanAmountV1::Known(usd("0.00"));
-                p.portions.interest.amount = LoanAmountV1::Known(usd("950.00"));
+                p.portions.principal = LoanAmountV1::Known(usd_money("0.00"));
+                p.portions.interest.amount = LoanAmountV1::Known(usd_money("950.00"));
             },
             "principal_leg",
         ),
         // 10.00 of interest moves to the fee.
         (
             &|p| {
-                p.portions.interest.amount = LoanAmountV1::Known(usd("260.00"));
-                p.portions.fees[0].amount = usd("40.00");
+                p.portions.interest.amount = LoanAmountV1::Known(usd_money("260.00"));
+                p.portions.fees[0].amount = usd_money("40.00");
             },
             "terms.postings",
         ),
@@ -2725,7 +2732,7 @@ fn unknown_split(mut request: LoanPaymentV1, principal: Option<&str>) -> LoanPay
     match principal {
         Some(text) => {
             let amount = usd(text);
-            request.portions.principal = LoanAmountV1::Known(amount);
+            request.portions.principal = LoanAmountV1::Known(usd_money(text));
             request.principal_leg.as_mut().unwrap().leg.movement = amount;
             let mut posting = request.terms.postings[1].clone();
             posting.amount = amount;
@@ -2771,7 +2778,7 @@ fn cur_024_1_unknown_payment_never_reduces_principal() {
         record.unresolved,
         Some(LoanUnresolvedPortionV1 {
             account: account(U),
-            amount: usd("1000.00"),
+            amount: usd_money("1000.00"),
         })
     );
     assert_eq!(record.portions, portions(None, None, &[]));
@@ -2802,7 +2809,7 @@ fn cur_024_1_unknown_payment_never_reduces_principal() {
     else {
         panic!("a known subtotal, not {:?}", response.aggregate)
     };
-    assert_eq!(*known, usd("11000.00"));
+    assert_eq!(*known, usd_money("11000.00"));
     let [omission] = omitted.as_slice() else {
         panic!("one omission")
     };
@@ -2897,7 +2904,7 @@ fn cur_024_1_known_principal_unknown_interest() {
         record.unresolved,
         Some(LoanUnresolvedPortionV1 {
             account: account(U),
-            amount: usd("300.00"),
+            amount: usd_money("300.00"),
         })
     );
     assert_eq!(
@@ -2914,7 +2921,7 @@ fn cur_024_1_known_principal_unknown_interest() {
     let edits: [Edit<'_>; 2] = [
         (&|p| p.unresolved = None, "unresolved_account"),
         (
-            &|p| p.unresolved.as_mut().unwrap().amount = usd("250.00"),
+            &|p| p.unresolved.as_mut().unwrap().amount = usd_money("250.00"),
             "records",
         ),
     ];
@@ -3110,16 +3117,16 @@ fn split(
         posting.amount = usd(text);
     }
     request.portions = LoanPortionsV1 {
-        principal: LoanAmountV1::Known(usd(principal)),
+        principal: LoanAmountV1::Known(usd_money(principal)),
         interest: LoanInterestV1 {
             account: account(interest.0),
-            amount: LoanAmountV1::Known(usd(interest.1)),
+            amount: LoanAmountV1::Known(usd_money(interest.1)),
         },
         fees: fees
             .iter()
             .map(|&(on, text)| LoanFeeV1 {
                 account: account(on),
-                amount: usd(text),
+                amount: usd_money(text),
             })
             .collect(),
     };
@@ -3393,7 +3400,7 @@ fn cur_024_loan_payment_resolution_replay() {
         (
             &|r| {
                 if let AuthoritativeRecordV1::LoanPayment(p) = r {
-                    p.portions.interest.amount = LoanAmountV1::Known(usd("240.00"));
+                    p.portions.interest.amount = LoanAmountV1::Known(usd_money("240.00"));
                 }
             },
             "unresolved_account",
@@ -3403,7 +3410,7 @@ fn cur_024_loan_payment_resolution_replay() {
                 if let AuthoritativeRecordV1::LoanPayment(p) = r {
                     p.unresolved = Some(LoanUnresolvedPortionV1 {
                         account: account(U),
-                        amount: usd("250.00"),
+                        amount: usd_money("250.00"),
                     });
                 }
             },

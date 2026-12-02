@@ -20,6 +20,7 @@ use currents_types::{
         LoanAmountV1, LoanPaymentRecordV1, LoanPaymentV1, LoanPrincipalLegV1,
         LoanUnresolvedPortionV1,
     },
+    measure::Money,
     recognition::{
         AccountOriginV1, AdoptedFacetV1, AdoptedLegV1, ControlRoleV1, InternalAccountV1,
         RecognitionTermsV1, SourceFacetBindingV1,
@@ -39,12 +40,12 @@ fn portion(
     state: &DomainState,
     unit: UnitId,
     field: &'static str,
-    amount: Amount,
-) -> Result<Amount, EngineError> {
-    if amount.unit_id() != unit || amount.coefficient() < 0 {
+    amount: Money,
+) -> Result<Money, EngineError> {
+    if amount.unit_id() != unit || amount.signum() < 0 {
         return Err(EngineError::refused(field));
     }
-    exact(state, &amount)?;
+    exact(state, &amount.amount())?;
     Ok(amount)
 }
 
@@ -146,9 +147,8 @@ impl LoanEngine {
         }
         // An all-unknown split adds no portion to the cash, so the unit
         // needs its own check.
-        if cash.leg.movement.unit_id() != loan.unit_id {
-            return Err(EngineError::refused("cash.leg.movement").naming(cash.leg.id));
-        }
+        let payment = Money::of(cash.leg.movement, &unit, "cash.leg.movement")
+            .map_err(|e| e.naming(cash.leg.id))?;
 
         // The principal, the interest and each fee are never negative and
         // are in the loan's unit. The known ones sum to the payment, or,
@@ -170,7 +170,6 @@ impl LoanEngine {
             let amount = portion(state, loan.unit_id, "portions.fees", fee.amount)?;
             charges.push(("portions.fees", fee.account, Some(amount)));
         }
-        let payment = cash.leg.movement;
         let mut total = payment;
         for amount in std::iter::once(principal)
             .chain(charges.iter().map(|charge| charge.2))
@@ -182,8 +181,8 @@ impl LoanEngine {
         // (ruling G7 on #33), never to the loan.
         let unknown = principal.is_none() || interest.is_none();
         let unresolved = match (unknown, request.unresolved_account) {
-            (false, None) if total.coefficient() == 0 => None,
-            (true, Some(unresolved)) if total.coefficient() < 0 => {
+            (false, None) if total.signum() == 0 => None,
+            (true, Some(unresolved)) if total.signum() < 0 => {
                 let (_, catalog) = account(state, unresolved)?;
                 if !matches!(
                     catalog.origin,
@@ -207,27 +206,30 @@ impl LoanEngine {
         // cash leg's dates.
         let cash_dates = (&cash.leg.effective, &cash.leg.posting);
         let mut required = BTreeMap::new();
-        required.insert(cash.leg.account_id, (payment, cash_dates.0, cash_dates.1));
+        required.insert(
+            cash.leg.account_id,
+            (payment.amount(), cash_dates.0, cash_dates.1),
+        );
         let mut legs = vec![cash];
         match (&request.principal_leg, principal) {
-            (Some(item), Some(principal)) if principal.coefficient() != 0 => {
+            (Some(item), Some(principal)) if principal.signum() != 0 => {
                 if let Some(fact) = principal_leg(
                     state,
                     event.id,
                     interpretation,
                     item,
                     loan.account_id,
-                    principal,
+                    principal.amount(),
                 )? && !facts.insert(fact)
                 {
                     return Err(EngineError::refused("principal_leg"));
                 }
                 let dates = (&item.leg.effective, &item.leg.posting);
-                required.insert(loan.account_id, (principal, dates.0, dates.1));
+                required.insert(loan.account_id, (principal.amount(), dates.0, dates.1));
                 legs.push(item);
             }
             (None, None) => {}
-            (None, Some(principal)) if principal.coefficient() == 0 => {}
+            (None, Some(principal)) if principal.signum() == 0 => {}
             _ => return Err(EngineError::refused("principal_leg")),
         }
         for (field, charged, amount) in charges {
@@ -241,7 +243,7 @@ impl LoanEngine {
             ) {
                 return Err(EngineError::refused(field));
             }
-            let Some(amount) = amount.filter(|a| a.coefficient() != 0) else {
+            let Some(amount) = amount.filter(|a| a.signum() != 0) else {
                 continue;
             };
             let slot = required.entry(charged).or_insert((
@@ -249,10 +251,13 @@ impl LoanEngine {
                 cash_dates.0,
                 cash_dates.1,
             ));
-            slot.0 = slot.0.checked_add(&amount, "portions")?;
+            slot.0 = slot.0.checked_add(&amount.amount(), "portions")?;
         }
         if let Some(rest) = &unresolved {
-            required.insert(rest.account, (rest.amount, cash_dates.0, cash_dates.1));
+            required.insert(
+                rest.account,
+                (rest.amount.amount(), cash_dates.0, cash_dates.1),
+            );
         }
         if event.legs != legs.iter().map(|l| l.leg.id).collect::<Vec<_>>() {
             return Err(EngineError::refused("event.legs").naming(event.id));

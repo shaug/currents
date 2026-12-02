@@ -1142,6 +1142,7 @@ impl Generator {
             self.ids.posting(loan.interest, interest, day),
         ];
         let terms = self.ids.terms(postings, day);
+        let portion = |amount| Money::of(amount, &usd(), "portions").map_err(fail("portions"));
         let request = LoanPaymentV1 {
             id: self.id(),
             loan: self.component(loan.account)?,
@@ -1153,10 +1154,10 @@ impl Generator {
             cash: cash_leg,
             principal_leg: Some(principal_leg),
             portions: LoanPortionsV1 {
-                principal: LoanAmountV1::Known(principal),
+                principal: LoanAmountV1::Known(portion(principal)?),
                 interest: LoanInterestV1 {
                     account: loan.interest,
-                    amount: LoanAmountV1::Known(interest),
+                    amount: LoanAmountV1::Known(portion(interest)?),
                 },
                 fees: vec![],
             },

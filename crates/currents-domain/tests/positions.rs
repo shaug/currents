@@ -855,7 +855,7 @@ fn precedence_case(name: &str, reversed: bool) -> Vec<PositionResponseV1> {
             .find(|a| response.selected_basis.contains(&a.id.into()));
         let expected = match (q["conflict"].as_bool().unwrap(), selected) {
             (true, _) => indeterminate(&response, OmissionReasonV1::Conflict),
-            (false, Some(assertion)) => AggregateV1::Exact(assertion.amount),
+            (false, Some(assertion)) => AggregateV1::Exact(as_money(assertion.amount)),
             (false, None) => indeterminate(&response, OmissionReasonV1::UnknownOpening),
         };
         assert_eq!(response.aggregate, expected, "{name} {q}");
@@ -1101,7 +1101,7 @@ fn cur_018_anchored_balance_is_not_rolled_forward() {
     assert!(response.selected_basis.is_empty());
     assert!(response.missing_inputs.is_empty());
     // Without a selected assertion, A counts its anchored balance.
-    assert_eq!(response.aggregate, AggregateV1::Exact(amount(3200)));
+    assert_eq!(response.aggregate, AggregateV1::Exact(dollars(3200)));
     // Before the anchor's cutoff, the opening is unknown.
     let before = query(&state, "2026-10-31");
     assert!(before.anchored_balance.is_empty());
@@ -1126,7 +1126,7 @@ fn cur_018_anchored_balance_is_not_rolled_forward() {
         SourceValue::Known(amount(3150))
     );
     // A selected assertion is the component's amount, not the journal's.
-    assert_eq!(response.aggregate, AggregateV1::Exact(amount(3250)));
+    assert_eq!(response.aggregate, AggregateV1::Exact(dollars(3250)));
 }
 
 #[test]
@@ -1340,7 +1340,7 @@ fn subtotal(aggregate: &AggregateV1) -> (Amount, Vec<(ComponentId, OmissionReaso
     reasons.dedup();
     assert_eq!(obstructions, &reasons);
     (
-        *known,
+        known.amount(),
         omitted.iter().map(|o| (o.component, o.reason)).collect(),
     )
 }
@@ -1376,7 +1376,7 @@ fn cur_018_3_exact_total_needs_every_input() {
     // 1,000.00 at 1/1 and 500.00 at 1/2.
     assert_eq!(
         total(&state, REQUESTED, &[CHECKING, SAVINGS]),
-        AggregateV1::Exact(amount(1250))
+        AggregateV1::Exact(dollars(1250))
     );
 }
 
@@ -1514,16 +1514,16 @@ fn cur_018_ownership_is_effective_dated() {
     let both = [CHECKING, SAVINGS];
     assert_eq!(
         total(&state, REQUESTED, &both),
-        AggregateV1::Exact(amount(1250))
+        AggregateV1::Exact(dollars(1250))
     );
     assert_eq!(
         total(&state, "2026-12-15", &both),
-        AggregateV1::Exact(amount(1125))
+        AggregateV1::Exact(dollars(1125))
     );
     // Through the commit before the revision, the catalog share applies.
     assert_eq!(
         total(&before, "2026-12-15", &both),
-        AggregateV1::Exact(amount(1250))
+        AggregateV1::Exact(dollars(1250))
     );
 }
 
@@ -1553,7 +1553,7 @@ fn cur_018_inexact_share_is_omitted() {
     );
     assert_eq!(
         total(&state, REQUESTED, &both),
-        AggregateV1::Exact(Amount::new(10125, 1, id::<UnitId>(1)).unwrap())
+        AggregateV1::Exact(as_money(Amount::new(10125, 1, id::<UnitId>(1)).unwrap()))
     );
 }
 
@@ -1565,7 +1565,7 @@ fn cur_018_liability_subtracts() {
     publish(&mut state, report(2040, "D-1", 400, 1));
     assert_eq!(
         total(&state, REQUESTED, &[CHECKING, SAVINGS, CARD]),
-        AggregateV1::Exact(amount(850))
+        AggregateV1::Exact(dollars(850))
     );
 }
 
@@ -1663,7 +1663,7 @@ fn cur_018_card_opening_purchase_claim_and_aggregate_agree() {
     };
     assert_eq!(anchored.amount, SourceValue::Known(amount(-450)));
     // 1,000.00 + 250.00 - 450.00.
-    assert_eq!(response.aggregate, AggregateV1::Exact(amount(800)));
+    assert_eq!(response.aggregate, AggregateV1::Exact(dollars(800)));
 
     // An unbound report of 450.00 owed agrees with the journal.
     let mut agreeing = Report::posted(6000, S1, 450, "2026-11-10");
@@ -1711,7 +1711,7 @@ fn cur_018_card_opening_purchase_claim_and_aggregate_agree() {
     let response =
         PositionEngine::query(&state, &read_basis(&state, REQUESTED), &household).unwrap();
     assert!(response.selected_basis.contains(&id(6200)));
-    assert_eq!(response.aggregate, AggregateV1::Exact(amount(800)));
+    assert_eq!(response.aggregate, AggregateV1::Exact(dollars(800)));
 }
 
 #[test]
@@ -1725,7 +1725,7 @@ fn cur_018_outside_perimeter_contributes_nothing() {
     );
     assert_eq!(
         total(&state, REQUESTED, &[CHECKING, SAVINGS]),
-        AggregateV1::Exact(amount(1000))
+        AggregateV1::Exact(dollars(1000))
     );
 }
 
@@ -1768,7 +1768,7 @@ fn cur_018_brokerage_total_counts_once() {
     let state = brokerage(Some(10000), Some(8000));
     assert_eq!(
         total(&state, REQUESTED, BROKERED),
-        AggregateV1::Exact(amount(10000))
+        AggregateV1::Exact(dollars(10000))
     );
 }
 
@@ -1777,7 +1777,7 @@ fn cur_018_brokerage_parts_when_total_unknown() {
     let state = brokerage(None, Some(8000));
     assert_eq!(
         total(&state, REQUESTED, BROKERED),
-        AggregateV1::Exact(amount(10000))
+        AggregateV1::Exact(dollars(10000))
     );
 }
 
@@ -1801,7 +1801,7 @@ fn cur_018_brokerage_total_wins_when_parts_disagree() {
     let state = brokerage(Some(10000), Some(7900));
     assert_eq!(
         total(&state, REQUESTED, BROKERED),
-        AggregateV1::Exact(amount(10000))
+        AggregateV1::Exact(dollars(10000))
     );
 }
 
@@ -2025,7 +2025,7 @@ fn cur_018_3_stale_assertion_stays_labeled() {
         SourceValue::Known(amount(3200))
     );
     // The stale assertion is A's amount, not the anchored balance.
-    assert_eq!(response.aggregate, AggregateV1::Exact(amount(3250)));
+    assert_eq!(response.aggregate, AggregateV1::Exact(dollars(3250)));
 }
 
 /// Date `request`'s legs, postings and bookkeeping on `day`.
@@ -2077,7 +2077,7 @@ fn cur_018_pending_stays_separate() {
     assert_eq!(response.anchored_balance, before.anchored_balance);
     assert_eq!(response.movements, before.movements);
     assert_eq!(response.missing_inputs, before.missing_inputs);
-    assert_eq!(response.aggregate, AggregateV1::Exact(amount(3200)));
+    assert_eq!(response.aggregate, AggregateV1::Exact(dollars(3200)));
     // Before its effective date it is not listed.
     assert!(query(&state, "2026-11-03").pending.is_empty());
 
@@ -2140,7 +2140,7 @@ fn cur_018_discrepancy_only_for_comparable_balances() {
         response.anchored_balance[0].amount,
         SourceValue::Known(amount(3200))
     );
-    assert_eq!(response.aggregate, AggregateV1::Exact(amount(3250)));
+    assert_eq!(response.aggregate, AggregateV1::Exact(dollars(3250)));
 
     // An equal posted balance yields none.
     let (_, response) = reported(&Report::posted(2000, S1, 3200, "2026-11-05"), "2026-11-05");
@@ -2453,7 +2453,7 @@ fn cur_018_2_sender_included_receiver_excluded_adds_clearing_once() {
     // clearing: 4,000.00 + 2,000.00 + 1,000.00.
     assert_eq!(
         total(&state, ASKED, SCOPED),
-        AggregateV1::Exact(amount(7000))
+        AggregateV1::Exact(dollars(7000))
     );
 }
 
@@ -2464,7 +2464,7 @@ fn cur_018_2_receiver_included_suppresses_clearing() {
     transfer_balances(&mut state, 4000, 3000, &[]);
     assert_eq!(
         total(&state, ASKED, SCOPED),
-        AggregateV1::Exact(amount(7000))
+        AggregateV1::Exact(dollars(7000))
     );
 }
 
@@ -2484,7 +2484,7 @@ fn cur_018_2_both_included_removes_overlap_once() {
     .unwrap();
     // A still holds the 1,000.00 and B already holds it, so it is removed
     // once: 5,000.00 + 3,000.00 - 1,000.00.
-    assert_eq!(response.aggregate, AggregateV1::Exact(amount(7000)));
+    assert_eq!(response.aggregate, AggregateV1::Exact(dollars(7000)));
     // Neither assertion is rewritten.
     let mut amounts: Vec<Amount> = response.assertions.iter().map(|a| a.amount).collect();
     amounts.sort_by_key(|a| a.coefficient());
@@ -2526,8 +2526,8 @@ fn cur_018_2_balance_receipt_before_feed() {
     assert_eq!(
         total(&state, requested, SCOPED),
         AggregateV1::Range {
-            low: amount(whole(&before["low"])),
-            high: amount(whole(&before["high"])),
+            low: dollars(whole(&before["low"])),
+            high: dollars(whole(&before["high"])),
         }
     );
 
@@ -2569,7 +2569,7 @@ fn cur_018_2_balance_receipt_before_feed() {
     );
     assert_eq!(
         total(&state, requested, SCOPED),
-        AggregateV1::Exact(amount(whole(&fixture["after_feed"]["exact"])))
+        AggregateV1::Exact(dollars(whole(&fixture["after_feed"]["exact"])))
     );
 }
 
@@ -2581,7 +2581,7 @@ fn cur_018_2_partial_receipts() {
     // Only the 400.00 receipt is in flight: 4,000.00 + 2,600.00 + 400.00.
     assert_eq!(
         total(&state, ASKED, SCOPED),
-        AggregateV1::Exact(amount(7000))
+        AggregateV1::Exact(dollars(7000))
     );
 }
 
@@ -2653,15 +2653,15 @@ fn cur_018_journal_balance_membership() {
     assert_eq!(
         total(&state, ASKED, SCOPED),
         AggregateV1::Range {
-            low: amount(4200),
-            high: amount(5200),
+            low: dollars(4200),
+            high: dollars(5200),
         }
     );
     // Complete coverage shows that B excludes it, so it is in flight.
     publish(&mut state, vec![complete_through_as_of(5310, S2)]);
     assert_eq!(
         total(&state, ASKED, SCOPED),
-        AggregateV1::Exact(amount(5200))
+        AggregateV1::Exact(dollars(5200))
     );
 }
 
@@ -2717,8 +2717,8 @@ fn cur_018_transfer_into_a_represented_part() {
     assert_eq!(
         total(&state, REQUESTED, &[CHECKING, BROKERAGE, CASH, HOLDINGS]),
         AggregateV1::Range {
-            low: amount(14000),
-            high: amount(15000),
+            low: dollars(14000),
+            high: dollars(15000),
         }
     );
 }
@@ -2749,7 +2749,7 @@ fn cur_018_transfer_inside_one_counted_total() {
     );
     assert_eq!(
         total(&state, REQUESTED, BROKERED),
-        AggregateV1::Exact(amount(10000))
+        AggregateV1::Exact(dollars(10000))
     );
 }
 
@@ -2836,7 +2836,7 @@ fn cur_018_transfer_fee_leg_moves_no_funds() {
     // no funds between them, so nothing is in flight.
     assert_eq!(
         total(&state, REQUESTED, &[CHECKING, 60, 70]),
-        AggregateV1::Exact(amount(5000))
+        AggregateV1::Exact(dollars(5000))
     );
 }
 
@@ -2849,7 +2849,7 @@ fn cur_018_admitted_transfer_rows_decide_membership() {
     s2_balances(&mut state, RELATIONSHIPS, vec![]);
     assert_eq!(
         total(&state, REQUESTED, &[CHECKING, 60, 70]),
-        AggregateV1::Exact(amount(5000))
+        AggregateV1::Exact(dollars(5000))
     );
     // Balances from S1 have no S1 line on the legs, and a relationship row
     // never stands for one, so complete S1 coverage proves nothing:
@@ -2864,8 +2864,8 @@ fn cur_018_admitted_transfer_rows_decide_membership() {
     assert_eq!(
         total(&state, REQUESTED, &[CHECKING, 60, 70]),
         AggregateV1::Range {
-            low: amount(4000),
-            high: amount(6000),
+            low: dollars(4000),
+            high: dollars(6000),
         }
     );
 }
@@ -2909,7 +2909,7 @@ fn cur_018_matched_bank_lines_decide_admitted_membership() {
     s2_reported(&mut state, S1, coverage(), [4000, 0, 0]);
     assert_eq!(
         total(&state, REQUESTED, &[CHECKING, 60, 70]),
-        AggregateV1::Exact(amount(5000))
+        AggregateV1::Exact(dollars(5000))
     );
     // Without a matched S1 line, the receipts' relationship rows never
     // stand for S1's lines, so coverage proves nothing: 4,000.00 to
@@ -2921,8 +2921,8 @@ fn cur_018_matched_bank_lines_decide_admitted_membership() {
     assert_eq!(
         total(&state, REQUESTED, &[CHECKING, 60, 70]),
         AggregateV1::Range {
-            low: amount(4000),
-            high: amount(5000),
+            low: dollars(4000),
+            high: dollars(5000),
         }
     );
 }
@@ -3024,7 +3024,7 @@ fn cur_018_opening_inclusion_decides_earlier_legs() {
     // with it, and B holds the funds once: 5,300.00.
     assert_eq!(
         total(&opened_transfer("2026-11-01", true), ASKED, SCOPED),
-        AggregateV1::Exact(amount(5300))
+        AggregateV1::Exact(dollars(5300))
     );
     // The line is dated 2026-11-02, after the cutoff, and the opening does
     // not name it. Without coverage, A may still hold the funds: 4,300.00
@@ -3033,8 +3033,8 @@ fn cur_018_opening_inclusion_decides_earlier_legs() {
     assert_eq!(
         total(&state, ASKED, SCOPED),
         AggregateV1::Range {
-            low: amount(4300),
-            high: amount(5300),
+            low: dollars(4300),
+            high: dollars(5300),
         }
     );
     // Complete coverage from the opening's source through the cutoff makes
@@ -3050,7 +3050,7 @@ fn cur_018_opening_inclusion_decides_earlier_legs() {
     );
     assert_eq!(
         total(&state, ASKED, SCOPED),
-        AggregateV1::Exact(amount(4300))
+        AggregateV1::Exact(dollars(4300))
     );
 }
 
@@ -3071,7 +3071,7 @@ fn cur_018_transfer_between_unequal_shares() {
     transfer_balances(&mut state, 5000, 3000, &[S1]);
     assert_eq!(
         total(&state, ASKED, SCOPED),
-        AggregateV1::Exact(amount(5500))
+        AggregateV1::Exact(dollars(5500))
     );
     // The funds are in flight: 4,000.00 + 1,000.00, plus 1,000.00 at B's
     // share.
@@ -3080,7 +3080,7 @@ fn cur_018_transfer_between_unequal_shares() {
     transfer_balances(&mut state, 4000, 2000, &[S2]);
     assert_eq!(
         total(&state, ASKED, SCOPED),
-        AggregateV1::Exact(amount(5500))
+        AggregateV1::Exact(dollars(5500))
     );
 }
 
@@ -3162,8 +3162,8 @@ fn cur_018_later_transfer_needs_coverage() {
     assert_eq!(
         total(&state, "2026-11-03", SCOPED),
         AggregateV1::Range {
-            low: amount(6000),
-            high: amount(8000),
+            low: dollars(6000),
+            high: dollars(8000),
         }
     );
     // Complete coverage from each source through 2026-11-03 shows that
@@ -3181,7 +3181,7 @@ fn cur_018_later_transfer_needs_coverage() {
     for requested in ["2026-11-03", ASKED] {
         assert_eq!(
             total(&state, requested, SCOPED),
-            AggregateV1::Exact(amount(7000))
+            AggregateV1::Exact(dollars(7000))
         );
     }
 }

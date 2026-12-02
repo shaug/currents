@@ -12,7 +12,6 @@ use currents_service as service_api;
 use currents_storage::{CommitFailure, EncryptedStore, HistoryAppend};
 use currents_types::{
     accounting::AccountingIndexV1,
-    amount::Amount,
     commands::{CommandResultV1, CommandState, DomainCommitV1, EffectsV1, NativeHead},
     errors::{EngineError, ErrorClass, Health},
     evidence::ImportResult,
@@ -21,6 +20,7 @@ use currents_types::{
         RecordId, UnitId,
     },
     ledger::{AccountComponentV1, AuthorityKind, DecisionKind, InterpretationV1, UnitCatalogV1},
+    measure::Money,
     planning::{
         CivilDateV1, CommitmentSupersessionV1, CommitmentV1, ForecastCalendarDataV1,
         OccurrenceKeyV1, OccurrenceRemapV1, PlannedLegV1, PlanningAmountsV1, PlanningEmptyV1,
@@ -240,7 +240,7 @@ fn commitment(
     c.exceptions.clear();
     c.recurrence = daily(1);
     c.settlement = SettlementRuleV1::SameDay(PlanningEmptyV1 {});
-    c.amounts = PlanningAmountsV1::Nominal(Amount::new(101, 2, unit).unwrap());
+    c.amounts = PlanningAmountsV1::Nominal(Money::new(101, 2, unit).unwrap());
     c.legs = vec![PlannedLegV1 {
         id: id(51_001),
         account_id: account,
@@ -277,7 +277,7 @@ async fn cur_025_service_durable_revisions_and_no_recognition() {
     // Amount/date-only revision retains key identity and generation.
     c = revise(&c);
     c.due_date = date("2024-01-02");
-    c.amounts = PlanningAmountsV1::Nominal(Amount::new(251, 2, unit).unwrap());
+    c.amounts = PlanningAmountsV1::Nominal(Money::new(251, 2, unit).unwrap());
     c.legs[0].amounts = c.amounts.clone();
     let edited = c.clone();
     let after = calendar.expand(&edited, edited.start.0, 1).unwrap();
@@ -882,7 +882,7 @@ async fn cur_025_set_commitment_route() {
     f.service = f.reopen().await;
     support::recover_service(&f.service).await;
     let amount =
-        |coefficient| PlanningAmountsV1::Nominal(Amount::new(coefficient, 2, unit).unwrap());
+        |coefficient| PlanningAmountsV1::Nominal(Money::new(coefficient, 2, unit).unwrap());
     let mut first = commitment(&calendar.calendar_data(), unit, account);
     first.amounts = amount(110);
     first.legs[0].amounts = first.amounts.clone();
