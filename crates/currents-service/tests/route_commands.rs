@@ -321,10 +321,7 @@ async fn cur_024_wire_commands() {
     };
     let unresolved = record.unresolved.as_ref().unwrap();
     assert_eq!(unresolved.account, account(U));
-    assert_eq!(
-        unresolved.amount.normalized().unwrap(),
-        fixture::amount(250).normalized().unwrap()
-    );
+    assert_eq!(unresolved.amount, fixture::amount(250));
     // The payment's one native entry posts to C, M, F and U and never to I.
     let entries =
         &live.accounting().unwrap().recognitions[&fixture::id::<RecognitionId>(RECOGNITION)];
@@ -658,20 +655,12 @@ async fn cur_023_rates_and_holdings_import() {
     // The 2026-11-10 rate of 1.10, the latest by the 15th, converts E.
     let after = e_position(&f).await;
     let dollars = Amount::new(11_000, 2, fixture::id(1)).unwrap();
-    assert_eq!(
-        after.aggregate,
-        AggregateV1::Exact(dollars.normalized().unwrap())
-    );
+    assert_eq!(after.aggregate, AggregateV1::Exact(dollars));
     let [conversion] = after.conversions.as_slice() else {
         panic!("one conversion: {:?}", after.conversions)
     };
     assert_eq!(conversion.observation, published.rates[1].observation);
-    assert_eq!(
-        conversion
-            .converted
-            .map(|m| m.amount().normalized().unwrap()),
-        Some(dollars.normalized().unwrap())
-    );
+    assert_eq!(conversion.converted.map(|m| m.amount()), Some(dollars));
 
     // A snapshot of B whose one position names no declared security.
     let holdings = include_bytes!("../../../fixtures/fx/holdings-q-2026-11-29.json").to_vec();
@@ -861,10 +850,9 @@ async fn cur_022_wire_investment_commands() {
     position.carrying_account = account(K2);
     submit(&mut f, 22_021, OperationV1::DeclarePosition(position)).await;
 
-    // The rows quote 45.00 and 6.00. History returns every amount
-    // normalized, so the service's replay after each commit and the replay
-    // at the end show that each route derives its records again from
-    // normalized amounts.
+    // The rows quote 45.00 and 6.00, which amounts hold without trailing
+    // zeros. The service's replay after each commit and the replay at the
+    // end show that each route derives its records again from them.
     let cash = "original_id,amount,unit,effective,description\n\
         buy,-45.00,USD,2026-02-02,synthetic buy of 3 SECA\n\
         cash-in-lieu,6.00,USD,2026-04-01,synthetic cash in lieu of 0.5 SECA\n";
@@ -942,9 +930,9 @@ async fn cur_022_wire_investment_commands() {
     for (position, shares, cost) in [(P, 4, 30), (P2, 2, 15)] {
         let held = InvestmentEngine::holdings(&live, fixture::id(position), through).unwrap();
         let expected = Amount::new(shares, 0, fixture::id(SECA_UNIT)).unwrap();
-        assert_eq!(held.quantity.amount().normalized(), expected.normalized());
+        assert_eq!(held.quantity.amount(), expected);
         let expected = Amount::new(cost, 0, fixture::id(1)).unwrap();
-        assert_eq!(held.carrying.amount().normalized(), expected.normalized());
+        assert_eq!(held.carrying.amount(), expected);
     }
     replays_identically(f, &path).await;
 }

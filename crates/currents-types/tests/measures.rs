@@ -1,5 +1,5 @@
-//! Money, quantity, price and rate, and the one rounding module.
-use currents_types::rounding::{Apportioned, half_even, largest_remainder};
+//! Amounts, money, quantity, price and rate, and the one rounding module.
+use currents_types::rounding::{Apportioned, half_even, largest_remainder, truncate};
 use currents_types::{
     amount::Amount,
     errors::{EngineError, ErrorClass},
@@ -66,6 +66,12 @@ fn rounding_rules() {
     assert_eq!(half_even(-5, 2).unwrap(), -2);
     assert_eq!(half_even(-7, 2).unwrap(), -4);
     assert!(half_even(1, 0).is_err());
+    // Truncation cuts toward zero and leaves a short amount alone.
+    let usd = |coefficient, scale| Amount::new(coefficient, scale, unit(USD)).unwrap();
+    assert_eq!(truncate(usd(12_345, 3), 2).unwrap(), usd(1234, 2));
+    assert_eq!(truncate(usd(-12_345, 3), 2).unwrap(), usd(-1234, 2));
+    assert_eq!(truncate(usd(-999, 3), 0).unwrap(), Amount::zero(unit(USD)));
+    assert_eq!(truncate(usd(5, 1), 2).unwrap(), usd(5, 1));
     assert_eq!(
         largest_remainder(1, &[1, 1], "ratios").unwrap(),
         Apportioned {
@@ -115,4 +121,38 @@ fn measures_serialize_as_amounts_and_a_rate_names_its_currency() {
     let wire = json!({"per": unit(EUR), "price": amount});
     assert_eq!(serde_json::to_value(&rate).unwrap(), wire);
     assert_eq!(serde_json::from_value::<Rate>(wire).unwrap(), rate);
+}
+
+#[test]
+fn equal_values_are_equal_amounts() {
+    let usd = |coefficient, scale| Amount::new(coefficient, scale, unit(USD)).unwrap();
+    assert_eq!(usd(12300, 4), usd(123, 2));
+    assert_eq!(usd(0, 18), Amount::zero(unit(USD)));
+    let decoded: Amount =
+        serde_json::from_value(json!({"coefficient": "100", "scale": 2, "unit_id": unit(USD)}))
+            .unwrap();
+    assert_eq!(decoded, usd(1, 0));
+    // Every operation's result is canonical too: 1.5 + 0.5 is 2, at scale 0.
+    let sum = usd(15, 1).checked_add(&usd(5, 1), "amount").unwrap();
+    assert_eq!(sum, usd(2, 0));
+    assert_eq!(sum.scale(), 0);
+    assert_eq!(usd(-50, 2).checked_neg().unwrap(), usd(5, 1));
+    assert_eq!(usd(25, 1).checked_ratio(2, 1, 2).unwrap(), usd(5, 0));
+    // The same value in another unit is another amount.
+    assert_ne!(usd(1, 0), Amount::new(1, 0, unit(EUR)).unwrap());
+}
+
+#[test]
+fn an_amount_reads_its_coefficient_at_any_scale_that_holds_it() {
+    let usd = |coefficient, scale| Amount::new(coefficient, scale, unit(USD)).unwrap();
+    let price = usd(12_300, 4);
+    assert_eq!((price.coefficient(), price.scale()), (123, 2));
+    assert_eq!(price.coefficient_at(2).unwrap(), 123);
+    assert_eq!(price.coefficient_at(18).unwrap(), 123 * 10i128.pow(16));
+    assert!(price.check_scale(2).is_ok());
+    // One place cannot hold 1.23, and i128 cannot hold i128::MAX tenths.
+    let precision = Err(EngineError::precision());
+    assert_eq!(price.coefficient_at(1), precision);
+    assert_eq!(price.check_scale(1), Err(EngineError::precision()));
+    assert!(usd(i128::MAX, 0).check_scale(1).is_err());
 }

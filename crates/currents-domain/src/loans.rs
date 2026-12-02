@@ -63,7 +63,7 @@ fn principal_leg(
     if leg.account_id != loan {
         return Err(EngineError::refused("principal_leg.leg.account_id").naming(leg.id));
     }
-    if leg.movement.normalized()? != principal.normalized()? {
+    if leg.movement != principal {
         return Err(EngineError::refused("principal_leg.leg.movement").naming(leg.id));
     }
     if !item.sources.is_empty() {
@@ -245,7 +245,7 @@ impl LoanEngine {
                 continue;
             };
             let slot = required.entry(charged).or_insert((
-                Amount::new(0, 0, loan.unit_id)?,
+                Amount::zero(loan.unit_id),
                 cash_dates.0,
                 cash_dates.1,
             ));
@@ -366,7 +366,7 @@ pub(crate) fn resolves(
     if paid.account_id != cash.account_id {
         return Err(EngineError::refused("cash.leg.account_id").naming(retired.id));
     }
-    if paid.movement.normalized()? != cash.movement.normalized()? {
+    if paid.movement != cash.movement {
         return Err(EngineError::refused("cash.leg.movement").naming(retired.id));
     }
     if paid.effective != cash.effective {
@@ -377,21 +377,19 @@ pub(crate) fn resolves(
     }
     let (old, new) = (&retired.portions, &request.portions);
     let kept = |old: LoanAmountV1, new: LoanAmountV1| match (old, new) {
-        (_, LoanAmountV1::Unknown) => Ok(false),
-        (LoanAmountV1::Unknown, LoanAmountV1::Known(_)) => Ok(true),
-        (LoanAmountV1::Known(prior), LoanAmountV1::Known(now)) => {
-            Ok::<_, EngineError>(prior.normalized()? == now.normalized()?)
-        }
+        (_, LoanAmountV1::Unknown) => false,
+        (LoanAmountV1::Unknown, LoanAmountV1::Known(_)) => true,
+        (LoanAmountV1::Known(prior), LoanAmountV1::Known(now)) => prior == now,
     };
-    if !kept(old.principal, new.principal)?
-        || !kept(old.interest.amount, new.interest.amount)?
+    if !kept(old.principal, new.principal)
+        || !kept(old.interest.amount, new.interest.amount)
         || old.interest.account != new.interest.account
         || new.fees.len() < old.fees.len()
     {
         return Err(EngineError::refused("portions").naming(retired.id));
     }
     for (old, new) in old.fees.iter().zip(&new.fees) {
-        if old.account != new.account || old.amount.normalized()? != new.amount.normalized()? {
+        if old.account != new.account || old.amount != new.amount {
             return Err(EngineError::refused("portions").naming(retired.id));
         }
     }

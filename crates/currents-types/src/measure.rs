@@ -43,12 +43,6 @@ macro_rules! measure { ($(#[$doc:meta])* $name:ident) => {
         pub const fn signum(&self) -> i128 {
             self.0.coefficient().signum()
         }
-        pub fn normalized(self) -> Result<Self, EngineError> {
-            self.0.normalized().map(Self)
-        }
-        pub fn checked_rescale(&self, scale: u8) -> Result<Self, EngineError> {
-            self.0.checked_rescale(scale).map(Self)
-        }
         pub fn checked_neg(&self) -> Result<Self, EngineError> {
             self.0.checked_neg().map(Self)
         }
@@ -115,8 +109,6 @@ dto!(Rate {
     reason = "Bounded BigInt product of two i128 coefficients; C05 exact rational arithmetic"
 )]
 fn product(a: &Amount, b: &Amount, unit_id: UnitId) -> Result<Amount, EngineError> {
-    a.validate()?;
-    b.validate()?;
     let ten = BigInt::from(10);
     let mut n = BigInt::from(a.coefficient()) * BigInt::from(b.coefficient());
     let mut scale = u32::from(a.scale()) + u32::from(b.scale());
@@ -150,10 +142,11 @@ impl Money {
             .map(Self)
             .map_err(|e| e.at(field))
     }
-    /// This money at scale `exponent`, rounded half to even.
+    /// This money with at most `exponent` decimal places, rounded half to
+    /// even.
     pub fn round_half_even(&self, exponent: u8) -> Result<Self, EngineError> {
         let Some(extra) = self.0.scale().checked_sub(exponent) else {
-            return self.checked_rescale(exponent);
+            return Ok(*self);
         };
         let divisor = 10i128
             .checked_pow(extra.into())

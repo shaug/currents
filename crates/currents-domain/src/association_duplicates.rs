@@ -77,7 +77,7 @@ pub(crate) fn plan(
         if leg.account_id != chosen.account_id {
             return Err(EngineError::refused("revision.legs").naming(*leg_id));
         }
-        if leg.movement.normalized()? != chosen.movement.normalized()? {
+        if leg.movement != chosen.movement {
             return Err(EngineError::refused("revision.legs").naming(*leg_id));
         }
         if state
@@ -142,7 +142,7 @@ pub(crate) fn plan(
         }
         if edges[0].leg != survivor
             || edges[0].mode != FacetAllocationModeV1::Corroborating
-            || edges[0].allocated.normalized()? != chosen.movement.normalized()?
+            || edges[0].allocated != chosen.movement
         {
             return Err(EngineError::refused("revision.allocations").naming(*leg_id));
         }

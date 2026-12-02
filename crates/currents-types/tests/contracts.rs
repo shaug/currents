@@ -93,7 +93,7 @@ fn canonical_vectors() {
         amount(i128::MAX, 0).checked_ratio(2, 2, 0).unwrap(),
         amount(i128::MAX, 0)
     );
-    assert!(amount(1, 1).checked_rescale(0).is_err());
+    assert!(amount(1, 1).coefficient_at(0).is_err());
     assert!(amount(1, 0).checked_ratio(1, 3, 0).is_err());
     assert_eq!(
         serde_json::to_value(CommitSeq(u64::MAX)).unwrap(),
@@ -246,7 +246,7 @@ fn strict_bounds() {
     ] {
         assert!(decode::<Amount>(&serde_json::to_vec(&json!({"coefficient":coefficient,"scale":0,"unit_id":"00000000-0000-0000-0000-000000000001"})).unwrap()).is_err());
     }
-    assert!(amount(i128::MAX, 0).checked_rescale(1).is_err());
+    assert!(amount(i128::MAX, 0).coefficient_at(1).is_err());
     // An overflow in arithmetic names the caller's field.
     let overflow = amount(i128::MAX, 0)
         .checked_add(&amount(1, 0), "legs.movement")

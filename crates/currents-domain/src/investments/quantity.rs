@@ -435,13 +435,13 @@ pub(crate) fn posted(
     through: Date,
 ) -> Result<Amount, EngineError> {
     let index = state.accounting().ok_or_else(incomplete)?;
-    let mut total = Amount::new(0, 0, unit)?;
+    let mut total = Amount::zero(unit);
     for (_, posting) in index.live_postings(account) {
         if day(&posting.effective)? <= through {
             total = total.checked_add(&posting.amount, "quantity")?;
         }
     }
-    total.normalized()
+    Ok(total)
 }
 
 /// Each recognition not reversed that posts to `account` on or before
@@ -520,7 +520,7 @@ pub(crate) type Expected<'a> = BTreeMap<Slot, (Amount, &'a TemporalValue, &'a Te
 /// never rounds.
 pub(crate) fn exact(state: &DomainState, amount: &Amount) -> Result<UnitDefinition, EngineError> {
     let unit = crate::catalog::unit(state, amount.unit_id())?;
-    amount.checked_rescale(unit.exponent)?;
+    amount.check_scale(unit.exponent)?;
     Ok(unit)
 }
 
@@ -602,9 +602,7 @@ pub(crate) fn known_leg(
     if leg.allocations != [allocation] {
         return Err(EngineError::refused("allocations").naming(leg.id));
     }
-    if leg.movement.coefficient() == 0
-        || leg.movement.normalized()? != source.amount.normalized()?
-    {
+    if leg.movement.coefficient() == 0 || leg.movement != source.amount {
         return Err(EngineError::refused("movement").naming(leg.id));
     }
     if !known_time(&leg.effective) {
@@ -807,20 +805,12 @@ pub(crate) fn slotted_entry<K: Copy + Ord>(
     let mut actual = BTreeMap::new();
     for posting in &terms.postings {
         let at = slot(posting.account_id)?;
-        let filled = (
-            posting.amount.normalized()?,
-            &posting.effective,
-            &posting.posting,
-        );
+        let filled = (posting.amount, &posting.effective, &posting.posting);
         if actual.insert(at, filled).is_some() {
             return Err(EngineError::refused("terms.postings"));
         }
     }
-    let mut normal = BTreeMap::new();
-    for (slot, (amount, effective, posting)) in required {
-        normal.insert(*slot, (amount.normalized()?, *effective, *posting));
-    }
-    if actual != normal {
+    if actual != *required {
         return Err(EngineError::refused("terms.postings"));
     }
     // Activity at or before a supported opening is already in it.
@@ -1018,7 +1008,7 @@ impl InvestmentEngine {
                 opening = Some(OpeningCohortV1 {
                     recognition: segment.opening,
                     cutoff: day(&posting.effective)?,
-                    quantity: Quantity::from(posting.amount).normalized()?,
+                    quantity: Quantity::from(posting.amount),
                     cost: SourceValue::Unknown,
                     acquired: SourceValue::Unknown,
                 });
@@ -1070,7 +1060,7 @@ impl InvestmentEngine {
                             family: head.root,
                             recognition: *id,
                             effective,
-                            quantity: Quantity::from(posting.amount).normalized()?,
+                            quantity: Quantity::from(posting.amount),
                             cost: SourceValue::Unknown,
                         });
                     }

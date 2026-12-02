@@ -505,6 +505,4 @@ pub fn balance(state: &DomainState, n: u32) -> Amount {
         .get(&account(n))
         .copied()
         .unwrap_or(amount(0))
-        .normalized()
-        .unwrap()
 }

@@ -48,13 +48,10 @@ pub(crate) fn security_family(
                 posting.account_id = id::<AccountId>(clearing);
             }
         }
-        let zero = Amount::new(0, 0, unit).unwrap();
+        let zero = Amount::zero(unit);
         let total = residuals.entry(unit).or_insert(zero);
         *total = total.checked_add(&leg.movement, "amount").unwrap();
     }
-    family.revision.residuals = residuals
-        .into_values()
-        .map(|a| a.normalized().unwrap())
-        .collect();
+    family.revision.residuals = residuals.into_values().collect();
     family
 }

@@ -150,12 +150,10 @@ fn select<'a>(candidates: &'a [Candidate], priority: &[ConnectionId]) -> Selecti
     }
 }
 
-/// One current manual observation of a component, with its as-of date and
-/// its normalized amount.
+/// One current manual observation of a component, with its as-of date.
 struct Manual<'s> {
     observation: &'s ManualObservationV1,
     day: Date,
-    amount: Amount,
 }
 
 /// Each component's current manual observations dated on or before `day`,
@@ -185,7 +183,6 @@ fn manual<'s>(
                 .push(Manual {
                     observation,
                     day: civil,
-                    amount: observation.amount.normalized()?,
                 });
         }
     }
@@ -193,7 +190,7 @@ fn manual<'s>(
 }
 
 /// The observations with the latest as-of date: all of them when their
-/// normalized amounts are equal, otherwise a conflict that holds them.
+/// amounts are equal, otherwise a conflict that holds them.
 fn select_manual<'a, 's>(
     listed: &'a [Manual<'s>],
 ) -> Result<Vec<&'a Manual<'s>>, Vec<&'a Manual<'s>>> {
@@ -201,7 +198,10 @@ fn select_manual<'a, 's>(
         return Ok(Vec::new());
     };
     let pool: Vec<&Manual> = listed.iter().filter(|m| m.day == latest).collect();
-    if pool.iter().all(|m| m.amount == pool[0].amount) {
+    if pool
+        .iter()
+        .all(|m| m.observation.amount == pool[0].observation.amount)
+    {
         Ok(pool)
     } else {
         Err(pool)
@@ -425,7 +425,7 @@ fn balances(
                         source: observation.source.clone(),
                         as_of: facet.temporal.clone(),
                         boundary,
-                        amount: amount.normalized()?,
+                        amount,
                     });
                 }
             }
@@ -455,7 +455,7 @@ fn journal(
 ) -> Result<(MovementSummaryV1, Option<Anchored>), EngineError> {
     let account = catalog.account_id;
     let anchored = anchor(state, account, day)?;
-    let mut net = Amount::new(0, 0, catalog.unit_id)?;
+    let mut net = Amount::zero(catalog.unit_id);
     let mut counted = BTreeSet::new();
     let opened = anchored.as_ref().map(|(a, _)| a);
     for leg in dependencies::added_legs(legs, opened, DateBasis::Effective, day) {
@@ -469,7 +469,7 @@ fn journal(
         codes.insert(MissingInputV1::MissingDateMapping);
         SourceValue::Unknown
     } else {
-        SourceValue::Known(net.normalized()?)
+        SourceValue::Known(net)
     };
     let summary = MovementSummaryV1 {
         account,
@@ -484,8 +484,7 @@ fn journal(
     let amount = match net {
         SourceValue::Known(net) => SourceValue::Known(
             journal_sign(catalog.normal_sign, anchor.opening.amount)?
-                .checked_add(&net, "movement")?
-                .normalized()?,
+                .checked_add(&net, "movement")?,
         ),
         _ => SourceValue::Unknown,
     };
@@ -802,7 +801,7 @@ impl PositionEngine {
                         .iter()
                         .any(|m| !matches!(m.observation.ownership_share, SourceValue::Known(_)));
                     Found::Known(
-                        manual[0].amount,
+                        manual[0].observation.amount,
                         ids.into_iter().collect(),
                         Basis::Manual { unknown_share },
                     )

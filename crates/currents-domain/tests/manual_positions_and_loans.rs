@@ -692,7 +692,7 @@ fn obstructions(aggregate: &AggregateV1) -> Vec<AggregateObstructionV1> {
 }
 
 fn exact(text: &str) -> AggregateV1 {
-    AggregateV1::Exact(usd(text).normalized().unwrap())
+    AggregateV1::Exact(usd(text))
 }
 
 fn source(connection: u32) -> SourceIdentityV1 {
@@ -856,7 +856,7 @@ fn checking_world() -> DomainState {
     state
 }
 
-/// Each account's total over the postings of every recognition, normalized.
+/// Each account's total over the postings of every recognition.
 fn journal(state: &DomainState) -> BTreeMap<AccountId, Amount> {
     let mut totals = BTreeMap::new();
     for record in state.records().values() {
@@ -864,13 +864,9 @@ fn journal(state: &DomainState) -> BTreeMap<AccountId, Amount> {
             continue;
         };
         for posting in &recognition.postings {
-            let zero = Amount::new(0, 0, posting.amount.unit_id()).unwrap();
+            let zero = Amount::zero(posting.amount.unit_id());
             let total = totals.entry(posting.account_id).or_insert(zero);
-            *total = total
-                .checked_add(&posting.amount, "amount")
-                .unwrap()
-                .normalized()
-                .unwrap();
+            *total = total.checked_add(&posting.amount, "amount").unwrap();
         }
     }
     totals
@@ -997,10 +993,7 @@ fn cur_024_manual_selection_order() {
     let [anchored] = response.anchored_balance.as_slice() else {
         panic!("one anchored balance")
     };
-    assert_eq!(
-        anchored.amount,
-        SourceValue::Known(usd("10000.00").normalized().unwrap())
-    );
+    assert_eq!(anchored.amount, SourceValue::Known(usd("10000.00")));
     assert_eq!(response.aggregate, exact("9800.00"));
 
     // A posted S1 balance is selected over the later observation, which is
@@ -1350,7 +1343,7 @@ fn cur_024_loan_balance_kinds_kept_apart() {
         panic!("one discrepancy")
     };
     assert_eq!(discrepancy.evidence_dependencies, vec![id(POSTED)]);
-    // M counts 9,300.00 owed, normalized.
+    // M counts 9,300.00 owed.
     assert_eq!(response.aggregate, AggregateV1::Exact(amount(-9300)));
 
     // Without the posted balance nothing is selected from S1, and M's
@@ -1616,10 +1609,10 @@ fn cur_024_3_unknown_ownership_not_counted() {
     assert_eq!(unknown.ownership_share, SourceValue::Unknown);
     record(&mut state, &unknown);
     let omitted = AggregateV1::KnownSubtotal {
-        known: usd("10000.00").normalized().unwrap(),
+        known: usd("10000.00"),
         omitted: vec![AggregateOmissionV1 {
             component: component(H),
-            amount: SourceValue::Known(usd("400000.00").normalized().unwrap()),
+            amount: SourceValue::Known(usd("400000.00")),
             evidence: vec![unknown.id.into()],
             reason: OmissionReasonV1::UnknownOwnership,
         }],
@@ -1675,10 +1668,10 @@ fn cur_024_3_boundary_transfer_classified() {
             association: id(C_TO_J),
             sending: component(C),
             receiving: component(J),
-            amount: usd("1000.00").normalized().unwrap(),
+            amount: usd("1000.00"),
             sending_share: owned_share(1, 1),
             receiving_share: owned_share(1, 2),
-            household_change: SourceValue::Known(usd("-500.00").normalized().unwrap()),
+            household_change: SourceValue::Known(usd("-500.00")),
         }]
     );
 
@@ -1814,11 +1807,6 @@ fn portions(principal: Option<&str>, interest: Option<&str>, fees: &[&str]) -> L
             })
             .collect(),
     }
-}
-
-/// `text` in USD, normalized as balances and positions report it.
-fn normal(text: &str) -> Amount {
-    usd(text).normalized().unwrap()
 }
 
 /// Source row `n` on `day`: an observation of `kind` and its parse product
@@ -2255,13 +2243,13 @@ fn payment_record(plan: &DecisionPlan) -> LoanPaymentRecordV1 {
 }
 
 /// Each posting of `plan`'s activity recognition as an account number and
-/// its normalized amount.
+/// its amount.
 fn posted_by(plan: &DecisionPlan) -> Vec<(u32, Amount)> {
     let recognition = only_recognition(plan);
     recognition
         .postings
         .iter()
-        .map(|p| (ledger_of(p.account_id), p.amount.normalized().unwrap()))
+        .map(|p| (ledger_of(p.account_id), p.amount))
         .collect()
 }
 
@@ -2273,10 +2261,10 @@ fn cur_024_1_known_payment_decomposed() {
     assert_eq!(
         posted_by(&plan),
         vec![
-            (C, normal("-1000.00")),
-            (MORTGAGE, normal("700.00")),
-            (I, normal("250.00")),
-            (F, normal("50.00")),
+            (C, usd("-1000.00")),
+            (MORTGAGE, usd("700.00")),
+            (I, usd("250.00")),
+            (F, usd("50.00")),
         ]
     );
     let recognition = only_recognition(&plan);
@@ -2316,11 +2304,11 @@ fn cur_024_1_known_payment_decomposed() {
     // After replay, M owes 9,300.00 and C holds 11,000.00. I and F hold the
     // interest and the fee, and no income account moves.
     let state = admission::admitted(&state, &plan);
-    assert_eq!(anchored(&state, "M"), normal("-9300.00"));
-    assert_eq!(anchored(&state, "C"), normal("11000.00"));
+    assert_eq!(anchored(&state, "M"), usd("-9300.00"));
+    assert_eq!(anchored(&state, "C"), usd("11000.00"));
     assert_eq!(
         expenses(&state),
-        vec![(I, normal("250.00")), (F, normal("50.00"))]
+        vec![(I, usd("250.00")), (F, usd("50.00"))]
     );
 }
 
@@ -2502,24 +2490,24 @@ fn cur_024_4_loan_liability_sign() {
     assert_eq!(
         posted_by(&plan),
         vec![
-            (MORTGAGE, normal("-10000.00")),
-            (OPENING_EQUITY, normal("10000.00"))
+            (MORTGAGE, usd("-10000.00")),
+            (OPENING_EQUITY, usd("10000.00"))
         ]
     );
     state = admission::admitted(&state, &plan);
     let opening = loan_opening(&mut state, "C", 1050);
     state = admission::admitted(&state, &RecognitionEngine::adopt(&state, &opening).unwrap());
-    assert_eq!(anchored(&state, "M"), normal("-10000.00"));
+    assert_eq!(anchored(&state, "M"), usd("-10000.00"));
     assert!(expenses(&state).is_empty());
 
     // The payment leaves 9,300.00 owed.
     cash_row(&mut state);
     let plan = LoanEngine::recognize(&state, &fixture_payment(&state)).unwrap();
     state = admission::admitted(&state, &plan);
-    assert_eq!(anchored(&state, "M"), normal("-9300.00"));
+    assert_eq!(anchored(&state, "M"), usd("-9300.00"));
     assert_eq!(
         expenses(&state),
-        vec![(I, normal("250.00")), (F, normal("50.00"))]
+        vec![(I, usd("250.00")), (F, usd("50.00"))]
     );
 
     // The lender's 40.00 interest charge, adopted as ordinary activity,
@@ -2528,10 +2516,10 @@ fn cur_024_4_loan_liability_sign() {
     let plan = RecognitionEngine::adopt(&state, &charge).unwrap();
     assert_eq!(
         posted_by(&plan),
-        vec![(MORTGAGE, normal("-40.00")), (I, normal("40.00"))]
+        vec![(MORTGAGE, usd("-40.00")), (I, usd("40.00"))]
     );
     state = admission::admitted(&state, &plan);
-    assert_eq!(anchored(&state, "M"), normal("-9340.00"));
+    assert_eq!(anchored(&state, "M"), usd("-9340.00"));
 
     // C holds 11,000.00 and M owes 9,340.00, so together they are exactly
     // 1,660.00. No income account has moved.
@@ -2539,10 +2527,10 @@ fn cur_024_4_loan_liability_sign() {
     let AggregateV1::Exact(total) = response.aggregate else {
         panic!("an exact aggregate, not {:?}", response.aggregate)
     };
-    assert_eq!(total.normalized().unwrap(), normal("1660.00"));
+    assert_eq!(total, usd("1660.00"));
     assert_eq!(
         expenses(&state),
-        vec![(I, normal("290.00")), (F, normal("50.00"))]
+        vec![(I, usd("290.00")), (F, usd("50.00"))]
     );
 }
 
@@ -2646,7 +2634,7 @@ fn cur_024_loan_payment_replay() {
     // The commit as planned replays.
     let paid =
         admission::admit(&state, &admission::candidate(&state, plan.records, batch)).unwrap();
-    assert_eq!(anchored(&paid, "M"), normal("-9300.00"));
+    assert_eq!(anchored(&paid, "M"), usd("-9300.00"));
 
     // A correction of the payment's recognition is refused, and so is a
     // segment replacement of M whose closure includes it.
@@ -2775,7 +2763,7 @@ fn cur_024_1_unknown_payment_never_reduces_principal() {
     // The cash leaves C, and the whole payment waits on U. M does not move.
     assert_eq!(
         posted_by(&plan),
-        vec![(C, normal("-1000.00")), (U, normal("1000.00"))]
+        vec![(C, usd("-1000.00")), (U, usd("1000.00"))]
     );
     let record = payment_record(&plan);
     assert_eq!(record.principal_leg, None);
@@ -2790,8 +2778,8 @@ fn cur_024_1_unknown_payment_never_reduces_principal() {
 
     // After replay M still owes 10,000.00 and C holds 11,000.00.
     let state = admission::admitted(&state, &plan);
-    assert_eq!(anchored(&state, "M"), normal("-10000.00"));
-    assert_eq!(anchored(&state, "C"), normal("11000.00"));
+    assert_eq!(anchored(&state, "M"), usd("-10000.00"));
+    assert_eq!(anchored(&state, "C"), usd("11000.00"));
     assert!(expenses(&state).is_empty());
 
     // On 2026-11-28 M's position says an unresolved payment affects it, and
@@ -2814,7 +2802,7 @@ fn cur_024_1_unknown_payment_never_reduces_principal() {
     else {
         panic!("a known subtotal, not {:?}", response.aggregate)
     };
-    assert_eq!(known.normalized().unwrap(), normal("11000.00"));
+    assert_eq!(*known, usd("11000.00"));
     let [omission] = omitted.as_slice() else {
         panic!("one omission")
     };
@@ -2905,9 +2893,9 @@ fn cur_024_1_known_principal_unknown_interest() {
     assert_eq!(
         posted_by(&plan),
         vec![
-            (C, normal("-1000.00")),
-            (MORTGAGE, normal("700.00")),
-            (U, normal("300.00")),
+            (C, usd("-1000.00")),
+            (MORTGAGE, usd("700.00")),
+            (U, usd("300.00")),
         ]
     );
     let record = payment_record(&plan);
@@ -2959,7 +2947,7 @@ fn cur_024_1_known_principal_unknown_interest() {
     // M owes 9,300.00, and its position still says an unresolved payment
     // affects it.
     let state = admission::admitted(&state, &plan);
-    assert_eq!(anchored(&state, "M"), normal("-9300.00"));
+    assert_eq!(anchored(&state, "M"), usd("-9300.00"));
     let response = payment_position(&state, &["M"]);
     assert_eq!(
         codes(&response),
@@ -3203,7 +3191,7 @@ fn cur_024_1_unresolved_portion_resolved() {
     state = admission::admitted(&state, &LoanEngine::recognize(&state, &first).unwrap());
     let second = unknown_split(loan_payment(&state, SECOND, SECOND_ROW, C, None), None);
     state = admission::admitted(&state, &LoanEngine::recognize(&state, &second).unwrap());
-    assert_eq!(anchored(&state, "M"), normal("-10000.00"));
+    assert_eq!(anchored(&state, "M"), usd("-10000.00"));
 
     // The owner states the first payment's split: 700.00 principal, 250.00
     // interest and a 50.00 fee. The plan retires the payment for a new one
@@ -3243,15 +3231,15 @@ fn cur_024_1_unresolved_portion_resolved() {
     let retired = state.records().get(&id(PAYMENT)).cloned();
     state = admission::admitted(&state, &plan);
     assert_eq!(state.records().get(&id(PAYMENT)).cloned(), retired);
-    assert_eq!(anchored(&state, "M"), normal("-9300.00"));
-    assert_eq!(anchored(&state, "C"), normal("10000.00"));
+    assert_eq!(anchored(&state, "M"), usd("-9300.00"));
+    assert_eq!(anchored(&state, "C"), usd("10000.00"));
     assert_eq!(
         expenses(&state),
-        vec![(I, normal("250.00")), (F, normal("50.00"))]
+        vec![(I, usd("250.00")), (F, usd("50.00"))]
     );
     assert_eq!(
         investments::balances(&state).get(&account(U)),
-        Some(&normal("1000.00"))
+        Some(&usd("1000.00"))
     );
 
     // The second payment is still unresolved, so M's position still says so.
@@ -3273,7 +3261,7 @@ fn cur_024_1_unresolved_portion_resolved() {
         loan_payment(&state, SECOND + 50, SECOND_ROW, C, None),
     );
     state = admission::admitted(&state, &resolve(&state, SECOND + 90, &correction).unwrap());
-    assert_eq!(anchored(&state, "M"), normal("-8600.00"));
+    assert_eq!(anchored(&state, "M"), usd("-8600.00"));
     assert!(
         investments::balances(&state)
             .get(&account(U))
@@ -3454,5 +3442,5 @@ fn cur_024_loan_payment_resolution_replay() {
     )
     .unwrap();
     RecognitionEngine::audit(&resolved).unwrap();
-    assert_eq!(anchored(&resolved, "M"), normal("-9300.00"));
+    assert_eq!(anchored(&resolved, "M"), usd("-9300.00"));
 }
