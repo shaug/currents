@@ -704,11 +704,18 @@ fn row(leg: &FinancialLegV1) -> Result<serde_json::Value, EngineError> {
             })
         })
         .collect::<Result<Vec<_>, EngineError>>()?;
-    allocations.sort_by_key(|a| (a.observation, a.facet, a.amount.coefficient, a.amount.scale));
+    allocations.sort_by_key(|a| {
+        (
+            a.observation,
+            a.facet,
+            a.amount.coefficient(),
+            a.amount.scale(),
+        )
+    });
     Ok(json!({
         "leg": leg.id,
         "account": leg.account_id,
-        "unit": leg.movement.unit_id,
+        "unit": leg.movement.unit_id(),
         "effective": leg.effective,
         "posting": leg.posting,
         "amount": leg.movement.normalized()?,

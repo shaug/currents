@@ -569,8 +569,8 @@ async fn cur_016_2_live_tip_can_be_corrected_again_without_a_supersession_cycle(
     else {
         panic!("known archived correction revision disappeared");
     };
-    revision.postings[0].amount.coefficient -= 1;
-    revision.postings[1].amount.coefficient += 1;
+    revision.postings[0].amount = fixture::shifted(revision.postings[0].amount, -1);
+    revision.postings[1].amount = fixture::shifted(revision.postings[1].amount, 1);
     let postings = revision.postings.clone();
     let index = altered.accounting_mut().unwrap();
     let mut frozen = index.recognitions.remove(&middle).unwrap().remove(0);
@@ -580,7 +580,7 @@ async fn cur_016_2_live_tip_can_be_corrected_again_without_a_supersession_cycle(
             .amount
             .checked_rescale(18)
             .unwrap()
-            .coefficient
+            .coefficient()
             .to_string();
     }
     assert!(index.recognitions.record(frozen));

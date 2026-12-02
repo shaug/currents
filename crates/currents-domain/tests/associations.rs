@@ -398,7 +398,7 @@ fn cur_015_2_payroll_requires_distinct_facets_and_explicit_withholding_choice() 
     assert_eq!(
         entries
             .iter()
-            .map(|r| r.postings[0].amount.coefficient)
+            .map(|r| r.postings[0].amount.coefficient())
             .collect::<Vec<_>>(),
         vec![-5000, 1000, 500, 200, 3300]
     );
@@ -482,9 +482,9 @@ fn cache_recognitions(projection: &mut DomainState, recognitions: &[RecognitionV
                     .iter()
                     .map(|p| FrozenPostingV1 {
                         original: p.clone(),
-                        native_coefficient: p.amount.coefficient.to_string(),
+                        native_coefficient: p.amount.coefficient().to_string(),
                         path: index.accounts[&p.account_id].path.clone(),
-                        unit: index.units[&p.amount.unit_id].clone(),
+                        unit: index.units[&p.amount.unit_id()].clone(),
                     })
                     .collect(),
                 date_policy: index.date_policies
@@ -587,12 +587,12 @@ fn cur_015_4_source_tombstone_retains_history_and_never_reverses_money() {
     }
     for edge in &request.revision.captured_allocations {
         assert!(
-            IdentityEngine::captured_facet(&projection, &edge.source, edge.allocated.unit_id)
+            IdentityEngine::captured_facet(&projection, &edge.source, edge.allocated.unit_id())
                 .is_err(),
             "deleted source cannot authorize fresh recognition"
         );
         assert!(
-            IdentityEngine::retained_facet(&projection, &edge.source, edge.allocated.unit_id)
+            IdentityEngine::retained_facet(&projection, &edge.source, edge.allocated.unit_id())
                 .is_ok(),
             "old evidence is not deleted"
         );

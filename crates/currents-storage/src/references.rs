@@ -89,7 +89,7 @@ pub(crate) fn command_effects(effects: &EffectsV1) -> impl Iterator<Item = Refer
         })
         .chain(effects.amounts.iter().map(|amount| Reference {
             kinds: vec!["Unit".into()],
-            id: amount.unit_id.to_string(),
+            id: amount.unit_id().to_string(),
             version: None,
         }))
 }
@@ -114,7 +114,7 @@ impl Walker for Metadata {
         self.walked(&["Account"], id);
     }
     fn amount(&mut self, amount: &Amount) {
-        self.unit(amount.unit_id);
+        self.unit(amount.unit_id());
     }
     fn basis(&mut self, basis: &ReadBasis) {
         self.walked(&[DatasetDefinitionV1::KIND], basis.dataset_id);

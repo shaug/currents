@@ -121,22 +121,14 @@ fn recognition(position: usize, replacement: bool) -> RecognitionV1 {
             PostingV1 {
                 id: id(posting_base + 2 * offset),
                 account_id: id::<AccountId>(2),
-                amount: Amount {
-                    coefficient: amount,
-                    scale: 2,
-                    unit_id: id::<UnitId>(1),
-                },
+                amount: Amount::new(amount, 2, id::<UnitId>(1)).unwrap(),
                 effective: date("2024-06-30"),
                 posting: date("2024-07-02"),
             },
             PostingV1 {
                 id: id(posting_base + 2 * offset + 1),
                 account_id: id::<AccountId>(3),
-                amount: Amount {
-                    coefficient: -amount,
-                    scale: 2,
-                    unit_id: id::<UnitId>(1),
-                },
+                amount: Amount::new(-amount, 2, id::<UnitId>(1)).unwrap(),
                 effective: date("2024-06-30"),
                 posting: date("2024-07-02"),
             },

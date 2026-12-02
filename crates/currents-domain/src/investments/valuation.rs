@@ -341,9 +341,9 @@ impl ValuationEngine {
         let known = valuation.known.amount();
         let mut shares = Vec::new();
         for (security, value) in values {
-            let scale = value.amount().scale.max(known.scale);
-            let part = value.amount().checked_rescale(scale)?.coefficient;
-            let whole = known.checked_rescale(scale)?.coefficient;
+            let scale = value.amount().scale().max(known.scale());
+            let part = value.amount().checked_rescale(scale)?.coefficient();
+            let whole = known.checked_rescale(scale)?.coefficient();
             let hundredths = part
                 .checked_mul(10_000)
                 .ok_or_else(EngineError::precision)?;

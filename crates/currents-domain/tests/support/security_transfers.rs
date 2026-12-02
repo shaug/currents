@@ -1,7 +1,10 @@
 //! Synthetic security transfer families: retained movement rows and a
 //! family whose legs post quantity accounts against clearing in each leg's
 //! unit.
-use super::{fixture::id, transfer_fixtures::clearing_family};
+use super::{
+    fixture::{id, in_unit},
+    transfer_fixtures::clearing_family,
+};
 use currents_types::{
     amount::Amount,
     associations::{AssociationRequestV1, RelationshipSourceRowV1},
@@ -36,10 +39,11 @@ pub(crate) fn security_family(
     for (i, &(_, _, unit, clearing)) in legs.iter().enumerate() {
         let unit = id::<UnitId>(unit);
         let leg = &mut family.legs[i];
-        leg.movement.unit_id = unit;
-        family.revision.captured_allocations[i].allocated.unit_id = unit;
+        leg.movement = in_unit(leg.movement, unit);
+        family.revision.captured_allocations[i].allocated =
+            in_unit(family.revision.captured_allocations[i].allocated, unit);
         for posting in &mut family.recognitions[i].postings {
-            posting.amount.unit_id = unit;
+            posting.amount = in_unit(posting.amount, unit);
             if posting.account_id == id::<AccountId>(80) {
                 posting.account_id = id::<AccountId>(clearing);
             }
