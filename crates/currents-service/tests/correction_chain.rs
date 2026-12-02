@@ -225,7 +225,7 @@ async fn cur_016_2_reinterpreted_tip_chain() {
             Some(AuthoritativeRecordV1::RecognitionCorrectionRevision(r))
                 if r.prior_recognition == old
                     && r.replacement_recognition == next
-                    && r.schema_version == 2));
+                    && matches!(r.remap_disposition, RecognitionCorrectionRemapV1::ReinterpretedStableLegs(_))));
     }
     for retired in [root, middle] {
         let again = reinterpretation(&current, retired, 9600, EXPENSE);
@@ -379,8 +379,7 @@ async fn cur_016_leg_correction_encrypted_commit() {
     );
     assert!(matches!(current.records().get(&RecordId::from(revision)),
     Some(AuthoritativeRecordV1::RecognitionCorrectionRevision(r))
-        if r.schema_version == 3
-            && r.remap_disposition == RecognitionCorrectionRemapV1::ReplacedLegs(ReplacedLegsV1::Adoption(ReplacedAdoptionV1 { retired: adoption, replacement: replacing.adoption_id }))));
+        if r.remap_disposition == RecognitionCorrectionRemapV1::ReplacedLegs(ReplacedLegsV1::Adoption(ReplacedAdoptionV1 { retired: adoption, replacement: replacing.adoption_id }))));
     use currents_domain::recognition::RecognitionEngine;
     RecognitionEngine::audit(&current).unwrap();
 
@@ -550,7 +549,6 @@ async fn cur_016_2_live_tip_can_be_corrected_again_without_a_supersession_cycle(
             key.into(),
             AuthoritativeRecordV1::RecognitionCorrectionRevision(RecognitionCorrectionRevisionV1 {
                 id: key,
-                schema_version: 1,
                 prior_recognition: from,
                 replacement_recognition: into,
                 reason: "synthetic attempted cycle or fork".into(),
@@ -643,7 +641,6 @@ async fn cur_016_2_refund_is_a_new_economic_event_not_a_native_reversal() {
             },
         ).unwrap(),
         ParserProfileV1 {
-            schema_version: 1,
             format: ImportFormatV1::SyntheticCsv,
             parser_version: "1".into(),
             unit: UnitDefinition {

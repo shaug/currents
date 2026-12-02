@@ -685,7 +685,6 @@ impl Report {
             }),
             AuthoritativeRecordV1::AddressedParseProduct(AddressedParseProductV1 {
                 id: id(self.n + 1),
-                schema_version: 1,
                 product: ParseProductV1 {
                     source_version_id: id(self.n),
                     parser_id: "synthetic".into(),
@@ -989,7 +988,6 @@ fn activity(
         }),
         AuthoritativeRecordV1::AddressedParseProduct(AddressedParseProductV1 {
             id: id(n + 1),
-            schema_version: 1,
             product: ParseProductV1 {
                 source_version_id: id(n),
                 parser_id: "synthetic".into(),
@@ -2298,7 +2296,6 @@ fn line(
         }),
         AuthoritativeRecordV1::AddressedParseProduct(AddressedParseProductV1 {
             id: id(n + 1),
-            schema_version: 1,
             product: ParseProductV1 {
                 source_version_id: id(n),
                 parser_id: "synthetic".into(),
@@ -2360,7 +2357,6 @@ fn transfer_revision(
 ) -> AuthoritativeRecordV1 {
     AuthoritativeRecordV1::AssociationRevision(AssociationRevisionV1 {
         id: id(n),
-        schema_version: 1,
         root: id(TRANSFER),
         prior_revision: prior.map(id),
         kind: RelationshipKind::Transfer,

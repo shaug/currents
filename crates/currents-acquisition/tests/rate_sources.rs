@@ -62,7 +62,6 @@ fn cur_023_rates_parse_rows() {
     let bytes = include_bytes!("../../../fixtures/fx/rates-2026-11.json");
     let rows: Vec<serde_json::Value> = serde_json::from_slice(bytes).unwrap();
     let profile = RatesProfileV1 {
-        schema_version: 1,
         parser_version: "1".into(),
         currencies: vec![usd(), eur()],
         rates: id(8090),
@@ -149,7 +148,6 @@ fn cur_023_rates_parse_rows() {
 
     // The ordinary CSV profile does not read rates.
     let profile = ParserProfileV1 {
-        schema_version: 1,
         format: ImportFormatV1::SyntheticRates,
         parser_version: "1".into(),
         unit: usd(),

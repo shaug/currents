@@ -77,7 +77,6 @@ pub(crate) fn validate_transition(
                     }
                 }
                 let request = CatalogRequestV1 {
-                    schema_version: 1,
                     revision_id: revision.id,
                     prior_revision: revision.prior_revision,
                     catalog: revision.catalog.clone(),

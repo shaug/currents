@@ -31,7 +31,7 @@ dto!(SecurityMappingV1 {
 // One immutable revision of a security. The first revision's `id` is the
 // security's `root`; each later revision names the head it replaces. The
 // display symbol is never identity.
-dto!(SecurityV1 { id:SecurityId, schema_version:u32, root:SecurityId, prior_revision:Option<SecurityId>, unit_id:UnitId, source_identifiers:Vec<SecuritySourceIdV1>, display_symbol:Option<String>, local_mappings:Vec<SecurityMappingV1> });
+dto!(SecurityV1 { id:SecurityId, root:SecurityId, prior_revision:Option<SecurityId>, unit_id:UnitId, source_identifiers:Vec<SecuritySourceIdV1>, display_symbol:Option<String>, local_mappings:Vec<SecurityMappingV1> });
 // A new security, its own security unit and the unit catalog record that
 // declares that unit.
 dto!(SecurityDeclarationV1 {
@@ -43,7 +43,6 @@ dto!(SecurityDeclarationV1 {
 // the internal account that holds its carrying amount.
 dto!(PositionV1 {
     id: PositionId,
-    schema_version: u32,
     security: SecurityId,
     quantity_account: AccountId,
     carrying_account: AccountId
@@ -55,11 +54,11 @@ choices!(TradeSideV1 { Buy, Sell });
 // currency account and `quantity` moves the position's quantity account.
 // `fee` is in the cash side's unit and is zero when there is none. `terms`
 // carries the recognition's identities, postings and dates.
-dto!(TradeRequestV1 { schema_version:u32, id:TradeId, position:PositionId, side:TradeSideV1, event:FinancialEventV1, cash:Option<AdoptedLegV1>, quantity:Option<AdoptedLegV1>, fee:Money, terms:RecognitionTermsV1, interpretation:InterpretationV1, governing_policy:PolicyReferenceV1 });
+dto!(TradeRequestV1 { id:TradeId, position:PositionId, side:TradeSideV1, event:FinancialEventV1, cash:Option<AdoptedLegV1>, quantity:Option<AdoptedLegV1>, fee:Money, terms:RecognitionTermsV1, interpretation:InterpretationV1, governing_policy:PolicyReferenceV1 });
 // One recognized trade: its position and side, each side's leg and source
 // or `None` when it is missing, the fee and the recognition of the known
 // sides.
-dto!(TradeV1 { id:TradeId, schema_version:u32, position:PositionId, side:TradeSideV1, event_id:EventId, cash:Option<AdoptedFacetV1>, quantity:Option<AdoptedFacetV1>, fee:Money, recognition:RecognitionId, interpretation:InterpretationV1, governing_policy:PolicyReferenceV1 });
+dto!(TradeV1 { id:TradeId, position:PositionId, side:TradeSideV1, event_id:EventId, cash:Option<AdoptedFacetV1>, quantity:Option<AdoptedFacetV1>, fee:Money, recognition:RecognitionId, interpretation:InterpretationV1, governing_policy:PolicyReferenceV1 });
 // One position a holdings snapshot lists: its observation, and the security
 // its identifier names with the quantity in that security's unit, or none
 // when the identifier names no declared security.
@@ -75,12 +74,11 @@ dto!(HoldingAbsenceV1 { position:PositionId, security:SecurityId, version:u32, p
 dto!(SnapshotPriceV1 { observation:ObservationId, security:Option<SecurityId>, venue:String, price:Price, observed:TemporalValue, precision:u8, basis:u32 });
 // A source's holdings for an account scope as of one day, and the prices it
 // reports. It records no quantity change.
-dto!(HoldingsSnapshotV1 { id:SnapshotId, schema_version:u32, receipt:ReceiptId, as_of:TemporalValue, scope:Vec<AccountId>, completeness:CoverageStatus, currency:UnitId, holdings:Vec<SnapshotHoldingV1>, market_value:Option<Money>, absences:Vec<HoldingAbsenceV1>, prices:Vec<SnapshotPriceV1> });
+dto!(HoldingsSnapshotV1 { id:SnapshotId, receipt:ReceiptId, as_of:TemporalValue, scope:Vec<AccountId>, completeness:CoverageStatus, currency:UnitId, holdings:Vec<SnapshotHoldingV1>, market_value:Option<Money>, absences:Vec<HoldingAbsenceV1>, prices:Vec<SnapshotPriceV1> });
 // A reinvested dividend: the ordinary posted adoption of the dividend row
 // against an income account, and the buy of the position's security that
 // the dividend pays for. They plan and commit together.
 dto!(ReinvestmentRequestV1 {
-    schema_version: u32,
     id: ReinvestmentId,
     dividend: ActivityRequestV1,
     purchase: TradeRequestV1
@@ -88,7 +86,6 @@ dto!(ReinvestmentRequestV1 {
 // Links a dividend's income adoption to the trade it reinvests in.
 dto!(ReinvestmentV1 {
     id: ReinvestmentId,
-    schema_version: u32,
     adoption: AdoptionId,
     trade: TradeId
 });
@@ -127,7 +124,6 @@ tagged!(CorporateActionTermsV1 { Split(SplitActionV1), Unsupported(String) });
 // One corporate action on a security, effective on one day.
 dto!(CorporateActionV1 {
     id: CorporateActionId,
-    schema_version: u32,
     security: SecurityId,
     effective: TemporalValue,
     terms: CorporateActionTermsV1,
@@ -159,7 +155,6 @@ dto!(SplitRequestV1 {
 tagged!(CorporateActionRequestTermsV1 { Split(SplitRequestV1), Unsupported(String) });
 // A corporate action to record.
 dto!(CorporateActionRequestV1 {
-    schema_version: u32,
     id: CorporateActionId,
     security: SecurityId,
     effective: TemporalValue,
@@ -169,7 +164,6 @@ dto!(CorporateActionRequestV1 {
 // A correction of a security's latest split: the action it retires, the
 // corrected split request for the same security and basis numbers, and why.
 dto!(SplitCorrectionRequestV1 {
-    schema_version: u32,
     id: SplitCorrectionId,
     action: CorporateActionId,
     corrected: CorporateActionRequestV1,
@@ -178,7 +172,7 @@ dto!(SplitCorrectionRequestV1 {
 // One split correction: the action it retires and the action that replaces
 // it, the retired action's adjustment and cash in lieu recognitions, and the
 // disposal bases and lot transfers it reverses, each in plan order.
-dto!(SplitCorrectionV1 { id:SplitCorrectionId, schema_version:u32, retired_action:CorporateActionId, replacement_action:CorporateActionId, retired_recognitions:Vec<RecognitionId>, retired_disposal_bases:Vec<DisposalBasisId>, retired_lot_transfers:Vec<LotTransferId>, reason:String });
+dto!(SplitCorrectionV1 { id:SplitCorrectionId, retired_action:CorporateActionId, replacement_action:CorporateActionId, retired_recognitions:Vec<RecognitionId>, retired_disposal_bases:Vec<DisposalBasisId>, retired_lot_transfers:Vec<LotTransferId>, reason:String });
 // One lot an explicit selection takes from: the lot's recognition and the
 // quantity taken, in the security's unit.
 dto!(SelectedLotV1 {
@@ -246,7 +240,6 @@ tagged!(DisposalResultV1 {
 // realized-gain account in the carrying currency. `terms` carries the
 // recognition's identities, postings and dates.
 dto!(DisposalBasisRequestV1 {
-    schema_version: u32,
     id: DisposalBasisId,
     disposal: LegId,
     selection: LotSelectionV1,
@@ -275,14 +268,13 @@ impl crate::schema::Schema for DisposalV1 {
 // One adopted disposal basis: the disposal, the selection, the result, each
 // lot share in the order the disposal takes them, the gain account and the
 // recognition that moves the cost out of the carrying amount.
-dto!(DisposalBasisV1 { id:DisposalBasisId, schema_version:u32, disposal:DisposalV1, selection:LotSelectionV1, result:DisposalResultV1, shares:Vec<LotShareV1>, gain_account:AccountId, recognition:RecognitionId });
+dto!(DisposalBasisV1 { id:DisposalBasisId, disposal:DisposalV1, selection:LotSelectionV1, result:DisposalResultV1, shares:Vec<LotShareV1>, gain_account:AccountId, recognition:RecognitionId });
 // The adoption of the lots one committed security transfer family moves
 // between two positions: the family's root, the selection dated by its
 // departure, the destination position, and the terms of the recognition
 // that moves the known cost from the source's carrying account to the
 // destination's. `terms` is absent when no moved lot has a known cost.
 dto!(LotTransferRequestV1 {
-    schema_version: u32,
     id: LotTransferId,
     family: AssociationId,
     selection: LotSelectionV1,
@@ -293,7 +285,7 @@ dto!(LotTransferRequestV1 {
 // positions, the departure and arrival recognitions, the selection, each lot
 // share in the order the departure takes them, and the recognition that
 // moves their known cost, absent when every moved lot has an unknown cost.
-dto!(LotTransferV1 { id:LotTransferId, schema_version:u32, family:AssociationId, source:PositionId, destination:PositionId, departure:RecognitionId, arrival:RecognitionId, selection:LotSelectionV1, shares:Vec<LotShareV1>, recognition:Option<RecognitionId> });
+dto!(LotTransferV1 { id:LotTransferId, family:AssociationId, source:PositionId, destination:PositionId, departure:RecognitionId, arrival:RecognitionId, selection:LotSelectionV1, shares:Vec<LotShareV1>, recognition:Option<RecognitionId> });
 
 // The results of the C11 valuation and basis reads. Each is what a read
 // returns and is never stored as a record.

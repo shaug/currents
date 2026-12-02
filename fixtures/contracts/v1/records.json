@@ -32,8 +32,7 @@
       "result_expectations": {
         "financial_entry_count": "1",
         "native_operation_count": "1"
-      },
-      "schema_version": 1
+      }
     }
   },
   {
@@ -189,8 +188,7 @@
         "parser_id": "synthetic",
         "parser_version": "synthetic",
         "source_version_id": "00000000-0000-0000-0000-000000000001"
-      },
-      "schema_version": 1
+      }
     }
   },
   {
@@ -289,8 +287,7 @@
       "prior_recognition": "00000000-0000-0000-0000-000000000001",
       "reason": "synthetic",
       "remap_disposition": "UnchangedStableLegs",
-      "replacement_recognition": "00000000-0000-0000-0000-000000000001",
-      "schema_version": 1
+      "replacement_recognition": "00000000-0000-0000-0000-000000000001"
     }
   },
   {
@@ -314,7 +311,6 @@
       "id": "00000000-0000-0000-0000-000000000001",
       "original": "00000000-0000-0000-0000-000000000001",
       "replacement": "00000000-0000-0000-0000-000000000001",
-      "schema_version": 1,
       "segment": "00000000-0000-0000-0000-000000000001"
     }
   },
@@ -335,7 +331,6 @@
         "through_commit": "1",
         "unit_catalog_version": 1
       },
-      "comparison_version": 1,
       "cutoffs": {
         "basis": "Effective",
         "end": "2026-11-09",
@@ -414,7 +409,6 @@
         "kind": "Once",
         "value": {}
       },
-      "recurrence_version": 1,
       "settlement": {
         "kind": "SameDay",
         "value": {}
@@ -426,7 +420,6 @@
       "calendar_data": {
         "timezone": "synthetic",
         "timezone_data_version": "synthetic",
-        "calendar_version": 1,
         "holidays": [],
         "timezone_data": {
           "digest": "a4d26868017c0ccffe2efe50944ef4211834660cca834c6e9f86dec6a88246fa",
@@ -484,7 +477,6 @@
     "value": {
       "algorithm_version": 1,
       "calendar_data": {
-        "calendar_version": 1,
         "holidays": [],
         "timezone": "synthetic",
         "timezone_data": {
@@ -544,8 +536,7 @@
       "origin": {
         "kind": "External"
       },
-      "prior_revision": null,
-      "schema_version": 1
+      "prior_revision": null
     }
   },
   {
@@ -565,7 +556,6 @@
         "reason": "synthetic"
       },
       "legs": [],
-      "schema_version": 1,
       "status": {
         "kind": "Pending"
       }
@@ -585,8 +575,7 @@
         "kind": "Interpretation",
         "reason": "synthetic"
       },
-      "pending_adoption": "00000000-0000-0000-0000-000000000001",
-      "schema_version": 1
+      "pending_adoption": "00000000-0000-0000-0000-000000000001"
     }
   },
   {
@@ -612,7 +601,6 @@
       "residuals": [],
       "retired_recognitions": [],
       "root": "00000000-0000-0000-0000-000000000001",
-      "schema_version": 1,
       "superseded_adoptions": [],
       "survivor": null
     }
@@ -629,7 +617,6 @@
       },
       "receipt_id": "00000000-0000-0000-0000-000000000001",
       "rows": [],
-      "schema_version": 1,
       "source": {
         "connection_id": "00000000-0000-0000-0000-000000000001",
         "device_id": null,
@@ -643,7 +630,6 @@
       "capture": "00000000-0000-0000-0000-000000000001",
       "correction": {
         "corrections": [],
-        "schema_version": 1,
         "source_record": "synthetic",
         "source_revision": "synthetic"
       },
@@ -662,8 +648,7 @@
         "source_record": "synthetic",
         "source_revision": "synthetic",
         "status": "Pending"
-      },
-      "schema_version": 1
+      }
     }
   },
   {
@@ -674,7 +659,6 @@
       "local_mappings": [],
       "prior_revision": null,
       "root": "00000000-0000-0000-0000-000000000001",
-      "schema_version": 1,
       "source_identifiers": [],
       "unit_id": "00000000-0000-0000-0000-000000000001"
     }
@@ -685,7 +669,6 @@
       "carrying_account": "00000000-0000-0000-0000-000000000001",
       "id": "00000000-0000-0000-0000-000000000001",
       "quantity_account": "00000000-0000-0000-0000-000000000001",
-      "schema_version": 1,
       "security": "00000000-0000-0000-0000-000000000001"
     }
   },
@@ -713,7 +696,6 @@
       "position": "00000000-0000-0000-0000-000000000001",
       "quantity": null,
       "recognition": "00000000-0000-0000-0000-000000000001",
-      "schema_version": 1,
       "side": "Buy"
     }
   },
@@ -752,7 +734,6 @@
       "market_value": null,
       "prices": [],
       "receipt": "00000000-0000-0000-0000-000000000001",
-      "schema_version": 1,
       "scope": []
     }
   },
@@ -772,7 +753,6 @@
       "field": "Party",
       "id": "00000000-0000-0000-0000-000000000001",
       "legs": [],
-      "schema_version": 1,
       "source": {
         "kind": "Owner"
       },
@@ -785,7 +765,6 @@
     "value": {
       "adoption": "00000000-0000-0000-0000-000000000001",
       "id": "00000000-0000-0000-0000-000000000001",
-      "schema_version": 1,
       "trade": "00000000-0000-0000-0000-000000000001"
     }
   },
@@ -804,7 +783,6 @@
         "kind": "Interpretation",
         "reason": "synthetic"
       },
-      "schema_version": 1,
       "security": "00000000-0000-0000-0000-000000000001",
       "terms": {
         "kind": "Split",
@@ -851,8 +829,7 @@
           "leg": "00000000-0000-0000-0000-000000000003",
           "value": "00000000-0000-0000-0000-000000000002"
         }
-      ],
-      "schema_version": 1
+      ]
     }
   },
   {
@@ -898,8 +875,7 @@
       "ownership_share": {
         "state": "Missing"
       },
-      "prior_observation": null,
-      "schema_version": 1
+      "prior_observation": null
     }
   },
   {
@@ -940,7 +916,6 @@
         "unit_id": "00000000-0000-0000-0000-000000000001"
       },
       "recognition": "00000000-0000-0000-0000-000000000001",
-      "schema_version": 1,
       "source": {
         "leg_id": "00000000-0000-0000-0000-000000000001",
         "source": {
@@ -1023,8 +998,7 @@
     "value": {
       "id": "00000000-0000-0000-0000-000000000001",
       "rates": [],
-      "receipt": "00000000-0000-0000-0000-000000000001",
-      "schema_version": 1
+      "receipt": "00000000-0000-0000-0000-000000000001"
     }
   },
   {
@@ -1062,7 +1036,6 @@
           }
         }
       },
-      "schema_version": 1,
       "selection": {
         "kind": "Fifo"
       },
@@ -1122,7 +1095,6 @@
       },
       "principal_leg": null,
       "recognition": "00000000-0000-0000-0000-000000000001",
-      "schema_version": 1,
       "unresolved": null
     }
   },
@@ -1135,7 +1107,6 @@
       "family": "00000000-0000-0000-0000-000000000001",
       "id": "00000000-0000-0000-0000-000000000001",
       "recognition": null,
-      "schema_version": 1,
       "selection": {
         "kind": "Fifo"
       },
@@ -1152,8 +1123,7 @@
       "retired_action": "00000000-0000-0000-0000-000000000001",
       "retired_disposal_bases": [],
       "retired_lot_transfers": [],
-      "retired_recognitions": [],
-      "schema_version": 1
+      "retired_recognitions": []
     }
   }
 ]

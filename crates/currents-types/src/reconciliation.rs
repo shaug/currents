@@ -106,7 +106,7 @@ impl Schema for ClaimReasonV1 {
 }
 // `accounting_dependencies` names the recognitions, legs, association
 // revisions and segments the claim compared.
-dto!(ReconciliationClaimV1 { id:ClaimId, kind:ReconciliationKindV1, comparison_version:u32, basis:ReadBasis, scope:Vec<AccountId>, unit:UnitId, cutoffs:DateScope, evidence_dependencies:Vec<RecordId>, decision_dependencies:Vec<DecisionId>, accounting_dependencies:Vec<RecordId>, dependency_digest:Digest, matched_allocations:Vec<EvidenceAllocationV1>, differences:Vec<Amount>, exclusions:Vec<RecordId>, status:ReconciliationStatus, reasons:Vec<ClaimReasonV1>, reason:String });
+dto!(ReconciliationClaimV1 { id:ClaimId, kind:ReconciliationKindV1, basis:ReadBasis, scope:Vec<AccountId>, unit:UnitId, cutoffs:DateScope, evidence_dependencies:Vec<RecordId>, decision_dependencies:Vec<DecisionId>, accounting_dependencies:Vec<RecordId>, dependency_digest:Digest, matched_allocations:Vec<EvidenceAllocationV1>, differences:Vec<Amount>, exclusions:Vec<RecordId>, status:ReconciliationStatus, reasons:Vec<ClaimReasonV1>, reason:String });
 // An owner's confirmation or dispute of one claim at the dependency digest
 // the claim recorded. The claim record itself is never rewritten.
 choices!(ClaimDispositionV1 {

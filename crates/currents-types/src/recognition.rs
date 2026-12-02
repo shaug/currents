@@ -43,8 +43,8 @@ impl schema::Schema for AccountOriginV1 {
 }
 // A catalog request. `overlaps` names the declared components that
 // a new total component, such as a brokerage total, contains.
-dto!(CatalogRequestV1 { schema_version:u32, revision_id:CatalogRevisionId, prior_revision:Option<CatalogRevisionId>, catalog:SetAccountCatalogV1, ownership:OwnershipV1, origin:AccountOriginV1, overlaps:Vec<ComponentId> });
-dto!(AccountCatalogRevisionV1 { id:CatalogRevisionId, schema_version:u32, component_id:ComponentId, account_id:AccountId, prior_revision:Option<CatalogRevisionId>, catalog:SetAccountCatalogV1, origin:AccountOriginV1 });
+dto!(CatalogRequestV1 { revision_id:CatalogRevisionId, prior_revision:Option<CatalogRevisionId>, catalog:SetAccountCatalogV1, ownership:OwnershipV1, origin:AccountOriginV1, overlaps:Vec<ComponentId> });
+dto!(AccountCatalogRevisionV1 { id:CatalogRevisionId, component_id:ComponentId, account_id:AccountId, prior_revision:Option<CatalogRevisionId>, catalog:SetAccountCatalogV1, origin:AccountOriginV1 });
 dto!(SourceFacetBindingV1 {
     observation: ObservationId,
     parse_product: ParseProductId,
@@ -128,7 +128,7 @@ dto!(PostedActivityV1 {
     terms: RecognitionTermsV1,
     kind: ActivityKindV1
 });
-dto!(ActivityRequestV1 { schema_version:u32, adoption_id:AdoptionId, event:FinancialEventV1, legs:Vec<AdoptedLegV1>, status:ActivityStatusV1<PostedActivityV1>, interpretation:InterpretationV1, governing_policy:PolicyReferenceV1 });
+dto!(ActivityRequestV1 { adoption_id:AdoptionId, event:FinancialEventV1, legs:Vec<AdoptedLegV1>, status:ActivityStatusV1<PostedActivityV1>, interpretation:InterpretationV1, governing_policy:PolicyReferenceV1 });
 impl ActivityRequestV1 {
     pub fn posted(&self) -> Option<&PostedActivityV1> {
         self.status.posted()
@@ -148,7 +148,7 @@ dto!(PostedAdoptionV1 {
     recognition: RecognitionId,
     kind: ActivityKindV1
 });
-dto!(ActivityAdoptionV1 { id:AdoptionId, schema_version:u32, event_id:EventId, legs:Vec<LegId>, facets:Vec<AdoptedFacetV1>, status:ActivityStatusV1<PostedAdoptionV1>, interpretation:InterpretationV1, governing_policy:PolicyReferenceV1 });
+dto!(ActivityAdoptionV1 { id:AdoptionId, event_id:EventId, legs:Vec<LegId>, facets:Vec<AdoptedFacetV1>, status:ActivityStatusV1<PostedAdoptionV1>, interpretation:InterpretationV1, governing_policy:PolicyReferenceV1 });
 impl ActivityAdoptionV1 {
     pub fn posted(&self) -> Option<&PostedAdoptionV1> {
         self.status.posted()
@@ -167,7 +167,6 @@ impl ActivityAdoptionV1 {
 // Explicit owner disposition. Historic pending evidence remains immutable.
 dto!(PendingExpiryV1 {
     id: ExpiryId,
-    schema_version: u32,
     pending_adoption: AdoptionId,
     interpretation: InterpretationV1,
     governing_policy: PolicyReferenceV1

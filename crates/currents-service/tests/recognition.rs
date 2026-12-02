@@ -540,7 +540,6 @@ async fn the_service_keeps_the_trail_a_full_audit_records() {
     assert_eq!(RecognitionEngine::pending(&f.state()).unwrap().len(), 1);
     let expiry = PendingExpiryV1 {
         id: data::id(600),
-        schema_version: 1,
         pending_adoption: hold.adoption_id,
         interpretation: data::interpretation(),
         governing_policy: hold.governing_policy,
@@ -718,17 +717,10 @@ async fn persisted_catalog_and_adoption_references_reject_wrong_kind_atomically(
     )]];
     let request = data::pending(binding(230, -96), 500);
     let plan = RecognitionEngine::adopt(&state, &request).unwrap();
-    let mut records = plan.records.clone();
-    for record in &mut records {
-        if let AuthoritativeRecordV1::ActivityAdoption(a) = record {
-            a.governing_policy.id = data::id(103);
-        }
-    }
-    groups.push(records);
     let mut records = plan.records;
     for record in &mut records {
         if let AuthoritativeRecordV1::ActivityAdoption(a) = record {
-            a.schema_version = 2;
+            a.governing_policy.id = data::id(103);
         }
     }
     groups.push(records);
@@ -1105,7 +1097,6 @@ async fn catalog_batch_recovery(case: CatalogBatchCase) {
         CatalogEngine::set(
             &state,
             &CatalogRequestV1 {
-                schema_version: revision.schema_version,
                 revision_id: revision.id,
                 prior_revision: revision.prior_revision,
                 catalog: revision.catalog.clone(),

@@ -172,7 +172,7 @@ impl<T> ValueChangeV1<T> {
     }
 }
 // One version of a field's value on legs: it sets a value or clears it.
-dto!(OrganizationAssignmentV1 { id:AssignmentId, schema_version:u32, version:u32, supersedes:Option<AssignmentId>, field:OrganizationFieldV1, legs:Vec<LegId>, change:ValueChangeV1<AssignedValueV1>, source:OrganizationSourceV1 });
+dto!(OrganizationAssignmentV1 { id:AssignmentId, version:u32, supersedes:Option<AssignmentId>, field:OrganizationFieldV1, legs:Vec<LegId>, change:ValueChangeV1<AssignedValueV1>, source:OrganizationSourceV1 });
 impl OrganizationSourceV1 {
     /// The owner set the value, directly or by adopting a proposal.
     pub fn is_owner(&self) -> bool {
@@ -220,7 +220,7 @@ dto!(ProposedValueV1 {
 // rule context and outputs. `confidence` is in basis points. It holds no
 // grant and sets no value; an owner adopts it with an assignment whose source
 // names it.
-dto!(OrganizationProposalV1 { id:ProposalId, schema_version:u32, legs:Vec<LegId>, inputs:Vec<ProposalInputFieldV1>, model:String, model_version:String, context:Vec<RecordId>, outputs:Vec<ProposedValueV1>, confidence:u32, note:String });
+dto!(OrganizationProposalV1 { id:ProposalId, legs:Vec<LegId>, inputs:Vec<ProposalInputFieldV1>, model:String, model_version:String, context:Vec<RecordId>, outputs:Vec<ProposedValueV1>, confidence:u32, note:String });
 /// The tier an organization rule answers in: one account's legs, or every
 /// leg in the dataset.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]

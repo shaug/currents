@@ -276,7 +276,6 @@ impl Walk for DateConversionV1 {
 impl Walk for AccountingBatchV1 {
     fn walk(&self, walker: &mut dyn Walker) {
         let Self {
-            schema_version: _,
             native_semantics: _,
             operations,
             preconditions,

@@ -71,7 +71,6 @@ fn adoption(n: u128, opening: bool, facet: u128) -> AuthoritativeRecordV1 {
         "id": uuid(n),
         "interpretation": interpretation(),
         "legs": [],
-        "schema_version": 1,
         "status": status,
     }}))
     .unwrap()
@@ -101,7 +100,6 @@ fn recognition(n: u128, facet: u128) -> AuthoritativeRecordV1 {
 fn revision(n: u128, facet: u128) -> AuthoritativeRecordV1 {
     serde_json::from_value(serde_json::json!({"kind": "AssociationRevision", "value": {
         "id": uuid(n),
-        "schema_version": 1,
         "root": uuid(n),
         "prior_revision": uuid(1 + facet),
         "kind": "Transfer",
@@ -208,7 +206,6 @@ fn record(n: u128, kind: u8, version: u128) -> AuthoritativeRecordV1 {
         }),
         _ => AuthoritativeRecordV1::AddressedParseProduct(AddressedParseProductV1 {
             id: id(n),
-            schema_version: 1,
             product: ParseProductV1 {
                 source_version_id: id(1000 + version),
                 parser_id: "synthetic".into(),

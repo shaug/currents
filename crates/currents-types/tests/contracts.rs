@@ -18,6 +18,7 @@ fn cur_002_2() {
     assert!(fixture("bounds.json").contains("scale19"));
     specified_commands();
     record_ids();
+    schema_versions();
     review_states();
     strict_bounds();
     investment_results();
@@ -603,6 +604,39 @@ fn record_ids() {
         kinds.push(kind);
     }
     assert_eq!(kinds, KINDS);
+}
+
+/// A domain decision records its schema version (technical design section
+/// 3); no other contract shape states one.
+fn schema_versions() {
+    use currents_types::schema::Schema;
+    let schema: Value = serde_json::from_str(
+        &fs::read_to_string(
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../schemas/v1/contracts.json"),
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    let envelope = DecisionEnvelopeV1::schema();
+    let mut stated = 0;
+    let mut pending = vec![&schema];
+    while let Some(value) = pending.pop() {
+        match value {
+            Value::Object(map) => {
+                if let Some(Value::Object(properties)) = map.get("properties")
+                    && properties.contains_key("schema_version")
+                {
+                    let fields: Vec<_> = properties.keys().collect();
+                    assert!(*value == envelope, "{fields:?} states schema_version");
+                    stated += 1;
+                }
+                pending.extend(map.values());
+            }
+            Value::Array(items) => pending.extend(items),
+            _ => {}
+        }
+    }
+    assert!(stated > 0);
 }
 
 /// A review is `Unreviewed`, `Reviewed`, `Flagged` or `Resolved`, the

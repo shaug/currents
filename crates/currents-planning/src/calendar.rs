@@ -43,9 +43,6 @@ impl CalendarEngine {
     /// is deliberately irrelevant to reproducing its saved rules.
     pub fn from_saved(data: &ForecastCalendarDataV1, bytes: &[u8]) -> Result<Self, EngineError> {
         let engine = Self::parse(&data.timezone, &data.timezone_data_version, bytes)?;
-        if data.calendar_version != engine.data.calendar_version {
-            return Err(EngineError::refused("calendar_version"));
-        }
         if data.holidays != engine.data.holidays {
             return Err(EngineError::refused("holidays"));
         }
@@ -72,7 +69,6 @@ impl CalendarEngine {
             data: ForecastCalendarDataV1 {
                 timezone: zone.into(),
                 timezone_data_version: version.into(),
-                calendar_version: 1,
                 holidays: vec![],
                 timezone_data: ContentReferenceV1 {
                     digest: Digest(Sha256::digest(bytes).into()),
@@ -342,9 +338,6 @@ fn settlement(
     })
 }
 pub(crate) fn validate(c: &CommitmentV1) -> Result<(), EngineError> {
-    if c.recurrence_version != 1 || c.calendar_data.calendar_version != 1 {
-        return Err(EngineError::version());
-    }
     let data = &c.calendar_data;
     let (interval, month, day) = match &c.recurrence {
         RecurrenceV1::Once(_) => (None, None, None),

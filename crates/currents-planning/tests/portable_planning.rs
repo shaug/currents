@@ -230,12 +230,6 @@ fn cur_025_1() {
         engine.expand(&c, c.start.0, 1),
         Err(EngineError::refused("recurrence.interval"))
     );
-    c = commitment();
-    c.recurrence_version = 2;
-    assert_eq!(
-        engine.expand(&c, c.start.0, 1).unwrap_err().class,
-        ErrorClass::UnsupportedVersion
-    );
 }
 /// The engines accept a whole range in the account's unit, and refuse the
 /// amounts and recurrence values that their shapes allow and their rules do
@@ -342,10 +336,10 @@ fn cur_025_2() {
     let older = CalendarEngine::from_saved(&historical, bytes).unwrap();
     // A saved snapshot that the bytes do not rebuild names the field.
     let mut unsupported = historical.clone();
-    unsupported.calendar_version = 2;
+    unsupported.holidays = vec![c.start];
     assert_eq!(
         CalendarEngine::from_saved(&unsupported, bytes).err(),
-        Some(EngineError::refused("calendar_version"))
+        Some(EngineError::refused("holidays"))
     );
     let mut historical_commitment = c.clone();
     historical_commitment.calendar_data = historical;
@@ -743,7 +737,6 @@ fn supersession_boundary_regressions() {
         let moved = edited.iter().find(|o| o.key == key(&second, 0)).unwrap();
         assert_eq!(moved.due_date, safe.start);
         assert_eq!(moved.version, 3);
-        assert_eq!(safe.recurrence_version, first.recurrence_version);
         assert_eq!(
             resolve_occurrence(&history, &key(&second, 0)).unwrap(),
             Some(moved.key.clone())

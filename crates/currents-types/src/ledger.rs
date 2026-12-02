@@ -139,21 +139,20 @@ dto!(PostingV1 {
 dto!(RecognitionV1 { id:RecognitionId, lineage:LineageId, postings:Vec<PostingV1>, kind:RecognitionKind, evidence_allocations:Vec<EvidenceAllocationV1>, leg_ids:Vec<LegId>, scope:DateScope, bookkeeping_date:TemporalValue, date_policy:DatePolicyReferenceV1 });
 dto!(RecognitionCorrectionRevisionV1 {
     id: CorrectionRevisionId,
-    schema_version: u32,
     prior_recognition: RecognitionId,
     replacement_recognition: RecognitionId,
     reason: String,
     remap_disposition: RecognitionCorrectionRemapV1
 });
-/// What a correction does to its recognition's legs and interpretation. A
-/// version-1 revision keeps the legs and interpretation and changes
-/// identities only; a version-2 revision keeps the legs and records a new
-/// interpretation. A version-3 revision retires the adoption or loan payment
+/// What a correction does to its recognition's legs and interpretation.
+/// `UnchangedStableLegs` keeps the legs and interpretation and changes
+/// identities only; `ReinterpretedStableLegs` keeps the legs and records a
+/// new interpretation. `ReplacedLegs` retires the adoption or loan payment
 /// that owns the legs and names the fresh one of the same kind that replaces
-/// them for the same source facts. A version-4 revision retires a trade,
-/// names the fresh trade of the same position and side that replaces it, and
-/// lists each disposal basis the correction reverses, in disposal order, and
-/// each lot transfer, by departure.
+/// them for the same source facts. `ReplacedTrade` retires a trade, names
+/// the fresh trade of the same position and side that replaces it, and lists
+/// each disposal basis the correction reverses, in disposal order, and each
+/// lot transfer, by departure.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub enum RecognitionCorrectionRemapV1 {
@@ -177,20 +176,9 @@ dto!(ReplacedLoanPaymentV1 {
     retired: LoanPaymentId,
     replacement: LoanPaymentId
 });
-// What owns the legs a version-3 correction replaces: activity adoptions or
+// What owns the legs a `ReplacedLegs` correction replaces: activity adoptions or
 // loan payments, never one of each.
 tagged!(ReplacedLegsV1 { Adoption(ReplacedAdoptionV1), LoanPayment(ReplacedLoanPaymentV1) });
-impl RecognitionCorrectionRemapV1 {
-    /// The revision schema version this disposition requires.
-    pub fn schema_version(&self) -> u32 {
-        match self {
-            Self::UnchangedStableLegs => 1,
-            Self::ReinterpretedStableLegs(_) => 2,
-            Self::ReplacedLegs(_) => 3,
-            Self::ReplacedTrade { .. } => 4,
-        }
-    }
-}
 impl Schema for RecognitionCorrectionRemapV1 {
     fn schema() -> serde_json::Value {
         serde_json::json!({"oneOf": [
@@ -249,7 +237,6 @@ dto!(StableLegsReinterpretationV1 {
 // again with fresh recognition and posting IDs and unchanged economics.
 dto!(SegmentReemissionV1 {
     id: ReemissionId,
-    schema_version: u32,
     segment: SegmentId,
     original: RecognitionId,
     replacement: RecognitionId

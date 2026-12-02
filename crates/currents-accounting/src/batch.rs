@@ -137,7 +137,6 @@ impl AccountingAdapter {
             .filter(|op| matches!(op, FrozenNativeOperationV1::Entry(_)))
             .count();
         let mut batch = AccountingBatchV1 {
-            schema_version: 1,
             native_semantics: 1,
             result_expectations: AccountingExpectationsV1 {
                 native_operation_count: Count(operations.len() as u64),
@@ -333,17 +332,14 @@ impl AccountingAdapter {
             }
         }
         Ok(digest(&canonical(
-            &serde_json::json!({"domain":"currents/accounting-prebinding/v1","schema_version":batch.schema_version,"native_semantics":batch.native_semantics,"preconditions":batch.preconditions,"operations":operations}),
+            &serde_json::json!({"domain":"currents/accounting-prebinding/v1","native_semantics":batch.native_semantics,"preconditions":batch.preconditions,"operations":operations}),
         )?))
     }
     pub fn instruction_bytes(batch: &AccountingBatchV1) -> Result<Vec<u8>, EngineError> {
         canonical(&batch.operations)
     }
     pub fn validate_limits(batch: &AccountingBatchV1) -> Result<(), EngineError> {
-        if batch.schema_version != 1
-            || batch.native_semantics != 1
-            || batch.preconditions.native_head.semantics_version != 1
-        {
+        if batch.native_semantics != 1 || batch.preconditions.native_head.semantics_version != 1 {
             return Err(EngineError::version());
         }
         if batch.operations.len() > MAX_CLOSURE_OPERATIONS
@@ -450,7 +446,6 @@ impl AccountingAdapter {
         let bytes = Self::instruction_bytes(batch)?;
         Ok(FrozenAccountingManifestV1 {
             id,
-            schema_version: 1,
             native_semantics: 1,
             instructions: ContentReferenceV1 {
                 digest: digest(&bytes),
@@ -475,7 +470,6 @@ impl AccountingAdapter {
         }
         let operations = serde_json::from_slice(bytes).map_err(|_| EngineError::invalid())?;
         let batch = AccountingBatchV1 {
-            schema_version: manifest.schema_version,
             native_semantics: manifest.native_semantics,
             operations,
             preconditions: manifest.preconditions.clone(),

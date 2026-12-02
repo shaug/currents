@@ -276,32 +276,18 @@ async fn cur_011_4() {
     for commit in &history[..2] {
         currents_domain::ReplayEngine::apply(&mut prefix, commit).unwrap();
     }
-    for invalid_version in [true, false] {
-        let mut invalid = history[2].clone();
-        for record in &mut invalid.records {
-            if let AuthoritativeRecordV1::AddressedParseProduct(product) = record {
-                if invalid_version {
-                    product.schema_version = 3;
-                } else {
-                    product.id =
-                        ParseProductId::new(product.product.source_version_id.uuid()).unwrap();
-                }
-            }
+    let mut invalid = history[2].clone();
+    for record in &mut invalid.records {
+        if let AuthoritativeRecordV1::AddressedParseProduct(product) = record {
+            product.id = ParseProductId::new(product.product.source_version_id.uuid()).unwrap();
         }
-        let mut unchanged = prefix.clone();
-        let error = currents_domain::ReplayEngine::apply(&mut unchanged, &invalid).unwrap_err();
-        assert_eq!(
-            error.class,
-            if invalid_version {
-                ErrorClass::UnsupportedVersion
-            } else {
-                ErrorClass::InvalidReference
-            }
-        );
-        assert_eq!(unchanged.records(), prefix.records());
-        assert_eq!(unchanged.through(), prefix.through());
-        assert_eq!(unchanged.domain_digest(), prefix.domain_digest());
     }
+    let mut unchanged = prefix.clone();
+    let error = currents_domain::ReplayEngine::apply(&mut unchanged, &invalid).unwrap_err();
+    assert_eq!(error.class, ErrorClass::InvalidReference);
+    assert_eq!(unchanged.records(), prefix.records());
+    assert_eq!(unchanged.through(), prefix.through());
+    assert_eq!(unchanged.domain_digest(), prefix.domain_digest());
     let destination_path = dir.path().join("destination.db");
     let destination = open(&destination_path).await;
     let before = source.history().audit_report().await.unwrap();
@@ -565,7 +551,6 @@ async fn append_import_history(
         device_id: None,
     };
     let metadata = ImportCaptureMetadataV1 {
-        schema_version: 1,
         receipt_id: fixture::id(71002),
         source_identity: identity.clone(),
         original_capture_time: serde_json::from_str("\"2026-11-12T12:00:00Z\"").unwrap(),
@@ -595,13 +580,11 @@ async fn append_import_history(
     };
     let first = AddressedParseProductV1 {
         id: fixture::id(71003),
-        schema_version: 1,
         product: product.clone(),
         balance_kinds: vec![],
     };
     let second = AddressedParseProductV1 {
         id: fixture::id(71004),
-        schema_version: 1,
         product: ParseProductV1 {
             parser_version: "2".into(),
             ..product.clone()

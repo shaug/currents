@@ -9,7 +9,7 @@ fn association_command_round_trips_and_rejects_incomplete_bindings() {
     .unwrap();
     let id = "00000000-0000-0000-0000-000000000001";
     value["operation"] = json!({"kind":"AssociateLegs","value":{
-        "revision":{"id":id,"schema_version":1,"root":id,"prior_revision":null,"kind":"Transfer","legs":[],"allocations":[],"captured_allocations":[],"recognitions":[],"residuals":[],"superseded_adoptions":[],"survivor":null,"retired_recognitions":[],"interpretation":{"kind":"Interpretation","authority":"Owner","evidence":[],"reason":"synthetic structural decoding only"},"governing_policy":{"id":id,"version":1}},
+        "revision":{"id":id,"root":id,"prior_revision":null,"kind":"Transfer","legs":[],"allocations":[],"captured_allocations":[],"recognitions":[],"residuals":[],"superseded_adoptions":[],"survivor":null,"retired_recognitions":[],"interpretation":{"kind":"Interpretation","authority":"Owner","evidence":[],"reason":"synthetic structural decoding only"},"governing_policy":{"id":id,"version":1}},
         "events":[],"legs":[],"recognitions":[],"remapping":[]
     }});
     let body: CommandBodyV1 = decode(&serde_json::to_vec(&value).unwrap()).unwrap();

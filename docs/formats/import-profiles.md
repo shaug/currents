@@ -6,8 +6,8 @@ write SQL, or enable a production client. All examples are synthetic.
 
 ## Explicit formats and versions
 
-`ParserProfileV1` selects schema version 1, parser version `1` or `2`, an exact
-unit definition, and one format. Unknown versions fail visibly. Version 2 is a
+`ParserProfileV1` selects parser version `1` or `2`, an exact unit definition,
+and one format. Unknown versions fail visibly. Version 2 is a
 separately retained parser product using the same currently supported grammar.
 `ImportContextV1` supplies the accepted receipt, source, capture instant, coverage
 and row/product/facet IDs. Capture and receipt times are separate explicit inputs. No parser or replay code generates IDs or samples time.
@@ -110,10 +110,10 @@ The synthetic profile has no provider cursor; its cursor remains Absent.
 ## Immutable evidence and adoption
 
 Every receipt names exactly one capture metadata content blob using media type
-`application/vnd.currents.capture-metadata.v1+json`. Its schema version is 1;
-required fields are receipt_id, source_identity, original_capture_time,
-file_digest, sanitizer_version, profile_id, parser_version and unit. Unknown
-fields or versions, missing metadata, mismatched identity/profile/time, invalid
+`application/vnd.currents.capture-metadata.v1+json`. Its required fields are
+receipt_id, source_identity, original_capture_time, file_digest,
+sanitizer_version, profile_id, parser_version and unit. Unknown fields, missing
+metadata, mismatched identity/profile/time, invalid
 lengths and digests fail before publication. The metadata is encrypted and retained
 through the existing content store, for both structured sources and zero-product
 attachments. Capture time is supplied provenance, never file modification time or
@@ -126,7 +126,7 @@ revision order. `prior_version` and `tombstone_of` are not inferred from receipt
 time. Similar observations from different files are returned as review candidates,
 never silently merged or recognized.
 
-`AddressedParseProductV1` adds an explicit accepted `ParseProductId`, schema_version 1 and
+`AddressedParseProductV1` adds an explicit accepted `ParseProductId` and
 the balance facets' kinds around `ParseProductV1`. Its authoritative record kind is
 `AddressedParseProduct`. Its ID cannot alias its source or facet identity. It is an
 explicit reference role in decisions and interpretation evidence. Storage validates
