@@ -15,7 +15,7 @@ use currents_types::{
         BalanceKindV1, EvidenceAllocationV1, MovementFacetV1, ObservationKind, RelationshipKind,
     },
     ids::{AccountId, AssociationId, ClaimId, Digest, FacetId, Id, ObservationId, RecordId},
-    ledger::DecisionKind,
+    ledger::{DecisionKind, FinancialLegV1},
     measure::Quantity,
     queries::AccountScope,
     reconciliation::{
@@ -196,7 +196,7 @@ impl ReconciliationEngine {
         }
         match request.kind {
             ReconciliationKindV1::Activity => activity(state, request),
-            ReconciliationKindV1::Balance => balance(state, request),
+            ReconciliationKindV1::Balance => balance(state, request, None),
             ReconciliationKindV1::Holdings => holdings(state, request),
             ReconciliationKindV1::Relationship => relationship(state, request),
         }
@@ -342,7 +342,14 @@ impl ReconciliationEngine {
                 &recorded.cutoffs,
                 &recorded.evidence_dependencies,
             )?;
-            ClaimInputs::read(state, &scope)?.changes(state, &scope, recorded)?
+            let legs = match recorded.kind {
+                ReconciliationKindV1::Holdings => Vec::new(),
+                _ => {
+                    let on_account = dependencies::live_legs_on(state, scope.account)?;
+                    dependencies::relevant_legs(state, &scope, &on_account)?
+                }
+            };
+            ClaimInputs::read(state, &scope, &legs)?.changes(state, &scope, recorded)?
         };
         if state.claim_invalidated(claim) {
             reasons.push(InvalidationReasonV1::RetiredDependency);
@@ -536,10 +543,11 @@ fn activity(
     let start = scope
         .start
         .ok_or_else(|| EngineError::refused("cutoffs.start"))?;
-    let inputs = ClaimInputs::read(state, &scope)?;
+    let legs = dependencies::live_legs(state)?;
+    let relevant: Vec<_> = legs.iter().copied().filter(|l| scope.relevant(l)).collect();
+    let inputs = ClaimInputs::read(state, &scope, &relevant)?;
     let catalog = dependencies::catalog(state, scope.account)?;
     let unit = catalog.unit_id;
-    let legs = dependencies::live_legs(state)?;
     let statement = Statement::read(state, &evidence)?;
     for id in &exclusions {
         let names_line = statement
@@ -733,9 +741,12 @@ fn activity(
 /// recognized legs on the account through the boundary, and it counts as
 /// `Posted`. A balance of another kind, unit or as-of date is never
 /// compared, and the balance the anchor adopted cannot corroborate it.
-fn balance(
-    state: &DomainState,
+/// `on_account` holds the live legs on the claim's account when the caller
+/// has read them, as a position query has.
+pub(crate) fn balance<'s>(
+    state: &'s DomainState,
     request: &ReconciliationRequestV1,
+    on_account: Option<&[&'s FinancialLegV1]>,
 ) -> Result<ReconciliationClaimV1, EngineError> {
     let evidence = sorted(&request.evidence);
     let scope = ClaimScope::new(
@@ -753,7 +764,16 @@ fn balance(
     }
     let catalog = dependencies::catalog(state, scope.account)?;
     let unit = catalog.unit_id;
-    let inputs = ClaimInputs::read(state, &scope)?;
+    let read;
+    let on_account = match on_account {
+        Some(legs) => legs,
+        None => {
+            read = dependencies::live_legs_on(state, scope.account)?;
+            &read
+        }
+    };
+    let legs = dependencies::relevant_legs(state, &scope, on_account)?;
+    let inputs = ClaimInputs::read(state, &scope, &legs)?;
 
     let mut reasons = Vec::new();
     let mut reason = |reason: ClaimReasonV1| {
@@ -794,10 +814,8 @@ fn balance(
     let mut journal = anchor
         .map(|a| journal_sign(catalog.normal_sign, a.opening.amount))
         .transpose()?;
-    for leg in dependencies::live_legs(state)? {
-        if scope.relevant(leg) {
-            accounting.insert(leg.id.into());
-        }
+    for leg in legs {
+        accounting.insert(leg.id.into());
         if scope.unmapped(leg) {
             reason(ClaimReasonV1::MissingDateMapping);
         } else if scope.inside(leg) {
@@ -930,7 +948,7 @@ fn holdings(
     if lines.is_empty() {
         return Err(EngineError::refused("evidence"));
     }
-    let inputs = ClaimInputs::read(state, &scope)?;
+    let inputs = ClaimInputs::read(state, &scope, &[])?;
     let (read, accounting) = dependencies::quantity_read(state, &scope)?;
 
     let mut reasons = Vec::new();
