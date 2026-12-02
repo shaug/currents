@@ -136,8 +136,9 @@ kinds!(
 /// observation version, the adoptions with an opening, the records that bind
 /// each facet, the association revisions that replace each revision, the
 /// observation versions that revise each version, the observation versions
-/// and import receipts from each source, the legs on each account, the legs
-/// that allocate each observation and the recognitions that list each leg.
+/// with each source and original ID, the import receipts from each source,
+/// the legs on each account, the legs that allocate each observation and the
+/// recognitions that list each leg.
 /// Every read keeps ID order, so the records of one kind come in the order a
 /// scan of every record gives them.
 ///
@@ -160,7 +161,8 @@ struct Index {
     bindings: BTreeMap<FacetId, BTreeSet<RecordId>>,
     successors: BTreeMap<AssociationId, BTreeSet<RecordId>>,
     revisions: BTreeMap<ObservationId, BTreeSet<RecordId>>,
-    sources: BTreeMap<SourceIdentityV1, BTreeSet<RecordId>>,
+    aliased: BTreeMap<(SourceIdentityV1, String), BTreeSet<RecordId>>,
+    receipts: BTreeMap<SourceIdentityV1, BTreeSet<RecordId>>,
     legs: BTreeMap<AccountId, BTreeSet<RecordId>>,
     allocating: BTreeMap<RecordId, BTreeSet<RecordId>>,
     listing: BTreeMap<LegId, BTreeSet<RecordId>>,
@@ -214,9 +216,20 @@ fn prior_version(record: &AuthoritativeRecordV1) -> Option<ObservationId> {
         _ => None,
     }
 }
-fn source(record: &AuthoritativeRecordV1) -> Option<&SourceIdentityV1> {
+/// The source and each original ID of an observation version, the keys an
+/// account alias binds it by.
+fn alias_keys(record: &AuthoritativeRecordV1) -> Vec<(SourceIdentityV1, String)> {
     match record {
-        AuthoritativeRecordV1::ObservationVersion(o) => Some(&o.source),
+        AuthoritativeRecordV1::ObservationVersion(o) => o
+            .original_ids
+            .iter()
+            .map(|id| (o.source.clone(), id.clone()))
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+fn receipt_source(record: &AuthoritativeRecordV1) -> Option<&SourceIdentityV1> {
+    match record {
         AuthoritativeRecordV1::ImportReceipt(r) => Some(&r.source),
         _ => None,
     }
@@ -259,8 +272,11 @@ impl Index {
         if let Some(prior) = prior_version(record) {
             self.revisions.entry(prior).or_default().insert(id);
         }
-        if let Some(source) = source(record) {
-            self.sources.entry(source.clone()).or_default().insert(id);
+        for key in alias_keys(record) {
+            self.aliased.entry(key).or_default().insert(id);
+        }
+        if let Some(source) = receipt_source(record) {
+            self.receipts.entry(source.clone()).or_default().insert(id);
         }
         if let Some(leg) = leg(record) {
             self.legs.entry(leg.account_id).or_default().insert(id);
@@ -288,8 +304,11 @@ impl Index {
         if let Some(prior) = prior_version(record) {
             drop_id(&mut self.revisions, prior, id);
         }
-        if let Some(source) = source(record) {
-            drop_id(&mut self.sources, source.clone(), id);
+        for key in alias_keys(record) {
+            drop_id(&mut self.aliased, key, id);
+        }
+        if let Some(source) = receipt_source(record) {
+            drop_id(&mut self.receipts, source.clone(), id);
         }
         if let Some(leg) = leg(record) {
             drop_id(&mut self.legs, leg.account_id, id);
@@ -418,14 +437,25 @@ impl Records {
         self.listed(self.index().revisions.get(&version))
             .filter_map(|(_, record)| ObservationVersionV1::of(record))
     }
-    /// Every record of kind `K` from `source`, in ID order: the observation
-    /// versions or the import receipts it sent.
-    pub fn from_source<K: RecordKind>(
+    /// Every observation version from `source` whose original IDs include
+    /// `original_id`, the versions an account alias with both binds, in ID
+    /// order.
+    pub fn aliased(
         &self,
         source: &SourceIdentityV1,
-    ) -> impl DoubleEndedIterator<Item = &K> + Clone {
-        self.listed(self.index().sources.get(source))
-            .filter_map(|(_, record)| K::of(record))
+        original_id: &str,
+    ) -> impl DoubleEndedIterator<Item = &ObservationVersionV1> + Clone {
+        let key = (source.clone(), original_id.to_owned());
+        self.listed(self.index().aliased.get(&key))
+            .filter_map(|(_, record)| ObservationVersionV1::of(record))
+    }
+    /// Every import receipt from `source`, in ID order.
+    pub fn receipts_from(
+        &self,
+        source: &SourceIdentityV1,
+    ) -> impl DoubleEndedIterator<Item = &ImportReceiptV1> + Clone {
+        self.listed(self.index().receipts.get(source))
+            .filter_map(|(_, record)| ImportReceiptV1::of(record))
     }
     /// Every leg on `account` with the ID it is stored under, in ID order.
     pub fn legs_on(

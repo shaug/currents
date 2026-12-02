@@ -129,12 +129,12 @@ fn source(n: u128) -> SourceIdentityV1 {
 }
 
 /// An observation version under `n` from source `version` that revises
-/// version `1 + version`.
+/// version `1 + version`, with the original IDs `shared` and `id-{version}`.
 fn observation(n: u128, version: u128) -> AuthoritativeRecordV1 {
     AuthoritativeRecordV1::ObservationVersion(ObservationVersionV1 {
         id: id(n),
         source: source(version),
-        original_ids: vec![],
+        original_ids: vec!["shared".into(), format!("id-{version}")],
         sanitized_representation: "synthetic".into(),
         reported_fields: vec![],
         temporal: TemporalValue::Unknown {
@@ -358,19 +358,18 @@ fn assert_reads_match_scan(records: &Records) {
                 .filter(|(_, l)| l.account_id == account)
                 .collect::<Vec<_>>()
         );
+        for original_id in ["shared", "id-0", "id-1", "id-2"] {
+            assert_eq!(
+                records.aliased(&source(n), original_id).collect::<Vec<_>>(),
+                scan::<ObservationVersionV1>(records)
+                    .into_iter()
+                    .filter(|o| o.source == source(n)
+                        && o.original_ids.iter().any(|id| id == original_id))
+                    .collect::<Vec<_>>()
+            );
+        }
         assert_eq!(
-            records
-                .from_source::<ObservationVersionV1>(&source(n))
-                .collect::<Vec<_>>(),
-            scan::<ObservationVersionV1>(records)
-                .into_iter()
-                .filter(|o| o.source == source(n))
-                .collect::<Vec<_>>()
-        );
-        assert_eq!(
-            records
-                .from_source::<ImportReceiptV1>(&source(n))
-                .collect::<Vec<_>>(),
+            records.receipts_from(&source(n)).collect::<Vec<_>>(),
             scan::<ImportReceiptV1>(records)
                 .into_iter()
                 .filter(|r| r.source == source(n))

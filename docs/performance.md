@@ -20,11 +20,14 @@ After startup, a preview or a submit of an import or an adoption costs at most
 1.3 times as much at 50,000 records as at 5,000
 ([commands measured on 2026-12-01](#commands-measured-on-2026-12-01)). A
 position query reads the live legs on the named accounts and the observation
-versions from their alias sources, not the whole history. When one source
-serves several accounts, the query reads that source's versions for all of
-them. In the benchmark each account has its own source: a query of an account
-with no activity takes under 0.1 ms at both sizes, and one of an account with
-a daily feed grows with that account's own legs
+versions their aliases bind, instead of every leg and every observation
+version. It still reads every transfer association revision when a component
+counts toward the aggregate, every loan payment when an anchored balance
+decides a component, and every catalog revision, policy revision and manual
+observation. The benchmark writes no aliases or association revisions, so its
+figures cover the leg reads only. There a query of an account with no
+activity takes under 0.1 ms at both sizes, and one of an account with a daily
+feed grows with that account's own legs
 ([position queries measured on 2026-12-01](#position-queries-measured-on-2026-12-01)).
 
 ## The benchmark
@@ -323,11 +326,10 @@ about 60% of the query and `balances` about 20%.
 ## Position queries measured on 2026-12-01
 
 These runs compared main at f5fd692, with the `commands` mode's second query
-added, and commit 856ffd7, whose position query reads through record indexes:
-the live legs on each named account, the observation versions from each of
-the component's alias sources, the selected sources' receipts, and each
-observation version's revisions. The second query reads checking 2, which
-has no activity in the history. Both commits were built in release mode
+added, and commit 856ffd7, whose position query reads the live legs on each
+named account through a record index instead of collecting every live leg,
+and no longer loops over every observation version. The second query reads
+checking 2, which has no activity in the history. Both commits were built in release mode
 and ran 100 rounds side by side on the 5,038- and 50,059-record stores of the
 history above, with the load average between 15 and 37. A first pair of runs,
 with the load average between 24 and 42, gave the same picture.

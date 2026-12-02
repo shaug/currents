@@ -327,8 +327,8 @@ struct Reading {
 /// Each component's source balances whose boundary does not start after
 /// `requested` ends: every current balance facet of an observation version an
 /// alias binds to the component. Each balance that cannot be a candidate adds
-/// its code to `codes`. It reads only the observation versions from the
-/// components' alias sources.
+/// its code to `codes`. It reads only the observation versions that the
+/// components' aliases bind.
 fn balances(
     state: &DomainState,
     components: &BTreeMap<ComponentId, SetAccountCatalogV1>,
@@ -339,16 +339,18 @@ fn balances(
     let binds = |alias: &SourceAliasV1, observation: &ObservationVersionV1| {
         alias.source == observation.source && observation.original_ids.contains(&alias.original_id)
     };
-    // Each observation version an alias in scope binds, in ID order.
+    // Each observation version an alias in scope binds, in ID order. Every
+    // catalog revision repeats its component's aliases, so each distinct
+    // alias is read once.
+    let scoped: BTreeSet<(&SourceIdentityV1, &str)> = aliases
+        .iter()
+        .filter(|(_, c)| components.contains_key(c))
+        .map(|(alias, _)| (&alias.source, alias.original_id.as_str()))
+        .collect();
     let mut versions = BTreeMap::new();
-    for (alias, _) in aliases.iter().filter(|(_, c)| components.contains_key(c)) {
-        for observation in state
-            .records()
-            .from_source::<ObservationVersionV1>(&alias.source)
-        {
-            if binds(alias, observation) {
-                versions.insert(observation.id, observation);
-            }
+    for (source, original_id) in scoped {
+        for observation in state.records().aliased(source, original_id) {
+            versions.insert(observation.id, observation);
         }
     }
     let mut readings: BTreeMap<ComponentId, Reading> = BTreeMap::new();
@@ -653,7 +655,7 @@ fn pending(
 fn coverage(state: &DomainState, sources: &[SourceIdentityV1]) -> Vec<CoverageV1> {
     let mut receipts: Vec<(CommitSeq, ReceiptId, &ImportReceiptV1)> = sources
         .iter()
-        .flat_map(|source| state.records().from_source::<ImportReceiptV1>(source))
+        .flat_map(|source| state.records().receipts_from(source))
         .filter_map(|r| Some((*state.receipt_commits().get(&r.id)?, r.id, r)))
         .collect();
     receipts.sort_by_key(|(commit, id, _)| (*commit, *id));
