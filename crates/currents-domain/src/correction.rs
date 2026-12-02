@@ -1,6 +1,7 @@
 //! Proposals for corrections to an accepted recognition.
 use crate::dependents::{self, Change, Dependents, OrganizationQuestionV1};
 use crate::investments::{InvestmentEngine, basis, quantity::day};
+use crate::recognition::Admission;
 use crate::replay::Overlay;
 use currents_types::{
     accounting::AccountingIndexV1,
@@ -465,7 +466,14 @@ impl CorrectionEngine {
         } = interpretation
         {
             let interpretation = (governing_policy, unresolved_account);
-            reinterpreted(state, owner, original, replacement, interpretation, true)?;
+            reinterpreted(
+                state,
+                owner,
+                original,
+                replacement,
+                interpretation,
+                Admission::Ordinary,
+            )?;
         }
         // The legs stay, so organization on them stays current. Claims that
         // see the change or name the retired recognition are invalidated.
@@ -1088,15 +1096,15 @@ fn plan(original: &RecognitionV1, request: &CorrectionV1) -> DecisionPlan {
 /// Check that `replacement` reinterprets `prior`, a recognition of the legs
 /// `owner` adopted: a fresh adoption of those legs under the interpretation's
 /// governing policy and unresolved-equity account derives it, and its
-/// external postings are the legs exactly. `admission` applies the rules of
-/// a new adoption; otherwise retained history is checked against its prefix.
+/// external postings are the legs exactly. `mode` names the rules: those of
+/// a new adoption, or those for retained history against its prefix.
 fn reinterpreted(
     state: &DomainState,
     owner: &ActivityAdoptionV1,
     prior: &RecognitionV1,
     replacement: &RecognitionV1,
     (governing_policy, unresolved_account): (&PolicyReferenceV1, Option<AccountId>),
-    admission: bool,
+    mode: Admission,
 ) -> Result<(), EngineError> {
     let mut request = crate::recognition::restore(state, owner)?;
     request.governing_policy = governing_policy.clone();
@@ -1113,7 +1121,7 @@ fn reinterpreted(
             unresolved_account,
         }),
     });
-    let derived = crate::recognition::readopt(state, &request, admission)?;
+    let derived = crate::recognition::readopt(state, &request, mode)?;
     if derived.as_ref() != Some(replacement)
         || !crate::recognition::postings_are_legs(state, &request.legs, &prior.postings)?
         || !crate::recognition::postings_are_legs(state, &request.legs, &replacement.postings)?
@@ -1254,8 +1262,8 @@ pub(crate) fn correction_chains(state: &DomainState) -> Result<CorrectionChains,
             trade_chain(state, index, &edges, root, &mut chains)?;
             continue;
         }
-        if let Some(payment) = crate::loans::payment_of(state, root)? {
-            payment_chain(state, index, &edges, (root, payment), &mut chains)?;
+        if crate::loans::payment_of(state, root)?.is_some() {
+            payment_chain(state, index, &edges, root, &mut chains)?;
             continue;
         }
         let mut owner = original_adoption(state, root)?;
@@ -1291,7 +1299,7 @@ pub(crate) fn correction_chains(state: &DomainState) -> Result<CorrectionChains,
                 }
                 RecognitionCorrectionRemapV1::ReinterpretedStableLegs(new) => {
                     let interpretation = (&new.governing_policy, new.unresolved_account);
-                    reinterpreted(state, owner, prior, next, interpretation, false)?;
+                    reinterpreted(state, owner, prior, next, interpretation, Admission::Audit)?;
                     let request = CorrectionV1 {
                         active_recognition: prior_id,
                         replacement: vec![next.clone()],
@@ -1348,44 +1356,32 @@ pub(crate) fn correction_chains(state: &DomainState) -> Result<CorrectionChains,
     Ok(chains)
 }
 
-/// Follow the resolutions of a loan payment from `root`, its recognition,
-/// and `payment`. Each edge is a `ReplacedLegs` revision that retires a
-/// payment with an unresolved portion for a payment of the same loan that
-/// owns its replacement and binds its facts, and the native index shows the
-/// prior reversed. Each replacement starts its own chain.
-fn payment_chain(
-    state: &DomainState,
-    index: &AccountingIndexV1,
-    edges: &BTreeMap<RecognitionId, &RecognitionCorrectionRevisionV1>,
-    (root, payment): (RecognitionId, &LoanPaymentRecordV1),
+/// Follow a chain whose every replacement starts its own chain, from `root`.
+/// `owner` reads the record that owns a recognition, and `edge` checks one
+/// revision from the prior owner to the next. The native index shows each
+/// prior reversed and the tip live.
+fn own_chains<'s, T>(
+    state: &'s DomainState,
+    (index, edges): (&AccountingIndexV1, &Edges<'s>),
+    root: RecognitionId,
     chains: &mut CorrectionChains,
+    owner: impl Fn(RecognitionId) -> Result<T, EngineError>,
+    edge: impl Fn(&RecognitionCorrectionRevisionV1, &T, &T) -> Result<(), EngineError>,
 ) -> Result<(), EngineError> {
-    let mut prior_id = root;
-    let mut prior = payment;
     retained_recognition(state, index, root, "prior_recognition")?;
     if chains.roots.insert(root, root).is_some() {
         return Err(EngineError::refused("prior_recognition").naming(root));
     }
-    while let Some(revision) = edges.get(&prior_id) {
-        let RecognitionCorrectionRemapV1::ReplacedLegs(ReplacedLegsV1::LoanPayment(payments)) =
-            &revision.remap_disposition
-        else {
-            return Err(EngineError::refused("remap_disposition").naming(revision.id));
-        };
+    let mut prior_id = root;
+    let mut prior = owner(root)?;
+    while let Some(&revision) = edges.get(&prior_id) {
         let next_id = revision.replacement_recognition;
         retained_recognition(state, index, next_id, "replacement_recognition")?;
-        let next = crate::loans::payment_of(state, next_id)?
-            .ok_or_else(|| EngineError::refused("replacement_recognition").naming(next_id))?;
-        if prior.id != payments.retired
-            || next.id != payments.replacement
-            || next.loan != prior.loan
-            || prior.unresolved.is_none()
-            || !index.reversed.contains(&prior_id)
-            || chains.roots.insert(next_id, next_id).is_some()
-        {
+        let next = owner(next_id)?;
+        if !index.reversed.contains(&prior_id) || chains.roots.insert(next_id, next_id).is_some() {
             return Err(EngineError::refused("remap_disposition").naming(revision.id));
         }
-        same_payment_facts(state, prior, next)?;
+        edge(revision, &prior, &next)?;
         prior_id = next_id;
         prior = next;
     }
@@ -1395,6 +1391,45 @@ fn payment_chain(
     Ok(())
 }
 
+/// Each correction revision, by the recognition it retires.
+type Edges<'s> = BTreeMap<RecognitionId, &'s RecognitionCorrectionRevisionV1>;
+
+/// Follow the resolutions of a loan payment from `root`, its recognition.
+/// Each edge is a `ReplacedLegs` revision that retires a payment with an
+/// unresolved portion for a payment of the same loan that owns its
+/// replacement and binds its facts, and the native index shows the prior
+/// reversed. Each replacement starts its own chain.
+fn payment_chain<'s>(
+    state: &'s DomainState,
+    index: &AccountingIndexV1,
+    edges: &Edges<'s>,
+    root: RecognitionId,
+    chains: &mut CorrectionChains,
+) -> Result<(), EngineError> {
+    let owner = |id: RecognitionId| {
+        crate::loans::payment_of(state, id)?
+            .ok_or_else(|| EngineError::refused("replacement_recognition").naming(id))
+    };
+    let edge = |revision: &RecognitionCorrectionRevisionV1,
+                prior: &&LoanPaymentRecordV1,
+                next: &&LoanPaymentRecordV1| {
+        let RecognitionCorrectionRemapV1::ReplacedLegs(ReplacedLegsV1::LoanPayment(payments)) =
+            &revision.remap_disposition
+        else {
+            return Err(EngineError::refused("remap_disposition").naming(revision.id));
+        };
+        if prior.id != payments.retired
+            || next.id != payments.replacement
+            || next.loan != prior.loan
+            || prior.unresolved.is_none()
+        {
+            return Err(EngineError::refused("remap_disposition").naming(revision.id));
+        }
+        same_payment_facts(state, prior, next)
+    };
+    own_chains(state, (index, edges), root, chains, owner, edge)
+}
+
 /// Follow the trade corrections from `root`, a trade's recognition. Each
 /// edge retires the trade that owns its prior recognition for a trade of the
 /// same position and side that owns its replacement. The native index shows
@@ -1402,20 +1437,16 @@ fn payment_chain(
 /// lot transfer is invalidated, with its recognition, if any, reversed. Each
 /// replacement starts its own chain, so a later trade correction starts from
 /// the live tip.
-fn trade_chain(
-    state: &DomainState,
+fn trade_chain<'s>(
+    state: &'s DomainState,
     index: &AccountingIndexV1,
-    edges: &BTreeMap<RecognitionId, &RecognitionCorrectionRevisionV1>,
+    edges: &Edges<'s>,
     root: RecognitionId,
     chains: &mut CorrectionChains,
 ) -> Result<(), EngineError> {
-    let mut prior_id = root;
-    let mut prior = trade_of(state, root)?;
-    retained_recognition(state, index, root, "prior_recognition")?;
-    if chains.roots.insert(root, root).is_some() {
-        return Err(EngineError::refused("prior_recognition").naming(root));
-    }
-    while let Some(revision) = edges.get(&prior_id) {
+    let owner = |id: RecognitionId| trade_of(state, id);
+    let edge = |revision: &RecognitionCorrectionRevisionV1, prior: &&TradeV1, next: &&TradeV1| {
+        let refused = |id: RecordId| EngineError::refused("remap_disposition").naming(id);
         let RecognitionCorrectionRemapV1::ReplacedTrade {
             retired_trade,
             replacement_trade,
@@ -1423,20 +1454,14 @@ fn trade_chain(
             retired_lot_transfers,
         } = &revision.remap_disposition
         else {
-            return Err(EngineError::refused("remap_disposition").naming(revision.id));
+            return Err(refused(revision.id.into()));
         };
-        let next_id = revision.replacement_recognition;
-        retained_recognition(state, index, next_id, "replacement_recognition")?;
-        let next = trade_of(state, next_id)?;
         if prior.id != *retired_trade
             || next.id != *replacement_trade
             || (next.position, next.side) != (prior.position, prior.side)
-            || !index.reversed.contains(&prior_id)
-            || chains.roots.insert(next_id, next_id).is_some()
         {
-            return Err(EngineError::refused("remap_disposition").naming(revision.id));
+            return Err(refused(revision.id.into()));
         }
-        let refused = |id: RecordId| EngineError::refused("remap_disposition").naming(id);
         for &id in retired_disposal_bases {
             let basis = state.records().find(id).ok_or_else(|| refused(id.into()))?;
             if !index.reversed.contains(&basis.recognition) {
@@ -1453,11 +1478,7 @@ fn trade_chain(
                 return Err(refused(id.into()));
             }
         }
-        prior_id = next_id;
-        prior = next;
-    }
-    if index.reversed.contains(&prior_id) {
-        return Err(EngineError::refused("prior_recognition").naming(prior_id));
-    }
-    Ok(())
+        Ok(())
+    };
+    own_chains(state, (index, edges), root, chains, owner, edge)
 }

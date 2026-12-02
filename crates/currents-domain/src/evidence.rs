@@ -17,7 +17,7 @@ use currents_types::{
     measure::Money,
     records::AuthoritativeRecordV1,
     state::DomainState,
-    time::{SourceValue, TemporalValue},
+    time::{Date, SourceValue, TemporalValue},
 };
 use sha2::{Digest as _, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
@@ -481,6 +481,62 @@ pub(crate) fn decimal(
         scale,
         unit.id,
     )
+}
+
+/// A dated valuation row, as a price or rate profile reports it.
+pub(crate) struct ValuationRow<'r> {
+    /// The quoted value's text.
+    pub(crate) value: &'r str,
+    /// The observed day's text.
+    pub(crate) observed: &'r str,
+    pub(crate) venue: &'r str,
+    pub(crate) precision: u8,
+    pub(crate) fields: Vec<ReportedFieldV1>,
+}
+
+/// The value and day of a dated valuation row whose observation and facet
+/// are `parsed`. The row names its venue and quotes at most 18 places, and
+/// its value reads as an amount of `unit` at that precision. The
+/// observation reports the row's fields, and it and its facet are
+/// valuations dated the civil day the row states as text. The facet's
+/// amount is the value. Any other row is refused as `field`, naming the
+/// observation; a value with more places than its precision is a precision
+/// error.
+pub(crate) fn valuation_row(
+    (observation, facet): (&ObservationVersionV1, &MovementFacetV1),
+    row: &ValuationRow<'_>,
+    unit: &UnitDefinition,
+    field: &'static str,
+) -> Result<(Amount, Date), EngineError> {
+    let refused = || EngineError::refused(field).naming(observation.id);
+    if row.venue.trim().is_empty() || row.precision > 18 {
+        return Err(refused());
+    }
+    let TemporalValue::Date {
+        civil,
+        original_text,
+    } = &observation.temporal
+    else {
+        return Err(refused());
+    };
+    let quoted = UnitDefinition {
+        exponent: row.precision,
+        ..unit.clone()
+    };
+    let value = decimal(field, row.value, &quoted)
+        .map_err(|e| e.naming(observation.id))?
+        .normalized()?;
+    if *original_text != row.observed
+        || civil.to_string() != row.observed
+        || observation.semantic_kind != ObservationKind::Valuation
+        || observation.reported_fields != row.fields
+        || facet.kind != ObservationKind::Valuation
+        || facet.temporal != observation.temporal
+        || normalized(&facet.amount)? != SourceValue::Known(value)
+    {
+        return Err(refused());
+    }
+    Ok((value, *civil))
 }
 
 /// `value` with a known amount normalized, as history returns every amount.

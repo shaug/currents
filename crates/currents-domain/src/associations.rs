@@ -8,7 +8,7 @@ use currents_types::{
     errors::{EngineError, ErrorClass},
     evidence::RelationshipKind,
     ids::{AssociationId, RecordId, UnitId},
-    ledger::{AuthorityKind, DecisionKind, SegmentReemissionV1},
+    ledger::SegmentReemissionV1,
     state::DomainState,
 };
 use std::collections::{BTreeMap, BTreeSet};
@@ -56,16 +56,8 @@ impl IdentityEngine {
             if revision.governing_policy.version == 0 {
                 return Err(named("revision.governing_policy"));
             }
-            if revision.interpretation.authority != AuthorityKind::Owner {
-                return Err(named("revision.interpretation.authority"));
-            }
-            if revision.interpretation.kind != DecisionKind::Interpretation {
-                return Err(named("revision.interpretation.kind"));
-            }
-            if revision.interpretation.reason.trim().is_empty()
-                || revision.interpretation.reason.len() > 4096
-            {
-                return Err(named("revision.interpretation.reason"));
+            if !crate::recognition::owner_decision(&revision.interpretation) {
+                return Err(named("revision.interpretation"));
             }
             if by_id.insert(revision.id, revision).is_some() {
                 return Err(named("revision.id"));

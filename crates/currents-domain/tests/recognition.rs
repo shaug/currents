@@ -238,6 +238,30 @@ fn a_posted_adoption_of_a_missing_or_posted_adoption_is_refused() {
         "{error:?}"
     );
 }
+/// An adoption's reason must hold text, as every owner decision's must.
+#[test]
+fn adoption_refuses_a_reason_of_only_whitespace() {
+    use currents_domain::recognition::RecognitionEngine;
+    use currents_types::ledger::InterpretationV1;
+    let mut state = monetary_state();
+    let binding = evidence(&mut state, 200, -96, None);
+    let mut request = posted(binding, 300, 30);
+    let blank = InterpretationV1 {
+        reason: " \t".into(),
+        ..interpretation()
+    };
+    request.interpretation = blank.clone();
+    request.event.interpretation = SourceValue::Known(blank.clone());
+    for item in &mut request.legs {
+        item.leg.interpretation = SourceValue::Known(blank.clone());
+    }
+    let error = RecognitionEngine::adopt(&state, &request).unwrap_err();
+    assert_eq!(
+        error.field.as_ref().map(FieldPath::as_str),
+        Some("interpretation"),
+        "{error:?}"
+    );
+}
 /// An adoption's recognition holds at most the 1,024 postings one native
 /// entry allows.
 #[test]

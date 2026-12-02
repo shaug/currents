@@ -6,12 +6,10 @@
 //! evidence and an unresolved record, and changes no quantity. A correction
 //! of a security's latest split retires it for a corrected split.
 use super::InvestmentEngine;
-use super::quantity::{
-    Expected, Slot, account, day, entry, fresh_id, known_leg, owner_interpretation,
-};
+use super::quantity::{Expected, Slot, account, day, entry, fresh_id, known_leg};
 use crate::catalog::{incomplete, version};
 use crate::dependents::{self, Change, Dependents};
-use crate::recognition::{RecognitionEngine, fact, restore};
+use crate::recognition::{RecognitionEngine, fact, owner_interpretation, restore};
 use crate::replay::Transition;
 use currents_types::{
     amount::Amount,
@@ -157,8 +155,8 @@ fn held_before(
 fn ratio(held: Amount, split: &SplitV1, exponent: u8) -> Result<(Amount, Amount), EngineError> {
     let (n, d) = (split.ratio.numerator(), split.ratio.denominator());
     let (n, d) = (i128::from(n), i128::from(d));
-    let exact = (exponent..=18)
-        .find_map(|scale| held.checked_ratio(n, d, scale).ok())
+    let exact = held
+        .exact_ratio(n, d, exponent)
         .ok_or_else(EngineError::precision)?;
     let places = exact
         .scale
@@ -372,7 +370,7 @@ impl InvestmentEngine {
         version(request.schema_version)?;
         let security = Self::current(state, request.security)?;
         let interpretation = &request.interpretation;
-        owner_interpretation(state, interpretation)?;
+        owner_interpretation(state, interpretation, "interpretation")?;
         let TemporalValue::Date { civil, .. } = request.effective else {
             return Err(EngineError::refused("effective"));
         };
@@ -840,16 +838,10 @@ pub(crate) fn action_request(
     action: &CorporateActionV1,
 ) -> Result<CorporateActionRequestV1, EngineError> {
     let terms = |id: RecognitionId| {
-        let Some(r) = next.records().find(id) else {
-            return Err(incomplete());
-        };
-        Ok(RecognitionTermsV1 {
-            recognition_id: r.id,
-            lineage: r.lineage,
-            postings: r.postings.clone(),
-            bookkeeping_date: r.bookkeeping_date.clone(),
-            date_policy: r.date_policy.clone(),
-        })
+        next.records()
+            .find(id)
+            .map(RecognitionTermsV1::from)
+            .ok_or_else(incomplete)
     };
     let split = match &action.terms {
         CorporateActionTermsV1::Split(split) => split,
