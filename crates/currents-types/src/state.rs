@@ -105,6 +105,16 @@ impl Revised for RuleGrantV1 {
         &self.revision
     }
 }
+impl Revised for SecurityV1 {
+    fn revision(&self) -> &RevisionV1<SecurityId> {
+        &self.revision
+    }
+}
+impl Revised for AssociationRevisionV1 {
+    fn revision(&self) -> &RevisionV1<AssociationId> {
+        &self.revision
+    }
+}
 impl Revised for ObservationVersionV1 {
     fn revision(&self) -> &RevisionV1<ObservationId> {
         &self.revision
@@ -200,10 +210,9 @@ kinds!(
 /// Records by ID, with the IDs of each kind, the revisions of each record on
 /// the shared revision shape, the parse products of each
 /// observation version, the adoptions with an opening, the records that bind
-/// each facet, the association revisions that replace each revision, the
-/// observation versions with each source and original ID, the import
-/// receipts from each source, the legs on each account, the legs that
-/// allocate each observation and the recognitions that list each leg.
+/// each facet, the observation versions with each source and original ID,
+/// the import receipts from each source, the legs on each account, the legs
+/// that allocate each observation and the recognitions that list each leg.
 /// Every read keeps ID order, so the records of one kind come in the order a
 /// scan of every record gives them.
 ///
@@ -226,7 +235,6 @@ struct Index {
     parsed: BTreeMap<ObservationId, BTreeSet<RecordId>>,
     openings: BTreeSet<RecordId>,
     bindings: BTreeMap<FacetId, BTreeSet<RecordId>>,
-    superseding: BTreeMap<AssociationId, BTreeSet<RecordId>>,
     aliased: BTreeMap<(SourceIdentityV1, String), BTreeSet<RecordId>>,
     receipts: BTreeMap<SourceIdentityV1, BTreeSet<RecordId>>,
     legs: BTreeMap<AccountId, BTreeSet<RecordId>>,
@@ -248,6 +256,8 @@ fn revision(record: &AuthoritativeRecordV1) -> Option<(RecordId, u32)> {
         .or_else(|| of::<OrganizationAssignmentV1>(record))
         .or_else(|| of::<RuleDefinitionV1>(record))
         .or_else(|| of::<RuleGrantV1>(record))
+        .or_else(|| of::<SecurityV1>(record))
+        .or_else(|| of::<AssociationRevisionV1>(record))
         .or_else(|| of::<ObservationVersionV1>(record))
         .or_else(|| of::<ManualObservationV1>(record))
         .or_else(|| of::<AccountCatalogRevisionV1>(record))
@@ -287,12 +297,6 @@ pub fn bound_sources(record: &AuthoritativeRecordV1) -> Vec<(ObservationId, Face
             .map(|edge| (edge.source.observation, edge.source.facet))
             .collect(),
         _ => Vec::new(),
-    }
-}
-fn prior_revision(record: &AuthoritativeRecordV1) -> Option<AssociationId> {
-    match record {
-        AuthoritativeRecordV1::AssociationRevision(r) => r.prior_revision,
-        _ => None,
     }
 }
 /// The source and each original ID of an observation version, the keys an
@@ -351,9 +355,6 @@ impl Index {
         for (_, facet) in bound_sources(record) {
             self.bindings.entry(facet).or_default().insert(id);
         }
-        if let Some(prior) = prior_revision(record) {
-            self.superseding.entry(prior).or_default().insert(id);
-        }
         for key in alias_keys(record) {
             self.aliased.entry(key).or_default().insert(id);
         }
@@ -387,9 +388,6 @@ impl Index {
         self.openings.remove(&id);
         for (_, facet) in bound_sources(record) {
             drop_id(&mut self.bindings, facet, id);
-        }
-        if let Some(prior) = prior_revision(record) {
-            drop_id(&mut self.superseding, prior, id);
         }
         for key in alias_keys(record) {
             drop_id(&mut self.aliased, key, id);
@@ -501,10 +499,6 @@ impl Records {
     ) -> impl DoubleEndedIterator<Item = &AuthoritativeRecordV1> + Clone {
         self.listed(self.index().bindings.get(&facet))
             .map(|(_, record)| record)
-    }
-    /// Whether an association revision names `revision` as its prior.
-    pub fn superseded(&self, revision: AssociationId) -> bool {
-        self.index().superseding.contains_key(&revision)
     }
     /// Every revision of the record `identity` names, oldest version first.
     pub fn revisions<I: KindId>(

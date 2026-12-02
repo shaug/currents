@@ -408,8 +408,10 @@ fn joined_revision(
     };
     Ok(AssociationRevisionV1 {
         id: join.revision,
-        root: head.root,
-        prior_revision: Some(head.id),
+        revision: crate::organization::next_revision(
+            join.revision,
+            Some((head.id, &head.revision)),
+        )?,
         kind: head.kind,
         legs: head.legs.iter().copied().chain([join.leg]).collect(),
         allocations: head.allocations.clone(),
@@ -575,10 +577,10 @@ impl SegmentEngine {
         }
         only_opening(index, prior.opening, c.account_id, old_cutoff)?;
         // Each joined family adds its current recognitions to the closure.
-        let heads = crate::associations::current_heads(state)?;
+        let heads = crate::associations::current_heads(state);
         let mut joined = Vec::new();
         let mut derived = BTreeSet::new();
-        let mut roots = BTreeSet::new();
+        let mut families = BTreeSet::new();
         for join in &backfill.transfers {
             let head = heads
                 .values()
@@ -600,7 +602,9 @@ impl SegmentEngine {
             let [leg] = draft.legs.as_slice() else {
                 return Err(EngineError::refused("backfill.movements"));
             };
-            if !roots.insert(head.root) || joined.iter().any(|(_, l, _)| *l == &leg.leg) {
+            if !families.insert(head.revision.identity)
+                || joined.iter().any(|(_, l, _)| *l == &leg.leg)
+            {
                 return Err(EngineError::refused("backfill.transfers").naming(join.revision));
             }
             derived.extend(head.recognitions.iter().copied());
@@ -1151,8 +1155,9 @@ pub(crate) fn replayed(
                 transfers.push(TransferJoinV1 {
                     revision: r.id,
                     prior_revision: r
-                        .prior_revision
-                        .ok_or_else(|| EngineError::refused("prior_revision").naming(r.id))?,
+                        .revision
+                        .prior
+                        .ok_or_else(|| EngineError::refused("revision").naming(r.id))?,
                     leg,
                     source: edge
                         .ok_or_else(|| EngineError::refused("captured_allocations").naming(r.id))?

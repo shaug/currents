@@ -42,7 +42,7 @@ use currents_types::{
         OpeningBasisV1, RecognitionTermsV1, SourceFacetBindingV1,
     },
     reconciliation::ReconciliationStatus,
-    records::AuthoritativeRecordV1,
+    records::{AuthoritativeRecordV1, RevisionV1},
     state::DomainState,
     time::{Date, DateBasis, DateScope, ReadBasis, SourceValue, TemporalValue},
 };
@@ -2432,7 +2432,7 @@ fn transferring() -> (DomainState, Rows) {
     (bought, rows)
 }
 
-/// The transfer family from `base`, root `base + 50`, that moves `quantity`
+/// The transfer family from `base`, identity `base + 50`, that moves `quantity`
 /// SECA out of Q on 2026-11-03 and into Q2 on 2026-11-05 through T, with
 /// its capture 7701.
 fn family(state: &mut DomainState, quantity: &str, base: u32) -> AssociationRequestV1 {
@@ -2723,8 +2723,11 @@ fn cur_022_trade_correction_reaches_transfer() {
     // While the lot transfer is live, a remap of its family has no plan
     // (ruling G5 on #31).
     let mut remap = family(&mut state, "10", 7900);
-    remap.revision.root = id(7850);
-    remap.revision.prior_revision = Some(id(7850));
+    remap.revision.revision = RevisionV1 {
+        identity: id(7850),
+        version: 2,
+        prior: Some(id(7850)),
+    };
     remap.revision.retired_recognitions = [7810, 7811].map(id::<RecognitionId>).to_vec();
     assert!(IdentityEngine::associate(&state, &remap).is_err());
 

@@ -860,8 +860,11 @@ fn cur_015_remap_requires_exact_native_retirement_set() {
     let replacement = recognition(12, 120, 2);
     let revision = AssociationRevisionV1 {
         id: id(9001),
-        root: id(9000),
-        prior_revision: Some(id(9000)),
+        revision: RevisionV1 {
+            identity: id(9000),
+            version: 2,
+            prior: Some(id(9000)),
+        },
         kind: RelationshipKind::Transfer,
         legs: vec![],
         allocations: vec![],

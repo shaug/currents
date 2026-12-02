@@ -2350,8 +2350,11 @@ fn transfer_revision(
 ) -> AuthoritativeRecordV1 {
     AuthoritativeRecordV1::AssociationRevision(AssociationRevisionV1 {
         id: id(n),
-        root: id(TRANSFER),
-        prior_revision: prior.map(id),
+        revision: RevisionV1 {
+            identity: id(TRANSFER),
+            version: 1 + u32::from(prior.is_some()),
+            prior: prior.map(id),
+        },
         kind: RelationshipKind::Transfer,
         legs: legs.to_vec(),
         allocations,

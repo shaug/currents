@@ -1555,8 +1555,7 @@ fn transfer(state: &mut DomainState, to: u32, received: u32, association: u32) {
         vec![AuthoritativeRecordV1::AssociationRevision(
             AssociationRevisionV1 {
                 id: id(association),
-                root: id(association),
-                prior_revision: None,
+                revision: RevisionV1::first(id(association)),
                 kind: RelationshipKind::Transfer,
                 legs: vec![sent, receipt],
                 allocations: vec![],

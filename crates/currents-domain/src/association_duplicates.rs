@@ -16,12 +16,10 @@ pub(crate) fn plan(
     request: &AssociationRequestV1,
 ) -> Result<DecisionPlan, EngineError> {
     let r = &request.revision;
-    IdentityEngine::revision_chain(std::slice::from_ref(r), r.root)?;
+    // A duplicate merge is its family's only revision.
+    IdentityEngine::check_revision(r, None)?;
     if r.kind != RelationshipKind::Duplicate {
         return Err(EngineError::refused("revision.kind"));
-    }
-    if r.prior_revision.is_some() {
-        return Err(EngineError::refused("revision.prior_revision"));
     }
     if !request.events.is_empty() {
         return Err(EngineError::refused("events"));

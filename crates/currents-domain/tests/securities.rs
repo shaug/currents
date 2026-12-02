@@ -57,7 +57,7 @@ use currents_types::{
         ClaimReasonV1, QuantityMismatchV1, ReconciliationClaimV1, ReconciliationKindV1,
         ReconciliationRequestV1, ReconciliationStatus,
     },
-    records::AuthoritativeRecordV1,
+    records::{AuthoritativeRecordV1, RevisionV1},
     state::DomainState,
     time::{Date, DateBasis, DateScope, ReadBasis, SourceValue, TemporalValue},
 };
@@ -92,10 +92,14 @@ fn mapping(identifier: SecuritySourceIdV1) -> SecurityMappingV1 {
     }
 }
 
-/// The current revision of `root`, revised as record `n`.
-fn revision(state: &DomainState, root: u32, n: u32) -> SecurityV1 {
-    let mut next = InvestmentEngine::current(state, id(root)).unwrap();
-    next.prior_revision = Some(next.id);
+/// The current revision of security `identity`, revised as record `n`.
+fn revision(state: &DomainState, identity: u32, n: u32) -> SecurityV1 {
+    let mut next = InvestmentEngine::current(state, id(identity)).unwrap();
+    next.revision = RevisionV1 {
+        identity: next.revision.identity,
+        version: next.revision.version + 1,
+        prior: Some(next.id),
+    };
     next.id = id(n);
     next
 }
@@ -183,7 +187,7 @@ fn cur_021_local_mapping_joins_sources() {
     commit_metadata(&mut state, &plan);
     let found = InvestmentEngine::resolve(&state, &alt).unwrap().unwrap();
     assert_eq!(found, joined);
-    assert_eq!(found.root, id(SECA));
+    assert_eq!(found.revision.identity, id(SECA));
     assert_eq!(found.unit_id, unit_id(SECA_UNIT));
     assert_eq!(
         InvestmentEngine::resolve(&state, &source_id(BROKER, "SYN-0001")).unwrap(),
@@ -195,7 +199,7 @@ fn cur_021_local_mapping_joins_sources() {
     dropped.local_mappings.clear();
     assert!(InvestmentEngine::revise_security(&state, &dropped).is_err());
     let mut fork = revision(&state, SECA, SECA + 4);
-    fork.prior_revision = Some(id(SECA));
+    fork.revision.prior = Some(id(SECA));
     assert!(InvestmentEngine::revise_security(&state, &fork).is_err());
     let mut moved = revision(&state, SECA, SECA + 4);
     moved.unit_id = unit_id(1);
@@ -1436,8 +1440,7 @@ fn merge(adoptions: &[&ActivityRequestV1], survivor: usize) -> AssociationReques
         .collect();
     let revision = AssociationRevisionV1 {
         id: id(8950),
-        root: id(8950),
-        prior_revision: None,
+        revision: RevisionV1::first(id(8950)),
         kind: RelationshipKind::Duplicate,
         legs: adoptions.iter().map(|a| leg(a)).collect(),
         allocations: adoptions
@@ -1572,8 +1575,11 @@ fn cur_021_family_remap_refuses_reinvested_dividend() {
     // payroll revision of a duplicate family is refused with no plan,
     // whether or not the dividend is reinvested.
     let mut remap = family.clone();
-    remap.revision.root = id(8950);
-    remap.revision.prior_revision = Some(id(8950));
+    remap.revision.revision = RevisionV1 {
+        identity: id(8950),
+        version: 2,
+        prior: Some(id(8950)),
+    };
     remap.revision.retired_recognitions = vec![recognition];
     let mut payroll = remap.clone();
     payroll.revision.kind = RelationshipKind::Payroll;
@@ -1593,8 +1599,11 @@ fn cur_021_family_remap_refuses_reinvested_dividend() {
     // dividend: its revision retires the send's recognition and sends again.
     let after = associated(&reinvested, &family);
     let mut again = security_family(capture, &moved, 9200, &[(B, 0, 1, TU)]);
-    again.revision.root = family.revision.id;
-    again.revision.prior_revision = Some(family.revision.id);
+    again.revision.revision = RevisionV1 {
+        identity: family.revision.id,
+        version: 2,
+        prior: Some(family.revision.id),
+    };
     again.revision.retired_recognitions = family.revision.recognitions.clone();
     assert!(IdentityEngine::associate(&after, &again).is_ok());
 }
@@ -2546,8 +2555,11 @@ fn cur_021_transfer_keeps_security_identity() {
     let (capture, rows) = moves(&mut after, 7000, &rows);
     let legs = [(Q, 0, SECA_UNIT, T), (QY, 1, SECA_UNIT, T)];
     let mut revision = security_family(capture, &rows, 7200, &legs);
-    revision.revision.root = id(7150);
-    revision.revision.prior_revision = Some(id(7150));
+    revision.revision.revision = RevisionV1 {
+        identity: id(7150),
+        version: 2,
+        prior: Some(id(7150)),
+    };
     revision.revision.retired_recognitions = family.revision.recognitions.clone();
     assert!(IdentityEngine::associate(&after, &revision).is_err());
 }

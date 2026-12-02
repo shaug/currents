@@ -626,11 +626,14 @@
       },
       "kind": "Lifecycle",
       "legs": [],
-      "prior_revision": null,
       "recognitions": [],
       "residuals": [],
       "retired_recognitions": [],
-      "root": "00000000-0000-0000-0000-000000000001",
+      "revision": {
+        "identity": "00000000-0000-0000-0000-000000000001",
+        "prior": null,
+        "version": 1
+      },
       "superseded_adoptions": [],
       "survivor": null
     }
@@ -687,8 +690,11 @@
       "display_symbol": null,
       "id": "00000000-0000-0000-0000-000000000001",
       "local_mappings": [],
-      "prior_revision": null,
-      "root": "00000000-0000-0000-0000-000000000001",
+      "revision": {
+        "identity": "00000000-0000-0000-0000-000000000001",
+        "prior": null,
+        "version": 1
+      },
       "source_identifiers": [],
       "unit_id": "00000000-0000-0000-0000-000000000001"
     }

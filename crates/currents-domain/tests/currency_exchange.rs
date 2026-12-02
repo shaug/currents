@@ -2235,8 +2235,7 @@ fn cur_023_transfer_in_other_currency_stays_unknown() {
     };
     let transfer = AssociationRevisionV1 {
         id: id(7752),
-        root: id(7752),
-        prior_revision: None,
+        revision: RevisionV1::first(id(7752)),
         kind: RelationshipKind::Transfer,
         legs: vec![id::<LegId>(7750), id::<LegId>(7751)],
         allocations: vec![],

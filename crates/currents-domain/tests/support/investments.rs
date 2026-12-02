@@ -45,7 +45,7 @@ use currents_types::{
         AccountOriginV1, ActivityRequestV1, AdoptedLegV1, CatalogRequestV1, ControlRoleV1,
         InternalAccountV1, OpeningBasisV1, RecognitionTermsV1, SourceFacetBindingV1,
     },
-    records::AuthoritativeRecordV1,
+    records::{AuthoritativeRecordV1, RevisionV1},
     state::DomainState,
     time::{Date, SourceValue, TemporalValue},
 };
@@ -98,8 +98,7 @@ pub fn declaration(n: u32, code: &str, identifier: &str, exponent: u8) -> Securi
     SecurityDeclarationV1 {
         security: SecurityV1 {
             id: id(n),
-            root: id(n),
-            prior_revision: None,
+            revision: RevisionV1::first(id(n)),
             unit_id: unit_id(n + 1),
             source_identifiers: vec![source_id(BROKER, identifier)],
             display_symbol: Some("SYNA".into()),

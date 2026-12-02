@@ -13,6 +13,7 @@ use crate::{
     planning::CivilDateV1,
     policy::PolicyReferenceV1,
     recognition::{ActivityRequestV1, AdoptedFacetV1, AdoptedLegV1, RecognitionTermsV1},
+    records::RevisionV1,
     schema::{Schema, bare, fields, variant},
     tagged,
     time::{SourceValue, TemporalValue},
@@ -28,10 +29,9 @@ dto!(SecurityMappingV1 {
     identifier: SecuritySourceIdV1,
     reason: String
 });
-// One immutable revision of a security. The first revision's `id` is the
-// security's `root`; each later revision names the head it replaces. The
+// One immutable revision of a security, on the shared revision shape. The
 // display symbol is never identity.
-dto!(SecurityV1 { id:SecurityId, root:SecurityId, prior_revision:Option<SecurityId>, unit_id:UnitId, source_identifiers:Vec<SecuritySourceIdV1>, display_symbol:Option<String>, local_mappings:Vec<SecurityMappingV1> });
+dto!(SecurityV1 { id:SecurityId, revision:RevisionV1<SecurityId>, unit_id:UnitId, source_identifiers:Vec<SecuritySourceIdV1>, display_symbol:Option<String>, local_mappings:Vec<SecurityMappingV1> });
 // A new security, its own security unit and the unit catalog record that
 // declares that unit.
 dto!(SecurityDeclarationV1 {
@@ -271,7 +271,7 @@ impl crate::schema::Schema for DisposalV1 {
 // recognition that moves the cost out of the carrying amount.
 dto!(DisposalBasisV1 { id:DisposalBasisId, disposal:DisposalV1, selection:LotSelectionV1, result:DisposalResultV1, shares:Vec<LotShareV1>, gain_account:AccountId, recognition:RecognitionId });
 // The adoption of the lots one committed security transfer family moves
-// between two positions: the family's root, the selection dated by its
+// between two positions: the family's identity, the selection dated by its
 // departure, the destination position, and the terms of the recognition
 // that moves the known cost from the source's carrying account to the
 // destination's. `terms` is absent when no moved lot has a known cost.

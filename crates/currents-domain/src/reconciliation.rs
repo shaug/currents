@@ -253,7 +253,7 @@ impl ReconciliationEngine {
         claim: ClaimId,
     ) -> Result<ReconciliationStatus, EngineError> {
         let recorded = Self::claim(state, claim)?;
-        let association = association_root(state, recorded);
+        let association = association_identity(state, recorded);
         // The first later claim for the same scope supersedes this one. A
         // second disposition before it refuses the read.
         let superseding = state
@@ -266,7 +266,7 @@ impl ReconciliationEngine {
                     && other.unit == recorded.unit
                     && other.cutoffs == recorded.cutoffs
                     && other.basis.through_commit > recorded.basis.through_commit
-                    && association_root(state, other) == association
+                    && association_identity(state, other) == association
             })
             .map(|(id, _)| id);
         let mut decided = None;
@@ -1146,9 +1146,12 @@ fn relationship(
     })
 }
 
-/// The root of the association a Relationship claim compared. Other kinds
+/// The identity of the association a Relationship claim compared. Other kinds
 /// compare no association.
-fn association_root(state: &DomainState, claim: &ReconciliationClaimV1) -> Option<AssociationId> {
+fn association_identity(
+    state: &DomainState,
+    claim: &ReconciliationClaimV1,
+) -> Option<AssociationId> {
     if claim.kind != ReconciliationKindV1::Relationship {
         return None;
     }
@@ -1156,7 +1159,7 @@ fn association_root(state: &DomainState, claim: &ReconciliationClaimV1) -> Optio
         .accounting_dependencies
         .iter()
         .find_map(|id| match state.records().get(id) {
-            Some(AuthoritativeRecordV1::AssociationRevision(r)) => Some(r.root),
+            Some(AuthoritativeRecordV1::AssociationRevision(r)) => Some(r.revision.identity),
             _ => None,
         })
 }
