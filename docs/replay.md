@@ -127,10 +127,11 @@ for it and then sees the new head. A busy store, such as a full connection
 pool or a held lock, fails no check: a rebuild it interrupts leaves replay
 health as it was, and the next preview, command or query repeats it, or
 returns the retryable `StorageFailure` while the store stays busy. Until then,
-`verified_projection` returns `IncompleteBasis`. A newly opened service still
-needs a complete replay first. The trusted planner cannot bypass that check
-by returning only a matching head label. No new query/economic policy is
-introduced here.
+`verified_projection` returns `IncompleteBasis`. A newly opened service has
+no verified projection until it builds one by the launch rule in the
+[technical design](technical-design.md), section 11. The trusted planner
+cannot bypass that check by returning only a matching head label. No new
+query/economic policy is introduced here.
 
 Replay derives each commitment again before the domain checks its commit. It
 restores the commitment's calendar from the TZif bytes the history retains and
