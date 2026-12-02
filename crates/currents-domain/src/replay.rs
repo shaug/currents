@@ -175,8 +175,7 @@ fn apply_with(
     let fresh = transition.fresh;
     transition.turn(checked.is_ok());
     checked?;
-    // At the next projection, `other` holds the value each write replaced.
-    let written = std::mem::take(&mut transition.other);
+    let written: Vec<RecordId> = transition.other.keys().copied().collect();
     state.advance(commit, written);
     Ok(fresh)
 }

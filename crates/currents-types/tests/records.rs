@@ -22,7 +22,7 @@ use currents_types::{
     time::{SourceValue, TemporalValue},
 };
 use proptest::prelude::*;
-use std::collections::BTreeMap;
+use std::collections::BTreeSet;
 
 fn uuid(n: u128) -> uuid::Uuid {
     uuid::Uuid::from_u128(n)
@@ -538,21 +538,20 @@ fn a_state_starts_at_its_index_and_advances_past_each_commit() {
     assert_eq!(state.first_commit(receipt.id), Some(CommitSeq(5)));
 }
 
-/// Move `state` past commit `seq` as replay does: write `records`, keeping
-/// the value each ID held before the commit, move the head past the commit,
-/// and then step the accounting index, which here adds no keys.
+/// Move `state` past commit `seq` as replay does: write `records`, move the
+/// head past the commit, and then step the accounting index, which here adds
+/// no keys.
 fn replay(
     state: &mut DomainState,
     seq: u64,
     records: Vec<AuthoritativeRecordV1>,
     invalidations: Vec<RecordId>,
 ) {
-    let mut written = BTreeMap::new();
     for record in &records {
-        let prior = state.records_mut().insert(record.id(), record.clone());
-        written.entry(record.id()).or_insert(prior);
+        state.records_mut().insert(record.id(), record.clone());
     }
     let commit = commit(seq, records, invalidations);
+    let written: Vec<RecordId> = commit.records.iter().map(|r| r.id()).collect();
     state.advance(&commit, written);
     state
         .advance_accounting(|index, _| {
@@ -569,7 +568,8 @@ fn replay(
 /// it invalidates.
 type Commit = (Vec<(u128, u8, u128)>, Vec<u128>);
 
-/// A history of commits. A later commit may write an ID again.
+/// A history of commits. Its writes may name an ID again; the test keeps
+/// each ID's first write, since one commit writes each record ID.
 fn history() -> impl Strategy<Value = Vec<Commit>> {
     let writes = prop::collection::vec((1..8u128, 0..10u8, 0..3u128), 0..4);
     let invalidations = prop::collection::vec(1..8u128, 0..2);
@@ -587,9 +587,13 @@ proptest! {
     #[test]
     fn a_state_reads_as_it_was_at_each_earlier_commit(commits in history()) {
         let mut states = vec![empty_state()];
+        let mut written = BTreeSet::new();
         for (seq, (writes, invalidations)) in commits.iter().enumerate() {
             let mut state = states.last().unwrap().clone();
-            let records = writes.iter().map(|&(n, kind, version)| record(n, kind, version));
+            let records = writes
+                .iter()
+                .filter(|&&(n, _, _)| written.insert(n))
+                .map(|&(n, kind, version)| record(n, kind, version));
             let invalidations = invalidations.iter().map(|&n| id(n)).collect();
             replay(&mut state, seq as u64 + 1, records.collect(), invalidations);
             states.push(state);

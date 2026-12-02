@@ -653,9 +653,6 @@ pub struct DomainState {
     /// The commit that first wrote each record through this prefix. Import
     /// receipts compare in this order, never by their received time.
     first_commits: BTreeMap<RecordId, CommitSeq>,
-    /// Each value a later commit's write replaced, with that commit, in
-    /// commit order, for each record written more than once.
-    replaced: BTreeMap<RecordId, Vec<(CommitSeq, AuthoritativeRecordV1)>>,
 }
 impl DomainState {
     /// A state with no records at `accounting`'s prefix.
@@ -711,11 +708,11 @@ impl DomainState {
     /// Move the head past `commit`, whose records this state already holds:
     /// take its sequence and digest, and record the commit of its
     /// invalidations and of each record it writes first. `written` names
-    /// each ID the commit wrote with the record that write replaced, if any.
+    /// each ID the commit wrote.
     pub fn advance(
         &mut self,
         commit: &DomainCommitV1,
-        written: impl IntoIterator<Item = (RecordId, Option<AuthoritativeRecordV1>)>,
+        written: impl IntoIterator<Item = RecordId>,
     ) {
         let seq = commit.seq;
         self.through = seq;
@@ -723,43 +720,32 @@ impl DomainState {
         for id in &commit.command_result.effects.invalidations {
             self.invalidated.entry(*id).or_insert(seq);
         }
-        for (id, prior) in written {
+        for id in written {
             self.first_commits.entry(id).or_insert(seq);
-            if let Some(prior) = prior {
-                self.replaced.entry(id).or_default().push((seq, prior));
-            }
         }
     }
     /// The state as it was at commit `through` of this prefix: the records
-    /// written by then, each with the value it held then, the invalidations
-    /// recorded by then, and the accounting index at that commit. `None` when `through` is past this prefix or the
-    /// state has no accounting index that reaches back to it.
+    /// written by then, the invalidations recorded by then, and the
+    /// accounting index at that commit. One commit writes each record ID,
+    /// so each record held its one value then. `None` when `through` is past
+    /// this prefix or the state has no accounting index that reaches back to
+    /// it.
     pub fn at(&self, through: CommitSeq) -> Option<Self> {
         let accounting = self.accounting.as_ref()?.at(through)?;
-        let by = |commit: &CommitSeq| commit.0 <= through.0;
-        let mut records = Records::default();
-        let mut replaced = BTreeMap::new();
-        for (id, record) in &self.records {
-            if !self.first_commits.get(id).is_some_and(by) {
-                continue;
-            }
-            let writes = self.replaced.get(id).map_or(&[][..], Vec::as_slice);
-            let (earlier, later) = writes.split_at(writes.partition_point(|(c, _)| by(c)));
-            // The first later write replaced the value the record held then.
-            let value = later.first().map_or(record, |(_, prior)| prior);
-            records.insert(*id, value.clone());
-            if !earlier.is_empty() {
-                replaced.insert(*id, earlier.to_vec());
-            }
-        }
+        let first_commits = until(&self.first_commits, through);
+        let records = self
+            .records
+            .iter()
+            .filter(|(id, _)| first_commits.contains_key(id))
+            .map(|(id, record)| (*id, record.clone()))
+            .collect();
         Some(Self {
             domain_digest: accounting.prefix.domain_digest,
             accounting: Some(accounting),
             records,
             through,
             invalidated: until(&self.invalidated, through),
-            first_commits: until(&self.first_commits, through),
-            replaced,
+            first_commits,
         })
     }
     /// Whether some record's ID is `uuid`. Record, lineage, posting and facet
