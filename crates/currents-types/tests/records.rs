@@ -12,10 +12,11 @@ use currents_types::{
         ObservationVersionV1, ParseProductV1, SourceIdentityV1,
     },
     ids::{
-        AccountId, AssociationId, CommitSeq, Digest, FacetId, Id, LegId, ObservationId, RecordId,
-        ReviewId,
+        AccountId, AssociationId, CommitSeq, CommitmentId, Digest, FacetId, Id, LegId,
+        ObservationId, RecordId, ReviewId,
     },
     ledger::{FinancialLegV1, RecognitionV1, UnitCatalogV1},
+    planning::CommitmentV1,
     recognition::ActivityAdoptionV1,
     records::AuthoritativeRecordV1,
     state::{DomainState, RecordKind, Records},
@@ -118,6 +119,25 @@ fn revision(n: u128, facet: u128) -> AuthoritativeRecordV1 {
     .unwrap()
 }
 
+/// A commitment revision under `n` of the commitment whose identity is
+/// `1 + version`. Its version falls as `n` rises, so version order is not ID
+/// order.
+fn commitment(n: u128, version: u128) -> AuthoritativeRecordV1 {
+    let records: Vec<AuthoritativeRecordV1> =
+        serde_json::from_str(include_str!("../../../fixtures/contracts/v1/records.json")).unwrap();
+    let mut c = records
+        .into_iter()
+        .find_map(|r| match r {
+            AuthoritativeRecordV1::Commitment(c) => Some(c),
+            _ => None,
+        })
+        .unwrap();
+    c.id = id(n);
+    c.revision.identity = id(1 + version);
+    c.revision.version = 20 - u32::try_from(n).unwrap();
+    AuthoritativeRecordV1::Commitment(c)
+}
+
 /// Source `n`: connection `3000 + n`.
 fn source(n: u128) -> SourceIdentityV1 {
     SourceIdentityV1 {
@@ -180,13 +200,14 @@ fn receipt(n: u128, version: u128) -> AuthoritativeRecordV1 {
     })
 }
 
-/// A record of one of ten kinds under `n`. A parse product reads
+/// A record of one of eleven kinds under `n`. A parse product reads
 /// observation version `1000 + version`; an adoption, recognition or
 /// association revision binds facet `2000 + version`; an observation version
 /// or a receipt comes from source `version`; a leg is on account
-/// `3000 + version`.
+/// `3000 + version`; a commitment revision revises commitment `1 + version`.
 fn record(n: u128, kind: u8, version: u128) -> AuthoritativeRecordV1 {
     match kind {
+        10 => commitment(n, version),
         3 => adoption(n, false, version),
         4 => adoption(n, true, version),
         5 => recognition(n, version),
@@ -227,9 +248,9 @@ enum Write {
 }
 fn write() -> impl Strategy<Value = Write> {
     prop_oneof![
-        (1..12u128, 0..10u8, 0..3u128).prop_map(|(n, k, v)| Write::Insert(n, k, v)),
+        (1..12u128, 0..11u8, 0..3u128).prop_map(|(n, k, v)| Write::Insert(n, k, v)),
         (1..12u128).prop_map(Write::Remove),
-        (1..12u128, 0..10u8, 0..3u128).prop_map(|(n, k, v)| Write::Change(n, k, v)),
+        (1..12u128, 0..11u8, 0..3u128).prop_map(|(n, k, v)| Write::Change(n, k, v)),
         (2..5u128).prop_map(Write::Retain),
     ]
 }
@@ -321,10 +342,26 @@ fn assert_reads_match_scan(records: &Records) {
                 .any(|r| r.prior_revision == Some(revision))
         );
     }
+    // A commitment's revisions come by version, and its current revision is
+    // the latest one.
+    for n in 1..4 {
+        let identity: CommitmentId = id(n);
+        let mut scanned: Vec<&CommitmentV1> = scan::<CommitmentV1>(records)
+            .into_iter()
+            .filter(|c| c.revision.identity == identity)
+            .collect();
+        scanned.sort_by_key(|c| (c.revision.version, c.id));
+        assert_eq!(records.revisions(identity).collect::<Vec<_>>(), scanned);
+        assert_eq!(
+            records.revisions(identity).rev().collect::<Vec<_>>(),
+            scanned.iter().rev().copied().collect::<Vec<_>>()
+        );
+        assert_eq!(records.current(identity), scanned.last().copied());
+    }
     for n in 1..12 {
         let version: ObservationId = id(n);
         assert_eq!(
-            records.revisions(version).collect::<Vec<_>>(),
+            records.successors(version).collect::<Vec<_>>(),
             scan::<ObservationVersionV1>(records)
                 .into_iter()
                 .filter(|o| o.prior_version == Some(version))

@@ -55,33 +55,37 @@ impl CommitmentEngine {
                 return Err(EngineError::refused(amounts));
             }
         }
+        // Each revision is a new record under its own ID.
         let id = RecordId::from(commitment.id);
-        let prior = match state.records().get(&id) {
-            Some(AuthoritativeRecordV1::Commitment(c)) => Some(c),
-            Some(_) => return Err(EngineError::refused("id").naming(id)),
-            None => None,
-        };
+        if state.records().contains_key(&id) {
+            return Err(EngineError::refused("id").naming(id));
+        }
+        let prior = state.records().current(commitment.revision.identity);
         if let Some(previous) = prior {
             validate(previous)?;
         }
         validate_revision(prior, commitment)?;
         Ok(DecisionPlan {
             records: vec![AuthoritativeRecordV1::Commitment(commitment.clone())],
-            invalidations: prior.map_or_else(Vec::new, |_| vec![id]),
+            invalidations: prior.map_or_else(Vec::new, |p| vec![p.id.into()]),
             accounting: AccountingIntent::NoEffect(NoEffectV1 {
                 reason: "Commitment changes planning expectations only".into(),
             }),
         })
     }
     /// Expand each latest immutable series revision, removing superseded keys.
+    /// `history` holds one commitment's revisions, oldest first, as
+    /// `Records::revisions` gives them.
     /// Remaps preserve allocation identity for the later matching owner; they
     /// never add a second expectation alongside the target's own occurrence.
-    pub fn expand_history(
+    pub fn expand_history<'a>(
         &self,
-        history: &[CommitmentV1],
+        history: impl IntoIterator<Item = &'a CommitmentV1>,
         start: Date,
         months: u8,
     ) -> Result<Vec<OccurrenceV1>, EngineError> {
+        let history: Vec<&CommitmentV1> = history.into_iter().collect();
+        let history = history.as_slice();
         validate_history(history)?;
         let mut out = vec![];
         for (i, c) in history.iter().enumerate() {
@@ -101,26 +105,26 @@ impl CommitmentEngine {
         Ok(out)
     }
 }
-/// Resolve keys and their attached matches through all accepted transitions.
-/// None means a historically valid key is no longer active; keys that never
-/// existed are invalid. No allocation amount is changed here.
-pub fn resolve_occurrence(
-    history: &[CommitmentV1],
+/// Resolve keys and their attached matches through all accepted transitions
+/// of one commitment's revisions, oldest first, as `Records::revisions` gives
+/// them. None means a historically valid key is no longer active; keys that
+/// never existed are invalid. No allocation amount is changed here.
+pub fn resolve_occurrence<'a>(
+    history: impl IntoIterator<Item = &'a CommitmentV1>,
     key: &OccurrenceKeyV1,
 ) -> Result<Option<OccurrenceKeyV1>, EngineError> {
-    validate_history(history)?;
-    resolve_validated(history, key)
+    let history: Vec<&CommitmentV1> = history.into_iter().collect();
+    validate_history(&history)?;
+    resolve_validated(&history, key)
 }
 fn resolve_validated(
-    history: &[CommitmentV1],
+    history: &[&CommitmentV1],
     key: &OccurrenceKeyV1,
 ) -> Result<Option<OccurrenceKeyV1>, EngineError> {
     let mut existed = false;
-    for origin in history
-        .iter()
-        .rev()
-        .filter(|c| c.id == key.commitment_id && c.series_generation == key.series_generation)
-    {
+    for origin in history.iter().rev().filter(|c| {
+        c.revision.identity == key.commitment_id && c.series_generation == key.series_generation
+    }) {
         if occurrence_date(origin, key.ordinal.0)?.is_some() {
             existed = true;
             break;
@@ -150,11 +154,14 @@ fn resolve_validated(
     let latest = history
         .iter()
         .rev()
-        .find(|c| c.id == current.commitment_id && c.series_generation == current.series_generation)
+        .find(|c| {
+            c.revision.identity == current.commitment_id
+                && c.series_generation == current.series_generation
+        })
         .ok_or_else(|| EngineError::refused("occurrence"))?;
     Ok(occurrence_date(latest, current.ordinal.0)?.map(|_| current))
 }
-fn validate_history(history: &[CommitmentV1]) -> Result<(), EngineError> {
+fn validate_history(history: &[&CommitmentV1]) -> Result<(), EngineError> {
     if history.is_empty() {
         return Err(EngineError::refused("commitment_versions"));
     }
@@ -162,7 +169,7 @@ fn validate_history(history: &[CommitmentV1]) -> Result<(), EngineError> {
     for c in history {
         validate(c)?;
         validate_revision(prior, c)?;
-        prior = Some(c);
+        prior = Some(*c);
     }
     Ok(())
 }
@@ -177,9 +184,15 @@ fn validate_revision(prior: Option<&CommitmentV1>, c: &CommitmentV1) -> Result<(
         return Err(EngineError::refused("start"));
     }
     let refused = |field| Err(EngineError::refused(field));
+    // The first revision is the commitment's identity; each later one
+    // replaces the revision one version before it.
     let Some(p) = prior else {
-        return if c.version != 1 {
-            refused("version")
+        return if c.revision.identity != c.id {
+            refused("revision.identity")
+        } else if c.revision.prior.is_some() {
+            refused("revision.prior")
+        } else if c.revision.version != 1 {
+            refused("revision.version")
         } else if c.series_generation != 1 {
             refused("series_generation")
         } else if c.supersession.is_some() {
@@ -188,15 +201,19 @@ fn validate_revision(prior: Option<&CommitmentV1>, c: &CommitmentV1) -> Result<(
             Ok(())
         };
     };
-    if c.id != p.id {
-        return refused("id");
+    if c.revision.identity != p.revision.identity {
+        return refused("revision.identity");
     }
-    if c.version
-        != p.version
+    if c.revision.prior != Some(p.id) || c.id == p.id {
+        return refused("revision.prior");
+    }
+    if c.revision.version
+        != p.revision
+            .version
             .checked_add(1)
             .ok_or_else(EngineError::precision)?
     {
-        return refused("version");
+        return refused("revision.version");
     }
     if c.recurrence == p.recurrence {
         if c.series_generation != p.series_generation {
@@ -218,7 +235,7 @@ fn validate_revision(prior: Option<&CommitmentV1>, c: &CommitmentV1) -> Result<(
         .supersession
         .as_ref()
         .ok_or_else(|| EngineError::refused("supersession"))?;
-    if s.prior_version != p.version {
+    if s.prior_version != p.revision.version {
         return refused("supersession.prior_version");
     }
     if s.prior_generation != p.series_generation {
@@ -252,7 +269,7 @@ fn validate_revision(prior: Option<&CommitmentV1>, c: &CommitmentV1) -> Result<(
     let mut sources = BTreeSet::new();
     let mut targets = BTreeSet::new();
     for map in &s.remaps {
-        if map.old.commitment_id != c.id
+        if map.old.commitment_id != c.revision.identity
             || map.old.series_generation != p.series_generation
             || map.old.ordinal < s.from_ordinal
             || !sources.insert(map.old.ordinal)
@@ -261,7 +278,7 @@ fn validate_revision(prior: Option<&CommitmentV1>, c: &CommitmentV1) -> Result<(
             return refused("supersession.remaps.old");
         }
         if let Some(new) = &map.new
-            && (new.commitment_id != c.id
+            && (new.commitment_id != c.revision.identity
                 || new.series_generation != c.series_generation
                 || !targets.insert(new.ordinal)
                 || occurrence_date(c, new.ordinal.0)?.is_none())

@@ -401,7 +401,11 @@
       "kind": "SetCommitment",
       "value": {
         "id": "00000000-0000-0000-0000-000000000001",
-        "version": 1,
+        "revision": {
+          "identity": "00000000-0000-0000-0000-000000000001",
+          "version": 1,
+          "prior": null
+        },
         "kind": "Expense",
         "amounts": {
           "kind": "Nominal",
@@ -524,7 +528,7 @@
           "months": 1,
           "commitment_versions": [
             {
-              "id": "00000000-0000-0000-0000-000000000001",
+              "identity": "00000000-0000-0000-0000-000000000001",
               "version": 1
             }
           ],
@@ -535,7 +539,11 @@
           "commitments": [
             {
               "id": "00000000-0000-0000-0000-000000000001",
-              "version": 1,
+              "revision": {
+                "identity": "00000000-0000-0000-0000-000000000001",
+                "version": 1,
+                "prior": null
+              },
               "kind": "Expense",
               "amounts": {
                 "kind": "Nominal",

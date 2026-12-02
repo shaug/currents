@@ -9,6 +9,7 @@ use crate::{
         Ordinal, OrganizationId, PlannedLegId, RecordId, ScenarioId,
     },
     ledger::InterpretationV1,
+    records::RevisionV1,
     tagged,
     time::{Date, DateScope, ReadBasis, SourceValue},
 };
@@ -123,7 +124,10 @@ choices!(PlanningExceptionActionV1 {
     Replace
 });
 dto!(PlanningExceptionV1 { ordinal:Ordinal, action:PlanningExceptionActionV1, due_date:Option<CivilDateV1>, legs:Vec<PlannedLegV1>, reason:String });
-dto!(CommitmentV1 { id:CommitmentId, version:u32, series_generation:u32, calendar_data:Box<ForecastCalendarDataV1>, supersession:Option<CommitmentSupersessionV1>, kind:CommitmentKindV1, amounts:PlanningAmountsV1, legs:Vec<PlannedLegV1>, due_date:CivilDateV1, settlement:SettlementRuleV1, recurrence:RecurrenceV1, start:CivilDateV1, end:Option<CivilDateV1>, exceptions:Vec<PlanningExceptionV1>, provenance:InterpretationV1 });
+// Each revision has its own ID; `revision` names the commitment's identity,
+// the revision's version and the revision it replaces.
+dto!(CommitmentV1 { id:CommitmentId, revision:RevisionV1<CommitmentId>, series_generation:u32, calendar_data:Box<ForecastCalendarDataV1>, supersession:Option<CommitmentSupersessionV1>, kind:CommitmentKindV1, amounts:PlanningAmountsV1, legs:Vec<PlannedLegV1>, due_date:CivilDateV1, settlement:SettlementRuleV1, recurrence:RecurrenceV1, start:CivilDateV1, end:Option<CivilDateV1>, exceptions:Vec<PlanningExceptionV1>, provenance:InterpretationV1 });
+// `commitment_id` names the commitment's identity, never one revision.
 dto!(OccurrenceKeyV1 {
     commitment_id: CommitmentId,
     series_generation: u32,
@@ -147,8 +151,10 @@ dto!(OccurrenceMatchV1 {
     inclusion: StartingInclusionV1,
     pending: bool
 });
+// One revision of a commitment, by the commitment's identity and the
+// revision's version.
 dto!(CommitmentVersionV1 {
-    id: CommitmentId,
+    identity: CommitmentId,
     version: u32
 });
 dto!(AssumptionVersionV1 {
@@ -171,4 +177,5 @@ choices!(ForecastVariantV1 {
 });
 dto!(ForecastOutputV1 { variant:ForecastVariantV1, daily_balances:Vec<ForecastDailyBalanceV1>, minimum_balances:Vec<ForecastMinimumV1>, coverage:Vec<CoverageV1>, unknown_accounts:Vec<AccountId>, omitted_accounts:Vec<AccountId>, starting_position_uncertainty:Vec<String>, inclusion_maps:Vec<OccurrenceMatchV1>, assumptions:Vec<String>, matching_conflicts:Vec<RecordId> });
 dto!(ForecastRunV1 { id:ForecastRunId, request:ForecastRequestV1, expanded_inputs:ExpandedForecastInputsV1, calendar_data:ForecastCalendarDataV1, algorithm_version:u32, outputs:Vec<ForecastOutputV1> });
+// `commitments` names commitment identities.
 dto!(ScenarioV1 { id:ScenarioId, version:u32, basis:ReadBasis, commitments:Vec<CommitmentId>, assumptions:Vec<String> });

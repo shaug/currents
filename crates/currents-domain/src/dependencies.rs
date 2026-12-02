@@ -426,7 +426,7 @@ pub(crate) fn latest_version(
     let mut current = observation;
     let mut seen = BTreeSet::from([current]);
     loop {
-        let mut next = records.revisions(current).map(|o| o.id);
+        let mut next = records.successors(current).map(|o| o.id);
         let Some(successor) = next.next() else {
             return Ok(current);
         };
