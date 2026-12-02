@@ -7,9 +7,7 @@ use currents_service::synthetic_commit_verified_correction;
 use currents_storage::{CommitControl, PreparedCommit, ReplayReport};
 use currents_types::{
     errors::EngineError,
-    evidence::{
-        ImportContextV1, ImportFormatV1, ImportRowIdsV1, ParserProfileV1, SourceIdentityV1,
-    },
+    evidence::{ImportContext, ImportFormat, ImportRowIds, ParserProfile, SourceIdentityV1},
     ids::{
         AccountId, AdoptionId, CommandId, CommitSeq, CorrectionRevisionId, Digest, RecognitionId,
         RecordId, UnitId,
@@ -654,7 +652,7 @@ async fn cur_016_2_refund_is_a_new_economic_event_not_a_native_reversal() {
         BoundedEvidence::new(
             "refund.csv",
             b"original_id,amount,unit,effective,description\nsynthetic-refund,96,USD,2026-11-07,separate refund\n".to_vec(),
-            ImportContextV1 {
+            ImportContext {
                 receipt_id: fixture::id(serial + 2),
                 source: SourceIdentityV1 {
                     source: "synthetic".into(),
@@ -664,15 +662,15 @@ async fn cur_016_2_refund_is_a_new_economic_event_not_a_native_reversal() {
                 captured_at: serde_json::from_str("\"2026-11-07T16:01:00Z\"").unwrap(),
                 received_at: serde_json::from_str("\"2026-11-07T16:01:01Z\"").unwrap(),
                 coverage: vec![],
-                row_ids: vec![ImportRowIdsV1 {
+                row_ids: vec![ImportRowIds {
                     observation: fixture::id(serial),
                     product: fixture::id(serial + 1),
                     facet: fixture::id(900),
                 }],
             },
         ).unwrap(),
-        ParserProfileV1 {
-            format: ImportFormatV1::SyntheticCsv,
+        ParserProfile {
+            format: ImportFormat::SyntheticCsv,
             parser_version: "1".into(),
             unit: UnitDefinition {
                 id: fixture::id::<UnitId>(1),

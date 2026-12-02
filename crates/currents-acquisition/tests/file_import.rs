@@ -5,9 +5,9 @@ use currents_types::{
     amount::Amount,
     errors::EngineError,
     evidence::{
-        CAPTURE_METADATA_MEDIA_TYPE, CaptureBatchV1, CoverageStatus, CoverageV1,
-        ImportCaptureMetadataV1, ImportContextV1, ImportFormatV1, ImportResult, ImportRowIdsV1,
-        ParserProfileV1, SourceIdentityV1,
+        CAPTURE_METADATA_MEDIA_TYPE, CaptureBatch, CoverageStatus, CoverageV1,
+        ImportCaptureMetadataV1, ImportContext, ImportFormat, ImportResult, ImportRowIds,
+        ParserProfile, SourceIdentityV1,
     },
     ids::{CommitSeq, Count, Digest, Id, ParseProductId, Seconds},
     ledger::{AuthorityKind, DecisionKind, UnitCatalogV1, UnitDefinition, UnitKind},
@@ -21,8 +21,8 @@ use currents_types::{
 fn id<T: Id>(n: u128) -> T {
     T::new(uuid::Uuid::from_u128(n)).unwrap()
 }
-fn context(rows: usize, generation: u128) -> ImportContextV1 {
-    ImportContextV1 {
+fn context(rows: usize, generation: u128) -> ImportContext {
+    ImportContext {
         receipt_id: id(generation),
         source: SourceIdentityV1 {
             source: "synthetic".into(),
@@ -40,7 +40,7 @@ fn context(rows: usize, generation: u128) -> ImportContextV1 {
             status: CoverageStatus::Unknown,
         }],
         row_ids: (0..rows)
-            .map(|n| ImportRowIdsV1 {
+            .map(|n| ImportRowIds {
                 observation: id(10000 + n as u128),
                 product: id(generation + 20000 + n as u128),
                 facet: id(40000 + n as u128),
@@ -48,8 +48,8 @@ fn context(rows: usize, generation: u128) -> ImportContextV1 {
             .collect(),
     }
 }
-fn profile(format: ImportFormatV1) -> ParserProfileV1 {
-    ParserProfileV1 {
+fn profile(format: ImportFormat) -> ParserProfile {
+    ParserProfile {
         format,
         parser_version: "1".into(),
         unit: UnitDefinition {
@@ -60,10 +60,10 @@ fn profile(format: ImportFormatV1) -> ParserProfileV1 {
         },
     }
 }
-fn parse(bytes: Vec<u8>, rows: usize) -> Result<CaptureBatchV1, EngineError> {
+fn parse(bytes: Vec<u8>, rows: usize) -> Result<CaptureBatch, EngineError> {
     FileParser::parse(
         BoundedEvidence::new("synthetic.csv", bytes, context(rows, 100))?,
-        profile(ImportFormatV1::SyntheticCsv),
+        profile(ImportFormat::SyntheticCsv),
     )
 }
 const CSV: &str = include_str!("../../../fixtures/imports/synthetic-v1.csv");
@@ -73,7 +73,7 @@ fn cur_012_1() {
     let bounded = BoundedEvidence::new("statement.txt", bytes, context(0, 100)).unwrap();
     assert_eq!(bounded.chunks().count(), 100);
     assert!(bounded.chunks().all(|c| c.len() <= 1_048_576));
-    let attachment = FileParser::parse(bounded, profile(ImportFormatV1::InertText)).unwrap();
+    let attachment = FileParser::parse(bounded, profile(ImportFormat::InertText)).unwrap();
     assert_eq!(
         attachment.receipt.contents[0].byte_count,
         Count(104_857_600)
@@ -85,7 +85,7 @@ fn cur_012_1() {
     assert!(
         FileParser::parse(
             BoundedEvidence::new("manual.json", message.clone(), context(0, 110)).unwrap(),
-            profile(ImportFormatV1::SyntheticManual)
+            profile(ImportFormat::SyntheticManual)
         )
         .is_ok()
     );
@@ -93,7 +93,7 @@ fn cur_012_1() {
     assert!(
         FileParser::parse(
             BoundedEvidence::new("manual.json", message, context(0, 111)).unwrap(),
-            profile(ImportFormatV1::SyntheticManual)
+            profile(ImportFormat::SyntheticManual)
         )
         .is_err()
     );
@@ -143,7 +143,7 @@ fn cur_012_2() {
     )
     .unwrap();
     assert!(
-        FileParser::parse(executable, profile(ImportFormatV1::InertText)).is_err(),
+        FileParser::parse(executable, profile(ImportFormat::InertText)).is_err(),
         "inert attachment cannot carry executable content"
     );
 
@@ -175,7 +175,7 @@ fn cur_012_2() {
     }
     let deep = format!("{}0{}", "[".repeat(200), "]".repeat(200));
     let input = BoundedEvidence::new("manual.json", deep.into_bytes(), context(1, 100)).unwrap();
-    assert!(FileParser::parse(input, profile(ImportFormatV1::SyntheticManual)).is_err());
+    assert!(FileParser::parse(input, profile(ImportFormat::SyntheticManual)).is_err());
     let attachment = FileParser::parse(
         BoundedEvidence::new(
             "statement.txt",
@@ -183,7 +183,7 @@ fn cur_012_2() {
             context(0, 100),
         )
         .unwrap(),
-        profile(ImportFormatV1::InertText),
+        profile(ImportFormat::InertText),
     )
     .unwrap();
     assert!(attachment.observations.is_empty());
@@ -201,7 +201,7 @@ fn cur_012_3() {
     assert_eq!(actual, expected);
 
     let mut incoming_context = context(1, 102);
-    incoming_context.row_ids[0] = ImportRowIdsV1 {
+    incoming_context.row_ids[0] = ImportRowIds {
         observation: id(11000),
         product: id(21002),
         facet: id(41000),
@@ -213,7 +213,7 @@ fn cur_012_3() {
             incoming_context.clone(),
         )
         .unwrap(),
-        profile(ImportFormatV1::SyntheticCsv),
+        profile(ImportFormat::SyntheticCsv),
     )
     .unwrap();
     let original = parse(CSV.as_bytes().to_vec(), 1).unwrap();
@@ -240,7 +240,7 @@ fn cur_012_3() {
                 incoming_context.clone(),
             )
             .unwrap(),
-            profile(ImportFormatV1::SyntheticCsv),
+            profile(ImportFormat::SyntheticCsv),
         )
         .unwrap();
         assert!(
@@ -271,7 +271,7 @@ fn cur_012_3() {
     let first = parse(CSV.as_bytes().to_vec(), 1).unwrap();
     let mut second_context = context(1, 101);
     second_context.received_at = serde_json::from_str("\"2026-11-12T12:00:00Z\"").unwrap();
-    let mut second_profile = profile(ImportFormatV1::SyntheticCsv);
+    let mut second_profile = profile(ImportFormat::SyntheticCsv);
     second_profile.parser_version = "2".into();
     let second = FileParser::parse(
         BoundedEvidence::new("synthetic.csv", CSV.as_bytes().to_vec(), second_context).unwrap(),
@@ -306,7 +306,7 @@ fn cur_012_3() {
             .iter()
             .any(|r| matches!(r, AuthoritativeRecordV1::ObservationVersion(_)))
     );
-    let mut unsupported = profile(ImportFormatV1::SyntheticCsv);
+    let mut unsupported = profile(ImportFormat::SyntheticCsv);
     unsupported.parser_version = "999".into();
     assert!(
         FileParser::parse(
@@ -392,7 +392,7 @@ fn cur_012_4() {
     let manual=br#"[{"original_id":{"state":"Absent"},"amount":{"state":"Null"},"unit":"USD","effective":{"state":"Unknown"},"description":{"state":"Deleted"}}]"#;
     let batch = FileParser::parse(
         BoundedEvidence::new("manual.json", manual.to_vec(), context(1, 103)).unwrap(),
-        profile(ImportFormatV1::SyntheticManual),
+        profile(ImportFormat::SyntheticManual),
     )
     .unwrap();
     assert_eq!(
@@ -452,7 +452,7 @@ async fn persisted_reparse() {
                 AuthoritativeRecordV1::UnitCatalog(UnitCatalogV1 {
                     id: id(701),
                     revision: RevisionV1::first(id(701)),
-                    units: vec![profile(ImportFormatV1::SyntheticCsv).unit],
+                    units: vec![profile(ImportFormat::SyntheticCsv).unit],
                 }),
                 AuthoritativeRecordV1::DatasetPolicy(policy),
             ],
@@ -465,7 +465,7 @@ async fn persisted_reparse() {
     let mut state = DomainState::default();
     let mut first = None;
     for generation in [100, 101] {
-        let mut p = profile(ImportFormatV1::SyntheticCsv);
+        let mut p = profile(ImportFormat::SyntheticCsv);
         p.parser_version = if generation == 100 { "1" } else { "2" }.into();
         let mut capture_context = context(1, generation);
         if generation == 101 {
@@ -640,7 +640,7 @@ async fn persisted_attachment() {
             context(0, 100),
         )
         .unwrap(),
-        profile(ImportFormatV1::InertText),
+        profile(ImportFormat::InertText),
     )
     .unwrap();
     let validated = ValidatedEvidenceBatchV1::new(capture).unwrap();

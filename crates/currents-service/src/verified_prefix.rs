@@ -4,7 +4,7 @@ use crate::admission::error;
 use currents_domain::audit_trail::AuditTrail;
 use currents_storage::Writer;
 use currents_types::{
-    accounting::{AccountingIndexV1, AccountingPrefixV1},
+    accounting::{AccountingIndex, AccountingPrefixV1},
     errors::{EngineError, ErrorClass},
     ids::{CommitSeq, Digest},
     records::AuthoritativeRecordV1,
@@ -53,7 +53,7 @@ pub(crate) async fn genesis(
         }
         start.native_head.clone()
     };
-    let state = DomainState::new(AccountingIndexV1::empty(native_head));
+    let state = DomainState::new(AccountingIndex::empty(native_head));
     let trail = AuditTrail::verified(&state)?;
     Ok(Verified { state, trail })
 }

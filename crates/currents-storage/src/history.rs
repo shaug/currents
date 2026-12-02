@@ -4,7 +4,7 @@ use currents_accounting::{AtomicFailure, verify_native_checkpoint};
 use currents_cipher::{CipherPool, Rejection};
 #[cfg(any(test, feature = "synthetic-test-fixtures"))]
 use currents_types::{
-    accounting::AccountingIndexV1,
+    accounting::AccountingIndex,
     ids::ManifestId,
     results::{AccountingIntent, MetadataDeclarationV1, NoEffectV1},
     state::DomainState,
@@ -208,7 +208,7 @@ impl Writer {
             .synthetic_prefix(input.prior_head)
             .await
             .map_err(failed)?;
-        let mut index = AccountingIndexV1::empty(prefix.native_head.clone());
+        let mut index = AccountingIndex::empty(prefix.native_head.clone());
         index.prefix = prefix.clone();
         let state = DomainState::new(index);
         let batch = Self::freeze(intent, &state).map_err(failed)?;

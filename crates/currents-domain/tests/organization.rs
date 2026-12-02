@@ -27,7 +27,7 @@ use currents_types::{
         AssignedValueV1, AssignmentRemapV1, CategoryPortionV1, CategoryRatioV1, CategorySplitV1,
         LegAssignedValueV1, OrganizationAssignmentV1, OrganizationFieldV1, OrganizationKindV1,
         OrganizationProposalV1, OrganizationRecordV1, OrganizationRemapV1, OrganizationSourceV1,
-        OrganizationValueV1, OverrideActionV1, OwnerValueV1, ProposalInputFieldV1, ProposedValueV1,
+        OrganizationValueV1, OverrideActionV1, OwnerValue, ProposalInputFieldV1, ProposedValueV1,
         RuleDefinitionV1, RuleGrantV1, RuleScopeV1, RuleSourceV1, SplitRuleV1, ValueChangeV1,
     },
     policy::PolicyReferenceV1,
@@ -539,11 +539,7 @@ fn owner_assignment(
 }
 
 /// The owner's current value of `field` on `leg`.
-fn owner_value(
-    state: &DomainState,
-    leg: LegId,
-    field: OrganizationFieldV1,
-) -> Option<OwnerValueV1> {
+fn owner_value(state: &DomainState, leg: LegId, field: OrganizationFieldV1) -> Option<OwnerValue> {
     OrganizationEngine::owner_value(&OrganizationEngine::resolver(state), leg, field)
 }
 
@@ -684,7 +680,7 @@ fn cur_019_revisions_keep_prior_meaning() {
     let field = OrganizationFieldV1::Category;
     assert_eq!(
         owner_value(&organized.through(earlier), leg(L1), field),
-        Some(OwnerValueV1 {
+        Some(OwnerValue {
             record: v1.id,
             version: 1,
             value: AssignedValueV1::Definition(id(COFFEE))
@@ -692,7 +688,7 @@ fn cur_019_revisions_keep_prior_meaning() {
     );
     assert_eq!(
         owner_value(&organized.through(organized.history.len()), leg(L1), field),
-        Some(OwnerValueV1 {
+        Some(OwnerValue {
             record: v2.id,
             version: 2,
             value: AssignedValueV1::Definition(id(GROCERIES))
@@ -2184,7 +2180,7 @@ fn cur_019_4_owner_adopts_proposal() {
         );
         assert_eq!(
             owner_value(state, leg(L5), OrganizationFieldV1::Category),
-            Some(OwnerValueV1 {
+            Some(OwnerValue {
                 record: adopted.id,
                 version: 1,
                 value: AssignedValueV1::Definition(id(GROCERIES))

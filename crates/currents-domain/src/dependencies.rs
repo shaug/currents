@@ -18,7 +18,7 @@ use crate::investments::quantity::PositionHoldingsV1;
 use crate::reconciliation::InvalidationReasonV1;
 use crate::replay::Overlay;
 use currents_types::{
-    accounting::AccountingIndexV1,
+    accounting::AccountingIndex,
     associations::AssociationRevisionV1,
     errors::{EngineError, ErrorClass, SafeNextAction},
     evidence::{CoverageStatus, CoverageV1, ObservationVersionV1},
@@ -229,7 +229,7 @@ pub(crate) fn added_legs<'s>(
 }
 
 /// The state's accounting index, which must be current with the state.
-pub(crate) fn current_index(state: &DomainState) -> Result<&AccountingIndexV1, EngineError> {
+pub(crate) fn current_index(state: &DomainState) -> Result<&AccountingIndex, EngineError> {
     let index = state.accounting().ok_or_else(incomplete)?;
     if index.prefix.through != state.through()
         || index.prefix.domain_digest != state.domain_digest()

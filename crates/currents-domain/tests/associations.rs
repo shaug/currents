@@ -4,7 +4,7 @@ use currents_types::{
     accounting::{DateConversionPolicyV1, FrozenEntryV1, FrozenPostingV1},
     associations::{
         AssociationRequestV1, AssociationRevisionV1, CapturedFacetBindingV1, FacetAllocationModeV1,
-        FactKeyV1, QuantifiedFacetAllocationV1, RelationshipFacetRoleV1, RelationshipSourceRowV1,
+        FactKey, QuantifiedFacetAllocationV1, RelationshipFacetRoleV1, RelationshipSourceRowV1,
         RelationshipSourceStatusV1,
     },
     errors::{EngineError, ErrorClass},
@@ -230,7 +230,7 @@ fn captured_facets_have_exact_typed_identity_and_explicit_revision_order() {
     let first = IdentityEngine::captured_facet(&state, &binding, id::<UnitId>(1)).unwrap();
     assert_eq!(
         first.fact_key,
-        FactKeyV1 {
+        FactKey {
             source: SourceIdentityV1 {
                 source: "synthetic".into(),
                 connection_id: id(900),

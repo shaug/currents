@@ -15,8 +15,8 @@ use currents_types::{
     amount::Amount,
     errors::{EngineError, ErrorClass},
     evidence::{
-        CaptureBatchV1, HoldingsProfileV1, ImportContextV1, ImportFormatV1, ImportRowIdsV1,
-        ObservationKind, ParserProfileV1, RatesProfileV1, SourceIdentityV1,
+        CaptureBatch, HoldingsProfile, ImportContext, ImportFormat, ImportRowIds, ObservationKind,
+        ParserProfile, RatesProfile, SourceIdentityV1,
     },
     fx::FxStatusV1,
     ids::{AccountId, CommitSeq, DatasetId, Digest, Fraction, RecognitionId, RecordId, UnitId},
@@ -442,8 +442,8 @@ fn unit(n: u32, code: &str) -> UnitDefinition {
 
 /// The import context of receipt `n` with `rows` rows, each row's
 /// observation, product and facet the next three IDs.
-fn context(n: u32, rows: u32) -> ImportContextV1 {
-    ImportContextV1 {
+fn context(n: u32, rows: u32) -> ImportContext {
+    ImportContext {
         receipt_id: fixture::id(n),
         source: SourceIdentityV1 {
             source: "synthetic".into(),
@@ -454,7 +454,7 @@ fn context(n: u32, rows: u32) -> ImportContextV1 {
         received_at: serde_json::from_str("\"2026-11-12T13:00:00Z\"").unwrap(),
         coverage: vec![],
         row_ids: (0..rows)
-            .map(|i| ImportRowIdsV1 {
+            .map(|i| ImportRowIds {
                 observation: fixture::id(n + 1 + 3 * i),
                 product: fixture::id(n + 2 + 3 * i),
                 facet: fixture::id(n + 3 + 3 * i),
@@ -464,7 +464,7 @@ fn context(n: u32, rows: u32) -> ImportContextV1 {
 }
 
 /// Publishes `capture` through `PublishImport` as command `n`.
-async fn import(f: &mut support::Fixture, n: u128, capture: CaptureBatchV1) {
+async fn import(f: &mut support::Fixture, n: u128, capture: CaptureBatch) {
     let result = submit_import(f, n, ImportEvidence::new(capture).unwrap()).await;
     assert_eq!(result.state, CommandState::Committed);
 }
@@ -514,8 +514,8 @@ async fn exchanging(path: &Path) -> support::Fixture {
     ] {
         let csv = format!("original_id,amount,unit,effective,description\n{row}\n");
         let input = BoundedEvidence::new("exchange.csv", csv.into_bytes(), context(receipt, 1));
-        let profile = ParserProfileV1 {
-            format: ImportFormatV1::SyntheticCsv,
+        let profile = ParserProfile {
+            format: ImportFormat::SyntheticCsv,
             parser_version: "1".into(),
             unit,
         };
@@ -635,7 +635,7 @@ async fn cur_023_rates_and_holdings_import() {
 
     // EUR to USD at 1.08, 1.10 and 1.12, and USD to EUR at 0.9.
     let rates = include_bytes!("../../../fixtures/fx/rates-2026-11.json").to_vec();
-    let profile = RatesProfileV1 {
+    let profile = RatesProfile {
         parser_version: "1".into(),
         currencies: vec![unit(1, "USD"), unit(EUR, "EUR")],
         rates: fixture::id(RATES + 90),
@@ -665,7 +665,7 @@ async fn cur_023_rates_and_holdings_import() {
 
     // A snapshot of B whose one position names no declared security.
     let holdings = include_bytes!("../../../fixtures/fx/holdings-q-2026-11-29.json").to_vec();
-    let profile = HoldingsProfileV1 {
+    let profile = HoldingsProfile {
         parser_version: "1".into(),
         currency: unit(1, "USD"),
         securities: vec![],
@@ -778,8 +778,8 @@ async fn import_rows(
         csv.as_bytes().to_vec(),
         context(receipt, rows),
     );
-    let profile = ParserProfileV1 {
-        format: ImportFormatV1::SyntheticCsv,
+    let profile = ParserProfile {
+        format: ImportFormat::SyntheticCsv,
         parser_version: "1".into(),
         unit,
     };

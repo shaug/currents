@@ -3,7 +3,7 @@ use currents_domain::catalog::CatalogEngine;
 use currents_types::segments::{MovementBackfillV1, SegmentBackfillV1, SegmentReplacementV1};
 use currents_types::{
     accounting::{
-        AccountingIndexV1, BookkeepingFallbackV1, DateConversionPolicyV1, DateConversionV1,
+        AccountingIndex, BookkeepingFallbackV1, DateConversionPolicyV1, DateConversionV1,
         NativeAccountMappingV1,
     },
     amount::Amount,
@@ -321,7 +321,7 @@ pub fn monetary_state() -> DomainState {
     state
         .records_mut()
         .insert(AuthoritativeRecordV1::DateConversionPolicy(policy));
-    let mut index = AccountingIndexV1::empty(NativeHead {
+    let mut index = AccountingIndex::empty(NativeHead {
         semantics_version: 1,
         checkpoint: Digest([0; 32]),
     });

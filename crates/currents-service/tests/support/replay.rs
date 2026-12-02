@@ -4,7 +4,7 @@ use currents_domain::audit_trail::AuditTrail;
 use currents_service::synthetic_replay_commit;
 use currents_storage::{EncryptedStore, HistoryReader};
 use currents_types::{
-    accounting::AccountingIndexV1, ids::CommitSeq, results::DomainCommitV1, state::DomainState,
+    accounting::AccountingIndex, ids::CommitSeq, results::DomainCommitV1, state::DomainState,
 };
 
 /// Replays retained history through `through` into an empty encrypted
@@ -16,7 +16,7 @@ pub(super) async fn replay_through(
 ) -> DomainState {
     let empty = destination.writer().audited_prefix().await.unwrap();
     assert_eq!(empty.through, CommitSeq(0));
-    let mut state = DomainState::new(AccountingIndexV1::empty(empty.native_head));
+    let mut state = DomainState::new(AccountingIndex::empty(empty.native_head));
     let mut trail = AuditTrail::verified(&state).unwrap();
     let mut stream = source.stream_prefix(through).await.unwrap();
     while let Some(commit) = stream.next().await.unwrap() {

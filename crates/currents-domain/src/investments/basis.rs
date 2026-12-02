@@ -17,7 +17,7 @@ use crate::catalog::{incomplete, unit};
 use crate::recognition::owner_interpretation;
 use currents_types::rounding::half_even;
 use currents_types::{
-    accounting::AccountingIndexV1,
+    accounting::AccountingIndex,
     errors::EngineError,
     evidence::RelationshipKind,
     ids::{AccountId, AssociationId, Fraction, LegId, PositionId, RecognitionId, RecordId, UnitId},
@@ -133,7 +133,7 @@ fn leg<'a>(
 /// Each trade of `position` whose recognition is not reversed.
 fn trades<'a>(
     state: &'a DomainState,
-    index: &'a AccountingIndexV1,
+    index: &'a AccountingIndex,
     position: PositionId,
 ) -> impl Iterator<Item = &'a TradeV1> {
     state
@@ -145,7 +145,7 @@ fn trades<'a>(
 /// Each disposal basis whose recognition is not reversed, by its disposal.
 fn adoptions<'a>(
     state: &'a DomainState,
-    index: &AccountingIndexV1,
+    index: &AccountingIndex,
 ) -> BTreeMap<DisposalV1, &'a DisposalBasisV1> {
     state
         .records()
@@ -773,7 +773,7 @@ fn target(state: &DomainState, disposal: LegId) -> Result<Target<'_>, EngineErro
 /// cash in lieu, by its event.
 fn adopted_target<'a>(
     state: &'a DomainState,
-    index: &AccountingIndexV1,
+    index: &AccountingIndex,
     disposal: &DisposalV1,
 ) -> Result<Target<'a>, EngineError> {
     let found = match disposal {
@@ -834,7 +834,7 @@ fn cash_target<'a>(
 }
 
 /// `found`, unless its recognition is reversed.
-fn live<'a>(index: &AccountingIndexV1, found: Target<'a>) -> Result<Target<'a>, EngineError> {
+fn live<'a>(index: &AccountingIndex, found: Target<'a>) -> Result<Target<'a>, EngineError> {
     if index.reversed.contains(&found.recognition) {
         return Err(EngineError::refused("disposal").naming(found.recognition));
     }

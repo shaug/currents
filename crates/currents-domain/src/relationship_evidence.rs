@@ -1,11 +1,11 @@
 //! Retained synthetic source descriptions, with no financial or revision authority.
 use currents_types::{
     associations::{
-        RELATIONSHIP_SOURCE_MEDIA, RELATIONSHIP_SOURCE_PARSER, RelationshipCaptureBatchV1,
+        RELATIONSHIP_SOURCE_MEDIA, RELATIONSHIP_SOURCE_PARSER, RelationshipCaptureBatch,
         RelationshipCaptureV1, RelationshipSourceRowV1,
     },
     errors::EngineError,
-    evidence::{EvidenceContentV1, ImportReceiptV1, ImportResult},
+    evidence::{EvidenceContent, ImportReceiptV1, ImportResult},
     ids::{Digest, RecordId},
     records::AuthoritativeRecordV1,
     results::{AccountingIntent, DecisionPlan, NoEffectV1},
@@ -13,9 +13,9 @@ use currents_types::{
     time::SourceValue,
 };
 use sha2::{Digest as _, Sha256};
-pub struct ValidatedRelationshipCaptureV1(RelationshipCaptureBatchV1);
+pub struct ValidatedRelationshipCaptureV1(RelationshipCaptureBatch);
 impl ValidatedRelationshipCaptureV1 {
-    pub fn new(batch: RelationshipCaptureBatchV1) -> Result<Self, EngineError> {
+    pub fn new(batch: RelationshipCaptureBatch) -> Result<Self, EngineError> {
         let c = &batch.capture;
         let r = &batch.receipt;
         validate_metadata(c, r)?;
@@ -38,7 +38,7 @@ impl ValidatedRelationshipCaptureV1 {
         }
         Ok(Self(batch))
     }
-    pub fn contents(&self) -> &[EvidenceContentV1] {
+    pub fn contents(&self) -> &[EvidenceContent] {
         &self.0.contents
     }
 }

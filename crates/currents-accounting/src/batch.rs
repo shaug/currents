@@ -2,7 +2,7 @@
 use crate::{PreparedNativeOperation, catalog, dates, numbers, templates};
 use currents_types::{
     accounting::{
-        AccountingBatchV1, AccountingExpectationsV1, AccountingIndexV1, AccountingPrefixV1,
+        AccountingBatchV1, AccountingExpectationsV1, AccountingIndex, AccountingPrefixV1,
         DateConversionPolicyV1, FrozenAccountingManifestV1, FrozenEntryV1, FrozenNativeOperationV1,
         FrozenPostingV1, IndexStep, MAX_CLOSURE_OPERATIONS, MAX_POSTINGS, NativeCalendarV1,
         NativePolicyV1,
@@ -457,7 +457,7 @@ impl AccountingAdapter {
     pub fn verify_correspondence(
         commit: &DomainCommitV1,
         batch: &AccountingBatchV1,
-        index: &AccountingIndexV1,
+        index: &AccountingIndex,
         records: &Records,
     ) -> Result<(), EngineError> {
         // A correction commit starts with its one revision and ends with its
@@ -712,12 +712,12 @@ impl AccountingAdapter {
     /// its identity and version, written before `commit`. The moved index
     /// keeps the commit's step; on error the index is unchanged.
     pub fn advance_in_place(
-        index: &mut AccountingIndexV1,
+        index: &mut AccountingIndex,
         prior_through: CommitSeq,
         commit: &DomainCommitV1,
         bytes: &[u8],
         records: &Records,
-        check: impl FnOnce(&AccountingIndexV1) -> Result<(), EngineError>,
+        check: impl FnOnce(&AccountingIndex) -> Result<(), EngineError>,
     ) -> Result<(), EngineError> {
         let mut step = IndexStep::new(index.prefix.clone());
         let result = Self::advance_steps(index, prior_through, commit, bytes, records, &mut step)
@@ -729,7 +729,7 @@ impl AccountingAdapter {
         result
     }
     fn advance_steps(
-        index: &mut AccountingIndexV1,
+        index: &mut AccountingIndex,
         prior_through: CommitSeq,
         commit: &DomainCommitV1,
         bytes: &[u8],

@@ -3,14 +3,12 @@
 use currents_types::{
     associations::{
         RELATIONSHIP_CORRECTION_MEDIA, RELATIONSHIP_CORRECTION_PARSER, RELATIONSHIP_SOURCE_MEDIA,
-        RELATIONSHIP_SOURCE_PARSER, RelationshipCaptureBatchV1, RelationshipCaptureV1,
-        RelationshipCorrectionProfileV1, RelationshipParseBatchV1, RelationshipParseRevisionV1,
+        RELATIONSHIP_SOURCE_PARSER, RelationshipCaptureBatch, RelationshipCaptureV1,
+        RelationshipCorrectionProfileV1, RelationshipParseBatch, RelationshipParseRevisionV1,
         RelationshipSourceRowV1,
     },
     errors::EngineError,
-    evidence::{
-        ContentReferenceV1, EvidenceContentV1, ImportContextV1, ImportReceiptV1, ImportResult,
-    },
+    evidence::{ContentReferenceV1, EvidenceContent, ImportContext, ImportReceiptV1, ImportResult},
     ids::{CaptureId, Count, Digest, RecordId, RelationshipParseId},
     time::SourceValue,
 };
@@ -56,7 +54,7 @@ impl RelationshipSourceParser {
     pub fn capture(
         input: crate::capture::BoundedEvidence,
         id: CaptureId,
-    ) -> Result<RelationshipCaptureBatchV1, EngineError> {
+    ) -> Result<RelationshipCaptureBatch, EngineError> {
         use sha2::{Digest as _, Sha256};
         let rows = Self::parse(&input.bytes)?;
         let ctx = input.context;
@@ -93,10 +91,10 @@ impl RelationshipSourceParser {
             raw: raw.clone(),
             rows,
         };
-        Ok(RelationshipCaptureBatchV1 {
+        Ok(RelationshipCaptureBatch {
             receipt,
             capture,
-            contents: vec![EvidenceContentV1 {
+            contents: vec![EvidenceContent {
                 digest: raw.digest,
                 bytes: input.bytes,
             }],
@@ -111,9 +109,9 @@ impl RelationshipSourceParser {
         original: &RelationshipCaptureV1,
         prior: Option<&RelationshipParseRevisionV1>,
         profile_bytes: Vec<u8>,
-        context: ImportContextV1,
+        context: ImportContext,
         id: RelationshipParseId,
-    ) -> Result<RelationshipParseBatchV1, EngineError> {
+    ) -> Result<RelationshipParseBatch, EngineError> {
         use sha2::{Digest as _, Sha256};
         if profile_bytes.len() > 1_048_576
             || context.source != original.source
@@ -171,10 +169,10 @@ impl RelationshipSourceParser {
             correction,
             row,
         };
-        Ok(RelationshipParseBatchV1 {
+        Ok(RelationshipParseBatch {
             receipt,
             revision,
-            contents: vec![EvidenceContentV1 {
+            contents: vec![EvidenceContent {
                 digest: profile.digest,
                 bytes: profile_bytes,
             }],

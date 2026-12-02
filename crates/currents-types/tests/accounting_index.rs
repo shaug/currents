@@ -2,7 +2,7 @@
 //! entries gives, through any sequence of writes.
 use currents_types::{
     accounting::{
-        AccountingIndexV1, BookkeepingFallbackV1, DateConversionPolicyV1, DateConversionV1,
+        AccountingIndex, BookkeepingFallbackV1, DateConversionPolicyV1, DateConversionV1,
         FrozenEntryV1, FrozenPostingV1,
     },
     amount::Amount,
@@ -85,7 +85,7 @@ fn write() -> impl Strategy<Value = Write> {
 
 /// Each recognition's postings to `account`, by a walk of every entry.
 fn walk(
-    index: &AccountingIndexV1,
+    index: &AccountingIndex,
     account: AccountId,
     live: bool,
 ) -> Vec<(RecognitionId, &PostingV1)> {
@@ -103,7 +103,7 @@ fn walk(
     found
 }
 
-fn assert_views_match_a_walk(index: &AccountingIndexV1) {
+fn assert_views_match_a_walk(index: &AccountingIndex) {
     for account in 0..5 {
         let account: AccountId = id(200 + account);
         assert_eq!(
@@ -132,7 +132,7 @@ fn assert_views_match_a_walk(index: &AccountingIndexV1) {
 proptest! {
     #[test]
     fn posting_views_match_a_walk_of_every_entry(writes in prop::collection::vec(write(), 0..40)) {
-        let mut index = AccountingIndexV1::empty(NativeHead {
+        let mut index = AccountingIndex::empty(NativeHead {
             semantics_version: 1,
             checkpoint: Digest([0; 32]),
         });

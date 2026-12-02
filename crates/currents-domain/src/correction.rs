@@ -5,7 +5,7 @@ use crate::organization::{assignment_id, next_revision};
 use crate::recognition::Admission;
 use crate::replay::Overlay;
 use currents_types::{
-    accounting::AccountingIndexV1,
+    accounting::AccountingIndex,
     associations::AssociationRevisionV1,
     errors::EngineError,
     ids::{AccountId, AdoptionId, CorrectionRevisionId, LegId, RecognitionId, RecordId},
@@ -1173,7 +1173,7 @@ fn original_adoption(
 
 fn retained_recognition<'a>(
     state: &'a DomainState,
-    index: &AccountingIndexV1,
+    index: &AccountingIndex,
     id: RecognitionId,
     field: &'static str,
 ) -> Result<&'a RecognitionV1, EngineError> {
@@ -1345,7 +1345,7 @@ pub(crate) fn correction_chains(state: &DomainState) -> Result<CorrectionChains,
 /// prior reversed and the tip live.
 fn own_chains<'s, T>(
     state: &'s DomainState,
-    (index, edges): (&AccountingIndexV1, &Edges<'s>),
+    (index, edges): (&AccountingIndex, &Edges<'s>),
     root: RecognitionId,
     chains: &mut CorrectionChains,
     owner: impl Fn(RecognitionId) -> Result<T, EngineError>,
@@ -1384,7 +1384,7 @@ type Edges<'s> = BTreeMap<RecognitionId, &'s RecognitionCorrectionRevisionV1>;
 /// reversed. Each replacement starts its own chain.
 fn payment_chain<'s>(
     state: &'s DomainState,
-    index: &AccountingIndexV1,
+    index: &AccountingIndex,
     edges: &Edges<'s>,
     root: RecognitionId,
     chains: &mut CorrectionChains,
@@ -1422,7 +1422,7 @@ fn payment_chain<'s>(
 /// the live tip.
 fn trade_chain<'s>(
     state: &'s DomainState,
-    index: &AccountingIndexV1,
+    index: &AccountingIndex,
     edges: &Edges<'s>,
     root: RecognitionId,
     chains: &mut CorrectionChains,

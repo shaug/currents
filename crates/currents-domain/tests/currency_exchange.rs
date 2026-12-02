@@ -22,9 +22,9 @@ use currents_types::{
     associations::AssociationRevisionV1,
     errors::{EngineError, ErrorClass},
     evidence::{
-        AddressedParseProductV1, BalanceFacetKindV1, BalanceKindV1, CaptureBatchV1,
-        ImportContextV1, ImportRowIdsV1, MovementFacetV1, ObservationKind, ObservationVersionV1,
-        ParseProductV1, RatesProfileV1, RelationshipKind, SourceAliasV1, SourceIdentityV1,
+        AddressedParseProductV1, BalanceFacetKindV1, BalanceKindV1, CaptureBatch, ImportContext,
+        ImportRowIds, MovementFacetV1, ObservationKind, ObservationVersionV1, ParseProductV1,
+        RatesProfile, RelationshipKind, SourceAliasV1, SourceIdentityV1,
     },
     fx::{
         FxBasisV1, FxExchangeV1, FxFeesV1, FxQuoteV1, FxRateV1, FxRatesV1, FxRequestV1,
@@ -723,10 +723,10 @@ fn rates_batch(
     bytes: &[u8],
     n: u32,
     extra: &[UnitDefinition],
-) -> Result<CaptureBatchV1, EngineError> {
+) -> Result<CaptureBatch, EngineError> {
     let rows: Vec<serde_json::Value> =
         serde_json::from_slice(bytes).map_err(|_| EngineError::refused("contents"))?;
-    let context = ImportContextV1 {
+    let context = ImportContext {
         receipt_id: id(n),
         source: SourceIdentityV1 {
             source: "synthetic".into(),
@@ -737,7 +737,7 @@ fn rates_batch(
         received_at: serde_json::from_str("\"2026-11-21T13:00:00Z\"").unwrap(),
         coverage: vec![],
         row_ids: (0..u32::try_from(rows.len()).unwrap())
-            .map(|i| ImportRowIdsV1 {
+            .map(|i| ImportRowIds {
                 observation: id(n + 1 + 3 * i),
                 product: id(n + 2 + 3 * i),
                 facet: id(n + 3 + 3 * i),
@@ -746,7 +746,7 @@ fn rates_batch(
     };
     let mut currencies = vec![investments::usd(), eur()];
     currencies.extend_from_slice(extra);
-    let profile = RatesProfileV1 {
+    let profile = RatesProfile {
         parser_version: "1".into(),
         currencies,
         rates: id(n + 90),

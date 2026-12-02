@@ -3,11 +3,11 @@
 use currents_types::{
     associations::{
         CapturedFacetBindingV1, RELATIONSHIP_CORRECTION_MEDIA, RELATIONSHIP_CORRECTION_PARSER,
-        RelationshipCaptureV1, RelationshipCorrectionProfileV1, RelationshipParseBatchV1,
+        RelationshipCaptureV1, RelationshipCorrectionProfileV1, RelationshipParseBatch,
         RelationshipParseRevisionV1, RelationshipSourceRowV1,
     },
     errors::EngineError,
-    evidence::{EvidenceContentV1, ImportReceiptV1, ImportResult},
+    evidence::{EvidenceContent, ImportReceiptV1, ImportResult},
     ids::{CaptureId, Digest, RecordId},
     records::AuthoritativeRecordV1,
     results::{AccountingIntent, DecisionPlan, NoEffectV1},
@@ -17,9 +17,9 @@ use currents_types::{
 use sha2::{Digest as _, Sha256};
 use std::collections::BTreeSet;
 
-pub struct ValidatedRelationshipParseV1(RelationshipParseBatchV1);
+pub struct ValidatedRelationshipParseV1(RelationshipParseBatch);
 impl ValidatedRelationshipParseV1 {
-    pub fn new(batch: RelationshipParseBatchV1) -> Result<Self, EngineError> {
+    pub fn new(batch: RelationshipParseBatch) -> Result<Self, EngineError> {
         metadata(&batch.revision, &batch.receipt)?;
         let id = batch.revision.id;
         if batch.contents.len() != 1 {
@@ -50,7 +50,7 @@ impl ValidatedRelationshipParseV1 {
         Ok(Self(batch))
     }
     /// The correction profile bytes the host stages with the revision.
-    pub fn contents(&self) -> &[EvidenceContentV1] {
+    pub fn contents(&self) -> &[EvidenceContent] {
         &self.0.contents
     }
 }

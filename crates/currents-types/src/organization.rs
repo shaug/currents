@@ -271,7 +271,7 @@ tagged!(OrganizationRemapV1 {
 /// A leg's current owner value: the assignment version that holds it and the
 /// value it holds.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct OwnerValueV1 {
+pub struct OwnerValue {
     pub record: AssignmentId,
     pub version: u32,
     pub value: AssignedValueV1,

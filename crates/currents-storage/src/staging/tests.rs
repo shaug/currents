@@ -4,10 +4,10 @@ use crate::{CommitControl, CommitFailure, EncryptedStore, PreparedCommit};
 use currents_accounting::AccountingAdapter;
 use currents_cipher::{CipherProfileV1, DatasetKey};
 use currents_types::{
-    accounting::AccountingIndexV1,
+    accounting::AccountingIndex,
     errors::ErrorClass,
     evidence::{
-        ContentReferenceV1, EvidenceContentV1, ImportReceiptV1, ImportResult, SourceIdentityV1,
+        ContentReferenceV1, EvidenceContent, ImportReceiptV1, ImportResult, SourceIdentityV1,
     },
     ids::{CommandId, CommitSeq, Count, Digest, Id},
     records::AuthoritativeRecordV1,
@@ -64,7 +64,7 @@ async fn empty_state(store: &EncryptedStore) -> DomainState {
         .begin_authority(id::<CommandId>(1))
         .await
         .unwrap();
-    let state = DomainState::new(AccountingIndexV1::empty(tx.native_head()));
+    let state = DomainState::new(AccountingIndex::empty(tx.native_head()));
     tx.rollback().await.unwrap();
     state
 }
@@ -98,7 +98,7 @@ fn import(prior: &DomainState, n: u128, bytes: &[u8]) -> PreparedCommit {
         }),
     };
     PreparedCommit {
-        evidence: vec![EvidenceContentV1 {
+        evidence: vec![EvidenceContent {
             digest,
             bytes: bytes.to_vec(),
         }],

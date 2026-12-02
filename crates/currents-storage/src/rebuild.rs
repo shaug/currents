@@ -2,7 +2,7 @@
 use crate::{EncryptedStore, HistoryReader, history::HistoryAppend};
 use currents_accounting::{AccountingAdapter, ClosureControl};
 use currents_types::{
-    accounting::{AccountingBatchV1, AccountingIndexV1, FrozenAccountingManifestV1},
+    accounting::{AccountingBatchV1, AccountingIndex, FrozenAccountingManifestV1},
     errors::EngineError,
     ids::CommitSeq,
     records::AuthoritativeRecordV1,
@@ -51,7 +51,7 @@ impl FrozenCommit {
     /// `records` holds every record the commit names from the prior prefix.
     fn advance_index(
         &self,
-        index: &mut AccountingIndexV1,
+        index: &mut AccountingIndex,
         commit: &DomainCommitV1,
         records: &Records,
     ) -> Result<(), EngineError> {
@@ -98,7 +98,7 @@ impl HistoryReader {
         state: &DomainState,
         commit: &DomainCommitV1,
         hashes: &mut crate::EvidenceHashes,
-    ) -> Result<AccountingIndexV1, EngineError> {
+    ) -> Result<AccountingIndex, EngineError> {
         let frozen = self.frozen(state, commit).await?;
         // Independently validate frozen semantics/ownership before writing any authority.
         let mut index = state

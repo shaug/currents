@@ -246,7 +246,7 @@ impl<'a> IntoIterator for &'a RecognitionEntries {
 }
 /// Derived cache only. Rebuild from verified ordered manifests, never persist as authority.
 #[derive(Clone, Debug)]
-pub struct AccountingIndexV1 {
+pub struct AccountingIndex {
     pub prefix: AccountingPrefixV1,
     pub calendar_declared: bool,
     pub units: BTreeMap<UnitId, UnitDefinition>,
@@ -287,7 +287,7 @@ impl IndexStep {
         }
     }
 }
-impl AccountingIndexV1 {
+impl AccountingIndex {
     pub fn empty(native_head: NativeHead) -> Self {
         Self {
             prefix: AccountingPrefixV1 {

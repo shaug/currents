@@ -5,8 +5,8 @@ use currents_domain::evidence::ValidatedEvidenceBatchV1;
 use currents_types::{
     amount::Amount,
     evidence::{
-        CaptureFormatV1, ImportContextV1, ImportFormatV1, ImportRowIdsV1, ObservationKind,
-        ParserProfileV1, RatesProfileV1, SourceIdentityV1,
+        CaptureFormat, ImportContext, ImportFormat, ImportRowIds, ObservationKind, ParserProfile,
+        RatesProfile, SourceIdentityV1,
     },
     ids::Id,
     ledger::{UnitDefinition, UnitKind},
@@ -36,8 +36,8 @@ fn eur() -> UnitDefinition {
 
 /// `rows` row identities from receipt 8000: row `i` has observation
 /// `8001 + 3i`, then its product and facet.
-fn context(rows: u32) -> ImportContextV1 {
-    ImportContextV1 {
+fn context(rows: u32) -> ImportContext {
+    ImportContext {
         receipt_id: id(8000),
         source: SourceIdentityV1 {
             source: "synthetic".into(),
@@ -48,7 +48,7 @@ fn context(rows: u32) -> ImportContextV1 {
         received_at: serde_json::from_str("\"2026-11-21T13:00:00Z\"").unwrap(),
         coverage: vec![],
         row_ids: (0..rows)
-            .map(|i| ImportRowIdsV1 {
+            .map(|i| ImportRowIds {
                 observation: id(8001 + 3 * i),
                 product: id(8002 + 3 * i),
                 facet: id(8003 + 3 * i),
@@ -61,7 +61,7 @@ fn context(rows: u32) -> ImportContextV1 {
 fn cur_023_rates_parse_rows() {
     let bytes = include_bytes!("../../../fixtures/fx/rates-2026-11.json");
     let rows: Vec<serde_json::Value> = serde_json::from_slice(bytes).unwrap();
-    let profile = RatesProfileV1 {
+    let profile = RatesProfile {
         parser_version: "1".into(),
         currencies: vec![usd(), eur()],
         rates: id(8090),
@@ -117,7 +117,7 @@ fn cur_023_rates_parse_rows() {
     );
 
     // The rates draft names each observation, its base and its rate.
-    let CaptureFormatV1::SyntheticRates(record) = &batch.format else {
+    let CaptureFormat::SyntheticRates(record) = &batch.format else {
         panic!("a rates batch")
     };
     assert_eq!((record.id, record.receipt), (id(8090), id(8000)));
@@ -147,8 +147,8 @@ fn cur_023_rates_parse_rows() {
     assert!(ValidatedEvidenceBatchV1::new(batch).is_ok());
 
     // The ordinary CSV profile does not read rates.
-    let profile = ParserProfileV1 {
-        format: ImportFormatV1::SyntheticRates,
+    let profile = ParserProfile {
+        format: ImportFormat::SyntheticRates,
         parser_version: "1".into(),
         unit: usd(),
     };

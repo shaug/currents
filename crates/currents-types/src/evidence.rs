@@ -17,14 +17,14 @@ use crate::{
 
 /// Explicit profiles only; no content guessing or live provider formats.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ImportFormatV1 {
+pub enum ImportFormat {
     SyntheticCsv,
     SyntheticManual,
     InertText,
     SyntheticHoldings,
     SyntheticRates,
 }
-impl ImportFormatV1 {
+impl ImportFormat {
     pub fn parser_id(self) -> &'static str {
         match self {
             Self::SyntheticCsv => "synthetic-csv",
@@ -36,58 +36,58 @@ impl ImportFormatV1 {
     }
 }
 #[derive(Clone, Debug)]
-pub struct ParserProfileV1 {
-    pub format: ImportFormatV1,
+pub struct ParserProfile {
+    pub format: ImportFormat,
     pub parser_version: String,
     pub unit: UnitDefinition,
 }
 /// Identities are allocated once by trusted command acceptance, never during parsing/replay.
 #[derive(Clone, Debug)]
-pub struct ImportRowIdsV1 {
+pub struct ImportRowIds {
     pub observation: ObservationId,
     pub product: ParseProductId,
     pub facet: FacetId,
 }
 #[derive(Clone, Debug)]
-pub struct ImportContextV1 {
+pub struct ImportContext {
     pub receipt_id: ReceiptId,
     pub source: SourceIdentityV1,
     pub captured_at: RecordedInstant,
     pub received_at: RecordedInstant,
     pub coverage: Vec<CoverageV1>,
-    pub row_ids: Vec<ImportRowIdsV1>,
+    pub row_ids: Vec<ImportRowIds>,
 }
 /// Retained bytes are staged only after validation; deliberately no Debug implementation.
 #[derive(Clone)]
-pub struct EvidenceContentV1 {
+pub struct EvidenceContent {
     pub digest: Digest,
     pub bytes: Vec<u8>,
 }
 /// A batch's format. A holdings batch holds the snapshot it publishes, with
 /// no absences yet, and a rates batch holds the rates record it publishes.
 #[derive(Clone)]
-pub enum CaptureFormatV1 {
+pub enum CaptureFormat {
     SyntheticCsv,
     SyntheticManual,
     InertText,
     SyntheticHoldings(Box<HoldingsSnapshotV1>),
     SyntheticRates(Box<FxRatesV1>),
 }
-impl CaptureFormatV1 {
+impl CaptureFormat {
     /// The profile format that parsed the batch.
-    pub fn import_format(&self) -> ImportFormatV1 {
+    pub fn import_format(&self) -> ImportFormat {
         match self {
-            Self::SyntheticCsv => ImportFormatV1::SyntheticCsv,
-            Self::SyntheticManual => ImportFormatV1::SyntheticManual,
-            Self::InertText => ImportFormatV1::InertText,
-            Self::SyntheticHoldings(_) => ImportFormatV1::SyntheticHoldings,
-            Self::SyntheticRates(_) => ImportFormatV1::SyntheticRates,
+            Self::SyntheticCsv => ImportFormat::SyntheticCsv,
+            Self::SyntheticManual => ImportFormat::SyntheticManual,
+            Self::InertText => ImportFormat::InertText,
+            Self::SyntheticHoldings(_) => ImportFormat::SyntheticHoldings,
+            Self::SyntheticRates(_) => ImportFormat::SyntheticRates,
         }
     }
 }
 #[derive(Clone)]
-pub struct CaptureBatchV1 {
-    pub format: CaptureFormatV1,
+pub struct CaptureBatch {
+    pub format: CaptureFormat,
     pub unit: UnitDefinition,
     pub connection_id: ConnectionId,
     pub source_identity: SourceIdentityV1,
@@ -99,7 +99,7 @@ pub struct CaptureBatchV1 {
     pub original_capture_time: RecordedInstant,
     pub receipt: ImportReceiptV1,
     pub products: Vec<AddressedParseProductV1>,
-    pub contents: Vec<EvidenceContentV1>,
+    pub contents: Vec<EvidenceContent>,
 }
 
 /// Explicit synthetic source grammar, not a client command or authoritative record.
@@ -115,7 +115,7 @@ pub struct SyntheticImportRowV1 {
 
 /// One security the host has declared, by an identifier that names it.
 #[derive(Clone, Debug)]
-pub struct HoldingsSecurityV1 {
+pub struct HoldingsSecurity {
     pub identifier: SecuritySourceIdV1,
     pub security: SecurityId,
     pub unit: UnitDefinition,
@@ -124,10 +124,10 @@ pub struct HoldingsSecurityV1 {
 /// `securities` gives each declared security's unit, so the parser can
 /// state quantities in it. `snapshot` is the snapshot record's ID.
 #[derive(Clone, Debug)]
-pub struct HoldingsProfileV1 {
+pub struct HoldingsProfile {
     pub parser_version: String,
     pub currency: UnitDefinition,
-    pub securities: Vec<HoldingsSecurityV1>,
+    pub securities: Vec<HoldingsSecurity>,
     pub snapshot: SnapshotId,
 }
 /// Explicit synthetic holdings grammar: one account scope's positions as of
@@ -193,7 +193,7 @@ impl SyntheticPriceRowV1 {
 /// The `SyntheticRates` profile. `currencies` are the currency units a row
 /// may name, by native code, and `rates` is the rates record's ID.
 #[derive(Clone, Debug)]
-pub struct RatesProfileV1 {
+pub struct RatesProfile {
     pub parser_version: String,
     pub currencies: Vec<UnitDefinition>,
     pub rates: FxRatesId,

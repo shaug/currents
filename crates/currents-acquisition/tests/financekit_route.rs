@@ -3,8 +3,8 @@ use currents_acquisition::{capture::BoundedEvidence, parse::FileParser};
 use currents_types::{
     errors::EngineError,
     evidence::{
-        CaptureBatchV1, CoverageStatus, CoverageV1, ImportContextV1, ImportFormatV1, ImportResult,
-        ImportRowIdsV1, ParserProfileV1, SourceIdentityV1,
+        CaptureBatch, CoverageStatus, CoverageV1, ImportContext, ImportFormat, ImportResult,
+        ImportRowIds, ParserProfile, SourceIdentityV1,
     },
     ids::Id,
     ledger::{UnitDefinition, UnitKind},
@@ -14,8 +14,8 @@ use serde_json::Value;
 fn id<T: Id>(n: u128) -> T {
     T::new(uuid::Uuid::from_u128(n)).unwrap()
 }
-fn context(rows: usize, generation: u128) -> ImportContextV1 {
-    ImportContextV1 {
+fn context(rows: usize, generation: u128) -> ImportContext {
+    ImportContext {
         receipt_id: id(generation),
         source: SourceIdentityV1 {
             source: "synthetic".into(),
@@ -33,7 +33,7 @@ fn context(rows: usize, generation: u128) -> ImportContextV1 {
             status: CoverageStatus::Unknown,
         }],
         row_ids: (0..rows)
-            .map(|n| ImportRowIdsV1 {
+            .map(|n| ImportRowIds {
                 observation: id(10000 + n as u128),
                 product: id(generation + 20000 + n as u128),
                 facet: id(40000 + n as u128),
@@ -41,8 +41,8 @@ fn context(rows: usize, generation: u128) -> ImportContextV1 {
             .collect(),
     }
 }
-fn profile(format: ImportFormatV1) -> ParserProfileV1 {
-    ParserProfileV1 {
+fn profile(format: ImportFormat) -> ParserProfile {
+    ParserProfile {
         format,
         parser_version: "1".into(),
         unit: UnitDefinition {
@@ -53,10 +53,10 @@ fn profile(format: ImportFormatV1) -> ParserProfileV1 {
         },
     }
 }
-fn parse(bytes: Vec<u8>, rows: usize) -> Result<CaptureBatchV1, EngineError> {
+fn parse(bytes: Vec<u8>, rows: usize) -> Result<CaptureBatch, EngineError> {
     FileParser::parse(
         BoundedEvidence::new("synthetic.csv", bytes, context(rows, 100))?,
-        profile(ImportFormatV1::SyntheticCsv),
+        profile(ImportFormat::SyntheticCsv),
     )
 }
 const CSV: &str = include_str!("../../../fixtures/imports/synthetic-v1.csv");

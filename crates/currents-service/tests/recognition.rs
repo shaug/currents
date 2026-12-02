@@ -16,7 +16,7 @@ use currents_protocol::OperationV1;
 use currents_service as service_api;
 use currents_storage::{EncryptedStore, HistoryAppend};
 use currents_types::{
-    accounting::{AccountingIndexV1, BookkeepingFallbackV1, DateConversionPolicyV1},
+    accounting::{AccountingIndex, BookkeepingFallbackV1, DateConversionPolicyV1},
     amount::Amount,
     errors::{EngineError, ErrorClass},
     evidence::{
@@ -58,7 +58,7 @@ async fn open(path: &Path) -> EncryptedStore {
 }
 async fn snapshot(store: &EncryptedStore, empty: NativeHead) -> DomainState {
     let tip = store.writer().audited_prefix().await.unwrap();
-    let mut state = DomainState::new(AccountingIndexV1::empty(empty));
+    let mut state = DomainState::new(AccountingIndex::empty(empty));
     for commit in store.history().read_prefix(tip.through).await.unwrap() {
         let mut bytes = vec![];
         for r in &commit.records {
@@ -221,7 +221,7 @@ async fn bootstrap_with(path: &Path, planner: Arc<dyn CommandPlanner>) -> (Fixtu
         })
         .flatten()
         .collect();
-    let native_state = DomainState::new(AccountingIndexV1::empty(empty.clone()));
+    let native_state = DomainState::new(AccountingIndex::empty(empty.clone()));
     let batch = AccountingAdapter::freeze(
         &AccountingIntent::MetadataDeclaration(MetadataDeclarationV1 {
             accounts: vec![],
