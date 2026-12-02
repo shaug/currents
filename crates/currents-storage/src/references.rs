@@ -52,7 +52,7 @@ pub(crate) struct Metadata {
     pub contents: Vec<Content>,
     pub prefixes: Vec<u64>,
     /// The record's own ID, which defines it rather than refers to it.
-    own: Option<RecordId>,
+    own: RecordId,
     /// The position of each walked reference that no stated reference has
     /// refined yet, by target ID.
     walked: BTreeMap<String, Vec<usize>>,
@@ -128,7 +128,7 @@ impl Walker for Metadata {
     fn record(&mut self, id: RecordId, kind: Option<&'static str>) {
         match kind {
             None => self.walked(&RECORDS, id),
-            Some(kind) if self.own == Some(id) && kind == self.kind => {}
+            Some(kind) if self.own == id && kind == self.kind => {}
             Some(kind) => self.walked(&[kind], id),
         }
     }
@@ -343,9 +343,7 @@ pub(crate) fn describe(record: &AuthoritativeRecordV1) -> Result<Metadata, Engin
         own: record.id(),
         walked: BTreeMap::new(),
     };
-    if let Some(id) = record.id() {
-        m.define(kind, id, record.version().unwrap_or(0), false);
-    }
+    m.define(kind, record.id(), record.version().unwrap_or(0), false);
     record.walk(&mut m);
     // Matching the enum makes a newly added variant a compile failure.
     match record {
