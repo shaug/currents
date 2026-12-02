@@ -638,25 +638,44 @@ fn cur_016_1_old_inclusion_map_moves() {
         "2026-10-31",
         ObservationKind::Movement,
     );
+    // Each case, and the field its refusal names. The new opening's own
+    // inclusion map holds each fact once.
+    let backfill = "backfill.movements";
     let cases = [
-        ("drops the early fact", moving(&mut state, vec![], &[&late])),
+        (
+            "drops the early fact",
+            moving(&mut state, vec![], &[&late]),
+            backfill,
+        ),
         (
             "drops the late fact",
             moving(&mut state, vec![early.clone()], &[&fresh]),
+            backfill,
         ),
         (
             "repeats the early fact",
             moving(&mut state, vec![early.clone(), early.clone()], &[&late]),
+            "status.kind.included_activity",
         ),
         (
             "repeats the late fact",
             moving(&mut state, vec![early.clone()], &[&late, &late]),
+            backfill,
+        ),
+        (
+            "backfills a fact the old opening did not include twice",
+            moving(&mut state, vec![early.clone()], &[&late, &fresh, &fresh]),
+            backfill,
         ),
     ];
-    for (name, request) in cases {
+    for (name, request, field) in cases {
         let before = snapshot(&state);
-        let result = SegmentEngine::replace(&state, &request);
-        assert!(result.is_err(), "{name}: {result:?}");
+        let refused = SegmentEngine::replace(&state, &request).unwrap_err();
+        assert_eq!(
+            refused.field.as_ref().map(|f| f.as_str()),
+            Some(field),
+            "{name}: {refused:?}"
+        );
         assert_eq!(snapshot(&state), before);
     }
 }
