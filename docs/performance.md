@@ -72,17 +72,18 @@ With `--statements KIB`, each account instead imports one statement a month:
 a file of the month's rows, and a statement document of `KIB` kibibytes as
 an inert text attachment. The owner adopts the month's rows when its
 statement arrives. A statement lists only posted activity, so this variant
-has no holds or expiries. A 300 KiB document matches the design's
-qualification dataset, whose 10 GiB of evidence for 100 accounts over 30
-years comes to about 290 KiB per account each month
+has no holds or expiries. The household receives about 15 statements a
+month, so 30 years of statements hold the qualification dataset's 10 GiB of
+evidence when each document is about 1.9 MiB
 ([technical design](technical-design.md), section 14).
 
 `replay` opens the store with `EncryptedStore::open` and runs
-`Service::recover_into` into a fresh destination, as a host does at startup.
-`phases` repeats the same work with a timer around each phase, and reads the
-process's user CPU time at each tenth of the history. `measure` runs each
-mode in its own process under `/usr/bin/time` for peak memory and CPU time.
-The benchmark is a release-mode example, not a test, so CI never runs it:
+`Service::recover_into` into a fresh destination, as a host does for a full
+replay. `phases` repeats the same work with a timer around each phase, and
+reads the process's user CPU time at each tenth of the history. `measure`
+runs each mode in its own process under `/usr/bin/time` for peak memory and
+CPU time. The benchmark is a release-mode example, not a test, so CI never
+runs it:
 
 `commands` replays a copy of a store into a service with `DomainPlanner`, an
 owner host that approves every command, and a fixed clock. It then times what
