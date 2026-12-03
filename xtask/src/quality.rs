@@ -508,16 +508,112 @@ fn fixture_drift(root: &Path) -> Result<Value> {
     Ok(json!({"fixtures":FIXTURES,"files":committed.len()}))
 }
 
-/// The generated files that a script writes: the contract fixtures, and the
-/// planning package's rendered bodies, which `validate.py` checks while the
-/// package exists.
+/// Text that marks private material and must not appear in public docs.
+const PRIVATE_MARKERS: [&str; 5] = [
+    "/Users/",
+    "chatgpt.com/c/",
+    "Sentinel_",
+    "currents-design-plan-2026",
+    "/tmp/",
+];
+/// GitHub links to this repository's main branch, which must name a file
+/// that exists.
+const MAIN_BLOB: &str = "https://github.com/shaug/currents/blob/main/";
+/// The anchor a Markdown heading gets: lowercase, punctuation dropped,
+/// spaces turned into hyphens.
+fn heading_anchor(heading: &str) -> String {
+    heading
+        .to_lowercase()
+        .chars()
+        .filter(|c| c.is_alphanumeric() || matches!(c, '_' | '-' | ' '))
+        .map(|c| if c == ' ' { '-' } else { c })
+        .collect()
+}
+/// The destinations of the inline links `[text](destination)` in `text`.
+fn link_destinations(text: &str) -> Vec<&str> {
+    let mut found = vec![];
+    let mut rest = text;
+    while let Some(start) = rest.find("](") {
+        let after = &rest[start + 2..];
+        match after.find(')') {
+            Some(0) => rest = &after[1..],
+            Some(end) => {
+                found.push(&after[..end]);
+                rest = &after[end + 1..];
+            }
+            None => break,
+        }
+    }
+    found
+}
+/// Checks README.md and every Markdown file under `docs/`: no private
+/// markers, every local link names a file that exists, every anchor names a
+/// heading or an `id` in its target, and every link to this repository's
+/// main branch names a file that exists.
+fn doc_links(root: &Path) -> Result<Value> {
+    let mut files = vec![];
+    walk(&root.join("docs"), &mut files)?;
+    files.retain(|path| path.extension().is_some_and(|ext| ext == "md"));
+    files.push(root.join("README.md"));
+    files.sort();
+    let mut errors = vec![];
+    let mut links = 0;
+    for file in &files {
+        let name = file.strip_prefix(root).unwrap_or(file).display();
+        let text = read(file)?;
+        for marker in PRIVATE_MARKERS {
+            if text.contains(marker) {
+                errors.push(format!("private material marker {marker} in {name}"));
+            }
+        }
+        for destination in link_destinations(&text) {
+            links += 1;
+            if let Some(path) = destination.strip_prefix(MAIN_BLOB) {
+                let path = path.split('#').next().unwrap_or(path);
+                if !root.join(path).exists() {
+                    errors.push(format!("broken main-branch link {name} -> {destination}"));
+                }
+                continue;
+            }
+            if destination.starts_with("http://") || destination.starts_with("https://") {
+                continue;
+            }
+            let (path, anchor) = destination.split_once('#').unwrap_or((destination, ""));
+            let target = if path.is_empty() {
+                file.clone()
+            } else {
+                file.parent().unwrap_or(root).join(path)
+            };
+            if !target.exists() {
+                errors.push(format!("broken local link {name} -> {destination}"));
+                continue;
+            }
+            if anchor.is_empty() {
+                continue;
+            }
+            let content = read(&target)?;
+            let id = format!("id=\"{anchor}\"");
+            let heading = content.lines().any(|line| {
+                let hashes = line.len() - line.trim_start_matches('#').len();
+                hashes > 0
+                    && line[hashes..]
+                        .strip_prefix(' ')
+                        .is_some_and(|heading| heading_anchor(heading) == anchor)
+            });
+            if !content.contains(&id) && !heading {
+                errors.push(format!("broken anchor {name} -> {destination}"));
+            }
+        }
+    }
+    if !errors.is_empty() {
+        return Err(errors.join("\n"));
+    }
+    Ok(json!({"files":files.len(),"links":links}))
+}
+/// The generated files that a script writes: the contract fixtures.
 fn generators() -> Result<Value> {
     let fixtures = fixture_drift(&root())?;
-    let planning = root().join("docs/planning/validate.py");
-    if planning.is_file() {
-        python(&planning, &root())?;
-    }
-    Ok(json!({"fixtures":fixtures,"planning":planning.is_file()}))
+    Ok(json!({"fixtures":fixtures}))
 }
 fn generated() -> Result<Value> {
     // C34/C07 own the first generated header/migration. Do not silently approve newly added files.
@@ -920,6 +1016,7 @@ pub fn all(with_docs: bool) -> Result<Value> {
     nested_cargo()?;
     schema(None)?;
     generators()?;
+    doc_links(&root())?;
     generated()?;
     workflow(None)?;
     if with_docs {
@@ -927,7 +1024,7 @@ pub fn all(with_docs: bool) -> Result<Value> {
     }
     dependencies()?;
     Ok(
-        json!({"quality":"format/compiler/Clippy/allowlist/nested-cargo/schema/generators/header/migration/workflow/dependencies","docs":with_docs}),
+        json!({"quality":"format/compiler/Clippy/allowlist/nested-cargo/schema/generators/doc-links/header/migration/workflow/dependencies","docs":with_docs}),
     )
 }
 pub fn qualify(gate: &str, args: &[String]) -> Result<Value> {
@@ -938,6 +1035,7 @@ pub fn qualify(gate: &str, args: &[String]) -> Result<Value> {
         "nested-cargo" => nested_cargo(),
         "schema-drift" => schema(option(args, "--schema")?.as_deref()),
         "generated-drift" => generated(),
+        "doc-links" => doc_links(&root()),
         "workflow-security" => workflow(option(args, "--workflow")?.as_deref()),
         "privacy" => privacy(&option(args, "--source")?.unwrap_or(root())),
         "docs" => docs(manifest.as_deref()),
@@ -948,7 +1046,9 @@ pub fn qualify(gate: &str, args: &[String]) -> Result<Value> {
 
 #[cfg(test)]
 mod tests {
-    use super::{FIXTURES, copy_fixtures, fixture_drift, starts_cargo, unused_dependencies};
+    use super::{
+        FIXTURES, copy_fixtures, doc_links, fixture_drift, starts_cargo, unused_dependencies,
+    };
     use crate::checks::root;
     use serde_json::json;
     use std::fs;
@@ -963,6 +1063,41 @@ mod tests {
         fs::remove_dir_all(&copy).unwrap();
         assert!(error.contains("records.json"), "{error}");
         assert!(!error.contains("command.json"), "{error}");
+    }
+
+    #[test]
+    fn a_broken_doc_link_or_anchor_fails() {
+        assert!(doc_links(&root()).is_ok());
+        let dir = std::env::temp_dir().join(format!("currents-links-{}", std::process::id()));
+        fs::create_dir_all(dir.join("docs/planning")).unwrap();
+        fs::write(dir.join("docs/planning/manifest.json"), "{}\n").unwrap();
+        fs::write(
+            dir.join("docs/guide.md"),
+            "# Guide\n\n## Shared `contracts`, v2\n\n<a id=\"c12\"></a>\n",
+        )
+        .unwrap();
+        let good = "[a](docs/guide.md#shared-contracts-v2) [b](docs/guide.md#c12) \
+                    [c](https://github.com/shaug/currents/blob/main/docs/planning/manifest.json) \
+                    [d](https://example.com/missing)\n";
+        fs::write(dir.join("README.md"), good).unwrap();
+        let passed = doc_links(&dir);
+        fs::write(
+            dir.join("README.md"),
+            "[a](docs/missing.md) [b](docs/guide.md#nowhere) \
+             [c](https://github.com/shaug/currents/blob/main/docs/planning/README.md) /tmp/x\n",
+        )
+        .unwrap();
+        let error = doc_links(&dir).unwrap_err();
+        fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(passed, Ok(json!({"files": 2, "links": 4})));
+        for expected in [
+            "broken local link README.md -> docs/missing.md",
+            "broken anchor README.md -> docs/guide.md#nowhere",
+            "broken main-branch link README.md -> https://github.com/shaug/currents/blob/main/docs/planning/README.md",
+            "private material marker /tmp/ in README.md",
+        ] {
+            assert!(error.contains(expected), "{error}");
+        }
     }
 
     #[test]

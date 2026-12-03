@@ -49,7 +49,8 @@ Install the toolchain that `rust-toolchain.toml` names, then follow [CONTRIBUTIN
 - [Architectural constitution](docs/constitution.md): the governing principles.
 - [Technical design](docs/technical-design.md): the authoritative architecture and the financial, storage, security and client contracts.
 - [Engineering guide](docs/engineering-guide.md): how work moves from ticket to merge.
-- [Source package](docs/planning/README.md): reviewed requirement definitions and acceptance content.
+- [Shared contracts](docs/planning/contracts.md): the exact interfaces and the ticket that owns each one.
+- [Requirements](docs/planning/manifest.json): the requirement IDs that tickets cite, with their definitions and covering tickets.
 - [Constitution provenance](docs/constitution-provenance.md): source identity and preservation check.
 
 The design pairs a client-independent Rust engine with a native SwiftUI/AppKit Mac client.
@@ -60,4 +61,4 @@ The intended code and design can be public. Actual financial data, credentials, 
 
 ## Documentation checks
 
-Before changing the constitution, identify the deliberate amendment and preserve its source history. Review every design against the invariants and scenario acceptance checks. The [source package checks](docs/planning/README.md#contents-and-regeneration) cover generation, validation and tooling tests.
+Before changing the constitution, identify the deliberate amendment and preserve its source history. Review every design against the invariants and scenario acceptance checks. `cargo xtask check quality` fails on a broken local link or anchor in this file or under `docs/`.
