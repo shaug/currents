@@ -1,6 +1,6 @@
 # Engineering guide
 
-Use the [technical design](technical-design.md), [constitution](constitution.md), [shared contracts](planning/contracts.md) and [dependency decisions](planning/dependencies.md) together. Exact interfaces and their owner tickets live in the shared contracts. [GitHub issues](https://github.com/shaug/currents/issues), parent relationships, hard dependencies and [milestones](https://github.com/shaug/currents/milestones) own current implementation work and completion gates. The [reviewed source package](planning/README.md) preserves requirement definitions, coverage and acceptance content; it is not a second mutable backlog.
+Use the [technical design](technical-design.md), [constitution](constitution.md), [shared contracts](planning/contracts.md) and [dependency decisions](dependencies.md) together. Exact interfaces and their owner tickets live in the shared contracts. [GitHub issues](https://github.com/shaug/currents/issues), parent relationships, hard dependencies and [milestones](https://github.com/shaug/currents/milestones) own current implementation work and completion gates. The [requirements list](planning/manifest.json) defines the requirement IDs that tickets cite.
 
 ## Coordination and contract ownership
 
