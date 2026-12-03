@@ -4,7 +4,7 @@ use currents_types::{
     amount::Amount,
     errors::EngineError,
     evidence::{
-        CAPTURE_METADATA_MEDIA_TYPE, CaptureBatchV1, CaptureFormatV1, EvidenceContentV1,
+        CAPTURE_METADATA_MEDIA_TYPE, CaptureBatch, CaptureFormat, EvidenceContent,
         ImportCaptureMetadataV1, ImportResult, MovementFacetV1, ObservationKind,
         ObservationVersionV1, ReportedFieldV1, SyntheticHoldingsV1, SyntheticImportRowV1,
         SyntheticRateRowV1,
@@ -22,7 +22,7 @@ use currents_types::{
 use sha2::{Digest as _, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 
-pub struct ValidatedEvidenceBatchV1(CaptureBatchV1);
+pub struct ValidatedEvidenceBatchV1(CaptureBatch);
 pub(crate) fn safe(bytes: &[u8]) -> bool {
     let Ok(text) = std::str::from_utf8(bytes) else {
         return false;
@@ -43,7 +43,7 @@ pub(crate) fn safe(bytes: &[u8]) -> bool {
     .any(|s| lower.contains(s))
 }
 impl ValidatedEvidenceBatchV1 {
-    pub fn new(batch: CaptureBatchV1) -> Result<Self, EngineError> {
+    pub fn new(batch: CaptureBatch) -> Result<Self, EngineError> {
         let receipt = &batch.receipt;
         batch.unit.validate()?;
         if batch.sanitized_contract != "synthetic-allowlist/1" {
@@ -121,7 +121,7 @@ impl ValidatedEvidenceBatchV1 {
             || metadata_reference.byte_count.0 != metadata_content.bytes.len() as u64
             || metadata_content.bytes.len() > 1_048_576
             || file.media_type
-                != if matches!(batch.format, CaptureFormatV1::InertText) {
+                != if matches!(batch.format, CaptureFormat::InertText) {
                     "text/plain"
                 } else {
                     "application/x-currents-synthetic"
@@ -148,8 +148,8 @@ impl ValidatedEvidenceBatchV1 {
         // A holdings batch lists each position, then each price; a rates
         // batch lists each rate. Every other batch lists movements.
         let listed = match &batch.format {
-            CaptureFormatV1::SyntheticHoldings(snapshot) => Some(snapshot.holdings.len()),
-            CaptureFormatV1::SyntheticRates(_) => Some(0),
+            CaptureFormat::SyntheticHoldings(snapshot) => Some(snapshot.holdings.len()),
+            CaptureFormat::SyntheticRates(_) => Some(0),
             _ => None,
         };
         let kind = |position: usize| match listed {
@@ -231,16 +231,16 @@ impl ValidatedEvidenceBatchV1 {
                 .ok_or_else(|| EngineError::refused("contents"))
         };
         match &batch.format {
-            CaptureFormatV1::SyntheticHoldings(snapshot) => {
+            CaptureFormat::SyntheticHoldings(snapshot) => {
                 snapshot_file(&batch, snapshot, source()?)?;
             }
-            CaptureFormatV1::SyntheticRates(draft) => rates_file(&batch, draft, source()?)?,
+            CaptureFormat::SyntheticRates(draft) => rates_file(&batch, draft, source()?)?,
             _ => {}
         }
         Ok(Self(batch))
     }
     /// Trusted host stages exactly these bytes in the existing encrypted store before atomic append.
-    pub fn contents(&self) -> &[EvidenceContentV1] {
+    pub fn contents(&self) -> &[EvidenceContent] {
         &self.0.contents
     }
 }
@@ -300,7 +300,7 @@ impl EvidenceEngine {
         let batch = &batch.0;
         // A snapshot changes no quantity, and rates convert nothing.
         match &batch.format {
-            CaptureFormatV1::SyntheticHoldings(draft) => {
+            CaptureFormat::SyntheticHoldings(draft) => {
                 return derived(
                     state,
                     batch,
@@ -311,7 +311,7 @@ impl EvidenceEngine {
                     "Holdings snapshot evidence only; no quantity change.",
                 );
             }
-            CaptureFormatV1::SyntheticRates(draft) => {
+            CaptureFormat::SyntheticRates(draft) => {
                 return derived(
                     state,
                     batch,
@@ -380,7 +380,7 @@ impl EvidenceEngine {
 /// from those rows, with `NoEffect` accounting for `reason`.
 fn derived(
     state: &DomainState,
-    batch: &CaptureBatchV1,
+    batch: &CaptureBatch,
     derive: impl FnOnce(&Rows) -> Result<AuthoritativeRecordV1, EngineError>,
     reason: &str,
 ) -> Result<DecisionPlan, EngineError> {
@@ -534,7 +534,7 @@ pub(crate) fn valuation_row(
 /// the scope, completeness, as-of date and total, and one observation per
 /// position and then per price, in file order.
 fn snapshot_file(
-    batch: &CaptureBatchV1,
+    batch: &CaptureBatch,
     snapshot: &HoldingsSnapshotV1,
     file: &[u8],
 ) -> Result<(), EngineError> {
@@ -609,7 +609,7 @@ fn snapshot_file(
 
 /// A rates batch's draft states exactly what its file states: one rate per
 /// row, in file order, each naming its row's observation.
-fn rates_file(batch: &CaptureBatchV1, rates: &FxRatesV1, file: &[u8]) -> Result<(), EngineError> {
+fn rates_file(batch: &CaptureBatch, rates: &FxRatesV1, file: &[u8]) -> Result<(), EngineError> {
     let source: Vec<SyntheticRateRowV1> =
         serde_json::from_slice(file).map_err(|_| EngineError::refused("contents"))?;
     if rates.receipt != batch.receipt.id {

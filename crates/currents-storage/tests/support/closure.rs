@@ -5,7 +5,7 @@
 use currents_accounting::AccountingAdapter;
 use currents_types::{
     accounting::{
-        AccountingBatchV1, AccountingExpectationsV1, AccountingIndexV1, BookkeepingFallbackV1,
+        AccountingBatchV1, AccountingExpectationsV1, AccountingIndex, BookkeepingFallbackV1,
         DateConversionPolicyV1, DateConversionV1, FrozenNativeOperationV1,
     },
     amount::Amount,
@@ -33,7 +33,7 @@ pub fn id<T: Id>(n: u128) -> T {
 }
 
 pub fn initial_state(empty_native_head: NativeHead) -> DomainState {
-    DomainState::new(AccountingIndexV1::empty(empty_native_head))
+    DomainState::new(AccountingIndex::empty(empty_native_head))
 }
 
 fn date(text: &str) -> TemporalValue {

@@ -28,7 +28,7 @@ use currents_types::{
     },
     errors::{EngineError, ErrorClass},
     evidence::{
-        CaptureBatchV1, CoverageStatus, EvidenceAllocationV1, ObservationKind, RelationshipKind,
+        CaptureBatch, CoverageStatus, EvidenceAllocationV1, ObservationKind, RelationshipKind,
     },
     ids::{
         AccountId, CaptureId, ClaimId, DatasetId, Fraction, LegId, ObservationId, RecognitionId,
@@ -804,12 +804,12 @@ fn held() -> DomainState {
 /// `name` from the synthetic holdings fixtures, captured as receipt `n`
 /// with its rows from `n + 1` and snapshot `n + 90`. The host names SECA,
 /// SECB and SECC by their source identifiers.
-fn snapshot_batch(name: &str, n: u32) -> CaptureBatchV1 {
+fn snapshot_batch(name: &str, n: u32) -> CaptureBatch {
     receipted_batch(name, n, n)
 }
 
 /// `snapshot_batch(name, n)` captured under receipt `receipt` instead.
-fn receipted_batch(name: &str, n: u32, receipt: u32) -> CaptureBatchV1 {
+fn receipted_batch(name: &str, n: u32, receipt: u32) -> CaptureBatch {
     let securities = [
         (SECA, "SYN-0001", seca().unit),
         (SECB, "SYN-0002", secb().unit),

@@ -6,11 +6,11 @@ use currents_types::{
     accounting::{AccountingPrefixV1, FrozenPostingV1},
     associations::{
         AssociationRequestV1, AssociationRevisionV1, FacetAllocationModeV1,
-        QuantifiedFacetAllocationV1, RelationshipAmountCorrectionV1, RelationshipCaptureBatchV1,
+        QuantifiedFacetAllocationV1, RelationshipAmountCorrectionV1, RelationshipCaptureBatch,
         RelationshipCorrectionProfileV1, RelationshipSourceRowV1, RelationshipSourceStatusV1,
     },
     errors::ErrorClass,
-    evidence::{ImportContextV1, ImportResult, RelationshipKind, SourceAliasV1, SourceIdentityV1},
+    evidence::{ImportContext, ImportResult, RelationshipKind, SourceAliasV1, SourceIdentityV1},
     ids::{
         AccountId, CaptureId, Count, DatasetId, Digest, Id, InstanceId, ReceiptId, RecognitionId,
     },
@@ -23,9 +23,9 @@ use currents_types::{
 fn id<T: Id>(n: u128) -> T {
     T::new(uuid::Uuid::from_u128(n)).unwrap()
 }
-fn relationship_capture() -> RelationshipCaptureBatchV1 {
+fn relationship_capture() -> RelationshipCaptureBatch {
     use currents_acquisition::{capture::BoundedEvidence, identity::RelationshipSourceParser};
-    let context = ImportContextV1 {
+    let context = ImportContext {
         receipt_id: id(100),
         source: SourceIdentityV1 {
             source: "synthetic".into(),
@@ -218,7 +218,7 @@ async fn real_service_transfer_mode(
     };
     let unchanged_native = f.prefix().await.native_head;
     for (n, rows) in groups {
-        let context = ImportContextV1 {
+        let context = ImportContext {
             receipt_id: fixture::id(n),
             source: SourceIdentityV1 {
                 source: "synthetic".into(),
@@ -312,7 +312,7 @@ async fn real_service_transfer_mode(
             let original_raw = capture.raw.clone();
             for (i, row) in rows.iter().take(2).enumerate() {
                 let n = 1700 + u32::try_from(i).unwrap() * 10;
-                let context = ImportContextV1 {
+                let context = ImportContext {
                     receipt_id: fixture::id(n),
                     source: capture.source.clone(),
                     captured_at: capture.original_capture_time.clone(),
@@ -1070,7 +1070,7 @@ fn cur_015_3_parser_profile_rejects_forgery_and_preserves_capture_wire() {
         ));
         state.records_mut().insert(record);
     }
-    let context = ImportContextV1 {
+    let context = ImportContext {
         receipt_id: id(200),
         source: capture.capture.source.clone(),
         captured_at: capture.capture.original_capture_time.clone(),

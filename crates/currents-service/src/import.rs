@@ -6,9 +6,9 @@ use currents_domain::{
 };
 use currents_protocol::{CanonicalLimits, canonical_bytes_with_limits};
 use currents_types::{
-    associations::{RelationshipCaptureBatchV1, RelationshipParseBatchV1},
+    associations::{RelationshipCaptureBatch, RelationshipParseBatch},
     errors::EngineError,
-    evidence::{CaptureBatchV1, EvidenceContentV1},
+    evidence::{CaptureBatch, EvidenceContent},
     ids::{Count, Digest, ReceiptId},
     records::AuthoritativeRecordV1,
     requests::PublishImportV1,
@@ -34,7 +34,7 @@ enum Capture {
     RelationshipParse(ValidatedRelationshipParseV1),
 }
 impl Capture {
-    fn contents(&self) -> &[EvidenceContentV1] {
+    fn contents(&self) -> &[EvidenceContent] {
         match self {
             Capture::Ordinary(c) => c.contents(),
             Capture::Relationship(c) => c.contents(),
@@ -59,7 +59,7 @@ pub struct ImportEvidence {
     retained_bytes: usize,
 }
 impl ImportEvidence {
-    pub fn new(capture: CaptureBatchV1) -> Result<Self, EngineError> {
+    pub fn new(capture: CaptureBatch) -> Result<Self, EngineError> {
         let bound = Bound::new(&capture.contents, |descriptors| {
             // Metadata references bind profile, source, capture time and raw digest;
             // the entire addressed parse result/receipt identity is bound separately.
@@ -80,7 +80,7 @@ impl ImportEvidence {
     }
     /// Explicit synthetic relationship profile; retains the established staged
     /// evidence path without placing source bytes in command or preview DTOs.
-    pub fn new_relationship(capture: RelationshipCaptureBatchV1) -> Result<Self, EngineError> {
+    pub fn new_relationship(capture: RelationshipCaptureBatch) -> Result<Self, EngineError> {
         let bound = Bound::new(&capture.contents, |descriptors| {
             canonical_bytes_with_limits(
                 &(
@@ -97,7 +97,7 @@ impl ImportEvidence {
         Ok(bound.evidence(receipt, SourceValue::Absent, capture))
     }
     /// Explicit correction profile, independently retained from immutable raw evidence.
-    pub fn new_relationship_parse(batch: RelationshipParseBatchV1) -> Result<Self, EngineError> {
+    pub fn new_relationship_parse(batch: RelationshipParseBatch) -> Result<Self, EngineError> {
         let bound = Bound::new(&batch.contents, |descriptors| {
             canonical_bytes_with_limits(
                 &(
@@ -143,7 +143,7 @@ impl ImportEvidence {
             Capture::RelationshipParse(c) => RelationshipParseEngine::publish(state, c),
         }
     }
-    pub(crate) fn contents(&self, records: &[AuthoritativeRecordV1]) -> Vec<EvidenceContentV1> {
+    pub(crate) fn contents(&self, records: &[AuthoritativeRecordV1]) -> Vec<EvidenceContent> {
         // Reparse may reuse an already-persisted observation. Only stage content
         // referenced by this exact publication; the complete batch stays bound.
         let required: std::collections::BTreeSet<_> = records
@@ -180,7 +180,7 @@ impl Bound {
     /// Binds `contents` and the canonical metadata `encode` gives for their
     /// descriptors, and refuses a capture larger than one admission may retain.
     fn new(
-        contents: &[EvidenceContentV1],
+        contents: &[EvidenceContent],
         encode: impl FnOnce(&[(Digest, Count)]) -> Result<Vec<u8>, EngineError>,
     ) -> Result<Self, EngineError> {
         if contents.len() > MAX_CONTENTS {

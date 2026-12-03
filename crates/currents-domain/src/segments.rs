@@ -7,7 +7,7 @@ use crate::{
     recognition::{Admission, adopt_drafts, fact, restore},
 };
 use currents_types::{
-    accounting::{AccountingIndexV1, MAX_CLOSURE_OPERATIONS, MAX_COMMIT_ITEMS},
+    accounting::{AccountingIndex, MAX_CLOSURE_OPERATIONS, MAX_COMMIT_ITEMS},
     amount::Amount,
     associations::{
         AssociationRevisionV1, CapturedFacetAllocationV1, FacetAllocationModeV1,
@@ -798,7 +798,7 @@ fn moved_once<'a>(
 /// Ordinary adoption refuses activity at or before an opening's cutoff, so
 /// the old opening is the only recognition through it that the closure takes.
 fn only_opening(
-    index: &AccountingIndexV1,
+    index: &AccountingIndex,
     opening: RecognitionId,
     account: AccountId,
     cutoff: Date,

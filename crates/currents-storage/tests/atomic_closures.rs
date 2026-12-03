@@ -6,7 +6,7 @@ use currents_accounting::{AccountingAdapter, AtomicStore, ClosureControl, test_f
 use currents_cipher::{CipherProfileV1, DatasetKey};
 use currents_storage::{EncryptedStore, EvidenceHashes, HistoryAppend};
 use currents_types::{
-    accounting::{AccountingBatchV1, AccountingIndexV1, FrozenNativeOperationV1},
+    accounting::{AccountingBatchV1, AccountingIndex, FrozenNativeOperationV1},
     amount::Amount,
     associations::{
         AssociationRevisionV1, RELATIONSHIP_CORRECTION_MEDIA, RELATIONSHIP_CORRECTION_PARSER,
@@ -846,7 +846,7 @@ async fn cur_015_revision_family_preserves_prefix_and_rejects_forks() {
             .last(),
         Some(&second)
     );
-    let mut index = AccountingIndexV1::empty(first.native_head_after.clone());
+    let mut index = AccountingIndex::empty(first.native_head_after.clone());
     index.prefix.through = CommitSeq(first.seq.0 - 1);
     index.prefix.domain_digest = first.previous_digest;
     let mut projection = DomainState::new(index);

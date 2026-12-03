@@ -2,7 +2,7 @@
 use currents_accounting::{AccountingAdapter, numbers};
 use currents_types::{
     accounting::{
-        AccountingBatchV1, AccountingExpectationsV1, AccountingIndexV1, BookkeepingFallbackV1,
+        AccountingBatchV1, AccountingExpectationsV1, AccountingIndex, BookkeepingFallbackV1,
         DateConversionPolicyV1, DateConversionV1, FrozenNativeOperationV1, InstantConversionV1,
         ResolvedInstantV1,
     },
@@ -94,7 +94,7 @@ fn revised(conversion: DateConversionV1) -> DateConversionPolicyV1 {
     }
 }
 fn state() -> DomainState {
-    let mut state = DomainState::new(AccountingIndexV1::empty(NativeHead {
+    let mut state = DomainState::new(AccountingIndex::empty(NativeHead {
         semantics_version: 1,
         checkpoint: Digest([0; 32]),
     }));
@@ -577,7 +577,7 @@ async fn cur_009_4() {
     }
     drop(content);
     let mut s = state();
-    s.set_accounting(AccountingIndexV1::empty(empty.native_head_after.clone()));
+    s.set_accounting(AccountingIndex::empty(empty.native_head_after.clone()));
     AccountingAdapter::advance_index(&mut s, &empty, &instructions).unwrap();
     // Preserve the single-operation replay vector through the strict C04 manifest writer.
     let declarations = metadata(&s);

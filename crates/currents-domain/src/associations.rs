@@ -2,8 +2,8 @@
 use crate::organization::next_revision;
 use currents_types::{
     associations::{
-        AssociationRequestV1, AssociationRevisionV1, CapturedFacetBindingV1, FactKeyV1,
-        RelationshipCaptureV1, RelationshipSourceRowV1, ResolvedCapturedFacetV1,
+        AssociationRequestV1, AssociationRevisionV1, CapturedFacetBindingV1, FactKey,
+        RelationshipCaptureV1, RelationshipSourceRowV1, ResolvedCapturedFacet,
     },
     errors::{EngineError, ErrorClass},
     evidence::RelationshipKind,
@@ -87,7 +87,7 @@ impl IdentityEngine {
         state: &DomainState,
         binding: &CapturedFacetBindingV1,
         unit: UnitId,
-    ) -> Result<ResolvedCapturedFacetV1, EngineError> {
+    ) -> Result<ResolvedCapturedFacet, EngineError> {
         let Some(capture) = state.records().find(binding.capture) else {
             return Err(unresolved(binding));
         };
@@ -155,7 +155,7 @@ impl IdentityEngine {
         state: &DomainState,
         binding: &CapturedFacetBindingV1,
         unit: UnitId,
-    ) -> Result<ResolvedCapturedFacetV1, EngineError> {
+    ) -> Result<ResolvedCapturedFacet, EngineError> {
         let Some(capture) = state.records().find(binding.capture) else {
             return Err(unresolved(binding));
         };
@@ -170,8 +170,8 @@ impl IdentityEngine {
             .find(|facet| facet.lineage == binding.facet)
             .ok_or_else(|| unresolved(binding))?;
         let definition = crate::catalog::unit(state, unit)?;
-        Ok(ResolvedCapturedFacetV1 {
-            fact_key: FactKeyV1 {
+        Ok(ResolvedCapturedFacet {
+            fact_key: FactKey {
                 source: capture.source.clone(),
                 source_record: row.source_record.clone(),
                 facet: facet.lineage.clone(),
@@ -205,7 +205,7 @@ pub(crate) fn current_heads(state: &DomainState) -> BTreeMap<AssociationId, Asso
 pub(crate) fn held_facts<'a>(
     state: &DomainState,
     heads: impl IntoIterator<Item = &'a AssociationRevisionV1>,
-) -> Result<BTreeSet<FactKeyV1>, EngineError> {
+) -> Result<BTreeSet<FactKey>, EngineError> {
     let mut held = BTreeSet::new();
     for edge in heads.into_iter().flat_map(|h| &h.captured_allocations) {
         let fact = IdentityEngine::retained_facet(state, &edge.source, edge.allocated.unit_id())?;

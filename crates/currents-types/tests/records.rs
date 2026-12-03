@@ -1,7 +1,7 @@
 //! Every typed read of a record set gives what a scan of every record
 //! gives, through any sequence of writes.
 use currents_types::{
-    accounting::{AccountingIndexV1, IndexStep},
+    accounting::{AccountingIndex, IndexStep},
     errors::EngineError,
     evidence::{
         AddressedParseProductV1, ImportReceiptV1, ImportResult, ObservationKind,
@@ -516,7 +516,7 @@ fn commit(
 
 #[test]
 fn a_state_starts_at_its_index_and_advances_past_each_commit() {
-    let mut index = AccountingIndexV1::empty(NativeHead {
+    let mut index = AccountingIndex::empty(NativeHead {
         semantics_version: 1,
         checkpoint: Digest([0; 32]),
     });
@@ -633,7 +633,7 @@ fn history() -> impl Strategy<Value = Vec<Commit>> {
 }
 
 fn empty_state() -> DomainState {
-    DomainState::new(AccountingIndexV1::empty(NativeHead {
+    DomainState::new(AccountingIndex::empty(NativeHead {
         semantics_version: 1,
         checkpoint: Digest([0; 32]),
     }))

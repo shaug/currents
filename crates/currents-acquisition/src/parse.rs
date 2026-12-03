@@ -4,12 +4,11 @@ use currents_types::{
     amount::Amount,
     errors::EngineError,
     evidence::{
-        AddressedParseProductV1, CAPTURE_METADATA_MEDIA_TYPE, CaptureBatchV1, CaptureFormatV1,
-        ContentReferenceV1, EvidenceContentV1, HoldingsProfileV1, ImportCaptureMetadataV1,
-        ImportContextV1, ImportFormatV1, ImportReceiptV1, ImportResult, ImportRowIdsV1,
-        MovementFacetV1, ObservationKind, ObservationVersionV1, ParseProductV1, ParserProfileV1,
-        RatesProfileV1, ReportedFieldV1, SyntheticHoldingsV1, SyntheticImportRowV1,
-        SyntheticRateRowV1,
+        AddressedParseProductV1, CAPTURE_METADATA_MEDIA_TYPE, CaptureBatch, CaptureFormat,
+        ContentReferenceV1, EvidenceContent, HoldingsProfile, ImportCaptureMetadataV1,
+        ImportContext, ImportFormat, ImportReceiptV1, ImportResult, ImportRowIds, MovementFacetV1,
+        ObservationKind, ObservationVersionV1, ParseProductV1, ParserProfile, RatesProfile,
+        ReportedFieldV1, SyntheticHoldingsV1, SyntheticImportRowV1, SyntheticRateRowV1,
     },
     fx::{FxRateV1, FxRatesV1},
     ids::{Count, Digest},
@@ -105,8 +104,8 @@ fn csv_quotes(text: &str) -> Result<(), EngineError> {
         Ok(())
     }
 }
-fn rows(bytes: &[u8], format: ImportFormatV1) -> Result<Vec<CsvRow>, EngineError> {
-    if format == ImportFormatV1::SyntheticManual {
+fn rows(bytes: &[u8], format: ImportFormat) -> Result<Vec<CsvRow>, EngineError> {
+    if format == ImportFormat::SyntheticManual {
         if bytes.len() > MAX_CHUNK_BYTES {
             return Err(EngineError::invalid());
         }
@@ -147,7 +146,7 @@ fn rows(bytes: &[u8], format: ImportFormatV1) -> Result<Vec<CsvRow>, EngineError
 }
 /// Refuse a body that is not plain text or that bears a secret marker, then
 /// the context's identities. No generic transport envelope is accepted.
-fn screen(bytes: &[u8], ctx: &ImportContextV1) -> Result<(), EngineError> {
+fn screen(bytes: &[u8], ctx: &ImportContext) -> Result<(), EngineError> {
     let text = std::str::from_utf8(bytes).map_err(invalid)?;
     let lower = text.to_ascii_lowercase();
     if [
@@ -211,17 +210,17 @@ type Parsed = (ObservationVersionV1, AddressedParseProductV1, Vec<u8>);
 /// The batch that retains `file`, its capture metadata and each row.
 fn assemble(
     file: Vec<u8>,
-    ctx: ImportContextV1,
-    format: CaptureFormatV1,
+    ctx: ImportContext,
+    format: CaptureFormat,
     parser_version: String,
     unit: UnitDefinition,
     parsed: Vec<Parsed>,
-) -> Result<CaptureBatchV1, EngineError> {
+) -> Result<CaptureBatch, EngineError> {
     let file_digest = digest(&file);
     let file_reference = ContentReferenceV1 {
         digest: file_digest,
         byte_count: Count(file.len() as u64),
-        media_type: if matches!(format, CaptureFormatV1::InertText) {
+        media_type: if matches!(format, CaptureFormat::InertText) {
             "text/plain"
         } else {
             "application/x-currents-synthetic"
@@ -248,11 +247,11 @@ fn assemble(
         media_type: CAPTURE_METADATA_MEDIA_TYPE.into(),
     };
     let mut contents = vec![
-        EvidenceContentV1 {
+        EvidenceContent {
             digest: file_digest,
             bytes: file,
         },
-        EvidenceContentV1 {
+        EvidenceContent {
             digest: metadata_reference.digest,
             bytes: metadata_bytes,
         },
@@ -260,7 +259,7 @@ fn assemble(
     let mut observations = Vec::new();
     let mut products = Vec::new();
     for (observation, product, bytes) in parsed {
-        contents.push(EvidenceContentV1 {
+        contents.push(EvidenceContent {
             digest: observation.content_digest,
             bytes,
         });
@@ -279,7 +278,7 @@ fn assemble(
         cursor: SourceValue::Absent,
         contents: vec![file_reference, metadata_reference],
     };
-    Ok(CaptureBatchV1 {
+    Ok(CaptureBatch {
         format,
         unit,
         connection_id: ctx.source.connection_id,
@@ -307,9 +306,9 @@ struct Row {
 }
 /// `row`'s observation and its product with one facet, under `ids`.
 fn observed(
-    ctx: &ImportContextV1,
-    ids: &ImportRowIdsV1,
-    parser: (ImportFormatV1, &str),
+    ctx: &ImportContext,
+    ids: &ImportRowIds,
+    parser: (ImportFormat, &str),
     row: Row,
 ) -> Result<Parsed, EngineError> {
     if row.bytes.len() > MAX_CHUNK_BYTES {
@@ -356,23 +355,23 @@ fn optional(value: Option<&String>) -> SourceValue<String> {
 impl FileParser {
     pub fn parse(
         input: BoundedEvidence,
-        profile: ParserProfileV1,
-    ) -> Result<CaptureBatchV1, EngineError> {
+        profile: ParserProfile,
+    ) -> Result<CaptureBatch, EngineError> {
         if !matches!(profile.parser_version.as_str(), "1" | "2") {
             return Err(EngineError::version());
         }
         profile.unit.validate()?;
         let format = match profile.format {
-            ImportFormatV1::SyntheticCsv => CaptureFormatV1::SyntheticCsv,
-            ImportFormatV1::SyntheticManual => CaptureFormatV1::SyntheticManual,
-            ImportFormatV1::InertText => CaptureFormatV1::InertText,
-            ImportFormatV1::SyntheticHoldings | ImportFormatV1::SyntheticRates => {
+            ImportFormat::SyntheticCsv => CaptureFormat::SyntheticCsv,
+            ImportFormat::SyntheticManual => CaptureFormat::SyntheticManual,
+            ImportFormat::InertText => CaptureFormat::InertText,
+            ImportFormat::SyntheticHoldings | ImportFormat::SyntheticRates => {
                 return Err(EngineError::invalid());
             }
         };
         screen(&input.bytes, &input.context)?;
         let ctx = input.context;
-        let parsed = if profile.format == ImportFormatV1::InertText {
+        let parsed = if profile.format == ImportFormat::InertText {
             let lower = String::from_utf8_lossy(&input.bytes).to_ascii_lowercase();
             if lower.contains("http:") || lower.contains("https:") || lower.contains('<') {
                 return Err(EngineError::invalid());
@@ -443,8 +442,8 @@ impl FileParser {
     /// price in the profile's currency, to the precision the row quotes.
     pub fn parse_holdings(
         input: BoundedEvidence,
-        profile: HoldingsProfileV1,
-    ) -> Result<CaptureBatchV1, EngineError> {
+        profile: HoldingsProfile,
+    ) -> Result<CaptureBatch, EngineError> {
         if profile.parser_version != "1" {
             return Err(EngineError::version());
         }
@@ -532,7 +531,7 @@ impl FileParser {
             out.push(observed(
                 &ctx,
                 ids,
-                (ImportFormatV1::SyntheticHoldings, &profile.parser_version),
+                (ImportFormat::SyntheticHoldings, &profile.parser_version),
                 row,
             )?);
         }
@@ -587,7 +586,7 @@ impl FileParser {
             out.push(observed(
                 &ctx,
                 ids,
-                (ImportFormatV1::SyntheticHoldings, &profile.parser_version),
+                (ImportFormat::SyntheticHoldings, &profile.parser_version),
                 row,
             )?);
         }
@@ -606,7 +605,7 @@ impl FileParser {
         assemble(
             input.bytes,
             ctx,
-            CaptureFormatV1::SyntheticHoldings(Box::new(snapshot)),
+            CaptureFormat::SyntheticHoldings(Box::new(snapshot)),
             profile.parser_version,
             profile.currency,
             out,
@@ -620,8 +619,8 @@ impl FileParser {
     /// of `profile`'s units.
     pub fn parse_rates(
         input: BoundedEvidence,
-        profile: RatesProfileV1,
-    ) -> Result<CaptureBatchV1, EngineError> {
+        profile: RatesProfile,
+    ) -> Result<CaptureBatch, EngineError> {
         if profile.parser_version != "1" {
             return Err(EngineError::version());
         }
@@ -694,7 +693,7 @@ impl FileParser {
             out.push(observed(
                 &ctx,
                 ids,
-                (ImportFormatV1::SyntheticRates, &profile.parser_version),
+                (ImportFormat::SyntheticRates, &profile.parser_version),
                 row,
             )?);
         }
@@ -706,7 +705,7 @@ impl FileParser {
         assemble(
             input.bytes,
             ctx,
-            CaptureFormatV1::SyntheticRates(Box::new(record)),
+            CaptureFormat::SyntheticRates(Box::new(record)),
             profile.parser_version,
             first,
             out,

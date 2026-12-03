@@ -8,7 +8,7 @@ use crate::{
     choices, dto,
     errors::EngineError,
     evidence::{
-        ContentReferenceV1, EvidenceContentV1, ImportReceiptV1, RelationshipKind, SourceIdentityV1,
+        ContentReferenceV1, EvidenceContent, ImportReceiptV1, RelationshipKind, SourceIdentityV1,
     },
     ids::{
         AdoptionId, AssociationId, CaptureId, LegId, ReceiptId, RecognitionId, RelationshipParseId,
@@ -188,10 +188,10 @@ dto!(RelationshipCaptureV1 {
     rows: Vec<RelationshipSourceRowV1>
 });
 #[derive(Clone)]
-pub struct RelationshipCaptureBatchV1 {
+pub struct RelationshipCaptureBatch {
     pub receipt: ImportReceiptV1,
     pub capture: RelationshipCaptureV1,
-    pub contents: Vec<EvidenceContentV1>,
+    pub contents: Vec<EvidenceContent>,
 }
 pub const RELATIONSHIP_SOURCE_MEDIA: &str =
     "application/vnd.currents.synthetic-relationships.v1+json";
@@ -209,14 +209,14 @@ dto!(CapturedFacetBindingV1 {
 /// One captured fact: the source, the record it reports and the facet's
 /// lineage. Every revision of the record reports the same fact.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub struct FactKeyV1 {
+pub struct FactKey {
     pub source: SourceIdentityV1,
     pub source_record: String,
     pub facet: String,
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ResolvedCapturedFacetV1 {
-    pub fact_key: FactKeyV1,
+pub struct ResolvedCapturedFacet {
+    pub fact_key: FactKey,
     pub amount: Amount,
     pub role: RelationshipFacetRoleV1,
     pub group: String,
@@ -315,8 +315,8 @@ dto!(RelationshipParseRevisionV1 {
     row: RelationshipSourceRowV1
 });
 #[derive(Clone)]
-pub struct RelationshipParseBatchV1 {
+pub struct RelationshipParseBatch {
     pub receipt: ImportReceiptV1,
     pub revision: RelationshipParseRevisionV1,
-    pub contents: Vec<EvidenceContentV1>,
+    pub contents: Vec<EvidenceContent>,
 }

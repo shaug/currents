@@ -14,7 +14,7 @@ use currents_domain::{
     recognition::RecognitionEngine,
 };
 use currents_types::{
-    accounting::{AccountingBatchV1, AccountingIndexV1},
+    accounting::{AccountingBatchV1, AccountingIndex},
     errors::{EngineError, ErrorClass, FieldPath},
     ids::{CommitSeq, Digest, RecordId, UnitCatalogId},
     ledger::{
@@ -34,7 +34,7 @@ use std::collections::BTreeSet;
 /// `state` with an empty native index that holds the units of its unit
 /// catalogs, so commits after it can be admitted.
 pub fn indexed(mut state: DomainState) -> DomainState {
-    let mut index = AccountingIndexV1::empty(NativeHead {
+    let mut index = AccountingIndex::empty(NativeHead {
         semantics_version: 1,
         checkpoint: Digest([0; 32]),
     });

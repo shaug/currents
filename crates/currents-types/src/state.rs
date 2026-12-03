@@ -1,7 +1,7 @@
 //! The in-memory projection of an accepted prefix. It deliberately has no
 //! wire or history serialization.
 use crate::{
-    accounting::{AccountingIndexV1, DateConversionPolicyV1, FrozenAccountingManifestV1},
+    accounting::{AccountingIndex, DateConversionPolicyV1, FrozenAccountingManifestV1},
     associations::{AssociationRevisionV1, RelationshipCaptureV1, RelationshipParseRevisionV1},
     errors::EngineError,
     evidence::{AddressedParseProductV1, ImportReceiptV1, ObservationVersionV1, SourceIdentityV1},
@@ -672,7 +672,7 @@ impl<'a> IntoIterator for &'a Records {
 pub struct DomainState {
     /// Exact accepted ordered prefix, not a hash of the lossy latest-ID index.
     domain_digest: Digest,
-    accounting: Option<AccountingIndexV1>,
+    accounting: Option<AccountingIndex>,
     records: Records,
     through: CommitSeq,
     /// Every record a committed result invalidated through this prefix,
@@ -684,7 +684,7 @@ pub struct DomainState {
 }
 impl DomainState {
     /// A state with no records at `accounting`'s prefix.
-    pub fn new(accounting: AccountingIndexV1) -> Self {
+    pub fn new(accounting: AccountingIndex) -> Self {
         let mut state = Self::default();
         state.set_accounting(accounting);
         state
@@ -695,7 +695,7 @@ impl DomainState {
     pub fn through(&self) -> CommitSeq {
         self.through
     }
-    pub fn accounting(&self) -> Option<&AccountingIndexV1> {
+    pub fn accounting(&self) -> Option<&AccountingIndex> {
         self.accounting.as_ref()
     }
     pub fn records(&self) -> &Records {
@@ -709,7 +709,7 @@ impl DomainState {
         self.first_commits.get(&id.into()).copied()
     }
     /// Install `index` and move the head to the prefix it describes.
-    pub fn set_accounting(&mut self, index: AccountingIndexV1) {
+    pub fn set_accounting(&mut self, index: AccountingIndex) {
         self.through = index.prefix.through;
         self.domain_digest = index.prefix.domain_digest;
         self.accounting = Some(index);
@@ -718,7 +718,7 @@ impl DomainState {
     /// state's records, and then move the head to the index's prefix.
     pub fn advance_accounting<T>(
         &mut self,
-        advance: impl FnOnce(Option<&mut AccountingIndexV1>, &Records) -> Result<T, EngineError>,
+        advance: impl FnOnce(Option<&mut AccountingIndex>, &Records) -> Result<T, EngineError>,
     ) -> Result<T, EngineError> {
         let moved = advance(self.accounting.as_mut(), &self.records)?;
         if let Some(index) = &self.accounting {
@@ -928,7 +928,7 @@ impl DomainState {
     pub fn records_mut(&mut self) -> &mut Records {
         &mut self.records
     }
-    pub fn accounting_mut(&mut self) -> Option<&mut AccountingIndexV1> {
+    pub fn accounting_mut(&mut self) -> Option<&mut AccountingIndex> {
         self.accounting.as_mut()
     }
     pub fn set_through(&mut self, through: CommitSeq) {

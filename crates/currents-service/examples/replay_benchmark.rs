@@ -50,12 +50,12 @@ use currents_service::{
 };
 use currents_storage::{CommitControl, EncryptedStore, EvidenceHashes, PreparedCommit};
 use currents_types::{
-    accounting::{AccountingIndexV1, FrozenNativeOperationV1},
+    accounting::{AccountingIndex, FrozenNativeOperationV1},
     amount::Amount,
     errors::{EngineError, Health},
     evidence::{
-        CaptureBatchV1, EvidenceAllocationV1, EvidenceContentV1, ImportContextV1, ImportFormatV1,
-        ImportRowIdsV1, ParserProfileV1, SourceIdentityV1,
+        CaptureBatch, EvidenceAllocationV1, EvidenceContent, ImportContext, ImportFormat,
+        ImportRowIds, ParserProfile, SourceIdentityV1,
     },
     fx::{FxBasisV1, FxFeesV1, FxQuoteV1, FxRateTermsV1, FxRequestV1},
     ids::{
@@ -348,7 +348,7 @@ impl Generator {
         let mut generator = Self {
             store,
             path: path.to_path_buf(),
-            state: DomainState::new(AccountingIndexV1::empty(empty.clone())),
+            state: DomainState::new(AccountingIndex::empty(empty.clone())),
             ids: Ids(0xbe00 << 64),
             records: 0,
             commits: 0,
@@ -472,7 +472,7 @@ impl Generator {
     async fn commit(
         &mut self,
         plan: DecisionPlan,
-        evidence: Vec<EvidenceContentV1>,
+        evidence: Vec<EvidenceContent>,
         decision_type: DecisionKind,
     ) -> Fallible<()> {
         let frozen = AccountingAdapter::freeze(&plan.accounting, &self.state)
@@ -824,10 +824,10 @@ impl Generator {
         account: AccountId,
         name: &str,
         bytes: Vec<u8>,
-        format: ImportFormatV1,
+        format: ImportFormat,
         unit: UnitDefinition,
         rows: usize,
-    ) -> Fallible<CaptureBatchV1> {
+    ) -> Fallible<CaptureBatch> {
         let connection_id = match self.connections.get(&account) {
             Some(connection) => *connection,
             None => {
@@ -872,7 +872,7 @@ impl Generator {
                 account,
                 "synthetic.csv",
                 csv.into_bytes(),
-                ImportFormatV1::SyntheticCsv,
+                ImportFormat::SyntheticCsv,
                 unit.clone(),
                 rows.len(),
             )?;
@@ -885,7 +885,7 @@ impl Generator {
                     account,
                     "statement.txt",
                     statement(&rows, document),
-                    ImportFormatV1::InertText,
+                    ImportFormat::InertText,
                     unit,
                     0,
                 )?;
@@ -896,7 +896,7 @@ impl Generator {
     }
 
     /// Publish one parsed file.
-    async fn publish(&mut self, batch: CaptureBatchV1) -> Fallible<()> {
+    async fn publish(&mut self, batch: CaptureBatch) -> Fallible<()> {
         let contents = batch.contents.clone();
         let plan = EvidenceEngine::publish(
             &self.state,
@@ -1846,16 +1846,16 @@ impl Ids {
         connection_id: ConnectionId,
         day: Day,
         rows: usize,
-    ) -> Fallible<ImportContextV1> {
+    ) -> Fallible<ImportContext> {
         let receipt_id = self.next();
         let row_ids = (0..rows)
-            .map(|_| ImportRowIdsV1 {
+            .map(|_| ImportRowIds {
                 observation: self.next(),
                 product: self.next(),
                 facet: self.next(),
             })
             .collect();
-        Ok(ImportContextV1 {
+        Ok(ImportContext {
             receipt_id,
             source: SourceIdentityV1 {
                 source: "synthetic".into(),
@@ -1987,13 +1987,13 @@ impl Ids {
 fn parse(
     name: &str,
     bytes: Vec<u8>,
-    context: ImportContextV1,
-    format: ImportFormatV1,
+    context: ImportContext,
+    format: ImportFormat,
     unit: UnitDefinition,
-) -> Fallible<CaptureBatchV1> {
+) -> Fallible<CaptureBatch> {
     FileParser::parse(
         BoundedEvidence::new(name, bytes, context).map_err(fail("bounded evidence"))?,
-        ParserProfileV1 {
+        ParserProfile {
             format,
             parser_version: "1".into(),
             unit,
@@ -2003,7 +2003,7 @@ fn parse(
 }
 
 /// Each row's binding in `batch`, by the row's original ID.
-fn row_bindings(batch: &CaptureBatchV1) -> Fallible<Vec<(&String, SourceFacetBindingV1)>> {
+fn row_bindings(batch: &CaptureBatch) -> Fallible<Vec<(&String, SourceFacetBindingV1)>> {
     let mut rows = Vec::new();
     for (observation, product) in batch.observations.iter().zip(&batch.products) {
         let facet = product.product.facets.first().ok_or("no facet")?;
@@ -2088,7 +2088,7 @@ async fn commands(source: &Path, rounds: usize) -> Fallible<()> {
             "bench.csv",
             csv.into_bytes(),
             context,
-            ImportFormatV1::SyntheticCsv,
+            ImportFormat::SyntheticCsv,
             usd(),
         )?;
         let (_, binding) = row_bindings(&batch)?.into_iter().next().ok_or("no row")?;
@@ -2226,7 +2226,7 @@ async fn phases(source: &Path) -> Fallible<()> {
         .audited_prefix()
         .await
         .map_err(fail("empty"))?;
-    let mut state = DomainState::new(AccountingIndexV1::empty(empty.native_head));
+    let mut state = DomainState::new(AccountingIndex::empty(empty.native_head));
     let total = usize::try_from(through.0).map_err(fail("count"))?;
     let mut hashes = EvidenceHashes::new();
     let mut trail = AuditTrail::verified(&state).map_err(fail("audit"))?;

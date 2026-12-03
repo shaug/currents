@@ -9,10 +9,10 @@ use currents_storage::{
     EncryptedStore, EvidenceHashes, FrozenCommit, HistoryReader, ReplayEvidence, ReplayReport,
 };
 use currents_types::{
-    accounting::AccountingIndexV1,
-    associations::{RelationshipCaptureBatchV1, RelationshipParseBatchV1},
+    accounting::AccountingIndex,
+    associations::{RelationshipCaptureBatch, RelationshipParseBatch},
     errors::{EngineError, ErrorClass, SafeNextAction},
-    evidence::{ContentReferenceV1, EvidenceContentV1, ImportReceiptV1},
+    evidence::{ContentReferenceV1, EvidenceContent, ImportReceiptV1},
     ids::{CommitSeq, Digest, ReceiptId},
     planning::CommitmentV1,
     records::AuthoritativeRecordV1,
@@ -136,7 +136,7 @@ impl ReplayCoordinator {
     ) -> Result<Replayed, EngineError> {
         let through = source.head().await?;
         control.checkpoint().await?;
-        let mut state = DomainState::new(AccountingIndexV1::empty(empty));
+        let mut state = DomainState::new(AccountingIndex::empty(empty));
         let mut trail = AuditTrail::verified(&state)?;
         let mut hashes = EvidenceHashes::new();
         let mut stream = source.stream_prefix(through).await?;
@@ -311,7 +311,7 @@ impl Retained {
     pub(crate) async fn read(
         source: &HistoryReader,
         through: CommitSeq,
-        staged: &[EvidenceContentV1],
+        staged: &[EvidenceContent],
         records: &[AuthoritativeRecordV1],
     ) -> Result<Self, EngineError> {
         let mut wanted: Vec<(&ContentReferenceV1, usize, &'static str)> = records
@@ -408,10 +408,10 @@ fn verify_relationships(commit: &DomainCommitV1, retained: &Retained) -> Result<
             let receipt = receipt(commit, p.receipt_id)
                 .ok_or_else(|| EngineError::refused("receipt_id").naming(p.id))?;
             currents_domain::relationship_parse::ValidatedRelationshipParseV1::new(
-                RelationshipParseBatchV1 {
+                RelationshipParseBatch {
                     receipt: receipt.clone(),
                     revision: p.clone(),
-                    contents: vec![EvidenceContentV1 {
+                    contents: vec![EvidenceContent {
                         digest: p.profile.digest,
                         bytes: retained.bytes(&p.profile, "profile")?.to_vec(),
                     }],
@@ -422,10 +422,10 @@ fn verify_relationships(commit: &DomainCommitV1, retained: &Retained) -> Result<
             let receipt = receipt(commit, capture.receipt_id)
                 .ok_or_else(|| EngineError::refused("receipt_id").naming(capture.id))?;
             currents_domain::relationship_evidence::ValidatedRelationshipCaptureV1::new(
-                RelationshipCaptureBatchV1 {
+                RelationshipCaptureBatch {
                     receipt: receipt.clone(),
                     capture: capture.clone(),
-                    contents: vec![EvidenceContentV1 {
+                    contents: vec![EvidenceContent {
                         digest: capture.raw.digest,
                         bytes: retained.bytes(&capture.raw, "raw")?.to_vec(),
                     }],

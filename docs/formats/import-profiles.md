@@ -6,10 +6,10 @@ write SQL, or enable a production client. All examples are synthetic.
 
 ## Explicit formats and versions
 
-`ParserProfileV1` selects parser version `1` or `2`, an exact unit definition,
+`ParserProfile` selects parser version `1` or `2`, an exact unit definition,
 and one format. Unknown versions fail visibly. Version 2 is a
 separately retained parser product using the same currently supported grammar.
-`ImportContextV1` supplies the accepted receipt, source, capture instant, coverage
+`ImportContext` supplies the accepted receipt, source, capture instant, coverage
 and row/product/facet IDs. Capture and receipt times are separate explicit inputs. No parser or replay code generates IDs or samples time.
 Only the synthetic source contract is enabled; live file formats require inventory
 and their own reviewed profile.
@@ -53,7 +53,7 @@ A `SyntheticHoldings` file is one JSON object with exactly these fields:
   `price`, `currency`, `observed` (strict YYYY-MM-DD), `precision` (decimal
   places, at most 18) and `basis` (the security's quantity basis, from 1).
 
-`HoldingsProfileV1` supplies parser version `1`, the currency for market
+`HoldingsProfile` supplies parser version `1`, the currency for market
 values, each declared security's identifier and unit, and the snapshot
 record's ID. A position whose identifier the profile names gets a `Holding`
 facet with its quantity in that security's unit; a quantity beyond the unit's
@@ -82,7 +82,7 @@ these fields:
 - `venue`: the source that quoted it.
 - `precision`: the decimal places the venue quotes, at most 18.
 
-`RatesProfileV1` supplies parser version `1`, the currency units a row may
+`RatesProfile` supplies parser version `1`, the currency units a row may
 name, by native code, and the rates record's ID. Each row becomes one
 `Valuation` observation whose facet states the rate as an amount in the quote
 currency. The parser refuses an empty file, a profile unit that is not a

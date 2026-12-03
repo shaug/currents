@@ -17,11 +17,10 @@ use currents_protocol::{
 use currents_service as service_api;
 use currents_storage::{EncryptedStore, HistoryAppend};
 use currents_types::{
-    accounting::AccountingIndexV1,
+    accounting::AccountingIndex,
     errors::{EngineError, ErrorClass, Health, SafeNextAction},
     evidence::{
-        CaptureBatchV1, ImportContextV1, ImportFormatV1, ImportRowIdsV1, ParserProfileV1,
-        SourceIdentityV1,
+        CaptureBatch, ImportContext, ImportFormat, ImportRowIds, ParserProfile, SourceIdentityV1,
     },
     ids::{AccountId, CommandId, CommitSeq, DatasetId, Digest, InstanceId, RecordId, UnitId},
     ledger::{AccountClass, NormalSign, UnitDefinition, UnitKind},
@@ -182,7 +181,7 @@ async fn open(path: &Path) -> EncryptedStore {
 }
 async fn snapshot(store: &EncryptedStore, empty: NativeHead) -> DomainState {
     let tip = store.writer().audited_prefix().await.unwrap();
-    let mut state = DomainState::new(AccountingIndexV1::empty(empty));
+    let mut state = DomainState::new(AccountingIndex::empty(empty));
     for commit in store.history().read_prefix(tip.through).await.unwrap() {
         let mut bytes = vec![];
         for r in &commit.records {
@@ -247,7 +246,7 @@ async fn submit(f: &mut Fixture, n: u128, operation: OperationV1) -> CommandResu
     f.service.submit(f.ctx(), body, approval).await.unwrap()
 }
 /// Publishes `capture` as command `n`.
-async fn publish(f: &mut Fixture, n: u128, capture: CaptureBatchV1) -> CommandResultV1 {
+async fn publish(f: &mut Fixture, n: u128, capture: CaptureBatch) -> CommandResultV1 {
     let evidence = ImportEvidence::new(capture).unwrap();
     let mut body = f.body(n);
     body.expected_head = f.prefix().await.through;
@@ -288,7 +287,7 @@ async fn bootstrap(path: &Path) -> (Fixture, NativeHead) {
         })
         .flatten()
         .collect();
-    let native_state = DomainState::new(AccountingIndexV1::empty(empty.clone()));
+    let native_state = DomainState::new(AccountingIndex::empty(empty.clone()));
     let batch = AccountingAdapter::freeze(
         &AccountingIntent::MetadataDeclaration(MetadataDeclarationV1 {
             accounts: vec![],
@@ -340,12 +339,12 @@ async fn bootstrap(path: &Path) -> (Fixture, NativeHead) {
     (f, empty)
 }
 
-fn capture(n: u32) -> CaptureBatchV1 {
+fn capture(n: u32) -> CaptureBatch {
     capture_version(n, "1")
 }
-fn capture_version(n: u32, version: &str) -> CaptureBatchV1 {
+fn capture_version(n: u32, version: &str) -> CaptureBatch {
     use currents_acquisition::{capture::BoundedEvidence, parse::FileParser};
-    let context = ImportContextV1 {
+    let context = ImportContext {
         receipt_id: data::id(n + if version == "1" { 2 } else { 20_000 }),
         source: SourceIdentityV1 {
             source: "synthetic".into(),
@@ -355,7 +354,7 @@ fn capture_version(n: u32, version: &str) -> CaptureBatchV1 {
         captured_at: serde_json::from_str("\"2026-11-01T12:00:00Z\"").unwrap(),
         received_at: serde_json::from_str("\"2026-11-01T12:00:00Z\"").unwrap(),
         coverage: vec![],
-        row_ids: vec![ImportRowIdsV1 {
+        row_ids: vec![ImportRowIds {
             observation: data::id(n),
             product: data::id(n + if version == "1" { 1 } else { 10_000 }),
             facet: data::id(900),
@@ -370,8 +369,8 @@ fn capture_version(n: u32, version: &str) -> CaptureBatchV1 {
     .to_vec();
     FileParser::parse(
         BoundedEvidence::new("pending.csv", bytes, context).unwrap(),
-        ParserProfileV1 {
-            format: ImportFormatV1::SyntheticCsv,
+        ParserProfile {
+            format: ImportFormat::SyntheticCsv,
             parser_version: version.into(),
             unit: UnitDefinition {
                 id: data::id::<UnitId>(1),

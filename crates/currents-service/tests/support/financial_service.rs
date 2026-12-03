@@ -6,12 +6,12 @@ use currents_cipher::{CipherProfileV1, DatasetKey};
 use currents_service::{CommandPlanner, DomainPlanner, ImportEvidence};
 use currents_storage::{EncryptedStore, HistoryAppend};
 use currents_types::{
-    accounting::AccountingIndexV1,
+    accounting::AccountingIndex,
     associations::RelationshipSourceRowV1,
     evidence::{
-        AddressedParseProductV1, BalanceFacetKindV1, BalanceKindV1, CaptureBatchV1,
-        ContentReferenceV1, ImportContextV1, ImportFormatV1, ImportReceiptV1, ImportResult,
-        ImportRowIdsV1, ObservationKind, ObservationVersionV1, ParserProfileV1, SourceIdentityV1,
+        AddressedParseProductV1, BalanceFacetKindV1, BalanceKindV1, CaptureBatch,
+        ContentReferenceV1, ImportContext, ImportFormat, ImportReceiptV1, ImportResult,
+        ImportRowIds, ObservationKind, ObservationVersionV1, ParserProfile, SourceIdentityV1,
     },
     ids::{AccountId, CommandId, CommitSeq, Count, DatasetId, Digest, UnitId},
     ledger::{UnitCatalogV1, UnitDefinition, UnitKind},
@@ -235,7 +235,7 @@ pub(super) async fn bootstrap_genesis(
         })
         .flatten()
         .collect();
-    let native_state = DomainState::new(AccountingIndexV1::empty(empty.clone()));
+    let native_state = DomainState::new(AccountingIndex::empty(empty.clone()));
     let batch = AccountingAdapter::freeze(
         &AccountingIntent::MetadataDeclaration(MetadataDeclarationV1 {
             accounts: vec![],
@@ -321,8 +321,8 @@ pub(super) async fn declare_template(f: &mut Fixture, template: &DomainState) {
     }
 }
 
-fn csv_capture(n: u32, version: &str, effective: &str) -> CaptureBatchV1 {
-    let context = ImportContextV1 {
+fn csv_capture(n: u32, version: &str, effective: &str) -> CaptureBatch {
+    let context = ImportContext {
         receipt_id: fixture::id(n + if version == "1" { 2 } else { 20_000 }),
         source: SourceIdentityV1 {
             source: "synthetic".into(),
@@ -332,7 +332,7 @@ fn csv_capture(n: u32, version: &str, effective: &str) -> CaptureBatchV1 {
         captured_at: serde_json::from_str("\"2026-11-01T12:00:00Z\"").unwrap(),
         received_at: serde_json::from_str("\"2026-11-02T12:00:00Z\"").unwrap(),
         coverage: vec![],
-        row_ids: vec![ImportRowIdsV1 {
+        row_ids: vec![ImportRowIds {
             observation: fixture::id(n),
             product: fixture::id(n + if version == "1" { 1 } else { 10_000 }),
             facet: fixture::id(900),
@@ -342,8 +342,8 @@ fn csv_capture(n: u32, version: &str, effective: &str) -> CaptureBatchV1 {
     currents_acquisition::parse::FileParser::parse(
         currents_acquisition::capture::BoundedEvidence::new("duplicate.csv", bytes, context)
             .unwrap(),
-        ParserProfileV1 {
-            format: ImportFormatV1::SyntheticCsv,
+        ParserProfile {
+            format: ImportFormat::SyntheticCsv,
             parser_version: version.into(),
             unit: UnitDefinition {
                 id: fixture::id::<UnitId>(1),
@@ -374,7 +374,7 @@ pub(super) async fn publish_relationship_rows(
     n: u32,
     rows: Vec<RelationshipSourceRowV1>,
 ) {
-    let context = ImportContextV1 {
+    let context = ImportContext {
         receipt_id: fixture::id(n),
         source: SourceIdentityV1 {
             source: "synthetic".into(),

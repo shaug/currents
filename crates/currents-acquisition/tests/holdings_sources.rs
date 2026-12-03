@@ -6,8 +6,8 @@ use currents_types::{
     amount::Amount,
     errors::{EngineError, ErrorClass},
     evidence::{
-        CaptureBatchV1, CaptureFormatV1, HoldingsProfileV1, HoldingsSecurityV1, ImportContextV1,
-        ImportFormatV1, ImportRowIdsV1, ObservationKind, ParserProfileV1, SourceIdentityV1,
+        CaptureBatch, CaptureFormat, HoldingsProfile, HoldingsSecurity, ImportContext,
+        ImportFormat, ImportRowIds, ObservationKind, ParserProfile, SourceIdentityV1,
     },
     ids::Id,
     investments::SecuritySourceIdV1,
@@ -34,8 +34,8 @@ fn seca() -> UnitDefinition {
     unit(6001, "SCA", 4, UnitKind::Security)
 }
 
-fn context(rows: u32) -> ImportContextV1 {
-    ImportContextV1 {
+fn context(rows: u32) -> ImportContext {
+    ImportContext {
         receipt_id: id(7000),
         source: SourceIdentityV1 {
             source: "synthetic".into(),
@@ -46,7 +46,7 @@ fn context(rows: u32) -> ImportContextV1 {
         received_at: serde_json::from_str("\"2026-12-01T13:00:00Z\"").unwrap(),
         coverage: vec![],
         row_ids: (0..rows)
-            .map(|i| ImportRowIdsV1 {
+            .map(|i| ImportRowIds {
                 observation: id(7001 + 3 * i),
                 product: id(7002 + 3 * i),
                 facet: id(7003 + 3 * i),
@@ -56,12 +56,12 @@ fn context(rows: u32) -> ImportContextV1 {
 }
 
 /// `source` parsed by the holdings profile, which names SECA and SECB.
-fn parse(source: &serde_json::Value) -> Result<CaptureBatchV1, EngineError> {
+fn parse(source: &serde_json::Value) -> Result<CaptureBatch, EngineError> {
     let rows = ["positions", "prices"]
         .iter()
         .map(|list| source[list].as_array().unwrap().len())
         .sum::<usize>();
-    let security = |n: u32, identifier: &str, unit: UnitDefinition| HoldingsSecurityV1 {
+    let security = |n: u32, identifier: &str, unit: UnitDefinition| HoldingsSecurity {
         identifier: SecuritySourceIdV1 {
             source: "synthetic-broker".into(),
             identifier: identifier.into(),
@@ -69,7 +69,7 @@ fn parse(source: &serde_json::Value) -> Result<CaptureBatchV1, EngineError> {
         security: id(n),
         unit,
     };
-    let profile = HoldingsProfileV1 {
+    let profile = HoldingsProfile {
         parser_version: "1".into(),
         currency: unit(1, "USD", 2, UnitKind::Currency),
         securities: vec![
@@ -117,8 +117,8 @@ fn cur_021_snapshot_rejects_bad_input() {
 
     // The ordinary CSV profile still parses SECA movement rows.
     let csv = include_bytes!("../../../fixtures/investments/quantity/quantity-q.csv");
-    let profile = ParserProfileV1 {
-        format: ImportFormatV1::SyntheticCsv,
+    let profile = ParserProfile {
+        format: ImportFormat::SyntheticCsv,
         parser_version: "1".into(),
         unit: seca(),
     };
@@ -139,8 +139,8 @@ fn cur_021_snapshot_rejects_bad_input() {
     );
     assert!(ValidatedEvidenceBatchV1::new(batch).is_ok());
     // That profile does not read holdings.
-    let holdings = ParserProfileV1 {
-        format: ImportFormatV1::SyntheticHoldings,
+    let holdings = ParserProfile {
+        format: ImportFormat::SyntheticHoldings,
         ..profile
     };
     let input = BoundedEvidence::new("quantity-q.csv", csv.to_vec(), context(3)).unwrap();
@@ -165,7 +165,7 @@ fn cur_021_price_rejects_bad_input() {
         batch.products[0].product.facets[0].amount,
         SourceValue::Known(price)
     );
-    let CaptureFormatV1::SyntheticHoldings(snapshot) = &batch.format else {
+    let CaptureFormat::SyntheticHoldings(snapshot) = &batch.format else {
         panic!("a holdings batch")
     };
     let [recorded] = snapshot.prices.as_slice() else {

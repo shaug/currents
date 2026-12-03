@@ -6,7 +6,7 @@ use currents_cipher::Rejection;
 use currents_types::{
     accounting::{AccountingBatchV1, AccountingPrefixV1},
     errors::EngineError,
-    evidence::EvidenceContentV1,
+    evidence::EvidenceContent,
     ids::{CommandId, CommitSeq, Digest, ManifestId},
     records::{AuthoritativeRecordV1, DecisionEnvelopeV1},
     results::{AccountingIntent, CommandResultV1, DecisionPlan, DomainCommitV1, NativeHead},
@@ -32,7 +32,7 @@ pub struct Writer {
 /// Private service-to-storage input. Stable command identity is in `result`;
 /// live authorization is deliberately absent. C05 owns the frozen instructions.
 pub struct PreparedCommit {
-    pub evidence: Vec<EvidenceContentV1>,
+    pub evidence: Vec<EvidenceContent>,
     pub decision_plan: DecisionPlan,
     pub frozen_batch: AccountingBatchV1,
     pub prior_head: CommitSeq,

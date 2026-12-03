@@ -23,7 +23,7 @@ use currents_types::{
         AssignedValueV1, CategoryPortionV1, CategoryRatioV1, CategorySplitV1, LegValueV1,
         OrganizationAssignmentV1, OrganizationChangeV1, OrganizationFieldV1, OrganizationKindV1,
         OrganizationRecordV1, OrganizationSourceV1, OrganizationValueV1, OverrideActionV1,
-        OwnerValueV1, SplitRuleV1, ValueChangeV1,
+        OwnerValue, SplitRuleV1, ValueChangeV1,
     },
     records::{AuthoritativeRecordV1, RevisionV1},
     results::{AccountingIntent, DecisionPlan, NoEffectV1},
@@ -260,9 +260,9 @@ impl OrganizationEngine {
         resolver: &Resolver,
         leg: LegId,
         field: OrganizationFieldV1,
-    ) -> Option<OwnerValueV1> {
+    ) -> Option<OwnerValue> {
         let current = resolver.owner(leg, field)?;
-        Some(OwnerValueV1 {
+        Some(OwnerValue {
             record: current.id,
             version: current.revision.version,
             value: current.change.value()?.clone(),

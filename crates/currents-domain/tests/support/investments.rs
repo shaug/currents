@@ -24,8 +24,8 @@ use currents_types::{
     },
     amount::Amount,
     evidence::{
-        CaptureBatchV1, EvidenceAllocationV1, HoldingsProfileV1, HoldingsSecurityV1,
-        ImportContextV1, ImportFormatV1, ImportRowIdsV1, ParserProfileV1, SourceIdentityV1,
+        CaptureBatch, EvidenceAllocationV1, HoldingsProfile, HoldingsSecurity, ImportContext,
+        ImportFormat, ImportRowIds, ParserProfile, SourceIdentityV1,
     },
     ids::{AccountId, Count, Fraction, LegId, RecognitionId, RecordId, UnitId},
     investments::{
@@ -294,7 +294,7 @@ pub fn import(
     n: u32,
 ) -> BTreeMap<String, SourceFacetBindingV1> {
     let rows = u32::try_from(csv.lines().count() - 1).unwrap();
-    let context = ImportContextV1 {
+    let context = ImportContext {
         receipt_id: id(n),
         source: SourceIdentityV1 {
             source: "synthetic".into(),
@@ -305,15 +305,15 @@ pub fn import(
         received_at: serde_json::from_str("\"2026-11-12T13:00:00Z\"").unwrap(),
         coverage: vec![],
         row_ids: (0..rows)
-            .map(|i| ImportRowIdsV1 {
+            .map(|i| ImportRowIds {
                 observation: id(n + 1 + 3 * i),
                 product: id(n + 2 + 3 * i),
                 facet: id(n + 3 + 3 * i),
             })
             .collect(),
     };
-    let profile = ParserProfileV1 {
-        format: ImportFormatV1::SyntheticCsv,
+    let profile = ParserProfile {
+        format: ImportFormat::SyntheticCsv,
         parser_version: "1".into(),
         unit,
     };
@@ -440,7 +440,7 @@ pub fn holdings_batch(
     n: u32,
     receipt: u32,
     securities: &[(u32, &str, UnitDefinition)],
-) -> CaptureBatchV1 {
+) -> CaptureBatch {
     holdings_batch_in(path, n, receipt, usd(), securities)
 }
 
@@ -452,7 +452,7 @@ pub fn holdings_batch_in(
     receipt: u32,
     currency: UnitDefinition,
     securities: &[(u32, &str, UnitDefinition)],
-) -> CaptureBatchV1 {
+) -> CaptureBatch {
     let path = format!("{}/../../fixtures/{path}", env!("CARGO_MANIFEST_DIR"));
     holdings_batch_of(
         std::fs::read(path).unwrap(),
@@ -470,14 +470,14 @@ pub fn holdings_batch_of(
     receipt: u32,
     currency: UnitDefinition,
     securities: &[(u32, &str, UnitDefinition)],
-) -> CaptureBatchV1 {
+) -> CaptureBatch {
     let source: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
     let rows = ["positions", "prices"]
         .iter()
         .map(|rows| source[rows].as_array().unwrap().len())
         .sum::<usize>();
     let rows = u32::try_from(rows).unwrap();
-    let context = ImportContextV1 {
+    let context = ImportContext {
         receipt_id: id(receipt),
         source: SourceIdentityV1 {
             source: "synthetic".into(),
@@ -488,19 +488,19 @@ pub fn holdings_batch_of(
         received_at: serde_json::from_str("\"2026-12-01T13:00:00Z\"").unwrap(),
         coverage: vec![],
         row_ids: (0..rows)
-            .map(|i| ImportRowIdsV1 {
+            .map(|i| ImportRowIds {
                 observation: id(n + 1 + 3 * i),
                 product: id(n + 2 + 3 * i),
                 facet: id(n + 3 + 3 * i),
             })
             .collect(),
     };
-    let profile = HoldingsProfileV1 {
+    let profile = HoldingsProfile {
         parser_version: "1".into(),
         currency,
         securities: securities
             .iter()
-            .map(|(security, identifier, unit)| HoldingsSecurityV1 {
+            .map(|(security, identifier, unit)| HoldingsSecurity {
                 identifier: source_id(BROKER, identifier),
                 security: id(*security),
                 unit: unit.clone(),

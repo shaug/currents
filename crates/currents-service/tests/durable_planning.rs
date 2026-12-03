@@ -11,7 +11,7 @@ use currents_protocol::{ApprovalScopeV1, OperationV1, command_digest};
 use currents_service as service_api;
 use currents_storage::{CommitFailure, EncryptedStore, HistoryAppend};
 use currents_types::{
-    accounting::AccountingIndexV1,
+    accounting::AccountingIndex,
     errors::{EngineError, ErrorClass, Health},
     evidence::ImportResult,
     ids::{
@@ -767,7 +767,7 @@ async fn cur_025_replay_derives_each_commitment_again() {
 // Replay refuses records that no engine checks yet.
 #[test]
 fn cur_025_replay_refuses_occurrence_matches_scenarios_and_forecast_runs() {
-    let state = DomainState::new(AccountingIndexV1::empty(NativeHead {
+    let state = DomainState::new(AccountingIndex::empty(NativeHead {
         semantics_version: 1,
         checkpoint: Digest([0; 32]),
     }));

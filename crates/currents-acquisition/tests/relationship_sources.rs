@@ -2,7 +2,7 @@
 use currents_acquisition::identity::RelationshipSourceParser;
 use currents_types::{
     associations::RelationshipFacetRoleV1,
-    evidence::{ImportContextV1, SourceIdentityV1},
+    evidence::{ImportContext, SourceIdentityV1},
     ids::{CommitSeq, Digest, Id},
     records::AuthoritativeRecordV1,
     results::{AccountingIntent, CommandResultV1, CommandState, EffectsV1},
@@ -97,7 +97,7 @@ async fn relationship_capture_retains_exact_bytes_and_separate_times_without_mon
         T::new(uuid::Uuid::from_u128(n)).unwrap()
     }
     let bytes = include_bytes!("../../../fixtures/journeys/s3/relationship-source.json").to_vec();
-    let context = ImportContextV1 {
+    let context = ImportContext {
         receipt_id: id(100),
         source: SourceIdentityV1 {
             source: "synthetic".into(),
