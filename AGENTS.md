@@ -57,6 +57,21 @@ as a `core test start_ms=... duration_ms=...` line in the core and MSRV logs.
 - When you rename or delete a listed test, update its entry. The core gate
   fails when the list names a test that no longer exists.
 
+## Refusal tests
+
+A test that asserts only `result.is_err()` passes when the wrong rule refuses
+the input, so a refusal test names what the refusal names.
+
+- Assert a refusal with `refuses(result, "field.path")`, or with the error
+  class when the refusal names no field. `refuses` lives in
+  `crates/currents-domain/tests/support/refusal.rs`; a test in another crate
+  includes that file with `#[path]`.
+- `docs/bare-refusals.json` lists the files that still hold bare
+  `assert!(… .is_err())` checks, with their counts, and the quality gate fails
+  when a file's count differs from its entry. When you change a listed file,
+  convert its bare checks and lower its entry, or remove the entry at zero.
+  Never raise an entry.
+
 ## Pull requests
 
 Fill in every section of `.github/pull_request_template.md`. For a new or
