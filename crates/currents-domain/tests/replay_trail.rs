@@ -8,17 +8,21 @@
 //! `admit` then also shows that the trail audits no earlier adoption again.
 //! Planning and queries read pending adoptions from a trail the same way.
 use currents_domain::{
-    audit_trail::AuditTrail, catalog::CatalogEngine, expiry::PendingExpiryEngine,
-    investments::InvestmentEngine, manual::ManualEngine, policy::PolicyEngine,
-    position::PositionEngine, recognition::RecognitionEngine,
+    associations::IdentityEngine, audit_trail::AuditTrail, catalog::CatalogEngine,
+    expiry::PendingExpiryEngine, investments::InvestmentEngine, manual::ManualEngine,
+    policy::PolicyEngine, position::PositionEngine, recognition::RecognitionEngine,
 };
 use currents_types::{
     accounting::NativeAccountMappingV1,
+    associations::{
+        RELATIONSHIP_CORRECTION_MEDIA, RELATIONSHIP_CORRECTION_PARSER, RelationshipSourceRowV1,
+    },
     errors::ErrorClass,
-    ids::{AccountId, DatasetId, RecordId},
+    evidence::ContentReferenceV1,
+    ids::{AccountId, Count, DatasetId, Digest, Fraction, RecordId},
     ledger::{AccountClass, Lifecycle},
     manual::ManualPositionV1,
-    policy::{PolicyChangeV1, PolicyReferenceV1, SetDatasetPolicyV1},
+    policy::{OwnershipV1, PolicyChangeV1, PolicyReferenceV1, SetDatasetPolicyV1},
     queries::AccountScope,
     recognition::{
         AccountOriginV1, ActivityAdoptionV1, ActivityRequestV1, ControlRoleV1, PendingExpiryV1,
@@ -35,10 +39,15 @@ use fixture::*;
 #[path = "support/admission.rs"]
 #[allow(dead_code)]
 mod admission;
-use admission::{Candidate, admit, admitted, clears, planned, unposted};
+use admission::refusal::refuses;
+use admission::{Candidate, admit, admitted, clears, planned, rejected, unposted};
+#[path = "support/associations.rs"]
+#[allow(dead_code)]
+mod association_fixtures;
 #[path = "support/investments.rs"]
 #[allow(dead_code)]
 mod investments;
+use association_fixtures::{retained_relationships, transfer_request};
 
 /// The expense account the fixture's purchases debit.
 const EXPENSE: u32 = 30;
@@ -137,7 +146,7 @@ fn an_adoption_of_owned_evidence_is_refused_both_ways() {
         )
     });
     let plan = RecognitionEngine::adopt(&forged, &request).unwrap();
-    assert!(admit(&state, &planned(&state, &plan)).is_err());
+    rejected(&state, &planned(&state, &plan), "legs.sources.facet");
 }
 
 #[test]
@@ -187,15 +196,13 @@ fn a_reparse_of_adopted_evidence_is_audited_in_full_both_ways() {
     let mut other = product.clone();
     other.id = id(8003);
     other.product.facets[0].lineage_key = id(901);
-    assert!(
-        admit(
+    rejected(
+        &state,
+        &unposted(
             &state,
-            &unposted(
-                &state,
-                vec![AuthoritativeRecordV1::AddressedParseProduct(other)]
-            ),
-        )
-        .is_err()
+            vec![AuthoritativeRecordV1::AddressedParseProduct(other)],
+        ),
+        "facet",
     );
 }
 
@@ -263,7 +270,7 @@ fn a_posted_adoption_on_other_accounts_than_its_pending_one_is_refused_both_ways
     };
     leg.account_id = id(60);
     let plan = RecognitionEngine::adopt(&forged, &request).unwrap();
-    assert!(admit(&state, &planned(&state, &plan)).is_err());
+    rejected(&state, &planned(&state, &plan), "legs");
 }
 
 #[test]
@@ -358,20 +365,24 @@ fn a_catalog_revision_that_renames_and_closes_an_adopted_account_is_cleared_by_t
     cleared(&state, &planned(&state, &plan));
 }
 
-#[test]
-fn a_policy_revision_is_cleared_by_the_trail() {
-    let (state, _) = adopted();
-    let basis = serde_json::from_value(serde_json::json!({
-        "dataset_id": id::<RecordId>(100),
+/// A basis at `state`'s commit whose requested date is `day`.
+fn read_basis(state: &DomainState, day: &str) -> ReadBasis {
+    serde_json::from_value(serde_json::json!({
+        "dataset_id": id::<DatasetId>(100),
         "through_commit": state.through(),
-        "effective_scope": {"start": null, "end": "2026-11-28", "basis": "Effective"},
-        "evaluation_instant": "2026-11-28T12:00:00Z",
+        "effective_scope": {"start": null, "end": day, "basis": "Effective"},
+        "evaluation_instant": format!("{day}T12:00:00Z"),
         "query_semantics_version": 1,
         "selection_policy_version": 1,
         "unit_catalog_version": 1
     }))
-    .unwrap();
-    let request = SetDatasetPolicyV1 {
+    .unwrap()
+}
+
+/// The first revision of policy 104 from 2026-01-01, which sets the
+/// ownership perimeter to `ownership`.
+fn perimeter(state: &DomainState, ownership: Vec<OwnershipV1>) -> SetDatasetPolicyV1 {
+    SetDatasetPolicyV1 {
         policy_id: id(104),
         prior_version: None,
         effective_scope: serde_json::from_value(
@@ -379,15 +390,20 @@ fn a_policy_revision_is_cleared_by_the_trail() {
         )
         .unwrap(),
         ownership_perimeter: Some(PolicyChangeV1 {
-            value: SourceValue::Known(vec![catalog().ownership]),
-            basis,
+            value: SourceValue::Known(ownership),
+            basis: read_basis(state, "2026-11-28"),
         }),
         source_priority: None,
         freshness_thresholds: None,
         timezone: None,
         reporting_currency: None,
-    };
-    let plan = PolicyEngine::set(&state, &request).unwrap();
+    }
+}
+
+#[test]
+fn a_policy_revision_is_cleared_by_the_trail() {
+    let (state, _) = adopted();
+    let plan = PolicyEngine::set(&state, &perimeter(&state, vec![catalog().ownership])).unwrap();
     cleared(&state, &planned(&state, &plan));
 }
 
@@ -425,12 +441,12 @@ fn a_new_security_its_revision_and_a_position_are_cleared_by_the_trail() {
     revision.display_symbol = Some("SYNB".into());
     let plan = InvestmentEngine::revise_security(&state, &revision).unwrap();
     state = cleared(&state, &planned(&state, &plan));
-    // New accounts take the full audits.
     for request in [
         account(Q, unit_id(SECA_UNIT), AccountOriginV1::External),
         account(K, unit_id(1), control(ControlRoleV1::InvestmentCarrying)),
     ] {
-        state = admitted(&state, &CatalogEngine::set(&state, &request).unwrap());
+        let plan = CatalogEngine::set(&state, &request).unwrap();
+        state = cleared(&state, &planned(&state, &plan));
     }
     let plan = InvestmentEngine::declare_position(&state, &position(P, SECA, Q, K)).unwrap();
     cleared(&state, &planned(&state, &plan));
@@ -453,23 +469,14 @@ fn a_position_query_and_an_expiry_read_pending_adoptions_from_the_trail() {
     let state = authorized();
     let trail = AuditTrail::verified(&state).unwrap();
     let forged = unauditable(&state);
-    assert!(RecognitionEngine::pending(&forged).is_err());
+    refuses(RecognitionEngine::pending(&forged), "interpretation");
     let ids =
         |adoptions: Vec<ActivityAdoptionV1>| adoptions.iter().map(|a| a.id).collect::<Vec<_>>();
     assert_eq!(
         ids(RecognitionEngine::pending_traced(&forged, Some(&trail)).unwrap()),
         ids(RecognitionEngine::pending(&state).unwrap())
     );
-    let basis: ReadBasis = serde_json::from_value(serde_json::json!({
-        "dataset_id": id::<DatasetId>(100),
-        "through_commit": state.through(),
-        "effective_scope": {"start": null, "end": "2026-11-15", "basis": "Effective"},
-        "evaluation_instant": "2026-11-15T12:00:00Z",
-        "query_semantics_version": 1,
-        "selection_policy_version": 1,
-        "unit_catalog_version": 1
-    }))
-    .unwrap();
+    let basis = read_basis(&state, "2026-11-15");
     // The pending adoption's leg is on the component's account.
     let scope = AccountScope {
         accounts: vec![],
@@ -477,7 +484,10 @@ fn a_position_query_and_an_expiry_read_pending_adoptions_from_the_trail() {
     };
     let expected = PositionEngine::query(&state, &basis, &scope).unwrap();
     assert_eq!(expected.pending.len(), 1);
-    assert!(PositionEngine::query(&forged, &basis, &scope).is_err());
+    refuses(
+        PositionEngine::query(&forged, &basis, &scope),
+        "interpretation",
+    );
     assert_eq!(
         PositionEngine::query_traced(&forged, &basis, &scope, Some(&trail)).unwrap(),
         expected
@@ -486,9 +496,172 @@ fn a_position_query_and_an_expiry_read_pending_adoptions_from_the_trail() {
         PositionEngine::explain_traced(&forged, &basis, id(11), Some(&trail)).unwrap(),
         PositionEngine::explain(&state, &basis, id(11)).unwrap()
     );
-    assert!(PendingExpiryEngine::expire(&forged, &expiry()).is_err());
+    refuses(
+        PendingExpiryEngine::expire(&forged, &expiry()),
+        "interpretation",
+    );
     assert_eq!(
         PendingExpiryEngine::expire_traced(&forged, &expiry(), &trail).unwrap(),
         PendingExpiryEngine::expire(&state, &expiry()).unwrap()
     );
+}
+
+#[test]
+fn a_policy_preview_reads_pending_adoptions_from_the_trail() {
+    let state = authorized();
+    let trail = AuditTrail::verified(&state).unwrap();
+    let forged = unauditable(&state);
+    let basis = read_basis(&state, "2026-11-15");
+    // A perimeter of half of checking leaves every other account outside
+    // the household. Each query reads every pending adoption.
+    let half = OwnershipV1 {
+        account_id: id(10),
+        share: Fraction::new(1, 2).unwrap(),
+    };
+    let plan = PolicyEngine::set(&state, &perimeter(&state, vec![half])).unwrap();
+    let [AuthoritativeRecordV1::DatasetPolicyRevision(revision)] = plan.records.as_slice() else {
+        panic!("one policy revision")
+    };
+    let affected = PolicyEngine::affected(&state, &trail, revision, &basis).unwrap();
+    assert!(!affected.is_empty());
+    assert_eq!(
+        PolicyEngine::affected(&forged, &trail, revision, &basis).unwrap(),
+        affected
+    );
+    let scope = AccountScope {
+        accounts: vec![],
+        components: vec![id(11)],
+    };
+    refuses(
+        PositionEngine::query(&forged, &basis, &scope),
+        "interpretation",
+    );
+}
+
+/// The contract fixture's commitment, as the first revision of commitment
+/// `n`.
+fn commitment(n: u32) -> AuthoritativeRecordV1 {
+    let records: Vec<AuthoritativeRecordV1> =
+        serde_json::from_str(include_str!("../../../fixtures/contracts/v1/records.json")).unwrap();
+    let mut c = records
+        .into_iter()
+        .find_map(|r| match r {
+            AuthoritativeRecordV1::Commitment(c) => Some(c),
+            _ => None,
+        })
+        .unwrap();
+    c.id = id(n);
+    c.revision = RevisionV1::first(c.id);
+    AuthoritativeRecordV1::Commitment(c)
+}
+
+#[test]
+fn a_commitment_is_cleared_by_the_trail() {
+    let (state, _) = adopted();
+    let next = cleared(&state, &unposted(&state, vec![commitment(8500)]));
+    assert!(next.records().contains_key(&id(8500)));
+}
+
+#[test]
+fn a_new_account_is_cleared_by_the_trail() {
+    let (state, _) = adopted();
+    let mut account = catalog();
+    account.revision_id = id(8502);
+    account.catalog.component_id = id(8501);
+    account.catalog.account_id = id::<AccountId>(8500);
+    account.ownership.account_id = account.catalog.account_id;
+    let plan = CatalogEngine::set(&state, &account).unwrap();
+    let next = cleared(&state, &planned(&state, &plan));
+    assert!(next.records().contains_key(&id(8501)));
+}
+
+/// The receipt `n` and the relationship capture `n + 1` of a synthetic
+/// paystub, as their own commit after `state`.
+fn captured(state: &DomainState, n: u32) -> Candidate {
+    let rows: Vec<RelationshipSourceRowV1> = serde_json::from_slice(include_bytes!(
+        "../../../fixtures/journeys/s3/relationship-source.json"
+    ))
+    .unwrap();
+    let mut scratch = state.clone();
+    retained_relationships(&mut scratch, n, rows);
+    let records = [id::<RecordId>(n), id(n + 1)].map(|r| scratch.records()[&r].clone());
+    unposted(state, records.to_vec())
+}
+
+#[test]
+fn relationship_evidence_is_cleared_by_the_trail() {
+    let (state, _) = adopted();
+    let state = cleared(&state, &captured(&state, 8500));
+    let Some(AuthoritativeRecordV1::RelationshipCapture(capture)) = state.records().get(&id(8501))
+    else {
+        panic!("the capture")
+    };
+    // An owner's correction of the first row's gross amount, under receipt
+    // 8502.
+    let profile = ContentReferenceV1 {
+        digest: Digest([2; 32]),
+        byte_count: Count(100),
+        media_type: RELATIONSHIP_CORRECTION_MEDIA.into(),
+    };
+    let Some(AuthoritativeRecordV1::ImportReceipt(mut receipt)) =
+        state.records().get(&id(8500)).cloned()
+    else {
+        panic!("the capture's receipt")
+    };
+    receipt.id = id(8502);
+    receipt.parser_version = RELATIONSHIP_CORRECTION_PARSER.into();
+    receipt.contents = vec![profile.clone()];
+    let mut row = capture.rows[0].clone();
+    let correction = serde_json::json!({
+        "source_record": row.source_record,
+        "source_revision": row.source_revision,
+        "corrections": [{"facet": row.facets[0].lineage, "expected_amount": row.facets[0].amount, "amount": "5200"}]
+    });
+    row.facets[0].amount = "5200".into();
+    let parse: AuthoritativeRecordV1 = serde_json::from_value(serde_json::json!({
+        "kind": "RelationshipParseRevision",
+        "value": {
+            "id": id::<RecordId>(8503),
+            "receipt_id": id::<RecordId>(8502),
+            "capture": capture.id,
+            "prior_parse": null,
+            "profile": profile,
+            "correction": correction,
+            "row": row
+        }
+    }))
+    .unwrap();
+    let records = vec![AuthoritativeRecordV1::ImportReceipt(receipt), parse];
+    let next = cleared(&state, &unposted(&state, records));
+    assert!(next.records().contains_key(&id(8503)));
+}
+
+#[test]
+fn relationship_evidence_after_an_association_revision_is_audited_in_full_both_ways() {
+    let (state, request) = transfer_request();
+    let state = admitted(
+        &state,
+        &IdentityEngine::associate(&state, &request).unwrap(),
+    );
+    let c = captured(&state, 8500);
+    assert!(!clears(&state, &c));
+    let next = admit(&state, &c).unwrap();
+    assert!(next.records().contains_key(&id(8501)));
+}
+
+#[test]
+fn a_second_component_on_an_adopted_account_is_refused_both_ways() {
+    let (state, _) = adopted();
+    let Some(AuthoritativeRecordV1::AccountComponent(mut second)) =
+        state.records().get(&id(11)).cloned()
+    else {
+        panic!("checking's component")
+    };
+    second.id = id(8500);
+    let c = unposted(
+        &state,
+        vec![AuthoritativeRecordV1::AccountComponent(second)],
+    );
+    assert!(!clears(&state, &c));
+    rejected(&state, &c, "account_id");
 }

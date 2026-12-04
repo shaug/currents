@@ -998,7 +998,7 @@ or Balance claim whose accounting index lags the state with `StaleBasis`.
 DatasetPolicyRevisionV1 { id, policy_id, version, prior_version:Option<u32>, effective_scope:DateScope, ownership_perimeter, source_priority, freshness_thresholds, timezone, reporting_currency }
 PolicyEngine::set(state:&DomainState,request:&SetDatasetPolicyV1)->Result<DecisionPlan,EngineError>
 PolicyEngine::governing(state:&DomainState,day:Date)->Result<GoverningPolicyV1,EngineError>
-PolicyEngine::affected(state:&DomainState,request:&SetDatasetPolicyV1,basis:&ReadBasis)->Result<Vec<ComponentId>,EngineError>
+PolicyEngine::affected(state:&DomainState,trail:&AuditTrail,revision:&DatasetPolicyRevisionV1,basis:&ReadBasis)->Result<Vec<ComponentId>,EngineError>
 GoverningPolicyV1 { ownership_perimeter, source_priority, freshness_thresholds, timezone, reporting_currency }
 PolicySettingV1<T> = NotSet | Set { version, value:SourceValue<T> }
 ```
@@ -1047,15 +1047,20 @@ yields the same record, so a stale prior version, a second revision on the
 same prior version and a share above one are refused. Storage checks that
 `policy_id` names a `DatasetPolicy` record.
 
-`affected` compares each component's position response at `basis`
-(`PositionEngine::query` for that component alone) without and with the
-revision `set` plans for the request. It lists, in ID order, each component
-whose response changes (ruling G8 on #27). It refuses what `set` refuses,
-and what the query refuses, such as a basis that names another commit. A
-revision whose effective dates exclude the requested date changes nothing.
+`affected` takes a revision `set` planned and lists, in ID order, each
+component whose position response at `basis` changes once that revision
+applies (ruling G8 on #27). It first compares the policy that governs the
+basis's requested date with and without the revision. When the two are
+equal, no component changes and it runs no query; a revision whose
+effective dates exclude the requested date is one such case. Otherwise it
+answers each component's position alone, as `PositionEngine::query` does,
+once under each policy, and reads pending adoptions from `trail` instead of
+auditing every adoption. It refuses what the query refuses, such as a basis
+that names another commit.
 
 The service's `DomainPlanner` dispatches `SetDatasetPolicy` to
-`PolicyEngine::set`. Its preview's effects list the
+`PolicyEngine::set` once, then calls `affected` with the planned revision
+and the service's trail. Its preview's effects list the
 revision ID and the accounts of the components `affected` gives at each
 distinct basis the request's changes adopt. The approval scope covers those
 accounts as a `Policy` decision. The plan lists no invalidations: positions

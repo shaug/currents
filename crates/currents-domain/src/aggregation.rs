@@ -28,7 +28,9 @@ use currents_types::{
     investments::PositionV1,
     ledger::{AccountClass, AccountComponentV1, FinancialLegV1, UnitDefinition, UnitKind},
     measure::{Money, Quantity},
-    policy::{FreshnessSourceV1, FreshnessThresholdV1, OwnershipV1, PolicySettingV1},
+    policy::{
+        FreshnessSourceV1, FreshnessThresholdV1, GoverningPolicyV1, OwnershipV1, PolicySettingV1,
+    },
     queries::{
         AggregateComponentV1, AggregateObstructionV1, AggregateOmissionV1, AggregateV1,
         ConversionV1, FreshnessStatus, HoldingQuantitySourceV1, HoldingValuationV1,
@@ -890,18 +892,18 @@ pub(crate) struct Household {
     pub(crate) valuations: Vec<HoldingValuationV1>,
 }
 
-/// The household aggregate of `found` on `day`, evaluated at `evaluated`
-/// in nanoseconds since the Unix epoch, one entry per component in scope,
-/// in component order, with each conversion and holding valuation it reads
-/// in component order and the transfers between counted components at
-/// different shares.
+/// The household aggregate of `found` on `day` under the `governing`
+/// policy, evaluated at `evaluated` in nanoseconds since the Unix epoch, one
+/// entry per component in scope, in component order, with each conversion
+/// and holding valuation it reads in component order and the transfers
+/// between counted components at different shares.
 pub(crate) fn aggregate(
     state: &DomainState,
+    governing: &GoverningPolicyV1,
     day: Date,
     evaluated: i128,
     found: Vec<(ComponentId, Found)>,
 ) -> Result<Household, EngineError> {
-    let governing = PolicyEngine::governing(state, day)?;
     let perimeter = perimeter(&governing.ownership_perimeter);
     let currency = reporting_currency(state, &governing.reporting_currency)?;
     // The totals are money in the reporting currency the catalog defines.

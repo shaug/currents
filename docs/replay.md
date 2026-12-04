@@ -89,15 +89,17 @@ its facts and accounts. When a commit writes only new IDs, the audits check its
 new records against that trail as long as each one is of a kind that cannot
 change an earlier adoption's audit: evidence, adoptions, pending expiries,
 recognitions, new openings' first segments, catalog and policy revisions,
-manual observations, loan payments, unit catalogs, securities, positions,
-holdings snapshots, trades, reinvestments, corporate actions, disposal bases,
-lot transfers, exchanges and their rates, and the organization, rule and
-reconciliation kinds. `AuditTrail::extend` gives each kind's reason. The plan
-of an adoption, an expiry or a reinvestment checks its legs, recognition, facts
-and any pending adoption it consumes against the trail instead of auditing
-every earlier adoption. Any other commit, such as a correction, an association
-revision, a segment replacement or a new account, and any new record the trail
-cannot clear, gets the full audit. Once the projection holds a correction
+commitments, new accounts, relationship evidence before any association
+revision or segment re-emission, manual observations, loan payments, unit
+catalogs, securities, positions, holdings snapshots, trades, reinvestments,
+corporate actions, disposal bases, lot transfers, exchanges and their rates,
+and the organization, rule and reconciliation kinds. `AuditTrail::extend`
+gives each kind's reason. The plan of an adoption, an expiry or a
+reinvestment checks its legs, recognition, facts and any pending adoption it
+consumes against the trail instead of auditing every earlier adoption. Any
+other commit, such as a correction, an association revision, a segment
+replacement or a second component on an account, and any new record the
+trail cannot clear, gets the full audit. Once the projection holds a correction
 revision, every later commit gets the full recognition audit, and once it holds
 an association revision or a segment re-emission, every later commit gets the
 full identity audit; those histories still replay in time that grows faster
@@ -121,8 +123,8 @@ next preview, command or query rebuilds it from the history's start. After
 COMMIT the service only takes the new prefix. It does not rebuild a second
 native ledger for the commit, and it copies neither the projection nor the
 trail. The planner reads both, so an adoption or an expiry plans against the
-trail, and a position query takes its pending adoptions from it, without
-auditing every earlier adoption. A preview that arrives during a commit waits
+trail, and a position query and a dataset policy preview take their pending
+adoptions from it, without auditing every earlier adoption. A preview that arrives during a commit waits
 for it and then sees the new head. A busy store, such as a full connection
 pool or a held lock, fails no check: a rebuild it interrupts leaves replay
 health as it was, and the next preview, command or query repeats it, or

@@ -2,6 +2,7 @@
 //! a bootstrap `DatasetPolicy` record or an earlier revision. The governing
 //! lookup reads only revisions: never a bootstrap field, and never the latest
 //! revision outside its effective dates.
+use crate::audit_trail::AuditTrail;
 use crate::catalog::{CatalogEngine, incomplete, unit};
 use crate::position::PositionEngine;
 use crate::reconciliation::derived_id;
@@ -285,32 +286,34 @@ impl PolicyEngine {
     }
 
     /// The components whose position response at `basis` differs once the
-    /// revision `request` records applies, in ID order. Each component is
-    /// queried alone, before and after, at the state's commit; the query
-    /// refuses a basis that names another commit. Positions are computed,
-    /// so nothing stored needs invalidating.
+    /// planned `revision` applies, in ID order. Only the governing policy
+    /// at the basis's requested date can change a response, so when the
+    /// revision leaves it as it is, no component is affected. Otherwise each
+    /// component is queried alone at the state's commit under the policy
+    /// before and after, with pending adoptions read from `trail`. The
+    /// query refuses a basis that names another commit. Positions are
+    /// computed, so nothing stored needs invalidating.
     pub fn affected(
         state: &DomainState,
-        request: &SetDatasetPolicyV1,
+        trail: &AuditTrail,
+        revision: &DatasetPolicyRevisionV1,
         basis: &ReadBasis,
     ) -> Result<Vec<ComponentId>, EngineError> {
-        let records = Self::set(state, request)?.records;
-        if !records
-            .iter()
-            .all(|record| matches!(record, AuthoritativeRecordV1::DatasetPolicyRevision(_)))
-        {
-            return Err(EngineError::refused("policy_id"));
+        let day = crate::position::requested(state, basis)?;
+        let before = Self::governing(state, day)?;
+        let after = governing_among(revisions(state).chain([revision]), day)?;
+        if before == after {
+            return Ok(Vec::new());
         }
-        let after = state.assuming(records);
         let mut changed = Vec::new();
         for component in state.records().of::<AccountComponentV1>() {
             let scope = AccountScope {
                 accounts: vec![],
                 components: vec![component.id],
             };
-            if PositionEngine::query(state, basis, &scope)?
-                != PositionEngine::query(&after, basis, &scope)?
-            {
+            let answer =
+                |policy| PositionEngine::query_governed(state, basis, &scope, Some(trail), policy);
+            if answer(&before)? != answer(&after)? {
                 changed.push(component.id);
             }
         }
@@ -320,19 +323,27 @@ impl PolicyEngine {
     /// For each field, the value of the highest-version revision whose
     /// effective dates contain `day` and which sets that field, or `NotSet`.
     pub fn governing(state: &DomainState, day: Date) -> Result<GoverningPolicyV1, EngineError> {
-        let mut in_effect: Vec<&DatasetPolicyRevisionV1> = revisions(state)
-            .filter(|revision| contains(&revision.effective_scope, day))
-            .collect();
-        in_effect.sort_by_key(|revision| std::cmp::Reverse(revision.version));
-        if !distinct(in_effect.iter().map(|r| r.version)) {
-            return Err(EngineError::refused("version"));
-        }
-        Ok(GoverningPolicyV1 {
-            ownership_perimeter: setting(&in_effect, |r| &r.ownership_perimeter),
-            source_priority: setting(&in_effect, |r| &r.source_priority),
-            freshness_thresholds: setting(&in_effect, |r| &r.freshness_thresholds),
-            timezone: setting(&in_effect, |r| &r.timezone),
-            reporting_currency: setting(&in_effect, |r| &r.reporting_currency),
-        })
+        governing_among(revisions(state), day)
     }
+}
+
+/// The policy `PolicyEngine::governing` reads on `day` from `revisions`.
+fn governing_among<'r>(
+    revisions: impl Iterator<Item = &'r DatasetPolicyRevisionV1>,
+    day: Date,
+) -> Result<GoverningPolicyV1, EngineError> {
+    let mut in_effect: Vec<&DatasetPolicyRevisionV1> = revisions
+        .filter(|revision| contains(&revision.effective_scope, day))
+        .collect();
+    in_effect.sort_by_key(|revision| std::cmp::Reverse(revision.version));
+    if !distinct(in_effect.iter().map(|r| r.version)) {
+        return Err(EngineError::refused("version"));
+    }
+    Ok(GoverningPolicyV1 {
+        ownership_perimeter: setting(&in_effect, |r| &r.ownership_perimeter),
+        source_priority: setting(&in_effect, |r| &r.source_priority),
+        freshness_thresholds: setting(&in_effect, |r| &r.freshness_thresholds),
+        timezone: setting(&in_effect, |r| &r.timezone),
+        reporting_currency: setting(&in_effect, |r| &r.reporting_currency),
+    })
 }

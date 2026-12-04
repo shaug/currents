@@ -77,8 +77,8 @@ use currents_types::{
     manual::ManualPositionV1,
     measure::{Money, Rate},
     policy::{
-        DatePolicyReferenceV1, FreshnessSourceV1, FreshnessThresholdV1, OwnershipV1,
-        PolicyChangeV1, PolicyReferenceV1, SetDatasetPolicyV1,
+        DatasetPolicyRevisionV1, DatePolicyReferenceV1, FreshnessSourceV1, FreshnessThresholdV1,
+        OwnershipV1, PolicyChangeV1, PolicyReferenceV1, SetDatasetPolicyV1,
     },
     queries::AccountScope,
     recognition::{
@@ -191,6 +191,55 @@ impl Day {
     fn instant(self, time: &str) -> Fallible<RecordedInstant> {
         serde_json::from_str(&format!("\"{}T{time}Z\"", self.text())).map_err(fail("instant"))
     }
+}
+
+/// The owner's policy revision after version `prior`, from `day`: freshness
+/// thresholds of `days` for the `estimates` of the house and the car, with
+/// its basis at commit `through`.
+fn freshness(
+    prior: Option<u32>,
+    estimates: [ComponentId; 2],
+    days: [u64; 2],
+    day: Day,
+    through: CommitSeq,
+) -> Fallible<SetDatasetPolicyV1> {
+    let thresholds = estimates
+        .into_iter()
+        .zip(days)
+        .map(|(component, days)| FreshnessThresholdV1 {
+            source: FreshnessSourceV1::Component(component),
+            seconds: Seconds(days * 86_400),
+        })
+        .collect();
+    Ok(SetDatasetPolicyV1 {
+        policy_id: governing().identity,
+        prior_version: prior,
+        effective_scope: DateScope {
+            start: Some(day.date),
+            end: None,
+            basis: DateBasis::Effective,
+        },
+        ownership_perimeter: None,
+        source_priority: None,
+        freshness_thresholds: Some(PolicyChangeV1 {
+            value: SourceValue::Known(thresholds),
+            basis: ReadBasis {
+                dataset_id: dataset(),
+                through_commit: through,
+                effective_scope: DateScope {
+                    start: None,
+                    end: Some(day.date),
+                    basis: DateBasis::Effective,
+                },
+                evaluation_instant: day.instant("12:00:00")?.0,
+                query_semantics_version: 1,
+                selection_policy_version: 1,
+                unit_catalog_version: 1,
+            },
+        }),
+        timezone: None,
+        reporting_currency: None,
+    })
 }
 
 fn decimal(cents: i64) -> String {
@@ -1200,42 +1249,11 @@ impl Generator {
     /// The owner's next policy revision from `day`: freshness thresholds of
     /// `days` for the house's and the car's estimates.
     async fn policy(&mut self, household: &Household, days: [u64; 2], day: Day) -> Fallible<()> {
-        let mut thresholds = Vec::new();
-        for (account, days) in [household.house, household.car].into_iter().zip(days) {
-            thresholds.push(FreshnessThresholdV1 {
-                source: FreshnessSourceV1::Component(self.component(account)?),
-                seconds: Seconds(days * 86_400),
-            });
-        }
-        let request = SetDatasetPolicyV1 {
-            policy_id: governing().identity,
-            prior_version: self.policy,
-            effective_scope: DateScope {
-                start: Some(day.date),
-                end: None,
-                basis: DateBasis::Effective,
-            },
-            ownership_perimeter: None,
-            source_priority: None,
-            freshness_thresholds: Some(PolicyChangeV1 {
-                value: SourceValue::Known(thresholds),
-                basis: ReadBasis {
-                    dataset_id: dataset(),
-                    through_commit: self.state.through(),
-                    effective_scope: DateScope {
-                        start: None,
-                        end: Some(day.date),
-                        basis: DateBasis::Effective,
-                    },
-                    evaluation_instant: day.instant("12:00:00")?.0,
-                    query_semantics_version: 1,
-                    selection_policy_version: 1,
-                    unit_catalog_version: 1,
-                },
-            }),
-            timezone: None,
-            reporting_currency: None,
-        };
+        let estimates = [
+            self.component(household.house)?,
+            self.component(household.car)?,
+        ];
+        let request = freshness(self.policy, estimates, days, day, self.state.through())?;
         let plan = PolicyEngine::set(&self.state, &request).map_err(fail("policy"))?;
         self.commit(plan, vec![], DecisionKind::Policy).await?;
         self.policy = Some(self.policy.map_or(1, |v| v + 1));
@@ -2024,8 +2042,10 @@ fn median_ms(times: &mut [Duration]) -> String {
 /// an owner's client. Each round imports one card purchase into checking 0
 /// and adopts it, each through `Service::preview` and `Service::submit`,
 /// then queries the position of checking 0 and of checking 2, which no
-/// history touches. Even rounds adopt the purchase as a pending hold, and odd
-/// rounds post it against a spending category and settle the hold.
+/// history touches, then revises the freshness thresholds of the house's and
+/// the car's estimates through `Service::preview` and `Service::submit`.
+/// Even rounds adopt the purchase as a pending hold, and odd rounds post it
+/// against a spending category and settle the hold.
 async fn commands(source: &Path, rounds: usize) -> Fallible<()> {
     let working = source.with_extension(format!("commands-{}.db", std::process::id()));
     remove_store(&working);
@@ -2062,11 +2082,17 @@ async fn commands(source: &Path, rounds: usize) -> Fallible<()> {
     let (checking, component) = named(&state, "checking 0")?;
     let (_, idle) = named(&state, "checking 2")?;
     let (spending, _) = named(&state, "spending 0")?;
+    let estimates = [named(&state, "house")?.1, named(&state, "car")?.1];
+    let mut version = state
+        .records()
+        .of::<DatasetPolicyRevisionV1>()
+        .map(|r| r.version)
+        .max();
     drop(state);
     // IDs no generated history uses.
     let mut ids = Ids(0xc0de << 64);
     let connection: ConnectionId = ids.next();
-    let mut times: [Vec<Duration>; 6] = Default::default();
+    let mut times: [Vec<Duration>; 8] = Default::default();
     let mut hold = None;
     for round in 0..rounds {
         let csv = format!(
@@ -2137,6 +2163,19 @@ async fn commands(source: &Path, rounds: usize) -> Fallible<()> {
             service.query(owner(), query).await.map_err(fail("query"))?;
             times[slot].push(started.elapsed());
         }
+        let round_days = u64::try_from(round).map_err(fail("round"))?;
+        let days = [30 + round_days % 60, 90 + round_days % 90];
+        let request = freshness(version, estimates, days, day, through)?;
+        let [previewed, submitted] = command(
+            &service,
+            ids.next(),
+            OperationV1::SetDatasetPolicy(request),
+            None,
+        )
+        .await?;
+        times[6].push(previewed);
+        times[7].push(submitted);
+        version = Some(version.map_or(1, |v| v + 1));
     }
     service.close().await.map_err(fail("close"))?;
     remove_store(&working);
@@ -2147,16 +2186,21 @@ async fn commands(source: &Path, rounds: usize) -> Fallible<()> {
         adopt_submit,
         query,
         idle_query,
+        policy_preview,
+        policy_submit,
     ] = &mut times;
     println!(
         "commands commits={commits} rounds={rounds} import_preview_ms={} import_submit_ms={} \
-         adopt_preview_ms={} adopt_submit_ms={} query_ms={} idle_query_ms={}",
+         adopt_preview_ms={} adopt_submit_ms={} query_ms={} idle_query_ms={} \
+         policy_preview_ms={} policy_submit_ms={}",
         median_ms(import_preview),
         median_ms(import_submit),
         median_ms(adopt_preview),
         median_ms(adopt_submit),
         median_ms(query),
-        median_ms(idle_query)
+        median_ms(idle_query),
+        median_ms(policy_preview),
+        median_ms(policy_submit)
     );
     Ok(())
 }

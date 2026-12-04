@@ -1,8 +1,8 @@
 //! CUR-018 effective-dated dataset policy revisions and position selection,
 //! using synthetic identities and exact public interfaces.
 use currents_domain::{
-    catalog::CatalogEngine, policy::PolicyEngine, position::PositionEngine,
-    recognition::RecognitionEngine, reconciliation::ReconciliationEngine,
+    audit_trail::AuditTrail, catalog::CatalogEngine, policy::PolicyEngine,
+    position::PositionEngine, recognition::RecognitionEngine, reconciliation::ReconciliationEngine,
 };
 use currents_types::{
     accounting::NativeAccountMappingV1,
@@ -22,8 +22,8 @@ use currents_types::{
         SegmentId, UnitId,
     },
     ledger::{
-        AccountClass, FinancialLegV1, Lifecycle, NormalSign, UnitCatalogV1, UnitDefinition,
-        UnitKind,
+        AccountClass, AccountComponentV1, FinancialLegV1, Lifecycle, NormalSign, UnitCatalogV1,
+        UnitDefinition, UnitKind,
     },
     policy::{
         DatasetPolicyRevisionV1, FreshnessSourceV1, FreshnessThresholdV1, GoverningPolicyV1,
@@ -942,6 +942,74 @@ fn cur_018_1_equal_boundary_needs_adopted_priority() {
     // Receipt order is not a selection key: committing S2's receipt first
     // gives the same responses.
     assert_eq!(forward, reversed);
+}
+
+#[test]
+fn cur_018_policy_affected_matches_each_component_s_queries() {
+    let mut state = positions();
+    // A has conflicting balances from S1 and S2, and B one from S1.
+    publish(
+        &mut state,
+        Report::posted(2000, S1, 1000, "2026-11-05").records(),
+    );
+    publish(
+        &mut state,
+        Report::posted(2010, S2, 1100, "2026-11-05").records(),
+    );
+    let mut savings = Report::posted(2020, S1, 500, "2026-11-05");
+    savings.original_ids = vec!["B-1"];
+    publish(&mut state, savings.records());
+    let trail = AuditTrail::verified(&state).unwrap();
+    let basis = read_basis(&state, "2026-11-06");
+    // Each component whose query changes once the revision's records are
+    // assumed, in ID order.
+    let compared = |plan: &DecisionPlan| {
+        let after = state.assuming(plan.records.clone());
+        let mut changed = Vec::new();
+        for component in state.records().of::<AccountComponentV1>() {
+            let scope = AccountScope {
+                accounts: vec![],
+                components: vec![component.id],
+            };
+            if PositionEngine::query(&state, &basis, &scope).unwrap()
+                != PositionEngine::query(&after, &basis, &scope).unwrap()
+            {
+                changed.push(component.id);
+            }
+        }
+        changed
+    };
+    let revise = |from: &str| {
+        let mut r = request(None, scope(Some(from), None));
+        r.policy_id = id(104);
+        r
+    };
+    let mut later = revise("2026-11-10");
+    later.source_priority = change(&state, SourceValue::Known(vec![id(S2), id(S1)]));
+    let mut perimeter = revise("2026-11-01");
+    perimeter.ownership_perimeter = change(
+        &state,
+        SourceValue::Known(vec![share(CHECKING, 1, 1), share(SAVINGS, 1, 1)]),
+    );
+    let mut freshness = revise("2026-11-01");
+    freshness.freshness_thresholds = change(&state, SourceValue::Known(vec![threshold(S1, 60)]));
+    let mut priority = revise("2026-11-01");
+    priority.source_priority = change(&state, SourceValue::Known(vec![id(S2), id(S1)]));
+    for (request, changes) in [
+        (later, false),
+        (perimeter, true),
+        (freshness, true),
+        (priority, true),
+    ] {
+        let plan = PolicyEngine::set(&state, &request).unwrap();
+        let expected = compared(&plan);
+        assert_eq!(!expected.is_empty(), changes, "{request:?}");
+        assert_eq!(
+            PolicyEngine::affected(&state, &trail, &revision(&plan), &basis).unwrap(),
+            expected,
+            "{request:?}"
+        );
+    }
 }
 
 /// Point a fixture request for A at `account`: its leg and its first

@@ -95,12 +95,18 @@ impl CommandPlanner for DomainPlanner {
             // account of each component whose position changes at a basis
             // the request's changes adopt (ruling G8 on #27).
             OperationV1::SetDatasetPolicy(request) => {
+                let plan = PolicyEngine::set(state, request)?;
+                let [AuthoritativeRecordV1::DatasetPolicyRevision(revision)] =
+                    plan.records.as_slice()
+                else {
+                    return Err(crate::admission::error(ErrorClass::IntegrityFailure));
+                };
                 for basis in adopted_bases(request) {
-                    for component in PolicyEngine::affected(state, request, basis)? {
+                    for component in PolicyEngine::affected(state, trail, revision, basis)? {
                         accounts.push(CatalogEngine::current(state, component)?.catalog.account_id);
                     }
                 }
-                PolicyEngine::set(state, request)?
+                plan
             }
             _ => return Err(EngineError::version()),
         };
