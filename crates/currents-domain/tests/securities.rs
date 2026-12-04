@@ -2049,6 +2049,11 @@ fn cur_021_allocation_by_known_value() {
         allocation.shares,
         vec![share(SECA, 60_000, 6000), share(SECC, 40_000, 4000)]
     );
+    // The share is in lowest terms on the wire.
+    assert_eq!(
+        serde_json::to_value(allocation.shares[0].share).unwrap(),
+        serde_json::json!({"numerator":"3","denominator":"5"})
+    );
     assert_eq!(allocation.unknown, vec![id(SECB)]);
 }
 
