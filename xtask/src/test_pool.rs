@@ -205,12 +205,19 @@ fn key(case: &Case) -> String {
     format!("{} {}", case.binary.label, case.name)
 }
 
-/// Whether `stdout`, the run of one named test, shows that it passed.
-/// `cargo test` also reports an `#[ignore]` test without running it, which
-/// counts only when no ticket gate requires the test.
-fn passed(stdout: &str, required: bool) -> bool {
-    stdout.contains("test result: ok. 1 passed; 0 failed; 0 ignored;")
-        || (!required && stdout.contains("test result: ok. 0 passed; 0 failed; 1 ignored;"))
+/// Whether `stdout`, the run of test `name`, shows that the test ran once and
+/// passed. `cargo test` reports an `#[ignore]` test without running it, and
+/// that report fails, so one attribute cannot drop a test from the gates.
+fn passed(name: &str, stdout: &str) -> Result<()> {
+    if stdout.contains("test result: ok. 1 passed; 0 failed; 0 ignored;") {
+        Ok(())
+    } else if stdout.contains("; 1 ignored;") {
+        Err(format!(
+            "{name} is marked #[ignore], so it did not run; remove the attribute:\n{stdout}"
+        ))
+    } else {
+        Err(format!("{name} did not run exactly once:\n{stdout}"))
+    }
 }
 
 /// The test run order, as indexes into `cases`, and how many listed tests lead
@@ -524,26 +531,22 @@ update them with the tests:\n  {}",
             check_limit(&test, took);
             let args = args(case);
             let args: Vec<_> = args.iter().map(String::as_str).collect();
-            let recorded = result.and_then(|out| {
-                recorded(
+            // Exactly one named test must run; never pass a silent skip.
+            let ran = result.and_then(|out| {
+                let stdout = recorded(
                     &case.binary.executable,
                     &args,
                     &case.binary.package_dir,
                     rustc,
                     &out,
-                )
+                )?;
+                passed(&case.name, &stdout).map(|()| stdout)
             });
-            let required = crate::inventory::requires(&case.binary.label, &case.name);
-            match recorded {
-                Ok(stdout) if passed(&stdout, required) => {
+            match ran {
+                Ok(stdout) => {
                     if let Some(slot) = outputs.get_mut(index) {
                         *slot = stdout;
                     }
-                }
-                Ok(stdout) => {
-                    // Exactly one named test must run; never pass a silent skip.
-                    stop.store(true, Ordering::SeqCst);
-                    failures.push(format!("{} did not run exactly once:\n{stdout}", case.name));
                 }
                 Err(error) => {
                     // Like `cargo test`, stop starting new work after a failure.
@@ -595,18 +598,25 @@ mod tests {
     }
 
     #[test]
-    fn a_test_a_gate_requires_must_run() {
+    fn every_test_must_run_once() {
         let result =
             |counts: &str| format!("test result: ok. {counts}; 0 measured; 0 filtered out");
-        let ran = result("1 passed; 0 failed; 0 ignored");
-        let ignored = result("0 passed; 0 failed; 1 ignored");
-        let none = result("0 passed; 0 failed; 0 ignored");
-        for required in [true, false] {
-            assert!(passed(&ran, required));
-            assert!(!passed(&none, required));
+        assert_eq!(
+            passed("t", &result("1 passed; 0 failed; 0 ignored")),
+            Ok(())
+        );
+        let ignored = passed("t", &result("0 passed; 0 failed; 1 ignored")).unwrap_err();
+        assert!(
+            ignored.starts_with("t is marked #[ignore], so it did not run"),
+            "{ignored}"
+        );
+        for counts in [
+            "0 passed; 0 failed; 0 ignored",
+            "2 passed; 0 failed; 0 ignored",
+        ] {
+            let none = passed("t", &result(counts)).unwrap_err();
+            assert!(none.starts_with("t did not run exactly once"), "{none}");
         }
-        assert!(passed(&ignored, false));
-        assert!(!passed(&ignored, true));
     }
 
     #[test]
