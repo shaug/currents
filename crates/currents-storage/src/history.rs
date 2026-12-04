@@ -312,8 +312,9 @@ impl Writer {
     /// The instruction bytes are staged here and discarded with the input's
     /// own staged handles. `check` sees the new commit's stored bytes once
     /// its native closure and references are written, before COMMIT; an
-    /// error rolls the commit back. A retry that finds the command
-    /// committed skips it.
+    /// error rolls the commit back. A cancel request stops the commit only
+    /// until `check` starts. A retry that finds the command committed skips
+    /// it.
     pub(crate) async fn append_closure(
         &self,
         input: HistoryAppend,
@@ -603,9 +604,11 @@ impl Writer {
                         .await?;
                 }
             }
-            check(&stored)?;
+            // The last cancel point comes before `check`, which may move the
+            // caller's projection over the commit.
             control.before_commit().await?;
             control.submit_commit()?;
+            check(&stored)?;
             Ok::<_, EngineError>(commit)
         }
         .await;

@@ -32,6 +32,10 @@ figures cover the leg reads only. There a query of an account with no
 activity takes under 0.1 ms at both sizes, and one of an account with a daily
 feed grows with that account's own legs
 ([position queries measured on 2026-12-01](#position-queries-measured-on-2026-12-01)).
+A query at an earlier commit reads its pending adoptions from the trail too,
+but it copies the records and the accounting index through that commit, so
+it costs about 32 ms at 50,059 records
+([earlier-basis queries measured on 2026-12-04](#earlier-basis-queries-measured-on-2026-12-04)).
 
 ## The benchmark
 
@@ -90,7 +94,9 @@ owner host that approves every command, and a fixed clock. It then times what
 an owner's client calls, round by round: `Service::preview` and
 `Service::submit` of an import of one card purchase into the first checking
 account, the same two calls for its adoption, `Service::query` of that
-account's position and of checking 2's, and the same two calls for a
+account's position and of checking 2's, `Service::query` of the first
+account's position at the commit before the round's import, and the same two
+calls for a
 `SetDatasetPolicy` command. That command revises the freshness thresholds of
 the house's and the car's estimates, as the history's quarterly revisions do,
 with its basis at the head. Even rounds adopt the purchase as a pending hold,
@@ -263,3 +269,26 @@ answers each of the household's 55 components twice, once under each policy,
 and each answer sums that component's own legs. Its cost therefore grows with
 the accounts that have a daily feed, as checking 0's query does. Neither the
 preview nor the submit audits an earlier adoption.
+
+## Earlier-basis queries measured on 2026-12-04
+
+These runs compared commit 0f4071c1, whose `commands` mode also queries
+checking 0's position at the commit before each round's import, and commit
+70020096, whose service answers that query with the trail that
+`AuditTrail::at` gives for the earlier commit. At 0f4071c1 the head's trail
+does not describe the earlier state, so the query runs the full recognition
+audit. Both commits were built in release mode and ran 40 rounds on the
+5,038- and 50,059-record stores of the history above, one run after the
+other, three times. The load average was between 5 and 71. The table gives
+the median of the three medians.
+
+| Median, ms | 0f4071c1, 5,038 | 0f4071c1, 50,059 | 70020096, 5,038 | 70020096, 50,059 |
+| --- | ---: | ---: | ---: | ---: |
+| Checking 0 query | 0.11 | 0.53 | 0.11 | 0.55 |
+| Checking 0 query at the earlier commit | 5.49 | 64.57 | 2.62 | 31.93 |
+
+The trail halves the earlier-basis query at both sizes. The query at the head
+takes about 0.55 ms at 50,059 records, so nearly all of the remaining 32 ms
+goes to `DomainState::at`, which copies the records and the accounting index
+through the earlier commit. That copy grows with the history, and so does the
+query. The other calls of each round cost the same at both commits.
