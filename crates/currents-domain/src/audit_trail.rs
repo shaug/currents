@@ -19,12 +19,12 @@ use currents_types::{
         RecognitionId,
     },
     ledger::{RecognitionCorrectionRevisionV1, RecognitionV1, SegmentReemissionV1},
-    recognition::{ActivityAdoptionV1, ActivityRequestV1, AdoptedFacetV1},
+    recognition::{ActivityAdoptionV1, ActivityRequestV1, AdoptedFacetV1, PendingExpiryV1},
     records::AuthoritativeRecordV1,
     results::DomainCommitV1,
     state::DomainState,
 };
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// What the last full or incremental audit established about a verified
 /// projection.
@@ -37,10 +37,15 @@ pub struct AuditTrail {
     /// The prefix holds a correction revision, so adoptions may be retired,
     /// split or replaced; every check then runs in full.
     corrected: bool,
+    /// The trail describes an earlier commit and holds only its pending
+    /// adoptions, so planning never uses it.
+    earlier: bool,
     /// The prefix holds an association revision or a segment re-emission.
     associated: bool,
     /// What the adoptions own, and the pending adoptions nothing consumed.
     owned: Ownership,
+    /// The commit that consumed each consumed pending adoption.
+    consumed_at: BTreeMap<AdoptionId, CommitSeq>,
     /// The lineages of adopted recognitions.
     adopted_lineages: BTreeSet<LineageId>,
     /// Every recognition's IDs, legs, lineages, postings and allocated facts.
@@ -81,7 +86,76 @@ impl AuditTrail {
                 trail.adopted_lineages.insert(r.lineage);
             }
         }
+        // A pending adoption is consumed from the first commit that holds an
+        // adoption or expiry naming it.
+        let consumers = adoptions
+            .iter()
+            .filter_map(|a| Some((a.prior_pending()?, state.first_commit(a.id)?)))
+            .chain(
+                records
+                    .of::<PendingExpiryV1>()
+                    .filter_map(|e| Some((e.pending_adoption, state.first_commit(e.id)?))),
+            );
+        for (pending, commit) in consumers {
+            trail
+                .consumed_at
+                .entry(pending)
+                .and_modify(|at| *at = (*at).min(commit))
+                .or_insert(commit);
+        }
         Ok(trail)
+    }
+
+    /// A trail that describes `earlier`, when this trail describes `head`,
+    /// the prefix holds no correction revision, and `earlier` is `head` as
+    /// it was at an earlier commit. It holds only the pending adoptions that
+    /// nothing had consumed by then, so `RecognitionEngine::pending_traced`
+    /// reads them from it, and planning never uses it.
+    pub fn at(&self, head: &DomainState, earlier: &DomainState) -> Option<AuditTrail> {
+        let through = earlier.through();
+        let index = head.accounting()?;
+        if !self.simple_at(head) || index.prefix.through != head.through() {
+            return None;
+        }
+        // Each step of the index records the prefix before its commit.
+        let digest = match index
+            .steps
+            .iter()
+            .rev()
+            .find(|s| s.prior.through == through)
+        {
+            Some(step) => step.prior.domain_digest,
+            None if through == head.through() => head.domain_digest(),
+            None => return None,
+        };
+        if digest != earlier.domain_digest() {
+            return None;
+        }
+        // A pending adoption written by `through` was pending then unless a
+        // commit by then consumed it.
+        let mut pending = BTreeMap::new();
+        for id in self.owned.pending.keys().chain(self.owned.consumed.iter()) {
+            if earlier.records().find(*id).is_none() {
+                continue;
+            }
+            let consumed = match self.consumed_at.get(id) {
+                Some(commit) => commit.0 <= through.0,
+                None if self.owned.pending.contains_key(id) => false,
+                None => return None,
+            };
+            if !consumed {
+                pending.insert(*id, Pending::default());
+            }
+        }
+        Some(AuditTrail {
+            at: Some((through, earlier.domain_digest())),
+            earlier: true,
+            owned: Ownership {
+                pending,
+                ..Ownership::default()
+            },
+            ..AuditTrail::default()
+        })
     }
 
     /// The audits after `commit` moved the projection the trail describes to
@@ -101,7 +175,7 @@ impl AuditTrail {
 
     /// The trail describes `state`, which holds no correction revision.
     pub(crate) fn simple_at(&self, state: &DomainState) -> bool {
-        !self.corrected && self.describes(state)
+        !self.corrected && !self.earlier && self.describes(state)
     }
 
     /// The trail records the audits of `state`. Its unconsumed pending
@@ -278,6 +352,7 @@ impl AuditTrail {
         if self.at != Some((CommitSeq(prior), commit.previous_digest))
             || self.fresh != Some(commit.seq)
             || self.corrected
+            || self.earlier
             || index.prefix.through != state.through()
             || index.prefix.domain_digest != state.domain_digest()
         {
@@ -428,6 +503,7 @@ impl AuditTrail {
         }
         for id in &added.consumed {
             self.owned.pending.remove(id);
+            self.consumed_at.insert(*id, commit.seq);
         }
         self.owned.consumed.append(&mut added.consumed);
         self.owned.legs.append(&mut added.legs);

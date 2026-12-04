@@ -9,7 +9,8 @@ mod support;
 use currents_accounting::AccountingAdapter;
 use currents_cipher::{CipherProfileV1, DatasetKey};
 use currents_domain::{
-    audit_trail::AuditTrail, catalog::CatalogEngine, recognition::RecognitionEngine,
+    audit_trail::AuditTrail, catalog::CatalogEngine, position::PositionEngine,
+    recognition::RecognitionEngine,
 };
 use currents_planning::calendar::CalendarEngine;
 use currents_protocol::OperationV1;
@@ -547,6 +548,107 @@ async fn the_service_keeps_the_trail_a_full_audit_records() {
     assert_eq!(result.state, CommandState::Committed);
     assert!(RecognitionEngine::pending(&f.state()).unwrap().is_empty());
     assert_eq!(audited.prepared.load(Ordering::SeqCst), planned + 4);
+}
+
+/// The domain planner, checking that each query's trail gives the pending
+/// adoptions of the state it answers at, so no answer audits an adoption.
+struct Traced;
+impl CommandPlanner for Traced {
+    fn prepare(
+        &self,
+        body: &currents_protocol::CommandBodyV1,
+        state: &DomainState,
+        trail: &AuditTrail,
+        import: Option<&ImportEvidence>,
+        calendar: Option<CalendarEngine>,
+    ) -> Result<CommandPlan, EngineError> {
+        DomainPlanner.prepare(body, state, trail, import, calendar)
+    }
+    fn query(
+        &self,
+        query: &currents_protocol::QueryV1,
+        state: &DomainState,
+        trail: &AuditTrail,
+    ) -> Result<currents_protocol::QueryResponseV1, EngineError> {
+        // A copy whose adoptions all fail their audits.
+        let mut forged = state.clone();
+        for record in forged.records_mut().values_mut() {
+            if let AuthoritativeRecordV1::ActivityAdoption(adoption) = record {
+                adoption.interpretation.reason.clear();
+            }
+        }
+        let ids = |adoptions: Vec<currents_types::recognition::ActivityAdoptionV1>| {
+            adoptions.iter().map(|a| a.id).collect::<Vec<_>>()
+        };
+        assert_eq!(
+            ids(RecognitionEngine::pending_traced(&forged, Some(trail)).unwrap()),
+            ids(RecognitionEngine::pending(state).unwrap())
+        );
+        DomainPlanner.query(query, state, trail)
+    }
+}
+
+/// A position query and an explanation at an earlier commit read pending
+/// adoptions from the trail and answer as the engines do on the state at
+/// that commit.
+#[tokio::test]
+async fn an_earlier_basis_reads_pending_adoptions_from_the_trail() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("earlier.db");
+    let (mut f, _) = bootstrap_with(&path, Arc::new(Traced)).await;
+    declare_activity_accounts(&mut f).await;
+    f.host.every_record.store(true, Ordering::SeqCst);
+    let hold = data::pending(binding(200, -80), 300);
+    let held = submit(&mut f, 201, OperationV1::AdoptActivity(hold)).await;
+    let mut posted = data::posted(binding(210, -96), 400, 30);
+    posted.movement_mut().prior_pending = Some(data::id(300));
+    let settled = submit(&mut f, 202, OperationV1::AdoptActivity(posted)).await;
+    let (h, head) = (held.commit.unwrap(), settled.commit.unwrap());
+    assert_eq!(head.0, h.0 + 1);
+    let state = f.state();
+    // The hold's leg is on checking, component 11.
+    let component = data::id(11);
+    for (through, pending) in [(h, 1), (head, 0)] {
+        let earlier = state.at(through).unwrap();
+        let basis: currents_types::time::ReadBasis = serde_json::from_value(serde_json::json!({
+            "dataset_id": support::id::<DatasetId>(1000),
+            "through_commit": through,
+            "effective_scope": {"start": null, "end": "2026-11-15", "basis": "Effective"},
+            "evaluation_instant": "2026-11-15T12:00:00Z",
+            "query_semantics_version": 1,
+            "selection_policy_version": 1,
+            "unit_catalog_version": 1
+        }))
+        .unwrap();
+        let scope = currents_types::queries::AccountScope {
+            accounts: vec![],
+            components: vec![component],
+        };
+        let expected = PositionEngine::query(&earlier, &basis, &scope).unwrap();
+        assert_eq!(expected.pending.len(), pending);
+        let query = currents_protocol::QueryV1::QueryPosition(currents_protocol::PositionQueryV1 {
+            basis: basis.clone(),
+            scope,
+        });
+        let response = f.service.query(f.ctx(), query).await.unwrap();
+        assert_eq!(response.processed_head, head);
+        assert_eq!(
+            response.output,
+            currents_protocol::QueryOutputV1::Position(expected)
+        );
+        let query = currents_protocol::QueryV1::Explain(currents_protocol::ExplainQueryV1 {
+            basis: basis.clone(),
+            component,
+        });
+        let response = f.service.query(f.ctx(), query).await.unwrap();
+        assert_eq!(
+            response.output,
+            currents_protocol::QueryOutputV1::Explanation(
+                PositionEngine::explain(&earlier, &basis, component).unwrap()
+            )
+        );
+    }
+    f.service.close().await.unwrap();
 }
 
 #[tokio::test]

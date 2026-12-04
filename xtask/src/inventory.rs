@@ -413,6 +413,7 @@ pub(crate) const SUITES: &[Suite] = &[
         "command_lifecycle",
         "",
         &[
+            "a_cancelled_commit_keeps_the_projection",
             "a_panicked_command_task_leaves_an_unknown_outcome",
             "a_plan_replay_refuses_is_refused_before_commit",
             "a_retry_after_a_lost_acknowledgment_reads_history",

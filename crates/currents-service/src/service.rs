@@ -1098,14 +1098,18 @@ impl Service {
                 if basis == verified.state.through() {
                     return planner.query(&query, &verified.state, &verified.trail);
                 }
-                // An earlier basis reads the state as it was at that commit.
-                // The trail describes the head, so the engines run their full
-                // audits instead.
+                // An earlier basis reads the state as it was at that commit,
+                // with the pending adoptions the trail gives for it. After a
+                // correction revision the trail gives none, and the engines
+                // run their full audits.
                 let earlier = verified
                     .state
                     .at(basis)
                     .ok_or_else(|| error(ErrorClass::IntegrityFailure))?;
-                planner.query(&query, &earlier, &verified.trail)
+                match verified.trail.at(&verified.state, &earlier) {
+                    Some(trail) => planner.query(&query, &earlier, &trail),
+                    None => planner.query(&query, &earlier, &verified.trail),
+                }
             })
             .await??;
         if response.processed_head != basis || response.basis != *query.basis() {

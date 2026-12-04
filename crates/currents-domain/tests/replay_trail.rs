@@ -18,8 +18,8 @@ use currents_types::{
         RELATIONSHIP_CORRECTION_MEDIA, RELATIONSHIP_CORRECTION_PARSER, RelationshipSourceRowV1,
     },
     errors::ErrorClass,
-    evidence::ContentReferenceV1,
-    ids::{AccountId, Count, DatasetId, Digest, Fraction, RecordId},
+    evidence::{ContentReferenceV1, ObservationKind},
+    ids::{AccountId, CommitSeq, Count, DatasetId, Digest, Fraction, RecordId},
     ledger::{AccountClass, Lifecycle},
     manual::ManualPositionV1,
     policy::{OwnershipV1, PolicyChangeV1, PolicyReferenceV1, SetDatasetPolicyV1},
@@ -44,6 +44,9 @@ use admission::{Candidate, admit, admitted, clears, planned, rejected, unposted}
 #[path = "support/associations.rs"]
 #[allow(dead_code)]
 mod association_fixtures;
+#[path = "support/corrections.rs"]
+#[allow(dead_code)]
+mod corrections;
 #[path = "support/investments.rs"]
 #[allow(dead_code)]
 mod investments;
@@ -664,4 +667,150 @@ fn a_second_component_on_an_adopted_account_is_refused_both_ways() {
     );
     assert!(!clears(&state, &c));
     rejected(&state, &c, "account_id");
+}
+
+/// `state` with each record that no commit wrote, such as the fixture's
+/// catalogs and observations, written at commit 0, so `DomainState::at`
+/// keeps it at every commit.
+fn written(mut state: DomainState) -> DomainState {
+    let ids: Vec<RecordId> = state.records().keys().copied().collect();
+    for id in ids {
+        state.first_commits_mut().entry(id).or_insert(CommitSeq(0));
+    }
+    state
+}
+
+/// The purchase, then the pending adoptions 8150 and 8550, the posted
+/// adoption that consumes 8150, the expiry of 8550 and the pending adoption
+/// 8750, each in its own commit after the fixture's.
+fn pending_history() -> DomainState {
+    let mut state = authorized();
+    let binding = evidence(&mut state, 8500, 700, None);
+    let plan = RecognitionEngine::adopt(&state, &pending(binding, 8550)).unwrap();
+    state = admitted(&state, &plan);
+    let request = settling(&mut state);
+    state = admitted(&state, &RecognitionEngine::adopt(&state, &request).unwrap());
+    let mut expired = expiry();
+    expired.id = id(8600);
+    expired.pending_adoption = id(8550);
+    expired.interpretation.evidence = vec![id(8500)];
+    state = admitted(
+        &state,
+        &PendingExpiryEngine::expire(&state, &expired).unwrap(),
+    );
+    let binding = evidence(&mut state, 8700, 900, None);
+    let plan = RecognitionEngine::adopt(&state, &pending(binding, 8750)).unwrap();
+    written(admitted(&state, &plan))
+}
+
+#[test]
+fn an_earlier_basis_reads_pending_adoptions_from_the_trail() {
+    let state = pending_history();
+    let trail = AuditTrail::verified(&state).unwrap();
+    let copy = unauditable(&state);
+    let scope = AccountScope {
+        accounts: vec![],
+        components: vec![id(11)],
+    };
+    let mut held = Vec::new();
+    // Each commit from the purchase's to the expiry's.
+    let head = state.through().0;
+    for b in head - 5..head {
+        let expected_state = state.at(CommitSeq(b)).unwrap();
+        let earlier = copy.at(CommitSeq(b)).unwrap();
+        let basis = read_basis(&earlier, "2026-11-15");
+        let at = trail.at(&copy, &earlier).unwrap();
+        let expected = PositionEngine::query(&expected_state, &basis, &scope).unwrap();
+        refuses(
+            PositionEngine::query(&earlier, &basis, &scope),
+            "interpretation",
+        );
+        assert_eq!(
+            PositionEngine::query_traced(&earlier, &basis, &scope, Some(&at)).unwrap(),
+            expected
+        );
+        refuses(
+            PositionEngine::explain(&earlier, &basis, id(11)),
+            "interpretation",
+        );
+        assert_eq!(
+            PositionEngine::explain_traced(&earlier, &basis, id(11), Some(&at)).unwrap(),
+            PositionEngine::explain(&expected_state, &basis, id(11)).unwrap()
+        );
+        held.push(expected.pending.len());
+    }
+    // 8150 is pending until the posted adoption, and 8550 until its expiry.
+    assert_eq!(held, [0, 1, 2, 1, 0]);
+}
+
+#[test]
+fn a_trail_gives_no_earlier_trail_unless_it_describes_the_head_without_a_correction() {
+    let state = pending_history();
+    let head = state.through().0;
+    let earlier = state.at(CommitSeq(head - 3)).unwrap();
+    let trail = AuditTrail::verified(&state).unwrap();
+    assert!(trail.at(&state, &earlier).is_some());
+    // An earlier commit's trail does not describe the head.
+    let stale = AuditTrail::verified(&earlier).unwrap();
+    assert!(stale.at(&state, &earlier).is_none());
+    // A history whose first adoption is a hold differs from the head's
+    // at that commit.
+    let mut other = monetary_state();
+    let binding = evidence(&mut other, 8100, 4000, None);
+    let other = admitted(
+        &other,
+        &RecognitionEngine::adopt(&other, &pending(binding, 8150)).unwrap(),
+    );
+    assert_eq!(other.through().0, head - 5);
+    assert!(trail.at(&state, &other).is_none());
+    assert!(
+        trail
+            .at(&state, &state.at(other.through()).unwrap())
+            .is_some()
+    );
+    // A correction revision of a deposit moves its credit from unresolved
+    // equity to wages.
+    let mut deposited = corrections::reinterpretable();
+    let source = corrections::dated(
+        &mut deposited,
+        8000,
+        3300,
+        "2026-11-02",
+        ObservationKind::Movement,
+    );
+    let mut request = posted(source, 8010, 40);
+    corrections::at(&mut request, "2026-11-02");
+    request.movement_mut().unresolved_account = Some(id(40));
+    let state = admitted(
+        &deposited,
+        &RecognitionEngine::adopt(&deposited, &request).unwrap(),
+    );
+    let AuthoritativeRecordV1::Recognition(prior) = &state.records()[&id(8013)] else {
+        panic!("the deposit's recognition")
+    };
+    let mut replacement = prior.clone();
+    replacement.id = id(8100);
+    replacement.postings[1].account_id = id(corrections::WAGES);
+    for (posting, n) in replacement.postings.iter_mut().zip(8101..) {
+        posting.id = id(n);
+    }
+    let correction = currents_types::ledger::CorrectionV1 {
+        active_recognition: prior.id,
+        replacement: vec![replacement],
+        remapping: vec![],
+        reason: "Reinterpret the deposit as wages".into(),
+    };
+    let plan = corrections::reinterpret(&state, 8200, &correction, None).unwrap();
+    let corrected = written(admitted(&state, &plan));
+    let state = written(state);
+    // The commit before the deposit's.
+    let basis = CommitSeq(state.through().0 - 1);
+    let trail = AuditTrail::verified(&state).unwrap();
+    assert!(trail.at(&state, &state.at(basis).unwrap()).is_some());
+    let trail = AuditTrail::verified(&corrected).unwrap();
+    assert!(
+        trail
+            .at(&corrected, &corrected.at(basis).unwrap())
+            .is_none()
+    );
 }
