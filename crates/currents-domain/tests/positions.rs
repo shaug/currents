@@ -19,7 +19,7 @@ use currents_types::{
     },
     ids::{
         AccountId, CommitSeq, ComponentId, DatasetId, Digest, Fraction, LegId, RecordId, Seconds,
-        UnitId,
+        SegmentId, UnitId,
     },
     ledger::{
         AccountClass, FinancialLegV1, Lifecycle, NormalSign, UnitCatalogV1, UnitDefinition,
@@ -31,9 +31,9 @@ use currents_types::{
     },
     queries::{
         AccountMovementV1, AccountScope, AggregateComponentV1, AggregateObstructionV1, AggregateV1,
-        AnchoredBalanceV1, ExplanationNodeKindV1, ExplanationRelationshipV1, ExplanationV1,
-        FreshnessStatus, FreshnessV1, MissingInputV1, MovementSummaryV1, OmissionReasonV1,
-        PositionAssertionV1, PositionResponseV1,
+        AnchoredBalanceV1, BalanceCoverageV1, ExplanationNodeKindV1, ExplanationRelationshipV1,
+        ExplanationV1, FreshnessStatus, FreshnessV1, MissingInputV1, MovementSummaryV1,
+        OmissionReasonV1, PositionAssertionV1, PositionResponseV1,
     },
     recognition::{
         ActivityRequestV1, ActivityStatusV1, CatalogRequestV1, OpeningBasisV1, PostedActivityV1,
@@ -57,7 +57,7 @@ use fixture::*;
 #[path = "support/admission.rs"]
 #[allow(dead_code)]
 mod admission;
-use admission::{admitted, indexed, refused, unfrozen};
+use admission::{admitted, indexed, refusal, refused, unfrozen};
 #[path = "support/associations.rs"]
 #[allow(dead_code)]
 mod association_fixtures;
@@ -774,6 +774,24 @@ fn listed(response: &PositionResponseV1) -> Vec<RecordId> {
     ids
 }
 
+/// Each component's unlisted balances and manual observations.
+fn unlisted(response: &PositionResponseV1) -> Vec<(ComponentId, u32, u32)> {
+    response
+        .unlisted
+        .iter()
+        .map(|u| (u.component, u.assertions, u.manual_assertions))
+        .collect()
+}
+
+/// The explanation's `Evidence` nodes.
+fn evidence_nodes(explanation: &ExplanationV1) -> Vec<RecordId> {
+    let evidence = explanation
+        .nodes
+        .iter()
+        .filter(|n| n.kind == ExplanationNodeKindV1::Evidence);
+    evidence.map(|n| n.id).collect()
+}
+
 /// Commit the owner's source priority `order` from `start` on.
 fn adopt_priority(state: &mut DomainState, order: &[u32], start: &str) {
     let mut r = request(None, scope(Some(start), None));
@@ -893,20 +911,17 @@ fn cur_018_1_older_as_of_received_later_does_not_replace_newer() {
         .try_into()
         .unwrap();
     let [newer, older] = [id(2000), id(2010)];
-    // The 1,000 report arrived later but is as of an earlier date.
+    // The 1,000 report arrived later but is as of an earlier date, so it is
+    // counted and not listed.
     let amounts: Vec<_> = response
         .assertions
         .iter()
         .map(|a| (a.id, a.amount, a.as_of.clone()))
         .collect();
-    assert_eq!(
-        amounts,
-        vec![
-            (newer, amount(1200), date("2026-11-05")),
-            (older, amount(1000), date("2026-11-03")),
-        ]
-    );
+    assert_eq!(amounts, vec![(newer, amount(1200), date("2026-11-05"))]);
     assert_eq!(response.selected_basis, vec![RecordId::from(newer)]);
+    assert_eq!(unlisted(&response), vec![(id(CHECKING + 1), 1, 0)]);
+    assert!(!response.assertions.iter().any(|a| a.id == older));
 }
 
 #[test]
@@ -1051,15 +1066,21 @@ fn moved(count: u32, net: i128) -> MovementSummaryV1 {
     }
 }
 
-/// A history of `count` posted activities of -1 on A against expense, in
-/// 2026. Each is adopted against `positions()` with only its own evidence:
-/// the activities share nothing, so each plan is the one the whole history
-/// would give, and building the history takes time linear in its length.
-fn long_history(count: u32) -> DomainState {
-    let base = positions();
+/// The civil date `days` after `first`.
+fn days_after(first: &str, days: u32) -> String {
+    let julian = day(first).to_julian_day() + i32::try_from(days).unwrap();
+    Date::from_julian_day(julian).unwrap().to_string()
+}
+
+/// `base` with a history of `count` posted activities of -1 on A against
+/// expense, on the 300 days from `first`. Each is adopted against `base`
+/// with only its own evidence: the activities share nothing, so each plan is
+/// the one the whole history would give, and building the history takes
+/// time linear in its length.
+fn long_history(base: DomainState, count: u32, first: &str) -> DomainState {
     let mut state = base.clone();
     for i in 0..count {
-        let day = format!("2026-{:02}-{:02}", 1 + (i / 28) % 12, 1 + i % 28);
+        let day = days_after(first, i % 300);
         let (evidence, request) = activity(account(CHECKING), 100_000 + 20 * i, -1, &day);
         let mut alone = base.clone();
         publish(&mut alone, evidence.clone());
@@ -1074,11 +1095,131 @@ fn long_history(count: u32) -> DomainState {
 fn cur_018_long_history_keeps_the_response_small() {
     // One entry per leg would take about 435 bytes, so 2,500 legs would
     // pass the 1 MiB message limit.
-    let state = long_history(2_500);
+    let state = long_history(positions(), 2_500, "2026-01-01");
     let response = query(&state, "2026-12-31");
     assert_eq!(response.movements, vec![moved(2_500, -2_500)]);
     let bytes = serde_json::to_vec(&response).unwrap().len();
     assert!(bytes < 4 * 1024, "{bytes} bytes");
+}
+
+#[test]
+fn cur_018_long_balance_history_keeps_the_response_small() {
+    // S1 reports 2,000 posted balances of A on consecutive days, each in its
+    // own receipt that reports its date complete, 500 to a commit.
+    let mut state = positions();
+    let mut last = String::new();
+    for batch in 0..4 {
+        let mut records = Vec::new();
+        for i in 500 * batch..500 * (batch + 1) {
+            last = days_after("2021-01-01", i);
+            let mut report = Report::posted(100_000 + 10 * i, S1, 1000 + i128::from(i), &last);
+            report.coverage = vec![covered(&last, &last, CoverageStatus::Complete)];
+            records.extend(report.records());
+        }
+        publish(&mut state, records);
+    }
+    let latest = 100_000 + 10 * 1_999;
+    let response = query(&state, &last);
+    assert_eq!(listed(&response), vec![id(latest)]);
+    assert_eq!(response.selected_basis, vec![id(latest)]);
+    assert_eq!(unlisted(&response), vec![(id(CHECKING + 1), 1_999, 0)]);
+    let entry = BalanceCoverageV1 {
+        observation: id(latest),
+        receipt: id(latest + 3),
+        entries: vec![covered(&last, &last, CoverageStatus::Complete)],
+    };
+    assert_eq!(response.coverage, vec![entry]);
+    let bytes = serde_json::to_vec(&response).unwrap().len();
+    assert!(bytes < 8 * 1024, "{bytes} bytes");
+    let read = read_basis(&state, &last);
+    let explanation = PositionEngine::explain(&state, &read, id(CHECKING + 1)).unwrap();
+    assert_eq!(evidence_nodes(&explanation), vec![id(latest)]);
+}
+
+#[test]
+fn cur_018_long_ledger_keeps_the_discrepancy_small() {
+    // After A's anchored 3,200, 2,000 legs of -1 leave the journal at 1,200,
+    // and S1 reports 1,250.
+    let mut state = long_history(anchored(), 2_000, "2026-11-02");
+    let asked = days_after("2026-11-02", 299);
+    publish(&mut state, Report::posted(2000, S1, 1250, &asked).records());
+    let response = query(&state, &asked);
+    assert_eq!(response.movements, vec![moved(2_001, -2_100)]);
+    let [entry] = response.discrepancies.as_slice() else {
+        panic!("one discrepancy, not {:?}", response.discrepancies)
+    };
+    assert_eq!(entry.differences, vec![amount(50)]);
+    let bytes = serde_json::to_vec(&response).unwrap().len();
+    assert!(bytes < 8 * 1024, "{bytes} bytes");
+}
+
+#[test]
+fn cur_018_conflict_lists_only_the_conflicting_balances() {
+    // Under the priority S1 then S2, S1's two balances on 2026-11-05
+    // conflict. S1's older balance, and S2's balance on that date that
+    // priority removes, are counted and not listed.
+    let mut state = positions();
+    adopt_priority(&mut state, &[S1, S2], "2026-11-01");
+    for report in [
+        Report::posted(2000, S1, 1000, "2026-11-03"),
+        Report::posted(2010, S1, 1200, "2026-11-05"),
+        Report::posted(2020, S1, 1250, "2026-11-05"),
+        Report::posted(2030, S2, 1300, "2026-11-05"),
+    ] {
+        publish(&mut state, report.records());
+    }
+    let response = query(&state, "2026-11-06");
+    assert_eq!(listed(&response), vec![id(2010), id(2020)]);
+    assert!(response.selected_basis.is_empty());
+    assert!(codes(&response).contains(&MissingInputV1::Conflict));
+    assert_eq!(unlisted(&response), vec![(id(CHECKING + 1), 2, 0)]);
+    let read = read_basis(&state, "2026-11-06");
+    let explanation = PositionEngine::explain(&state, &read, id(CHECKING + 1)).unwrap();
+    assert_eq!(evidence_nodes(&explanation), vec![id(2010), id(2020)]);
+    assert_eq!(
+        edges(&explanation, ExplanationRelationshipV1::ConflictsWith),
+        vec![(id(2010), id(2020))]
+    );
+}
+
+#[test]
+fn cur_018_non_candidates_are_counted() {
+    // Beside A's selected posted balance, S1 reports available balances on
+    // three dates and one with an unknown as-of.
+    let mut state = positions();
+    publish(
+        &mut state,
+        Report::posted(2000, S1, 1200, "2026-11-05").records(),
+    );
+    for (n, day) in [
+        (2010, "2026-11-03"),
+        (2020, "2026-11-05"),
+        (2030, "2026-11-04"),
+        (2040, ""),
+    ] {
+        let mut available = Report::posted(n, S1, 1100, "2026-11-05");
+        available.kind = BalanceKindV1::Available;
+        if day.is_empty() {
+            available.as_of = TemporalValue::Unknown {
+                original_text: "synthetic".into(),
+            };
+        } else {
+            available.as_of = as_of(day);
+        }
+        publish(&mut state, available.records());
+    }
+    let response = query(&state, "2026-11-06");
+    assert_eq!(listed(&response), vec![id(2000), id(2020)]);
+    assert_eq!(response.selected_basis, vec![id(2000)]);
+    assert_eq!(unlisted(&response), vec![(id(CHECKING + 1), 3, 0)]);
+    assert_eq!(
+        codes(&response),
+        [
+            MissingInputV1::IncompatibleBalanceKind,
+            MissingInputV1::UnknownAsOf,
+            MissingInputV1::UnknownOpening,
+        ]
+    );
 }
 
 #[test]
@@ -1135,23 +1276,26 @@ fn cur_018_anchored_balance_is_not_rolled_forward() {
 #[test]
 fn cur_018_incompatible_candidates_never_selected() {
     type Edit = fn(&mut Report);
-    let cases: [(MissingInputV1, Edit); 5] = [
-        (MissingInputV1::IncompatibleBalanceKind, |r| {
+    // Each case's code, and whether the newer balance is listed: the latest
+    // balance of another kind is, and a posted non-candidate or a balance
+    // with an unknown as-of is only counted.
+    let cases: [(MissingInputV1, bool, Edit); 5] = [
+        (MissingInputV1::IncompatibleBalanceKind, true, |r| {
             r.kind = BalanceKindV1::Available
         }),
-        (MissingInputV1::UnknownBalanceKind, |r| {
+        (MissingInputV1::UnknownBalanceKind, true, |r| {
             r.kind = BalanceKindV1::Unknown
         }),
-        (MissingInputV1::IncompatibleUnit, |r| r.unit = EUR),
-        (MissingInputV1::UnknownAsOf, |r| {
+        (MissingInputV1::IncompatibleUnit, false, |r| r.unit = EUR),
+        (MissingInputV1::UnknownAsOf, false, |r| {
             r.as_of = serde_json::from_value(json!({"kind":"Unknown","original_text":"recently"}))
                 .unwrap()
         }),
-        (MissingInputV1::AmbiguousAlias, |r| {
+        (MissingInputV1::AmbiguousAlias, false, |r| {
             r.original_ids = vec!["A-1", "B-1"]
         }),
     ];
-    for (code, edit) in cases {
+    for (code, shown, edit) in cases {
         // A posted 1,000 as of 2026-11-03, and a newer balance that cannot
         // be selected.
         let mut state = positions();
@@ -1163,7 +1307,18 @@ fn cur_018_incompatible_candidates_never_selected() {
         edit(&mut newer);
         publish(&mut state, newer.records());
         let response = query(&state, "2026-11-06");
-        assert_eq!(listed(&response), vec![id(2000), id(2010)], "{code:?}");
+        let expected = if shown {
+            vec![id(2000), id(2010)]
+        } else {
+            vec![id(2000)]
+        };
+        assert_eq!(listed(&response), expected, "{code:?}");
+        let hidden = u32::from(!shown);
+        assert_eq!(
+            unlisted(&response),
+            vec![(id(CHECKING + 1), hidden, 0)],
+            "{code:?}"
+        );
         assert_eq!(response.selected_basis, vec![id(2000)], "{code:?}");
         assert_eq!(
             codes(&response),
@@ -1610,11 +1765,17 @@ fn cur_018_liability_opening_credits_the_amount_owed() {
     // Debiting the card by the amount owed contradicts the evidence.
     let mut state = carded();
     let opening = card_opening(&mut state, 400, 400);
-    assert!(RecognitionEngine::adopt(&state, &opening).is_err());
+    refusal::refuses(
+        RecognitionEngine::adopt(&state, &opening),
+        "legs.sources.amount",
+    );
     // So does crediting it by a balance in journal sign.
     let mut state = carded();
     let opening = card_opening(&mut state, -400, -400);
-    assert!(RecognitionEngine::adopt(&state, &opening).is_err());
+    refusal::refuses(
+        RecognitionEngine::adopt(&state, &opening),
+        "legs.sources.amount",
+    );
 }
 
 /// A balance claim on card D at the end of 2026-11-10 from the balance in
@@ -1824,11 +1985,7 @@ fn cur_018_overlap_declaration_rules() {
     state = admitted(&state, &plan);
 
     let refuses = |state: &DomainState, request: &CatalogRequestV1| {
-        assert!(
-            CatalogEngine::set(state, request).is_err(),
-            "accepted {:?}",
-            request.overlaps
-        );
+        refusal::refuses(CatalogEngine::set(state, request), "overlaps");
     };
     // An overlap list on a revision.
     let mut revision = checking(Q, S1, "Q");
@@ -2121,15 +2278,16 @@ fn reported(report: &Report, requested: &str) -> (DomainState, PositionResponseV
 fn cur_018_discrepancy_only_for_comparable_balances() {
     // A selected posted 3,250 against the anchored 3,200 on 2026-11-05.
     let (state, response) = reported(&Report::posted(2000, S1, 3250, "2026-11-05"), "2026-11-05");
-    let [claim] = response.discrepancies.as_slice() else {
+    let [entry] = response.discrepancies.as_slice() else {
         panic!("one discrepancy, not {:?}", response.discrepancies)
     };
-    assert_eq!(claim.differences, vec![amount(50)]);
-    // It is the claim the reconciliation engine evaluates, unrecorded.
+    assert_eq!(entry.differences, vec![amount(50)]);
+    // It names the claim the reconciliation engine evaluates, unrecorded.
     let request = balance_request(&state, 2000, "2026-11-05");
+    let claim = ReconciliationEngine::evaluate(&state, &request).unwrap();
     assert_eq!(
-        claim,
-        &ReconciliationEngine::evaluate(&state, &request).unwrap()
+        (entry.claim, &entry.differences, &entry.reasons),
+        (claim.id, &claim.differences, &claim.reasons)
     );
     assert!(!state.records().contains_key(&RecordId::from(claim.id)));
     // Neither balance moves.
@@ -2183,6 +2341,7 @@ fn cur_018_anchored_balance_and_balance_claim_add_the_same_legs() {
 
     // The Balance claim adds the same leg, so a posted 3,200 agrees with
     // it, and the position that selects that balance reports no discrepancy.
+    let mut differing = state.clone();
     publish(
         &mut state,
         Report::posted(2000, S1, 3200, "2026-11-05").records(),
@@ -2194,6 +2353,96 @@ fn cur_018_anchored_balance_and_balance_claim_add_the_same_legs() {
     let response = query(&state, "2026-11-05");
     assert_eq!(response.selected_basis, vec![id(2000)]);
     assert!(response.discrepancies.is_empty());
+
+    // A posted 3,260 differs by 60, and the position names the claim.
+    publish(
+        &mut differing,
+        Report::posted(2000, S1, 3260, "2026-11-05").records(),
+    );
+    let request = balance_request(&differing, 2000, "2026-11-05");
+    let claim = ReconciliationEngine::evaluate(&differing, &request).unwrap();
+    assert_eq!(claim.differences, vec![amount(60)]);
+    let response = query(&differing, "2026-11-05");
+    let [entry] = response.discrepancies.as_slice() else {
+        panic!("one discrepancy, not {:?}", response.discrepancies)
+    };
+    assert_eq!(
+        (entry.claim, &entry.differences, &entry.reasons),
+        (claim.id, &claim.differences, &claim.reasons)
+    );
+}
+
+/// A's opening of 3,300 at the end of 2026-11-01 with a leg of -1 on each
+/// of `before`, on or before that cutoff, and a leg of -3 effective on
+/// 2026-10-31 and posted on 2026-11-04; then legs of -100 on 2026-11-03,
+/// which it returns, and -7 on 2026-11-08, and S1's posted 3,250 as of
+/// 2026-11-05.
+fn claim_world(before: &[&str]) -> (DomainState, LegId) {
+    let mut state = positions();
+    let opening = supported_opening(&mut state);
+    let plan = RecognitionEngine::adopt(&state, &opening).unwrap();
+    for (i, day) in (0..).zip(before) {
+        movement(&mut state, 3000 + 20 * i, -1, day);
+    }
+    let (evidence, mut late) = activity(account(CHECKING), 3500, -3, "2026-10-31");
+    for item in &mut late.legs {
+        item.leg.posting = date("2026-11-04");
+    }
+    for posting in &mut late.terms_mut().postings {
+        posting.posting = date("2026-11-04");
+    }
+    publish(&mut state, evidence);
+    let late = RecognitionEngine::adopt(&state, &late).unwrap();
+    apply(&mut state, &late);
+    apply(&mut state, &plan);
+    let after = movement(&mut state, 3600, -100, "2026-11-03");
+    movement(&mut state, 3700, -7, "2026-11-08");
+    publish(
+        &mut state,
+        Report::posted(2000, S1, 3250, "2026-11-05").records(),
+    );
+    (state, after)
+}
+
+#[test]
+fn cur_018_balance_claim_names_only_legs_after_the_anchor() {
+    let (state, after) = claim_world(&["2026-10-30", "2026-11-01"]);
+    let request = balance_request(&state, 2000, "2026-11-05");
+    let claim = ReconciliationEngine::evaluate(&state, &request).unwrap();
+    // The claim names the anchor's segment and the one leg after its cutoff
+    // and on or before the boundary.
+    let mut named = vec![RecordId::from(id::<SegmentId>(707)), after.into()];
+    named.sort();
+    assert_eq!(claim.accounting_dependencies, named);
+    assert_eq!(claim.differences, vec![amount(50)]);
+
+    // More legs on or before the cutoff change nothing the claim names.
+    let (more, _) = claim_world(&["2026-10-28", "2026-10-29", "2026-10-30", "2026-11-01"]);
+    let again =
+        ReconciliationEngine::evaluate(&more, &balance_request(&more, 2000, "2026-11-05")).unwrap();
+    assert_eq!(again.accounting_dependencies, named);
+    assert_eq!(again.dependency_digest, claim.dependency_digest);
+
+    // The position's discrepancy names that claim.
+    let response = query(&state, "2026-11-05");
+    let [entry] = response.discrepancies.as_slice() else {
+        panic!("one discrepancy, not {:?}", response.discrepancies)
+    };
+    assert_eq!(
+        (entry.component, entry.observation),
+        (id(CHECKING + 1), id(2000))
+    );
+    assert_eq!(
+        (entry.claim, &entry.differences, &entry.reasons),
+        (claim.id, &claim.differences, &claim.reasons)
+    );
+
+    // By posting date the claim names the same leg, and not the leg
+    // effective before the cutoff and posted after it.
+    let mut by_posting = request;
+    by_posting.cutoffs.basis = DateBasis::Posting;
+    let claim = ReconciliationEngine::evaluate(&state, &by_posting).unwrap();
+    assert_eq!(claim.accounting_dependencies, named);
 }
 
 /// Coverage of effective dates from `start` to `end` with `status`.
@@ -2205,21 +2454,45 @@ fn covered(start: &str, end: &str, status: CoverageStatus) -> CoverageV1 {
 }
 
 #[test]
-fn cur_018_coverage_of_selected_source() {
-    let mut state = positions();
+fn cur_018_coverage_of_the_selected_balance_date() {
+    // A's balance as of 2026-11-05 comes in S1's receipt R1, which reports
+    // that date complete. In one later commit S1's R2 reports October and a
+    // partial November, and a receipt with a lower ID reports the date
+    // complete. S1's R3, committed last, reports only October, and S2's R4
+    // reports the date complete.
     let october = covered("2026-10-01", "2026-10-31", CoverageStatus::Complete);
     let november = covered("2026-11-01", "2026-11-05", CoverageStatus::Partial);
-    let other = covered("2026-10-01", "2026-11-05", CoverageStatus::Complete);
-    // S1's balance receipt commits first, and its later receipt has the
-    // lower ID, so commit order and ID order differ.
+    let complete = covered("2026-11-05", "2026-11-05", CoverageStatus::Complete);
+    let mut state = positions();
     let mut selected = Report::posted(2000, S1, 1200, "2026-11-05");
-    selected.coverage = vec![october.clone()];
+    selected.coverage = vec![complete.clone()];
     publish(&mut state, selected.records());
-    publish(&mut state, vec![receipt(1990, S2, vec![other])]);
-    publish(&mut state, vec![receipt(1980, S1, vec![november.clone()])]);
+    publish(
+        &mut state,
+        vec![
+            receipt(1960, S1, vec![complete.clone()]),
+            receipt(1980, S1, vec![october.clone(), november.clone()]),
+        ],
+    );
+    publish(&mut state, vec![receipt(1970, S1, vec![october.clone()])]);
+    publish(&mut state, vec![receipt(1990, S2, vec![complete])]);
     let response = query(&state, "2026-11-06");
     assert_eq!(response.selected_basis, vec![id(2000)]);
-    assert_eq!(response.coverage, vec![october, november]);
+    let entry = BalanceCoverageV1 {
+        observation: id(2000),
+        receipt: id(1980),
+        entries: vec![november],
+    };
+    assert_eq!(response.coverage, vec![entry]);
+
+    // With no receipt from S1 that covers the date, there is no entry.
+    let mut state = positions();
+    publish(
+        &mut state,
+        Report::posted(2000, S1, 1200, "2026-11-05").records(),
+    );
+    publish(&mut state, vec![receipt(1970, S1, vec![october])]);
+    assert!(query(&state, "2026-11-06").coverage.is_empty());
 }
 
 // Transfer overlap. Checking A, whose S1 alias is "A-1", sends 1,000.00 to
@@ -2950,9 +3223,9 @@ fn cur_018_admission_checks_matched_bank_lines() {
                 bad.revision.allocations.push(again);
             }
         }
-        assert!(
-            IdentityEngine::associate(&state, &bad).is_err(),
-            "case {case}"
+        refusal::refuses(
+            IdentityEngine::associate(&state, &bad),
+            "revision.allocations",
         );
     }
 }
@@ -3433,7 +3706,10 @@ fn cur_018_4_pages_and_explanation_share_basis() {
     let facts_a = facts(&a, CHECKING);
     assert_eq!(facts(&both, CHECKING), facts_a);
     assert_eq!(facts(&both, SAVINGS), facts(&b, SAVINGS));
-    assert_eq!(facts_a.0.len(), 2);
+    assert_eq!(unlisted(&both), [unlisted(&a), unlisted(&b)].concat());
+    // Priority removes S2's balance, which A counts and does not list.
+    assert_eq!(unlisted(&a), vec![(id(CHECKING + 1), 1, 0)]);
+    assert_eq!(facts_a.0.len(), 1);
     assert_eq!(facts_a.1, vec![id(2000)]);
     assert_eq!(facts_a.2.len(), 1);
     assert_eq!(facts_a.3.len(), 1);
@@ -3453,19 +3729,24 @@ fn cur_018_4_pages_and_explanation_share_basis() {
         edges(&explanation, ExplanationRelationshipV1::Labels),
         labels
     );
-    // S1 outranks S2 on the shared date, so S2's report is a candidate the
-    // explanation lists without selecting it.
-    let listed = explanation.nodes.iter().find(|n| n.id == id(2010)).unwrap();
-    assert_eq!(listed.kind, ExplanationNodeKindV1::Evidence);
+    // S1 outranks S2 on the shared date, so S2's report is a candidate with
+    // no node.
+    assert_eq!(evidence_nodes(&explanation), vec![id(2000)]);
     assert!(edges(&explanation, ExplanationRelationshipV1::ConflictsWith).is_empty());
 }
 
 #[test]
 fn cur_018_4_explanation_names_selection_inputs() {
     // S2's instant overlaps S1's date without matching it, so priority
-    // decides nothing and the amounts conflict.
-    let state = basis_world("2026-11-14T12:00:00Z");
-    let read = b0(&state);
+    // decides nothing and the amounts conflict. S1's older balance is a
+    // candidate with no node.
+    let mut state = basis_world("2026-11-14T12:00:00Z");
+    let mut read = b0(&state);
+    publish(
+        &mut state,
+        Report::posted(1990, S1, 900, "2026-11-10").records(),
+    );
+    read.through_commit = state.through();
     let a: RecordId = id(CHECKING + 1);
     let response = PositionEngine::query(&state, &read, &components_of(&[CHECKING])).unwrap();
     assert!(codes(&response).contains(&MissingInputV1::Conflict));
