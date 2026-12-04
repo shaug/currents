@@ -541,8 +541,9 @@ fn binds(
     Ok(false)
 }
 
-/// Check one known leg: it belongs to `event`, moves an open external account in a unit of `kind` by exactly its one
-/// movement source, and binds a fact nothing else binds. Returns that fact.
+/// Check one known leg: it belongs to `event`, moves an open external
+/// account in a unit of `kind` by exactly its one movement source, and binds
+/// a fact nothing else binds. Returns that fact.
 pub(crate) fn known_leg(
     state: &DomainState,
     event: EventId,
