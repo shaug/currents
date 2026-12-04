@@ -381,8 +381,6 @@ fn wider_world() -> DomainState {
             allocations: vec![],
             effective: date("2026-06-30"),
             posting: date("2026-06-30"),
-            unresolved_residual: SourceValue::Unknown,
-            interpretation: SourceValue::Unknown,
         }));
     state
 }
@@ -2185,8 +2183,6 @@ fn loan_payment(
                     .collect(),
                 effective: day.clone(),
                 posting: day.clone(),
-                unresolved_residual: SourceValue::Absent,
-                interpretation: SourceValue::Known(adopted.clone()),
             },
             sources,
         };
@@ -2222,7 +2218,6 @@ fn loan_payment(
         event: FinancialEventV1 {
             id: id(n + 1),
             legs: vec![cash_leg.leg.id, principal_leg.leg.id],
-            interpretation: SourceValue::Known(adopted.clone()),
         },
         cash: cash_leg,
         principal_leg: Some(principal_leg),

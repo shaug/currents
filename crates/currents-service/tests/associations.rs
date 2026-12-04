@@ -251,12 +251,6 @@ async fn real_service_transfer_mode(
     if order.is_some() {
         request.revision.interpretation.evidence =
             (0..4).map(|i| fixture::id(1501 + 10 * i)).collect();
-        for event in &mut request.events {
-            event.interpretation = SourceValue::Known(request.revision.interpretation.clone());
-        }
-        for leg in &mut request.legs {
-            leg.interpretation = SourceValue::Known(request.revision.interpretation.clone());
-        }
         for edge in &mut request.revision.captured_allocations {
             let position = rows
                 .iter()
@@ -350,12 +344,6 @@ async fn real_service_transfer_mode(
             }
             next.revision.interpretation.evidence =
                 vec![capture.id.into(), fixture::id(1701), fixture::id(1711)];
-            for event in &mut next.events {
-                event.interpretation = SourceValue::Known(next.revision.interpretation.clone());
-            }
-            for leg in &mut next.legs {
-                leg.interpretation = SourceValue::Known(next.revision.interpretation.clone());
-            }
             let current = f.state();
             assert_eq!(
                 current.records().get(&capture.id.into()),
@@ -551,12 +539,6 @@ async fn cur_015_2_real_service_payroll_retains_five_facets_and_owner_tax_choice
             request.recognitions[1].postings[0].account_id = request.legs[1].account_id;
             request.revision.interpretation.reason =
                 "Explicit synthetic owner choice: tax prepayment, not tax expense".into();
-            for leg in &mut request.legs {
-                leg.interpretation = SourceValue::Known(request.revision.interpretation.clone());
-            }
-            for event in &mut request.events {
-                event.interpretation = SourceValue::Known(request.revision.interpretation.clone());
-            }
         }
         submit(&mut f, 13001, OperationV1::AssociateLegs(request.clone())).await;
         let state = f.state();
@@ -638,8 +620,6 @@ async fn cur_015_4_real_service_duplicates_expiry_reparse_and_reconnect() {
     );
     repeated.interpretation.reason =
         "Explicit synthetic reparse must not create a second economic movement".into();
-    repeated.event.interpretation = SourceValue::Known(repeated.interpretation.clone());
-    repeated.legs[0].leg.interpretation = SourceValue::Known(repeated.interpretation.clone());
     let mut rejected = f.body(39000);
     rejected.expected_head = f.prefix().await.through;
     rejected.operation = OperationV1::AdoptActivity(repeated);

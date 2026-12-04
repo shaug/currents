@@ -209,7 +209,6 @@ pub(crate) fn initial(
         included_activity: vec![],
         replacement_closure: vec![],
         approved_accounts: terms.postings.iter().map(|p| p.account_id).collect(),
-        residual_disposition: SourceValue::Absent,
     }))
 }
 /// One component's segments form one chain back to its root, with no forks
@@ -1063,7 +1062,6 @@ fn successor_plan(
             .chain(closure.corrections.iter().map(|c| c.active_recognition))
             .collect(),
         approved_accounts: request.approved_accounts.clone(),
-        residual_disposition: SourceValue::Absent,
     };
     let retire = CorrectionV1 {
         active_recognition: old.prior.opening,

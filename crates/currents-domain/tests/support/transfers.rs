@@ -15,7 +15,7 @@ use currents_types::{
     policy::{DatePolicyReferenceV1, PolicyReferenceV1},
     records::{AuthoritativeRecordV1, RevisionV1},
     state::DomainState,
-    time::{DateBasis, DateScope, SourceValue},
+    time::{DateBasis, DateScope},
 };
 /// Retained transfer rows: account 10 sends 1,000 USD to account 60 on
 /// 2026-10-31, received on 2026-11-02, then sends 200 USD on 2026-11-04,
@@ -86,8 +86,6 @@ pub(crate) fn clearing_family(
             allocations: vec![],
             effective: day.clone(),
             posting: day.clone(),
-            unresolved_residual: SourceValue::Absent,
-            interpretation: SourceValue::Known(interpretation.clone()),
         };
         let posting = |n: u32, on: u32, amount: Amount| PostingV1 {
             id: id(n),
@@ -143,7 +141,6 @@ pub(crate) fn clearing_family(
     request.events = vec![FinancialEventV1 {
         id: id(base),
         legs: request.revision.legs.clone(),
-        interpretation: SourceValue::Known(interpretation),
     }];
     request
 }

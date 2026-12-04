@@ -765,18 +765,7 @@
           "legs": [
             "00000000-0000-0000-0000-000000005302",
             "00000000-0000-0000-0000-000000005303"
-          ],
-          "interpretation": {
-            "state": "Known",
-            "value": {
-              "kind": "Interpretation",
-              "authority": "Owner",
-              "evidence": [
-                "00000000-0000-0000-0000-000000005000"
-              ],
-              "reason": "synthetic owner adoption of a loan payment"
-            }
-          }
+          ]
         },
         "cash": {
           "leg": {
@@ -808,20 +797,6 @@
               "kind": "Date",
               "civil": "2026-11-15",
               "original_text": "2026-11-15"
-            },
-            "unresolved_residual": {
-              "state": "Absent"
-            },
-            "interpretation": {
-              "state": "Known",
-              "value": {
-                "kind": "Interpretation",
-                "authority": "Owner",
-                "evidence": [
-                  "00000000-0000-0000-0000-000000005000"
-                ],
-                "reason": "synthetic owner adoption of a loan payment"
-              }
             }
           },
           "sources": [
@@ -857,20 +832,6 @@
               "kind": "Date",
               "civil": "2026-11-15",
               "original_text": "2026-11-15"
-            },
-            "unresolved_residual": {
-              "state": "Absent"
-            },
-            "interpretation": {
-              "state": "Known",
-              "value": {
-                "kind": "Interpretation",
-                "authority": "Owner",
-                "evidence": [
-                  "00000000-0000-0000-0000-000000005000"
-                ],
-                "reason": "synthetic owner adoption of a loan payment"
-              }
             }
           },
           "sources": []
@@ -1022,19 +983,7 @@
           "legs": [
             "00000000-0000-0000-0000-000000007302",
             "00000000-0000-0000-0000-000000007303"
-          ],
-          "interpretation": {
-            "state": "Known",
-            "value": {
-              "kind": "Interpretation",
-              "authority": "Owner",
-              "evidence": [
-                "00000000-0000-0000-0000-000000007101",
-                "00000000-0000-0000-0000-000000007201"
-              ],
-              "reason": "synthetic owner exchange of USD for EUR"
-            }
-          }
+          ]
         },
         "source": {
           "leg": {
@@ -1066,21 +1015,6 @@
               "kind": "Date",
               "civil": "2026-11-10",
               "original_text": "2026-11-10"
-            },
-            "unresolved_residual": {
-              "state": "Absent"
-            },
-            "interpretation": {
-              "state": "Known",
-              "value": {
-                "kind": "Interpretation",
-                "authority": "Owner",
-                "evidence": [
-                  "00000000-0000-0000-0000-000000007101",
-                  "00000000-0000-0000-0000-000000007201"
-                ],
-                "reason": "synthetic owner exchange of USD for EUR"
-              }
             }
           },
           "sources": [
@@ -1126,21 +1060,6 @@
               "kind": "Date",
               "civil": "2026-11-10",
               "original_text": "2026-11-10"
-            },
-            "unresolved_residual": {
-              "state": "Absent"
-            },
-            "interpretation": {
-              "state": "Known",
-              "value": {
-                "kind": "Interpretation",
-                "authority": "Owner",
-                "evidence": [
-                  "00000000-0000-0000-0000-000000007101",
-                  "00000000-0000-0000-0000-000000007201"
-                ],
-                "reason": "synthetic owner exchange of USD for EUR"
-              }
             }
           },
           "sources": [
@@ -1364,19 +1283,7 @@
           "legs": [
             "00000000-0000-0000-0000-000000008202",
             "00000000-0000-0000-0000-000000008203"
-          ],
-          "interpretation": {
-            "state": "Known",
-            "value": {
-              "kind": "Interpretation",
-              "authority": "Owner",
-              "evidence": [
-                "00000000-0000-0000-0000-000000008001",
-                "00000000-0000-0000-0000-000000008101"
-              ],
-              "reason": "Explicit synthetic adoption"
-            }
-          }
+          ]
         },
         "cash": {
           "leg": {
@@ -1408,21 +1315,6 @@
               "kind": "Date",
               "civil": "2026-02-02",
               "original_text": "2026-02-02"
-            },
-            "unresolved_residual": {
-              "state": "Absent"
-            },
-            "interpretation": {
-              "state": "Known",
-              "value": {
-                "kind": "Interpretation",
-                "authority": "Owner",
-                "evidence": [
-                  "00000000-0000-0000-0000-000000008001",
-                  "00000000-0000-0000-0000-000000008101"
-                ],
-                "reason": "Explicit synthetic adoption"
-              }
             }
           },
           "sources": [
@@ -1468,21 +1360,6 @@
               "kind": "Date",
               "civil": "2026-02-02",
               "original_text": "2026-02-02"
-            },
-            "unresolved_residual": {
-              "state": "Absent"
-            },
-            "interpretation": {
-              "state": "Known",
-              "value": {
-                "kind": "Interpretation",
-                "authority": "Owner",
-                "evidence": [
-                  "00000000-0000-0000-0000-000000008001",
-                  "00000000-0000-0000-0000-000000008101"
-                ],
-                "reason": "Explicit synthetic adoption"
-              }
             }
           },
           "sources": [
@@ -1860,18 +1737,7 @@
                   "id": "00000000-0000-0000-0000-000000008510",
                   "legs": [
                     "00000000-0000-0000-0000-000000008511"
-                  ],
-                  "interpretation": {
-                    "state": "Known",
-                    "value": {
-                      "kind": "Interpretation",
-                      "authority": "Owner",
-                      "evidence": [
-                        "00000000-0000-0000-0000-000000008004"
-                      ],
-                      "reason": "Owner confirmed the corporate action terms"
-                    }
-                  }
+                  ]
                 },
                 "cash": {
                   "leg": {
@@ -1903,20 +1769,6 @@
                       "kind": "Date",
                       "civil": "2026-04-01",
                       "original_text": "2026-04-01"
-                    },
-                    "unresolved_residual": {
-                      "state": "Absent"
-                    },
-                    "interpretation": {
-                      "state": "Known",
-                      "value": {
-                        "kind": "Interpretation",
-                        "authority": "Owner",
-                        "evidence": [
-                          "00000000-0000-0000-0000-000000008004"
-                        ],
-                        "reason": "Owner confirmed the corporate action terms"
-                      }
                     }
                   },
                   "sources": [

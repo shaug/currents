@@ -2228,8 +2228,6 @@ fn cur_023_transfer_in_other_currency_stays_unknown() {
             allocations: vec![],
             effective: date("2026-11-12"),
             posting: date("2026-11-12"),
-            unresolved_residual: SourceValue::Absent,
-            interpretation: SourceValue::Known(interpretation()),
         })
     };
     let transfer = AssociationRevisionV1 {

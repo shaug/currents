@@ -326,8 +326,6 @@ impl World {
             allocations: vec![allocation.clone()],
             effective: date(effective),
             posting: date(posting),
-            unresolved_residual: SourceValue::Absent,
-            interpretation: SourceValue::Known(fixture::interpretation()),
         };
         let posting_on = |n: u32, on: u32, value: i128| PostingV1 {
             id: id(n),

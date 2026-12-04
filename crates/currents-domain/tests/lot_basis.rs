@@ -1153,15 +1153,12 @@ fn three_for_two(state: &DomainState, rows: &Rows) -> CorporateActionRequestV1 {
         }],
         effective: on.clone(),
         posting: on,
-        unresolved_residual: SourceValue::Absent,
-        interpretation: SourceValue::Known(interpretation.clone()),
     };
     request.split_mut().cash_in_lieu.push(CashInLieuRequestV1 {
         position: id(P),
         event: FinancialEventV1 {
             id: id(8510),
             legs: vec![leg.id],
-            interpretation: SourceValue::Known(interpretation),
         },
         cash: AdoptedLegV1 {
             leg,

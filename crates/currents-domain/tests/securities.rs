@@ -1241,8 +1241,6 @@ fn secw_split(state: &DomainState, rows: &ActionRows) -> CorporateActionRequestV
         }],
         effective: day.clone(),
         posting: day.clone(),
-        unresolved_residual: SourceValue::Absent,
-        interpretation: SourceValue::Known(interpretation.clone()),
     };
     let mut terms = action_terms(8612, (B, DISPOSAL_CLEARING), binding.amount);
     for posting in &mut terms.postings {
@@ -1254,7 +1252,6 @@ fn secw_split(state: &DomainState, rows: &ActionRows) -> CorporateActionRequestV
         event: FinancialEventV1 {
             id: id(8610),
             legs: vec![leg.id],
-            interpretation: SourceValue::Known(interpretation),
         },
         cash: AdoptedLegV1 {
             leg,

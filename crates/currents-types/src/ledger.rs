@@ -130,8 +130,8 @@ dto!(AccountAliasV1 {
     alias: SourceAliasV1
 });
 dto!(InterpretationV1 { kind:DecisionKind, authority:AuthorityKind, evidence:Vec<RecordId>, reason:String });
-dto!(FinancialEventV1 { id:EventId, legs:Vec<LegId>, interpretation:SourceValue<InterpretationV1> });
-dto!(FinancialLegV1 { id:LegId, event_id:EventId, account_id:AccountId, movement:Amount, allocations:Vec<EvidenceAllocationV1>, effective:TemporalValue, posting:TemporalValue, unresolved_residual:SourceValue<Amount>, interpretation:SourceValue<InterpretationV1> });
+dto!(FinancialEventV1 { id:EventId, legs:Vec<LegId> });
+dto!(FinancialLegV1 { id:LegId, event_id:EventId, account_id:AccountId, movement:Amount, allocations:Vec<EvidenceAllocationV1>, effective:TemporalValue, posting:TemporalValue });
 dto!(PostingV1 {
     id: PostingId,
     account_id: AccountId,
@@ -244,7 +244,7 @@ dto!(SegmentReemissionV1 {
     original: RecognitionId,
     replacement: RecognitionId
 });
-dto!(AccountingSegmentV1 { id:SegmentId, component:ComponentId, prior_segment:Option<SegmentId>, opening:RecognitionId, included_activity:Vec<RecognitionId>, replacement_closure:Vec<RecognitionId>, approved_accounts:Vec<AccountId>, residual_disposition:SourceValue<String> });
+dto!(AccountingSegmentV1 { id:SegmentId, component:ComponentId, prior_segment:Option<SegmentId>, opening:RecognitionId, included_activity:Vec<RecognitionId>, replacement_closure:Vec<RecognitionId>, approved_accounts:Vec<AccountId> });
 // `remapping` holds the owner's answer for each current organization record
 // and assignment on a leg the correction retires.
 dto!(CorrectionV1 { active_recognition:RecognitionId, replacement:Vec<RecognitionV1>, remapping:Vec<OrganizationRemapV1>, reason:String });

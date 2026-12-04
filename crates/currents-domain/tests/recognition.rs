@@ -241,10 +241,6 @@ fn adoption_refuses_a_reason_of_only_whitespace() {
         ..interpretation()
     };
     request.interpretation = blank.clone();
-    request.event.interpretation = SourceValue::Known(blank.clone());
-    for item in &mut request.legs {
-        item.leg.interpretation = SourceValue::Known(blank.clone());
-    }
     let error = RecognitionEngine::adopt(&state, &request).unwrap_err();
     assert_eq!(
         error.field.as_ref().map(FieldPath::as_str),

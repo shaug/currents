@@ -651,8 +651,6 @@ pub fn trade(
             }],
             effective: row_date(state, binding),
             posting: row_date(state, binding),
-            unresolved_residual: SourceValue::Absent,
-            interpretation: SourceValue::Known(adopted.clone()),
         },
         sources: vec![binding.clone()],
     };
@@ -696,7 +694,6 @@ pub fn trade(
         event: FinancialEventV1 {
             id: id(n + 1),
             legs: cash.iter().chain(&quantity).map(|l| l.leg.id).collect(),
-            interpretation: SourceValue::Known(adopted.clone()),
         },
         cash,
         quantity,

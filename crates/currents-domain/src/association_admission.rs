@@ -18,7 +18,7 @@ use currents_types::{
     records::AuthoritativeRecordV1,
     results::{AccountingIntent, DecisionPlan},
     state::DomainState,
-    time::{DateBasis, SourceValue, TemporalValue},
+    time::{DateBasis, TemporalValue},
 };
 use std::collections::{BTreeMap, BTreeSet};
 fn origin(
@@ -275,9 +275,6 @@ pub(crate) fn initial(
     let mut event_legs = BTreeSet::new();
     for event in &request.events {
         insert("events.id", event.id.uuid())?;
-        if event.interpretation != SourceValue::Known(revision.interpretation.clone()) {
-            return Err(EngineError::refused("events.interpretation").naming(event.id));
-        }
         if event.legs.is_empty() {
             return Err(EngineError::refused("events.legs").naming(event.id));
         }
@@ -306,12 +303,6 @@ pub(crate) fn initial(
         }
         if !leg.allocations.is_empty() {
             return Err(EngineError::refused("legs.allocations").naming(leg.id));
-        }
-        if leg.interpretation != SourceValue::Known(revision.interpretation.clone()) {
-            return Err(EngineError::refused("legs.interpretation").naming(leg.id));
-        }
-        if leg.unresolved_residual != SourceValue::Absent {
-            return Err(EngineError::refused("legs.unresolved_residual").naming(leg.id));
         }
         if leg.movement.coefficient() == 0 {
             return Err(EngineError::refused("legs.movement").naming(leg.id));
