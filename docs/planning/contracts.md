@@ -10,7 +10,7 @@ Files: `Cargo.toml`, `Cargo.lock`, `rust-toolchain.toml`, `.cargo/config.toml`, 
 
 Workspace members: `currents-types`, `currents-protocol`, `currents-cipher`, `currents-transfer`, `currents-domain`, `currents-accounting`, `currents-storage`, `currents-service`, `currents-planning`, `currents-acquisition`, `currents-ffi`, `currents-cli`, `currents-mcp`, `currents-verify`, and `xtask`. All are `publish=false`. Types has no storage/platform/runtime dependencies; domain and planning depend on types; accounting depends on types, cipher and the patched kernel; storage depends on types/accounting; service composes domain, planning and storage; acquisition yields typed evidence to service, never writes storage; protocol converts types; FFI/CLI/MCP call service or the Mac transport. The verifier composes storage and replay without Apple APIs/network. Only accounting calls native accounting APIs. Private currents-cipher owns the reviewed SQLCipher connection profile/key initialization shared by storage and transfer, and the driver-error sorting that storage and accounting share; it depends only on SQLx/sys and secret wrappers, not service/domain/accounting. currents-transfer is an iOS transfer-only staticlib depending on types/protocol/cipher and serialization, never owner/service/domain/accounting. Platform glue may call system crypto, never implement accounting.
 
-`cargo xtask check <lane>` executes explicit checked-in commands for `quality`, `core`, `msrv`, `native`, `security`, `deep`, `release`, `all`. `cargo xtask ticket CUR-NNN` runs the tests that `xtask/src/inventory.rs` lists for the ticket, by package, target and test name, and fails when a listed test is missing, ignored or failing, when an exact list lacks a test in its target, when the ticket has no registered suite, or when a prerequisite is unavailable. `cargo xtask qualify <gate>` produces a versioned pass/fail report plus inputs and evidence, never a fabricated green result. `cargo xtask gates --profile private-activation --prerequisites-for CUR-048` checks only signed-host/key/restore/inventory prerequisites. `cargo xtask gates --profile production --prerequisites-for CUR-054` checks every final-release prerequisite but excludes CUR-054 itself. The CUR-054 suite runs next and persists its own QualificationReportV1; only then does `cargo xtask gates --profile production` audit all results. Profile checks never invoke themselves or count absent reports as passed. Each command's owning ticket registers it in `xtask/src/checks.rs`; an unregistered command or lane fails with `BLOCKED` rather than passing.
+`cargo xtask check <lane>` executes explicit checked-in commands for `quality`, `quality-ci`, `core`, `msrv`, `docs`, `privacy`, `native`, `security`, `deep`, `release` and `all`. `cargo xtask ticket CUR-NNN` runs the tests that `xtask/src/inventory.rs` lists for the ticket, by package, target and test name, and fails when a listed test is missing, ignored or failing, when an exact list lacks a test in its target, when the ticket has no registered suite, or when a prerequisite is unavailable. `cargo xtask qualify <gate>` produces a versioned pass/fail report plus inputs and evidence, never a fabricated green result. `cargo xtask gates --profile private-activation --prerequisites-for CUR-048` checks only signed-host/key/restore/inventory prerequisites. `cargo xtask gates --profile production --prerequisites-for CUR-054` checks every final-release prerequisite but excludes CUR-054 itself. The CUR-054 suite runs next and persists its own QualificationReportV1; only then does `cargo xtask gates --profile production` audit all results. Profile checks never invoke themselves or count absent reports as passed. Each command's owning ticket registers it in `xtask/src/checks.rs`; an unregistered command or lane fails with `BLOCKED` rather than passing.
 
 <a id="c02"></a>
 
@@ -26,25 +26,26 @@ ID newtypes over UUID: `DatasetId`, `InstanceId`, `CommandId`, `RecordId`, `Acco
 
 `EngineError` has the stable classes listed in design section 10, affected scope, field and safe next action. A refusal names the field it rejected, as struct field names joined by dots such as `basis.quote`; an enum adds no segment, so a tagged enum's `kind` and `value` keys never appear. Its affected scope names the record when the refusal concerns one; `EngineError::refused(field)` and `.naming(record)` build it. Arithmetic that can refuse its input takes the caller's path and names it on each error it returns. A message refused as a whole, for its size, depth, a repeated key or its shape, names no field; `EngineError::malformed()` builds that refusal. External errors never contain raw SQL, secrets, paths or private excluded fields. `Health = Healthy | SourcePartial | SourceStale | Locked | ProjectionLagging | IntegrityFailed | MigrationRequired | RecoveryInProgress`; independent source conditions may coexist.
 
-CUR-008 structural reference clarification (new foundational contract): `DecisionEnvelopeV1.policy` names one exact DatasetPolicy version, `PolicyReferenceV1 { identity, version }`. `DatasetPolicy.opening_policy` and `withholding_policy` are family links to a DatasetPolicy identity, not selection of a latest revision or executable policy definitions; bootstrap self-links prove closure only. C05 adds an exact versioned DateConversionPolicy role for Recognition date-policy references; HolidayCalendar remains unsupported until its owner supplies an addressable definition. Forecast assumption versions resolve only inside that saved run's expanded assumption snapshots. No date/calendar/adoption semantics are implied. See [ordered history](../ordered-history.md).
+`DecisionEnvelopeV1.policy` names one exact DatasetPolicy version, `PolicyReferenceV1 { identity, version }`. `DatasetPolicy.opening_policy` and `withholding_policy` are family links to a DatasetPolicy identity, not selection of a latest revision or executable policy definitions; bootstrap self-links prove closure only. C05 adds an exact versioned DateConversionPolicy role for Recognition date-policy references; The planner and storage refuse a HolidayCalendar settlement with `UnsupportedVersion`. Forecast assumption versions resolve only inside that saved run's expanded assumption snapshots. No date/calendar/adoption semantics are implied. See [ordered history](../ordered-history.md).
 
 <a id="c03"></a>
 
 ## C03: Protocol, preview and service, owners CUR-002, CUR-010
 
-The implemented synthetic C03 lifecycle and private trusted-host/planning seams
-are specified in [serialized commands](../serialized-commands.md). Service
+The C03 lifecycle and the private trusted-host and planning interfaces are
+specified in [serialized commands](../serialized-commands.md). Service
 consumes the existing protocol DTOs through service→protocol→types; it has no
 direct accounting, SQLx or native dependency. The service's `DomainPlanner`
 (`crates/currents-service/src/planner.rs`) routes each supported operation to
-its domain engine, whose owner defines its financial meaning. Signed-host
-authority and production activation remain with their named owners.
+its domain engine, whose owner defines its financial meaning.
 
 `CommandPlanner::prepare(body:&CommandBodyV1,state:&DomainState,trail:&AuditTrail,import:Option<&ImportEvidence>,calendar:Option<CalendarEngine>)->Result<CommandPlan,EngineError>`
 and `CommandPlanner::query(query:&QueryV1,state:&DomainState,trail:&AuditTrail)->Result<QueryResponseV1,EngineError>`
 receive the service's verified projection and its audit trail (C06), so one
-planner serves every commit. `DomainPlanner` plans adoptions and expiries and
-answers position queries and explanations through the trail.
+planner serves every commit. `DomainPlanner` sends each `OperationV1` and
+`QueryV1` tag that a contract below routes to that contract's engine, passes
+the audit trail to the engines that read it, and refuses any other tag with
+`UnsupportedVersion`.
 `Service::preview_import` passes the trusted host's import evidence to the
 planner; `Service::preview` passes none, and the service refuses evidence
 offered with any command other than the import it describes. For a
@@ -80,9 +81,9 @@ Files: `crates/currents-cipher/src/lib.rs`, `crates/currents-storage/src/{cipher
 
 `DatasetKey` is a non-Debug, zeroizing secret newtype acquired by the host. `CipherProfileV1` fixes SQLCipher 4/page4096/HMAC-SHA512/encrypted-header/raw256 and crypto-provider identity. `async EncryptedStore::open(path:&Path,key:DatasetKey,profile:CipherProfileV1)->Result<EncryptedStore,EngineError>` is private host/storage API; before all pool schema access it sets profile/key and proves cipher identity. `async EncryptedStore::close(self)->Result<(),EngineError>` awaits every connection. `EncryptedStore::history()->HistoryReader` reads the store's history and `EncryptedStore::writer()->&Writer` is its one writer. `async EncryptedStore::stage(bytes:&[u8])->Result<StagedBatchHandle,EngineError>` stores up to 100 MiB of content in the same encrypted database; `StagedBatchHandle` is an opaque private token whose only accessor is `digest()`. `Writer::commit` stages a commit's content itself from `PreparedCommit.evidence`, so its callers pass content bytes, never handles; C07 defines the validated evidence batch that supplies those bytes. `async HistoryReader::stream_prefix(through:CommitSeq)->Result<HistoryStream,EngineError>` and `async HistoryReader::stream_after(after:CommitSeq,previous:Digest,through:CommitSeq)->Result<HistoryStream,EngineError>` read history from one fixed database snapshot, and `async HistoryStream::next()->Result<Option<DomainCommitV1>,EngineError>` verifies each commit's chain link and holds one bounded commit at a time.
 
-CUR-006 implementation details and qualification limits are in [encrypted storage](../encrypted-storage.md). `DatasetKey` and the immutable `CipherProfileV1` live in private currents-cipher; its `CipherPool` is trusted adapter plumbing with consuming awaited close. Storage owns `EncryptedStore` and schema attestation; accounting alone constructs the native store from the initialized pool. These private adapters may import the workspace's exact SQLx dependency for C04, but only cipher imports sys or initializes keys/profiles. No raw native handle, SQL or callback is exported to clients. Aggregate history/batch and production-host activation remain with their named owners.
+CUR-006 implementation details and qualification limits are in [encrypted storage](../encrypted-storage.md). `DatasetKey` and the immutable `CipherProfileV1` live in private currents-cipher; its `CipherPool` is trusted adapter plumbing with consuming awaited close. Storage owns `EncryptedStore` and schema attestation; accounting alone constructs the native store from the initialized pool. These private adapters may import the workspace's exact SQLx dependency for C04, but only cipher imports sys or initializes keys/profiles. No raw native handle, SQL or callback is exported to clients.
 
-`async Writer::commit(basis:impl CommitBasis,prepared:PreparedCommit)->Result<CommitReceipt,CommitFailure>` privately composes named Currents-table writes and frozen native ops on one SQLx transaction. `CommitBasis` gives `prior()->&DomainState`, the verified state at `prior_head`, and `check(&mut self,commit:&DomainCommitV1,frozen:&FrozenCommit)->Result<(),EngineError>`, which accepts every commit unless the caller supplies one; `&DomainState` is a basis with no check. The writer first freezes `decision_plan.accounting` at `prior` and refuses any other `frozen_batch` with `IntegrityFailure` before writing anything. Once the native closure and references are written, it calls `check` with the new commit and its frozen instructions, before COMMIT; an error rolls both sides back. `PreparedCommit { evidence:Vec<EvidenceContent>, decision_plan, frozen_batch, prior_head, result, decisions:Vec<DecisionEnvelopeV1>, manifest_id:ManifestId, control:Arc<CommitControl> }`. `evidence` holds either nothing or the bytes of every content reference in the plan's records, each once, with matching digest and size. `decisions` are the commit's decision envelopes. The plan holds no `FrozenAccountingManifest`; the writer appends the frozen batch's manifest under `manifest_id`. `control` is accounting's `ClosureControl`: a cancel request stops the commit before COMMIT is submitted, and only the writer's result proves a rollback. `CommitReceipt { commit, native_head, domain_digest, result }`, where `domain_digest` is the new commit's digest. `CommitFailure = DefinitelyRolledBack(EngineError) | OutcomeUnknown(CommandId)`. No external callback or SQL. Each next op must see prior uncommitted state and refreshed native metadata; native validator/persistence remain unchanged. Imports with no native ops map unchanged native head. `NativeHead` checkpoint codec v1 is the narrow C04/C05 prerequisite established by CUR-008 in [ordered history](../ordered-history.md): pinned unsigned canonical native checkpoint text, SHA-256 digest, semantics_version=1; CUR-009 consumes it. Canonical leaves and frozen operation semantics remain selected by C05; outer domain sequencing never assumes one-to-one native commits.
+`async Writer::commit(basis:impl CommitBasis,prepared:PreparedCommit)->Result<CommitReceipt,CommitFailure>` privately composes named Currents-table writes and frozen native ops on one SQLx transaction. `CommitBasis` gives `prior()->&DomainState`, the verified state at `prior_head`, and `check(&mut self,commit:&DomainCommitV1,frozen:&FrozenCommit)->Result<(),EngineError>`, which accepts every commit unless the caller supplies one; `&DomainState` is a basis with no check. The writer first freezes `decision_plan.accounting` at `prior` and refuses any other `frozen_batch` with `IntegrityFailure` before writing anything. Once the native closure and references are written, it calls `check` with the new commit and its frozen instructions, before COMMIT; an error rolls both sides back. `PreparedCommit { evidence:Vec<EvidenceContent>, decision_plan, frozen_batch, prior_head, result, decisions:Vec<DecisionEnvelopeV1>, manifest_id:ManifestId, control:Arc<CommitControl> }`. `evidence` holds either nothing or the bytes of every content reference in the plan's records, each once, with matching digest and size. `decisions` are the commit's decision envelopes. The plan holds no `FrozenAccountingManifest`; the writer appends the frozen batch's manifest under `manifest_id`. `control` is accounting's `ClosureControl`: a cancel request stops the commit before COMMIT is submitted, and only the writer's result proves a rollback. `CommitReceipt { commit, native_head, domain_digest, result }`, where `domain_digest` is the new commit's digest. `CommitFailure = DefinitelyRolledBack(EngineError) | OutcomeUnknown(CommandId)`. No external callback or SQL. Each next op must see prior uncommitted state and refreshed native metadata; the writer does not modify the native validator or its persistence. Imports with no native ops map unchanged native head. `NativeHead` checkpoint codec v1 is the narrow C04/C05 prerequisite established by CUR-008 in [ordered history](../ordered-history.md): pinned unsigned canonical native checkpoint text, SHA-256 digest, semantics_version=1; CUR-009 consumes it. Canonical leaves and frozen operation semantics remain selected by C05; outer domain sequencing never assumes one-to-one native commits.
 
 <a id="c05"></a>
 
@@ -305,7 +306,7 @@ correction or reinterpretation starts from the live tip. Claims and organization
 follow the dependent invalidation checkpoint. Corrections that change amounts,
 dates or leg splits follow the leg correction checkpoint. Transfer, payroll and
 duplicate families stay with CUR-015 association remaps, and openings with
-segment replacement. There is no command route.
+segment replacement.
 
 ### CUR-016 leg correction checkpoint
 
@@ -378,7 +379,7 @@ posting; a trade's cost, quantity or date changes only through
 payment's recognition changes only through the C11 resolution of its
 unresolved portion, whose revision names the two payment records in a
 `ReplacedLegs(LoanPayment(ReplacedLoanPaymentV1 { retired, replacement }))`
-disposition. There is no command route.
+disposition.
 
 A purchase that consumed a pending adoption keeps it consumed exactly once.
 The new adoption names the same pending adoption, and the same commit
@@ -429,8 +430,7 @@ account's backfill is `Trades` instead, and its replacement reverses the
 allocations that read its lots (see the CUR-021 quantity openings checkpoint in
 C11). The preview refuses a cash account's `Trades` backfill and a quantity
 account's `Movements` backfill. Dependent records follow the CUR-016 dependent
-invalidation checkpoint. There is no command route, `OperationV1` variant or
-owner residual decision.
+invalidation checkpoint. Segment replacement has no owner residual decision.
 
 ### CUR-016 cross-account closure checkpoint
 
@@ -545,13 +545,11 @@ commit, so it resolves to that commit; a reused command ID with other content
 is refused. Encrypted tests cover stale and altered plans, cancellation before
 COMMIT submission, retry, reopen, a fresh rebuild and a 2024 backfill on an
 account declared in 2026. History replayed through the commit before the
-replacement keeps the old records. There is still no command route or service
-dispatch.
+replacement keeps the old records.
 
 `cargo xtask ticket CUR-016` lists every CUR-016 test by package and target,
 runs each target and fails when a listed test is missing, renamed, ignored or
-failing, or when a target has a test the list does not name. Later CUR-016
-leaves add their tests to that list.
+failing, or when a target has a test the list does not name.
 
 ### CUR-016 large closure checkpoint
 
@@ -676,13 +674,13 @@ or `Superseded`. `reasons` lists why a claim is partial: `UnknownOpening`,
 decisions, and `accounting_dependencies` name recognitions, legs,
 association revisions and accounting segments. `unit` names a declared unit,
 and `basis` names the dataset, its unit catalog version and a commit at or
-before the claim's own. Claims have no command route.
+before the claim's own.
 
 The bounded in-process Activity comparison compares caller-selected source
 and allocation lines by exact observation/facet identity, scope, selected
 civil date, unit and normalized signed amount. Offsetting omissions cannot
 net out; same-amount rows with distinct identities cannot substitute.
-Split/repeated identities touching scope remain unsupported (callers
+Split/repeated identities touching scope are unsupported (callers
 must supply all sibling rows, including those outside scope). An empty
 difference list proves neither account-period completeness nor retained
 allocation eligibility; this is not claim confirmation or service dispatch.
@@ -936,9 +934,8 @@ itself is never rewritten.
   holds from the commit that records the deciding record, so replay through an
   earlier commit reports the earlier status.
 
-`DomainState::claim_status` still reports the record's own status, and
-`DomainState::claim_invalidated` keeps its CUR-016 meaning. Routes for these
-operations belong to later work.
+`DomainState::claim_status` reports the record's own status, and
+`DomainState::claim_invalidated` keeps its CUR-016 meaning.
 
 ### CUR-017 claim applicability checkpoint
 
@@ -1172,7 +1169,7 @@ The incomplete buckets of a history response use the same codes.
 below. `freshness`,
 `pending`, `coverage` and `discrepancies` follow the position labels
 checkpoint below. Each assertion's `coverage` is an unbounded `Unknown`
-entry. There is no route or query dispatch.
+entry.
 
 ### CUR-018 position labels checkpoint
 
@@ -1847,10 +1844,9 @@ remap asks the same question, and the owner answers through
 same question and has no remap. A duplicate merge refuses while such a value
 or a current note targets a redundant leg (C07). Only current versions ask:
 an edited note asks once, about its latest version. A rule assignment on a
-retired leg asks nothing and stays on that leg. The service's grant check
-and capability scopes (C03), rule predicates beyond account and exact
-reported values, splits by rule, history reports and the command route
-belong to later work.
+retired leg asks nothing and stays on that leg. C10 defines no rule predicate
+beyond account and exact reported values and no split by rule. C03 owns the
+grant check and capability scopes, and C09 owns history reports.
 
 ### CUR-019 organization proposals
 
@@ -1952,10 +1948,8 @@ record and has no accounting effect.
 Replay derives each security and position commit again from the prior prefix.
 A new security's unit must be declared by a unit catalog in the same commit,
 and a unit catalog that declares a security unit needs that security record.
-Openings, snapshots, corporate actions, transfers and valuation belong to the
-later CUR-021 leaves; basis and lots to CUR-022. The CUR-021 and CUR-022
-command routes checkpoint below sends both declarations through the service. A
-security revision has no command route.
+The CUR-021 and CUR-022 command routes
+checkpoint below sends both declarations through the service.
 
 ### CUR-021 trades
 
@@ -2481,9 +2475,9 @@ plan again from the prior prefix; C05 then checks the frozen entry against the
 recognition. A recognition that posts to a carrying, disposal-clearing or
 realized-gain account needs a plan that emits it. Every correction path and
 segment replacement refuses a recognition a `DisposalBasisV1` names (see the
-CUR-022 realized gain role checkpoint in C08). Changing an adopted selection,
-automatic allocation at sale time, gains in a reporting currency and tax-lot
-elections belong to later CUR-022 leaves or other tickets. The CUR-021 and
+CUR-022 realized gain role checkpoint in C08). C11 defines no change to an
+adopted selection, no automatic allocation at sale time, no gains in a
+reporting currency and no tax-lot elections. The CUR-021 and
 CUR-022 command routes checkpoint below sends an adoption through the service.
 Security transfers follow in the CUR-022 lot transfer checkpoint.
 
@@ -3002,7 +2996,7 @@ records or owner values on a retired leg, and every dependent family the leg
 correction refuses. Replay derives the whole commit again from the prior
 prefix, so it refuses a commit whose amounts do not sum exactly or whose
 revision names another record. The chain audit follows each resolution as one
-edge from the retired payment to the new one. There is no command route.
+edge from the retired payment to the new one.
 
 ### CUR-024 command routes
 
@@ -3083,7 +3077,7 @@ CUR-027 routes `OperationV1::SaveForecast` with `ForecastEngine::save`, answers
 
 ## C13: Archive and lifecycle, owners CUR-029, CUR-031–033
 
-Files: `crates/currents-storage/src/{archive,generations,migration,retention,backup}.rs`, `crates/currents-service/src/{archive,lifecycle}.rs`, `crates/currents-verify/src/main.rs`, `native/CurrentsPlatform/Sources/{KeyVault,LockCoordinator}.swift`.
+Files: `crates/currents-storage/src/{archive,generations,migration,retention,backup}.rs`, `crates/currents-service/src/{archive,lifecycle}.rs`, `crates/currents-verify/src/main.rs`, `native/CurrentsPlatform/Sources/CurrentsPlatform/{KeyVault,LockCoordinator}.swift`.
 
 `ArchiveManifestV1` includes kind Full|Ingress|Acknowledgment, cipher/profile/version, dataset/cutoff, semantic definitions, reference closure, counts/digests, journal/domain hashes, coverage and key ID; no secret key. `ArchiveLimits { encrypted_bytes:64 GiB,records:10000000,chunk_bytes:1 MiB }`. `ArchiveContainer::write_full(source:&HistoryReader,destination:&Path,key:RecoveryKey,limits:ArchiveLimits)->Result<ContainerReport,EngineError>` and `ArchiveContainer::open_full(path:&Path,key:RecoveryKey)->Result<ValidatedArchiveSource,EngineError>` live in currents-storage and perform bounded cipher/schema/digest/reference-stream validation only, with no domain/service dependency. `ContainerReport` records byte/record counts and digests; `ValidatedArchiveSource` owns the read-only verified file identity and record stream. `ArchiveCoordinator::export_full(source:&HistoryReader,destination:&Path,key:RecoveryKey,limits:ArchiveLimits)->Result<ArchiveReport,EngineError>` and `ArchiveCoordinator::verify_full(path:&Path,key:RecoveryKey)->Result<VerifiedFullArchive,EngineError>` live in currents-service, invoke container operations plus ReplayCoordinator, and certify full semantic/native replay before completed publication. currents-verify invokes these shared coordinators headlessly. `TransferArchiveWriter::write(payload:TransferPayloadV1,destination:&Path,key:IngressKey)->Result<ArchiveReport,EngineError>` and `TransferArchiveReader::read(path:&Path,key:IngressKey)->Result<TransferPayloadV1,EngineError>` use distinct compile-time key wrappers and variant tags; they cannot call full restore. Here `|` denotes the named enum `TransferPayloadV1 = Bundle(IngressBundleV1) | Ack(IngressAckV1)`, not an untyped union. Paths accepted only by authorized host maintenance, never arbitrary MCP queries. Full archive success requires isolated single-file fresh-process reopen and full dataset replay. Ingress/ack success instead verifies authentication, kind/schema, bounded reference/digest closure and isolated single-file reopen; these evidence-only payloads have no dataset journal to replay. Reader rejects executable schema objects, extensions and unknown tables, and is defensive/query-only.
 
@@ -3097,7 +3091,7 @@ In `crates/currents-protocol/src/v1.rs`, `MaintenanceRequestV1 = Export(ArchiveR
 
 ## C14: FFI and Mac transport, owners CUR-034–036
 
-Files: `crates/currents-ffi/src/{lib,handles,buffers}.rs`, `native/CurrentsPlatform/Sources/{EngineActor,XPCClient,OwnerService,AuthorizationHelper}.swift`, `include/currents.h`.
+Files: `crates/currents-ffi/src/{lib,handles,buffers}.rs`, `native/CurrentsPlatform/Sources/CurrentsPlatform/{EngineActor,XPCClient,OwnerService,AuthorizationHelper}.swift`, `include/currents.h`.
 
 C ABI v1 uses uint64 generation-tagged handles and lengths, never raw Rust object pointers. `currents_owner_open_v1(config_bytes,len,key_bytes,key_len,out_service)->Status` (private trusted host entry point); `currents_submit_v1(session,request,len,out_request)->Status`; `currents_poll_v1(session,request,out_buffer,out_len)->Status`; `currents_copy_v1(buffer,destination,capacity,out_written)->Status`; `currents_release_v1(buffer)->Status`; `currents_cancel_v1(session,request)->Status`; `currents_command_status_v1(session,request,len,out_request)->Status`; `currents_close_v1(handle)->Status`. C callers must provide valid writable output pointers/buffers with required capacity and lifetime; arbitrary pointer validity cannot be established by Rust. The ABI checks nulls, lengths, capacities and generation tokens before use; lengths bounded before allocation; buffers have explicit one-owner lifetime. `Status` is fixed integer discriminant with golden layout. The private owner_open receives raw key bytes in separately sized memory, copies them into DatasetKey, and clears owned copies at close; host retains responsibility for its input memory lifetime/clearing. Keys are forbidden in config_bytes and all generic JSON. The host-private `currents_bind_session_v1(service,authenticated_context_bytes,len,out_session)->Status` returns a generation-tagged SessionHandle from host-verified RequestContext; it is never exported to XPC clients. `currents_revoke_session_v1(service,session)->Status` invalidates it. Submit/query (through submit), status, poll and cancel derive RequestContext from this session binding, never from caller DTO/actor/grant fields. Lock/revoke/owner close/reconnection invalidates all affected sessions; only a new authenticated bootstrap can rebind. Possession of the private ABI is inside the trusted owner process, not an external authorization mechanism. Release/copy buffer APIs enforce owning session association through the generation-tagged buffer table; untrusted client never receives ABI handles.
 

@@ -1,4 +1,4 @@
-# Portable commitments (CUR025)
+# Portable commitments
 
 C12 owns civil recurrence and durable planning revisions. The planning crate has
 no accounting, storage, native, clock or filesystem capability. CommitmentEngine
@@ -32,11 +32,10 @@ Expansion compares the entire snapshot. A changed digest, length, zone or
 release label fails visibly. A newer library/database does not rewrite an
 existing snapshot or expanded result.
 
-The current calendar and recurrence algorithm versions are 1. Unsupported
-versions fail rather than falling back. Civil dates remain dates. Only an
-explicit local datetime conversion takes a ConversionPolicy: Reject, Earlier or
-Later. Both nonexistent and repeated local times require that explicit choice.
-No implicit midnight or process timezone is used.
+Civil dates remain dates. Only an explicit local datetime conversion takes a
+ConversionPolicy: Reject, Earlier or Later. Both nonexistent and repeated local
+times require that explicit choice. No implicit midnight or process timezone is
+used.
 
 Recurrences use the proleptic Gregorian calendar, anchored to the supplied due
 date. Ordinals are zero-based and independent of the requested forecast window.
@@ -46,8 +45,8 @@ without drifting the anchor; LastDay stays distinct from Day(30). Annual Februar
 the clamped ending date. Start/end and explicit per-ordinal exceptions filter the
 expansion. Default settlement is the due date, including weekends. Explicit next
 or previous weekday rules are supported. Explicit ranges preserve the supplied
-relative offset to the anchor. Addressable holiday-calendar definitions are not
-yet supported by C02 and fail UnsupportedVersion; no bank calendar is inferred.
+relative offset to the anchor. A holiday-calendar settlement fails with
+UnsupportedVersion; no bank calendar is inferred.
 
 ## Revision and supersession contract
 
