@@ -416,6 +416,151 @@ fn nested_cargo() -> Result<Value> {
     Ok(json!({"reviewed_nested_cargo_functions": found.len()}))
 }
 
+/// How many bare refusal checks each listed file under `crates/` may hold.
+const BARE_REFUSALS: &str = "docs/bare-refusals.json";
+
+/// Counts the `assert!` calls whose first argument ends in `.is_err()`,
+/// wherever they appear, including inside other macros.
+#[derive(Default)]
+struct BareRefusals(u64);
+impl BareRefusals {
+    /// Counts one macro body. A body of comma-separated expressions, such as
+    /// an `assert!` or `vec!` body, is parsed; any other body, such as a
+    /// `proptest!` block, is scanned token by token for macro calls.
+    fn body(&mut self, assert: bool, body: syn::buffer::Cursor) {
+        use syn::parse::Parser;
+        let parser = syn::punctuated::Punctuated::<syn::Expr, syn::Token![,]>::parse_terminated;
+        let Ok(args) = parser.parse2(body.token_stream()) else {
+            self.scan(body);
+            return;
+        };
+        if assert
+            && matches!(args.first(), Some(syn::Expr::MethodCall(call))
+                if call.method == "is_err" && call.args.is_empty())
+        {
+            self.0 += 1;
+        }
+        for arg in &args {
+            syn::visit::Visit::visit_expr(self, arg);
+        }
+    }
+    /// Counts every `name!(…)` call among `cursor`'s tokens, at any depth.
+    fn scan(&mut self, mut cursor: syn::buffer::Cursor) {
+        while !cursor.eof() {
+            if let Some((name, after)) = cursor.ident()
+                && let Some((_, after)) = after.punct().filter(|(p, _)| p.as_char() == '!')
+                && let Some((inside, _, _, next)) = after.any_group()
+            {
+                self.body(name == "assert", inside);
+                cursor = next;
+            } else if let Some((inside, _, _, next)) = cursor.any_group() {
+                self.scan(inside);
+                cursor = next;
+            } else if let Some((_, next)) = cursor.token_tree() {
+                cursor = next;
+            } else {
+                break;
+            }
+        }
+    }
+}
+impl<'ast> syn::visit::Visit<'ast> for BareRefusals {
+    fn visit_macro(&mut self, mac: &'ast syn::Macro) {
+        let assert = mac
+            .path
+            .segments
+            .last()
+            .is_some_and(|s| s.ident == "assert");
+        self.body(
+            assert,
+            syn::buffer::TokenBuffer::new2(mac.tokens.clone()).begin(),
+        );
+    }
+}
+
+/// Every `.rs` file under `root`'s `crates/` must hold as many bare
+/// `assert!(… .is_err())` refusal checks as `docs/bare-refusals.json` lists
+/// for it, and a file the list omits must hold none. Such a check passes on a
+/// refusal from the wrong rule, so a count may only fall.
+fn bare_refusals(root: &Path) -> Result<Value> {
+    let entries = read_json(&root.join(BARE_REFUSALS))?;
+    let entries = entries
+        .as_object()
+        .ok_or_else(|| format!("{BARE_REFUSALS} must map paths to counts"))?;
+    let mut listed = BTreeMap::new();
+    let mut stale = vec![];
+    for (path, count) in entries {
+        let count = count
+            .as_u64()
+            .ok_or_else(|| format!("{BARE_REFUSALS}: {path} needs a count"))?;
+        if count == 0 {
+            stale.push(format!("{path}: listed with 0"));
+        } else if !root.join(path).is_file() {
+            stale.push(format!("{path}: no such file"));
+        } else {
+            listed.insert(path.clone(), count);
+        }
+    }
+    let mut files = vec![];
+    walk(&root.join("crates"), &mut files)?;
+    let mut found = BTreeMap::new();
+    for file in files
+        .into_iter()
+        .filter(|p| p.extension().is_some_and(|s| s == "rs"))
+    {
+        let relative = file
+            .strip_prefix(root)
+            .map_err(|e| e.to_string())?
+            .to_str()
+            .ok_or("non-UTF-8 source path")?
+            .to_owned();
+        let syntax = syn::parse_file(&read(&file)?)
+            .map_err(|_| format!("bare refusals: invalid Rust syntax in {relative}"))?;
+        let mut counter = BareRefusals::default();
+        syn::visit::Visit::visit_file(&mut counter, &syntax);
+        if counter.0 > 0 {
+            found.insert(relative, counter.0);
+        }
+    }
+    let (mut more, mut fewer) = (vec![], vec![]);
+    for path in found.keys().chain(listed.keys()).collect::<BTreeSet<_>>() {
+        let (count, limit) = (found.get(path), listed.get(path));
+        let line = format!(
+            "{path}: found {}, listed {}",
+            count.unwrap_or(&0),
+            limit.unwrap_or(&0)
+        );
+        match count.cmp(&limit) {
+            std::cmp::Ordering::Greater => more.push(line),
+            std::cmp::Ordering::Less => fewer.push(line),
+            std::cmp::Ordering::Equal => {}
+        }
+    }
+    let mut failures = vec![];
+    if !more.is_empty() {
+        failures.push(format!(
+            "These files hold more bare `assert!(… .is_err())` checks than {BARE_REFUSALS} lists:\n  {}\nA bare check passes on a refusal from the wrong rule. Assert the refusal with `refuses(result, \"field.path\")`; see AGENTS.md.",
+            more.join("\n  ")
+        ));
+    }
+    if !fewer.is_empty() {
+        failures.push(format!(
+            "These files hold fewer bare `assert!(… .is_err())` checks than {BARE_REFUSALS} lists:\n  {}\nLower or remove their entries.",
+            fewer.join("\n  ")
+        ));
+    }
+    if !stale.is_empty() {
+        failures.push(format!(
+            "{BARE_REFUSALS} has entries to remove:\n  {}",
+            stale.join("\n  ")
+        ));
+    }
+    if !failures.is_empty() {
+        return Err(failures.join("\n"));
+    }
+    Ok(json!({"bare_refusals": found.values().sum::<u64>()}))
+}
+
 fn schema(path: Option<&Path>) -> Result<Value> {
     let generated = cargo(&[
         "run",
@@ -1014,6 +1159,7 @@ pub fn all(with_docs: bool) -> Result<Value> {
     rust("lints", None)?;
     allowlist(None)?;
     nested_cargo()?;
+    bare_refusals(&root())?;
     schema(None)?;
     generators()?;
     doc_links(&root())?;
@@ -1024,7 +1170,7 @@ pub fn all(with_docs: bool) -> Result<Value> {
     }
     dependencies()?;
     Ok(
-        json!({"quality":"format/compiler/Clippy/allowlist/nested-cargo/schema/generators/doc-links/header/migration/workflow/dependencies","docs":with_docs}),
+        json!({"quality":"format/compiler/Clippy/allowlist/nested-cargo/bare-refusals/schema/generators/doc-links/header/migration/workflow/dependencies","docs":with_docs}),
     )
 }
 pub fn qualify(gate: &str, args: &[String]) -> Result<Value> {
@@ -1033,6 +1179,7 @@ pub fn qualify(gate: &str, args: &[String]) -> Result<Value> {
         "format" | "compile" | "lints" => rust(gate, manifest.as_deref()),
         "allowlist" => allowlist(manifest.as_deref()),
         "nested-cargo" => nested_cargo(),
+        "bare-refusals" => bare_refusals(&root()),
         "schema-drift" => schema(option(args, "--schema")?.as_deref()),
         "generated-drift" => generated(),
         "doc-links" => doc_links(&root()),
@@ -1047,7 +1194,8 @@ pub fn qualify(gate: &str, args: &[String]) -> Result<Value> {
 #[cfg(test)]
 mod tests {
     use super::{
-        FIXTURES, copy_fixtures, doc_links, fixture_drift, starts_cargo, unused_dependencies,
+        BareRefusals, FIXTURES, bare_refusals, copy_fixtures, doc_links, fixture_drift,
+        starts_cargo, unused_dependencies,
     };
     use crate::checks::root;
     use serde_json::json;
@@ -1205,5 +1353,95 @@ mod tests {
                 "wrapper"
             ]
         );
+    }
+
+    #[test]
+    fn counts_bare_refusal_asserts_wherever_they_appear() {
+        let source = r#"
+            fn helper(r: Result<(), ()>) { assert!(r.is_err()); }
+            #[cfg(test)]
+            mod tests {
+                #[test]
+                fn t() {
+                    assert!(parse("x").is_err(), "message {}", 1);
+                    let check = |r: Result<(), ()>| std::assert!(r.is_err());
+                    vec![assert!(
+                        engine
+                            .apply(&state)
+                            .is_err()
+                    )];
+                    assert!(r.is_ok());
+                    assert!(!r.is_err());
+                    assert!(r.is_err() && other);
+                    assert!(r.is_err(5));
+                    assert_eq!(r.is_err(), true);
+                    debug_assert!(r.is_err());
+                    vec![0; { assert!(f().is_err()); 3 }];
+                    tokio::select! { r = f() => assert!(r.is_err()), }
+                }
+            }
+            proptest! {
+                #[test]
+                fn p(x in 0u8..3) { assert!(f(x).is_err()); assert!(f(x).is_ok()); }
+            }
+        "#;
+        let mut counter = BareRefusals::default();
+        syn::visit::Visit::visit_file(&mut counter, &syn::parse_file(source).unwrap());
+        assert_eq!(counter.0, 7);
+    }
+
+    #[test]
+    fn bare_refusals_must_match_their_list() {
+        let root = std::env::temp_dir().join(format!("currents-bare-{}", std::process::id()));
+        let file = "crates/demo/tests/checks.rs";
+        let check = |body: &str, list: &str| {
+            fs::create_dir_all(root.join("crates/demo/tests")).unwrap();
+            fs::create_dir_all(root.join("docs")).unwrap();
+            fs::write(root.join(file), body).unwrap();
+            fs::write(root.join("docs/bare-refusals.json"), list).unwrap();
+            bare_refusals(&root)
+        };
+        let one =
+            "#[test] fn t() {\n    assert!(\n        apply()\n            .is_err()\n    );\n}\n";
+        let two = "#[test] fn t() { assert!(a().is_err()); assert!(b().is_err()); }\n";
+        let none = "#[test] fn t() { assert!(a().is_ok()); }\n";
+        let listed = format!(r#"{{"{file}": 1}}"#);
+        let results = [
+            check(one, &listed),
+            check(two, &listed),
+            check(none, &listed),
+            check(one, "{}"),
+            check(none, r#"{"crates/demo/tests/gone.rs": 1}"#),
+            check(none, &format!(r#"{{"{file}": 0}}"#)),
+        ];
+        fs::remove_dir_all(&root).unwrap();
+        let [Ok(passed), more, fewer, unlisted, missing, zero] = results else {
+            unreachable!()
+        };
+        assert_eq!(passed, json!({"bare_refusals": 1}));
+        let more = more.unwrap_err();
+        assert!(
+            more.contains(&format!("{file}: found 2, listed 1")),
+            "{more}"
+        );
+        assert!(more.contains("refuses(result"), "{more}");
+        let fewer = fewer.unwrap_err();
+        assert!(
+            fewer.contains(&format!("{file}: found 0, listed 1")),
+            "{fewer}"
+        );
+        assert!(fewer.contains("Lower or remove"), "{fewer}");
+        let unlisted = unlisted.unwrap_err();
+        assert!(
+            unlisted.contains(&format!("{file}: found 1, listed 0")),
+            "{unlisted}"
+        );
+        let missing = missing.unwrap_err();
+        assert!(
+            missing.contains("crates/demo/tests/gone.rs: no such file"),
+            "{missing}"
+        );
+        let zero = zero.unwrap_err();
+        assert!(zero.contains(&format!("{file}: listed with 0")), "{zero}");
     }
 }

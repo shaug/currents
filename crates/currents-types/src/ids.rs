@@ -226,8 +226,10 @@ fn decimal(text: &str) -> Option<i128> {
         && text != "-0";
     canonical.then(|| text.parse().ok()).flatten()
 }
-/// An exact fraction, `numerator / denominator`, with a positive denominator.
-/// Each side serializes as a decimal string.
+/// An exact fraction, `numerator / denominator`, in lowest terms with a
+/// positive denominator. Each value has one form, so two fractions are
+/// equal exactly when their values are, and fractions order by value. Each
+/// side serializes as a decimal string.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Fraction {
     numerator: i64,
@@ -242,12 +244,14 @@ impl Fraction {
         numerator: 1,
         denominator: 1,
     };
-    /// `numerator / denominator`, or none when `denominator` is below one.
+    /// `numerator / denominator` in lowest terms, or none when
+    /// `denominator` is below one.
     pub fn new(numerator: i64, denominator: i64) -> Option<Self> {
-        (denominator >= 1).then_some(Self {
-            numerator,
-            denominator,
-        })
+        // Dividing two `i64` sides by their positive greatest common
+        // divisor never grows either side, so `reduced` cannot fail here.
+        (denominator >= 1)
+            .then(|| Self::reduced(numerator.into(), denominator.into()).ok())
+            .flatten()
     }
     /// `numerator / denominator` in lowest terms, refused when `denominator`
     /// is not positive or a side of the result does not fit in an `i64`.
@@ -285,12 +289,6 @@ impl Fraction {
     /// Whether the fraction is at least zero and at most one.
     pub const fn is_share(self) -> bool {
         self.numerator >= 0 && self.numerator <= self.denominator
-    }
-    /// Whether `self` and `other` are the same number, whatever their terms.
-    pub fn same_value(self, other: Self) -> bool {
-        // Each product of two `i64`s fits in an `i128`.
-        i128::from(self.numerator).checked_mul(i128::from(other.denominator))
-            == i128::from(other.numerator).checked_mul(i128::from(self.denominator))
     }
     /// `self + other`, in lowest terms.
     pub fn checked_add(self, other: Self) -> Result<Self, EngineError> {
@@ -335,6 +333,19 @@ impl Fraction {
             .checked_div(own)
             .and_then(|m| m.checked_mul(i128::from(self.numerator)))
             .ok_or_else(|| EngineError::precision().at(field))
+    }
+}
+/// By value: `a/b` against `c/d` compares `a*d` with `c*b`.
+impl Ord for Fraction {
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        // Each product of two `i64`s fits in an `i128`.
+        let cross = |n: i64, d: i64| i128::from(n).checked_mul(i128::from(d));
+        cross(self.numerator, other.denominator).cmp(&cross(other.numerator, self.denominator))
+    }
+}
+impl PartialOrd for Fraction {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(other))
     }
 }
 fn gcd(mut a: i128, mut b: i128) -> Result<i128, EngineError> {

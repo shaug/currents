@@ -66,7 +66,7 @@ pub(crate) enum Basis {
 /// The share that governs one component on a date (C09).
 pub(crate) enum Governed {
     /// The component counts at this share.
-    Share((i128, i128)),
+    Share(Fraction),
     /// The governing perimeter is not known.
     Unknown,
     /// The governing perimeter leaves the component's account outside the
@@ -93,7 +93,7 @@ enum Perimeter {
     Unknown,
     /// The governing perimeter; an account it leaves out is outside the
     /// household.
-    Known(BTreeMap<AccountId, (i128, i128)>),
+    Known(BTreeMap<AccountId, Fraction>),
 }
 
 /// The reporting currency: the governing value, or the dataset definition's
@@ -118,7 +118,7 @@ fn perimeter(setting: &PolicySettingV1<Vec<OwnershipV1>>) -> Perimeter {
         PolicySettingV1::Set {
             value: SourceValue::Known(entries),
             ..
-        } => Perimeter::Known(entries.iter().map(|e| (e.account_id, ratio(e))).collect()),
+        } => Perimeter::Known(entries.iter().map(|e| (e.account_id, e.share)).collect()),
         PolicySettingV1::Set { .. } => Perimeter::Unknown,
     }
 }
@@ -126,7 +126,7 @@ fn perimeter(setting: &PolicySettingV1<Vec<OwnershipV1>>) -> Perimeter {
 impl Perimeter {
     fn governs(&self, root: &AccountComponentV1) -> Governed {
         match self {
-            Self::Catalog => Governed::Share(ratio(&root.ownership)),
+            Self::Catalog => Governed::Share(root.ownership.share),
             Self::Unknown => Governed::Unknown,
             Self::Known(entries) => entries
                 .get(&root.account_id)
@@ -135,17 +135,10 @@ impl Perimeter {
     }
 }
 
-fn ratio(ownership: &OwnershipV1) -> (i128, i128) {
-    (
-        i128::from(ownership.share.numerator()),
-        i128::from(ownership.share.denominator()),
-    )
-}
-
-/// `amount` times `numerator / denominator`, exactly, or `None` when no
-/// scale up to the limit holds it.
-fn owned(amount: Amount, (numerator, denominator): (i128, i128)) -> Option<Amount> {
-    amount.exact_ratio(numerator, denominator)
+/// `amount` times `share`, exactly, or `None` when no scale up to the limit
+/// holds it.
+fn owned(amount: Amount, share: Fraction) -> Option<Amount> {
+    amount.exact_ratio(share.numerator().into(), share.denominator().into())
 }
 
 /// What converts an amount in another currency on the requested date: the
@@ -318,7 +311,7 @@ fn contribution(
     rates: &Rates<'_>,
     root: &AccountComponentV1,
     (found, holding): (&Found, Option<&Holding<'_>>),
-    share: Option<(i128, i128)>,
+    share: Option<Fraction>,
     reporting: Option<&UnitDefinition>,
 ) -> Result<Contribution, EngineError> {
     let Some(share) = share else {
@@ -665,7 +658,7 @@ fn opened(
 /// in its place.
 struct Counted<'a> {
     component: ComponentId,
-    share: (i128, i128),
+    share: Fraction,
     basis: Option<&'a Basis>,
     by: ComponentId,
 }
@@ -818,14 +811,6 @@ fn transfers(
     Ok(Some((low, high)))
 }
 
-fn share_of(
-    field: &'static str,
-    (numerator, denominator): (i128, i128),
-) -> Result<Fraction, EngineError> {
-    let side = |n: i128| i64::try_from(n).map_err(|_| EngineError::refused(field));
-    Fraction::new(side(numerator)?, side(denominator)?).ok_or_else(|| EngineError::refused(field))
-}
-
 /// Each current transfer that moves funds between two counted components at
 /// different shares, with what the household gained or lost (ruling G5 on
 /// #33). Each sending leg pairs with each receiving leg on another counted
@@ -858,12 +843,7 @@ fn ownership_effects(
                 let Some(to) = counted.get(&received.account_id) else {
                     continue;
                 };
-                // Equal shares may be written differently, such as 1/2 and
-                // 2/4. Each side comes from an `i64`, so the cross products
-                // fit in an `i128`.
-                let ((a, b), (c, d)) = (from.share, to.share);
-                let cross = a.checked_mul(d);
-                if from.by == to.by || (cross.is_some() && cross == c.checked_mul(b)) {
+                if from.by == to.by || from.share == to.share {
                     continue;
                 }
                 let amount = match (sending.len(), receiving.len()) {
@@ -893,8 +873,8 @@ fn ownership_effects(
                     sending: from.component,
                     receiving: to.component,
                     amount,
-                    sending_share: share_of("sending_share", from.share)?,
-                    receiving_share: share_of("receiving_share", to.share)?,
+                    sending_share: from.share,
+                    receiving_share: to.share,
                     household_change: change,
                 });
             }

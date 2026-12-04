@@ -138,14 +138,6 @@ pub(crate) fn suites(ticket: &str) -> Result<Vec<&'static Suite>, String> {
     Ok(found)
 }
 
-/// Whether a ticket gate requires `test` from the binary the test pool
-/// labels `label`.
-pub(crate) fn requires(label: &str, test: &str) -> bool {
-    SUITES
-        .iter()
-        .any(|suite| suite.label() == label && suite.tests.contains(&test))
-}
-
 /// The one suite a ticket requires from `package`'s `target`.
 pub(crate) fn suite(ticket: &str, package: &str, target: &str) -> Result<&'static Suite, String> {
     of(ticket)
@@ -793,6 +785,7 @@ pub(crate) const SUITES: &[Suite] = &[
             "cur_018_transfer_fee_leg_moves_no_funds",
             "cur_018_transfer_between_unequal_shares",
             "cur_018_senders_at_different_shares",
+            "cur_018_senders_at_equal_shares_written_differently",
             "cur_018_later_transfer_needs_coverage",
             "cur_018_admitted_transfer_rows_decide_membership",
             "cur_018_matched_bank_lines_decide_admitted_membership",
@@ -1152,7 +1145,7 @@ pub(crate) const SUITES: &[Suite] = &[
 
 #[cfg(test)]
 mod tests {
-    use super::{BTreeMap, BTreeSet, GATES, SUITES, Suite, drift, requires, suites};
+    use super::{BTreeMap, BTreeSet, GATES, SUITES, Suite, drift, suites};
 
     const EXACT: Suite = Suite::exact("CUR-900", "pkg", "target", "cur_900_", &["cur_900_1"]);
     const SUBSET: Suite = Suite::subset("CUR-901", "pkg", "target", &["cur_901_1"]);
@@ -1219,13 +1212,6 @@ mod tests {
     fn a_ticket_with_no_suites_fails() {
         let error = suites("CUR-900").unwrap_err();
         assert!(error.contains("CUR-900 has no suites"), "{error}");
-    }
-
-    #[test]
-    fn the_pool_knows_which_tests_a_gate_requires() {
-        assert!(requires("currents-ffi/native_platform", "cur_004_3"));
-        assert!(!requires("currents-ffi/native_platform", "cur_004_9"));
-        assert!(!requires("currents-ffi/other_target", "cur_004_3"));
     }
 
     #[test]
