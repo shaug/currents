@@ -57,7 +57,6 @@ impl AtomicStore {
         let text = Checkpoint::new(KeyName::from(&id), replay.head()).text();
         Ok((
             NativeHead {
-                semantics_version: 1,
                 checkpoint: Digest(Sha256::digest(text.as_bytes()).into()),
             },
             Digest(hash.finalize().into()),
@@ -89,7 +88,6 @@ impl AtomicStore {
         let text = Checkpoint::new(KeyName::from(&id), journal.head()).text();
         Ok((
             NativeHead {
-                semantics_version: 1,
                 checkpoint: Digest(Sha256::digest(text.as_bytes()).into()),
             },
             Digest(leaves.finalize().into()),

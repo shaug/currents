@@ -2,6 +2,8 @@
 #[path = "support/closure.rs"]
 #[allow(dead_code)]
 mod fixture;
+#[path = "../../currents-domain/tests/support/refusal.rs"]
+mod refusal;
 use currents_accounting::{AccountingAdapter, ClosureControl};
 use currents_cipher::{CipherProfileV1, DatasetKey};
 use currents_storage::{EncryptedStore, HistoryAppend};
@@ -23,6 +25,7 @@ use currents_types::{
     state::DomainState,
     time::{Date, RecordedInstant, SourceValue, TemporalValue},
 };
+use refusal::refuses;
 
 async fn open(path: &std::path::Path) -> EncryptedStore {
     EncryptedStore::open(path, DatasetKey::new([0x61; 32]), CipherProfileV1)
@@ -337,14 +340,13 @@ async fn cur_011_2() {
         first.records().get(&fixture::id(900)),
         Some(&commit.records[0])
     );
-    let mut unsupported = commit.clone();
-    unsupported.native_head_after.semantics_version = 999;
+    // A commit whose sequence skips a number leaves the state unchanged.
+    let mut skipped = commit.clone();
+    skipped.seq = CommitSeq(commit.seq.0 + 1);
     let mut untouched = DomainState::default();
-    assert_eq!(
-        currents_domain::ReplayEngine::apply(&mut untouched, &unsupported)
-            .unwrap_err()
-            .class,
-        ErrorClass::UnsupportedVersion
+    refuses(
+        currents_domain::ReplayEngine::apply(&mut untouched, &skipped),
+        "seq",
     );
     assert_eq!(untouched.through(), CommitSeq(0));
     assert!(untouched.records().is_empty());

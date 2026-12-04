@@ -28,8 +28,8 @@ use currents_types::{
         AccountId, CommandId, CommitSeq, Count, DatasetId, DatasetPolicyId, Digest, Fraction,
         InstanceId, RecognitionId, UnitId,
     },
-    ledger::{AccountClass, NormalSign},
-    policy::DatePolicyReferenceV1,
+    ledger::{AccountClass, DecisionKind, NormalSign},
+    policy::{DatasetPolicyV1, DatePolicyReferenceV1, PolicyReferenceV1},
     recognition::{
         AccountOriginV1, ActivityRequestV1, CatalogRequestV1, ControlRoleV1, InternalAccountV1,
         OpeningBasisV1, PendingExpiryV1, SourceFacetBindingV1,
@@ -153,6 +153,14 @@ async fn bootstrap(path: &Path) -> (Fixture, NativeHead) {
     bootstrap_with(path, Arc::new(DomainPlanner)).await
 }
 async fn bootstrap_with(path: &Path, planner: Arc<dyn CommandPlanner>) -> (Fixture, NativeHead) {
+    bootstrap_adding(path, planner, vec![]).await
+}
+/// Bootstraps the synthetic history with `added` records in its genesis.
+async fn bootstrap_adding(
+    path: &Path,
+    planner: Arc<dyn CommandPlanner>,
+    added: Vec<AuthoritativeRecordV1>,
+) -> (Fixture, NativeHead) {
     let f = Fixture::at_path_with_planner(path.to_path_buf(), planner).await;
     let empty = f.prefix().await.native_head;
     f.service.close().await.unwrap();
@@ -171,6 +179,7 @@ async fn bootstrap_with(path: &Path, planner: Arc<dyn CommandPlanner>) -> (Fixtu
             _ => {}
         }
     }
+    records.extend(added);
     let mut staged = Vec::new();
     for (n, value, prior) in [
         (200, -80, None),
@@ -281,6 +290,7 @@ async fn cur_013_catalog_commands_service() {
     let request = data::catalog();
     let result = submit(&mut f, 101, OperationV1::SetAccountCatalog(request.clone())).await;
     assert_eq!(result.state, CommandState::Committed);
+    f.assert_decided(support::id(101), DecisionKind::Catalog, None);
     let declared = f.prefix().await;
     assert_ne!(before.native_head, declared.native_head);
     let state = f.state();
@@ -536,12 +546,57 @@ async fn the_service_keeps_the_trail_a_full_audit_records() {
         id: data::id(600),
         pending_adoption: hold.adoption_id,
         interpretation: data::interpretation(),
-        governing_policy: hold.governing_policy,
+        governing_policy: hold.governing_policy.clone(),
     };
     let result = submit(&mut f, 204, OperationV1::ExpirePending(expiry)).await;
     assert_eq!(result.state, CommandState::Committed);
     assert!(RecognitionEngine::pending(&f.state()).unwrap().is_empty());
+    let policy = Some(hold.governing_policy);
+    f.assert_decided(support::id(203), DecisionKind::Recognition, policy.clone());
+    f.assert_decided(support::id(204), DecisionKind::Interpretation, policy);
     assert_eq!(audited.prepared.load(Ordering::SeqCst), planned + 4);
+}
+
+/// An adoption and an expiry record the policy their requests name, though
+/// the dataset holds a policy whose ID sorts before it.
+#[tokio::test]
+async fn decisions_record_the_policy_their_requests_name() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("named-policy.db");
+    let named = PolicyReferenceV1 {
+        identity: data::id(9204),
+        version: 1,
+    };
+    assert!(named.identity > data::id(104));
+    let second = AuthoritativeRecordV1::DatasetPolicy(DatasetPolicyV1 {
+        id: named.identity,
+        revision: RevisionV1 {
+            identity: named.identity,
+            version: 1,
+            prior: None,
+        },
+    });
+    let (mut f, _) = bootstrap_adding(&path, Arc::new(DomainPlanner), vec![second]).await;
+    declare_activity_accounts(&mut f).await;
+    let mut hold = data::pending(binding(230, -96), 500);
+    hold.governing_policy = named.clone();
+    let adopted = submit(&mut f, 701, OperationV1::AdoptActivity(hold.clone())).await;
+    assert_eq!(adopted.state, CommandState::Committed);
+    let expiry = PendingExpiryV1 {
+        id: data::id(600),
+        pending_adoption: hold.adoption_id,
+        interpretation: data::interpretation(),
+        governing_policy: named.clone(),
+    };
+    let expired = submit(&mut f, 702, OperationV1::ExpirePending(expiry)).await;
+    assert_eq!(expired.state, CommandState::Committed);
+    f.assert_decided(
+        support::id(701),
+        DecisionKind::Recognition,
+        Some(named.clone()),
+    );
+    f.assert_decided(support::id(702), DecisionKind::Interpretation, Some(named));
+    f.service.close().await.unwrap();
 }
 
 #[tokio::test]

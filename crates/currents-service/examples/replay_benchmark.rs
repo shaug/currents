@@ -573,7 +573,7 @@ impl Generator {
             references: vec![],
             recorded_time: self.today.instant("20:00:00")?,
             adopted_result: result.effects.records.clone(),
-            policy: governing(),
+            policy: Some(governing()),
             corrections: vec![],
             supersedes: vec![],
         };

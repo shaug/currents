@@ -75,10 +75,7 @@ pub(crate) async fn genesis(
         }) else {
             return Err(EngineError::version());
         };
-        if start.through != CommitSeq(0)
-            || start.domain_digest != Digest::default()
-            || start.native_head.semantics_version != 1
-        {
+        if start.through != CommitSeq(0) || start.domain_digest != Digest::default() {
             return Err(error(ErrorClass::IntegrityFailure));
         }
         start.native_head.clone()

@@ -95,7 +95,6 @@ fn revised(conversion: DateConversionV1) -> DateConversionPolicyV1 {
 }
 fn state() -> DomainState {
     let mut state = DomainState::new(AccountingIndex::empty(NativeHead {
-        semantics_version: 1,
         checkpoint: Digest([0; 32]),
     }));
     state
@@ -165,7 +164,6 @@ fn declared() -> DomainState {
         &mut s,
         &batch,
         NativeHead {
-            semantics_version: 1,
             checkpoint: Digest([2; 32]),
         },
     );
@@ -258,7 +256,6 @@ fn cur_009_1() {
         &mut securities,
         &declaration,
         NativeHead {
-            semantics_version: 1,
             checkpoint: Digest([4; 32]),
         },
     );
@@ -355,7 +352,6 @@ fn cur_009_2() {
         &mut s,
         &b,
         NativeHead {
-            semantics_version: 1,
             checkpoint: Digest([3; 32]),
         },
     );
@@ -583,7 +579,6 @@ async fn cur_009_4() {
     let declarations = metadata(&s);
     for (i, op) in declarations.operations.into_iter().enumerate() {
         let mut one = AccountingBatchV1 {
-            native_semantics: 1,
             operations: vec![op],
             preconditions: s.accounting().unwrap().prefix.clone(),
             decision_digest: Digest([0; 32]),
@@ -734,7 +729,6 @@ fn cur_015_atomic_multiple_corrections_use_one_prior_prefix() {
             &mut s,
             &batch,
             NativeHead {
-                semantics_version: 1,
                 checkpoint: Digest([n as u8; 32]),
             },
         );
@@ -800,7 +794,6 @@ fn cur_015_atomic_multiple_corrections_use_one_prior_prefix() {
         &mut s,
         &batch,
         NativeHead {
-            semantics_version: 1,
             checkpoint: Digest([20; 32]),
         },
     );
@@ -852,7 +845,6 @@ fn cur_015_remap_requires_exact_native_retirement_set() {
         &mut s,
         &initial,
         NativeHead {
-            semantics_version: 1,
             checkpoint: Digest([10; 32]),
         },
     );
@@ -967,7 +959,6 @@ fn snapshot(state: &DomainState) -> String {
 #[test]
 fn failed_index_advance_leaves_the_index_unchanged() {
     let native = NativeHead {
-        semantics_version: 1,
         checkpoint: Digest([5; 32]),
     };
     // A declaration whose last account names an unknown unit fails after the
@@ -1067,7 +1058,6 @@ fn failed_index_advance_leaves_the_index_unchanged() {
 #[test]
 fn an_entry_uses_a_date_policy_revision_an_earlier_commit_wrote() {
     let native = NativeHead {
-        semantics_version: 1,
         checkpoint: Digest([6; 32]),
     };
     // The state holds revision 2 as replay does once it has written the

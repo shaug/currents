@@ -256,7 +256,6 @@ fn a_segment_holds_no_residual_disposition() {
 fn a_dataset_holds_no_perimeter_commit_head_or_policy_versions() {
     let dataset = serde_json::json!({
         "id": one(),
-        "format_versions": {"records": 1, "protocol": 1, "canonical": 1},
         "household_timezone": {"state": "Known", "value": "Etc/UTC"},
         "reporting_currency": one(),
         "unit_catalog": one(),
@@ -641,7 +640,6 @@ fn commit(
         records,
         decisions: vec![],
         native_head_after: NativeHead {
-            semantics_version: 1,
             checkpoint: Digest([0; 32]),
         },
         command_result: CommandResultV1 {
@@ -664,7 +662,6 @@ fn commit(
 #[test]
 fn a_state_starts_at_its_index_and_advances_past_each_commit() {
     let mut index = AccountingIndex::empty(NativeHead {
-        semantics_version: 1,
         checkpoint: Digest([0; 32]),
     });
     index.prefix.through = CommitSeq(4);
@@ -781,7 +778,6 @@ fn history() -> impl Strategy<Value = Vec<Commit>> {
 
 fn empty_state() -> DomainState {
     DomainState::new(AccountingIndex::empty(NativeHead {
-        semantics_version: 1,
         checkpoint: Digest([0; 32]),
     }))
 }

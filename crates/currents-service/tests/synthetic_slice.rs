@@ -23,7 +23,7 @@ use currents_types::{
         CaptureBatch, ImportContext, ImportFormat, ImportRowIds, ParserProfile, SourceIdentityV1,
     },
     ids::{AccountId, CommandId, CommitSeq, DatasetId, Digest, InstanceId, RecordId, UnitId},
-    ledger::{AccountClass, NormalSign, UnitDefinition, UnitKind},
+    ledger::{AccountClass, DecisionKind, NormalSign, UnitDefinition, UnitKind},
     queries::{
         HistoryFilterV1, HistoryItemV1, HistoryResponseV1, IncompleteBucketV1, MissingInputV1,
     },
@@ -384,6 +384,7 @@ async fn cur_014_1_import_retains_real_parsed_evidence() {
     let (mut f, _) = bootstrap(&path).await;
     let result = publish(&mut f, 120, capture(200)).await;
     assert_eq!(result.state, CommandState::Committed);
+    f.assert_decided(support::id(120), DecisionKind::Interpretation, None);
     f.service.close().await.unwrap();
 }
 

@@ -73,9 +73,7 @@ impl AccountingAdapter {
     ) -> Result<AccountingBatchV1, EngineError> {
         bounded_size(intent)?;
         let index = state.accounting().ok_or_else(EngineError::invalid)?;
-        if index.prefix.through != state.through()
-            || index.prefix.native_head.semantics_version != 1
-        {
+        if index.prefix.through != state.through() {
             return Err(EngineError::invalid());
         }
         let mut operations = vec![];
@@ -127,7 +125,6 @@ impl AccountingAdapter {
             .filter(|op| matches!(op, FrozenNativeOperationV1::Entry(_)))
             .count();
         let mut batch = AccountingBatchV1 {
-            native_semantics: 1,
             result_expectations: AccountingExpectationsV1 {
                 native_operation_count: Count(operations.len() as u64),
                 financial_entry_count: Count(financial as u64),
@@ -300,16 +297,13 @@ impl AccountingAdapter {
             }
         }
         Ok(digest(&canonical(
-            &serde_json::json!({"domain":"currents/accounting-prebinding/v1","native_semantics":batch.native_semantics,"preconditions":batch.preconditions,"operations":operations}),
+            &serde_json::json!({"domain":"currents/accounting-prebinding/v1","preconditions":batch.preconditions,"operations":operations}),
         )?))
     }
     pub fn instruction_bytes(batch: &AccountingBatchV1) -> Result<Vec<u8>, EngineError> {
         canonical(&batch.operations)
     }
     pub fn validate_limits(batch: &AccountingBatchV1) -> Result<(), EngineError> {
-        if batch.native_semantics != 1 || batch.preconditions.native_head.semantics_version != 1 {
-            return Err(EngineError::version());
-        }
         if batch.operations.len() > MAX_CLOSURE_OPERATIONS
             || Self::instruction_bytes(batch)?.len() > MAX_BYTES
             || Self::prebinding_digest(batch)? != batch.decision_digest
@@ -414,7 +408,6 @@ impl AccountingAdapter {
         let bytes = Self::instruction_bytes(batch)?;
         Ok(FrozenAccountingManifestV1 {
             id,
-            native_semantics: 1,
             instructions: ContentReferenceV1 {
                 digest: digest(&bytes),
                 byte_count: Count(bytes.len() as u64),
@@ -438,7 +431,6 @@ impl AccountingAdapter {
         }
         let operations = serde_json::from_slice(bytes).map_err(|_| EngineError::invalid())?;
         let batch = AccountingBatchV1 {
-            native_semantics: manifest.native_semantics,
             operations,
             preconditions: manifest.preconditions.clone(),
             decision_digest: manifest.decision_digest,
@@ -743,7 +735,6 @@ impl AccountingAdapter {
                     .checked_add(1)
                     .ok_or_else(EngineError::invalid)?
             || commit.previous_digest != index.prefix.domain_digest
-            || commit.native_head_after.semantics_version != 1
         {
             return Err(EngineError::invalid());
         }

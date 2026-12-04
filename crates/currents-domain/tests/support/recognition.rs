@@ -318,7 +318,6 @@ pub fn monetary_state() -> DomainState {
         .records_mut()
         .insert(AuthoritativeRecordV1::DateConversionPolicy(policy));
     let mut index = AccountingIndex::empty(NativeHead {
-        semantics_version: 1,
         checkpoint: Digest([0; 32]),
     });
     index.prefix.through = state.through();
