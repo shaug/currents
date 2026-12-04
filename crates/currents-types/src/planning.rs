@@ -5,8 +5,8 @@ use crate::{
     choices, dto,
     evidence::{ContentReferenceV1, CoverageV1},
     ids::{
-        AccountId, AssumptionId, CalendarId, CommitmentId, ForecastRunId, LegId, OccurrenceMatchId,
-        Ordinal, OrganizationId, PlannedLegId, RecordId, ScenarioId,
+        AccountId, AssumptionId, CommitmentId, ForecastRunId, LegId, OccurrenceMatchId, Ordinal,
+        OrganizationId, PlannedLegId, RecordId, ScenarioId,
     },
     ledger::InterpretationV1,
     measure::Money,
@@ -81,16 +81,11 @@ tagged!(PlanningAmountsV1 {
     Nominal(Money),
     Range(PlanningRangeV1)
 });
-// A holiday calendar no record kind defines yet, by ID and version.
-dto!(CalendarReferenceV1 {
-    id: CalendarId,
-    version: u32
-});
 dto!(SettlementRangeV1 {
     earliest: CivilDateV1,
     latest: CivilDateV1
 });
-tagged!(SettlementRuleV1 { SameDay(PlanningEmptyV1), NextWeekday(PlanningEmptyV1), PreviousWeekday(PlanningEmptyV1), HolidayCalendar(CalendarReferenceV1), Range(SettlementRangeV1) });
+tagged!(SettlementRuleV1 { SameDay(PlanningEmptyV1), NextWeekday(PlanningEmptyV1), PreviousWeekday(PlanningEmptyV1), Range(SettlementRangeV1) });
 choices!(CommitmentKindV1 {
     Expense,
     Income,
@@ -119,12 +114,28 @@ dto!(PlannedLegV1 {
     amounts: PlanningAmountsV1,
     settlement: SettlementRuleV1
 });
-choices!(PlanningExceptionActionV1 {
-    Skip,
-    Cancel,
-    Replace
+// A replacement moves its occurrence to `due_date` when it has one and swaps
+// in `legs` when they are not empty.
+dto!(PlanningReplacementV1 { due_date:Option<CivilDateV1>, legs:Vec<PlannedLegV1> });
+// Each action holds only the fields it uses.
+tagged!(PlanningExceptionActionV1 {
+    Skip(PlanningEmptyV1),
+    Replace(PlanningReplacementV1)
 });
-dto!(PlanningExceptionV1 { ordinal:Ordinal, action:PlanningExceptionActionV1, due_date:Option<CivilDateV1>, legs:Vec<PlannedLegV1>, reason:String });
+impl PlanningExceptionActionV1 {
+    /// The replacement legs: those of a `Replace`, and none for a `Skip`.
+    pub fn legs(&self) -> &[PlannedLegV1] {
+        match self {
+            Self::Skip(_) => &[],
+            Self::Replace(r) => &r.legs,
+        }
+    }
+}
+dto!(PlanningExceptionV1 {
+    ordinal: Ordinal,
+    action: PlanningExceptionActionV1,
+    reason: String
+});
 // Each revision has its own ID; `revision` names the commitment's identity,
 // the revision's version and the revision it replaces.
 dto!(CommitmentV1 { id:CommitmentId, revision:RevisionV1<CommitmentId>, series_generation:u32, calendar_data:Box<ForecastCalendarDataV1>, supersession:Option<CommitmentSupersessionV1>, kind:CommitmentKindV1, amounts:PlanningAmountsV1, legs:Vec<PlannedLegV1>, due_date:CivilDateV1, settlement:SettlementRuleV1, recurrence:RecurrenceV1, start:CivilDateV1, end:Option<CivilDateV1>, exceptions:Vec<PlanningExceptionV1>, provenance:InterpretationV1 });
@@ -164,12 +175,16 @@ dto!(AssumptionVersionV1 {
 });
 dto!(ForecastRequestV1 { basis:ReadBasis, start:CivilDateV1, months:ForecastMonthsV1, commitment_versions:Vec<CommitmentVersionV1>, assumption_versions:Vec<AssumptionVersionV1>, scenario:ScenarioId });
 dto!(ForecastAssumptionV1 { id:AssumptionId, version:u32, account:AccountId, category:Option<OrganizationId>, dates:DateScope, exclusions:Vec<LegId>, amounts:PlanningAmountsV1, provenance:InterpretationV1 });
-dto!(ForecastStartingPositionV1 { account:AccountId, as_of:CivilDateV1, amount:SourceValue<Amount>, selected_basis:Vec<RecordId>, inclusion_map:Vec<OccurrenceMatchV1> });
+dto!(ForecastStartingPositionV1 { account:AccountId, as_of:CivilDateV1, amount:SourceValue<Money>, selected_basis:Vec<RecordId>, inclusion_map:Vec<OccurrenceMatchV1> });
 dto!(ExpandedForecastInputsV1 { commitments:Vec<CommitmentV1>, occurrences:Vec<OccurrenceV1>, assumptions:Vec<ForecastAssumptionV1>, starting_positions:Vec<ForecastStartingPositionV1>, matches:Vec<OccurrenceMatchV1> });
 // Referenced timezone bytes are retained evidence, not an ambient host timezone database.
-dto!(ForecastCalendarDataV1 { timezone:String, timezone_data_version:String, timezone_data:ContentReferenceV1, holidays:Vec<CivilDateV1> });
-dto!(ForecastDailyBalanceV1 { account:AccountId, date:CivilDateV1, amount:SourceValue<Amount> });
-dto!(ForecastMinimumV1 { account:AccountId, date:SourceValue<CivilDateV1>, amount:SourceValue<Amount> });
+dto!(ForecastCalendarDataV1 {
+    timezone: String,
+    timezone_data_version: String,
+    timezone_data: ContentReferenceV1
+});
+dto!(ForecastDailyBalanceV1 { account:AccountId, date:CivilDateV1, amount:SourceValue<Money> });
+dto!(ForecastMinimumV1 { account:AccountId, date:SourceValue<CivilDateV1>, amount:SourceValue<Money> });
 choices!(ForecastVariantV1 {
     Base,
     Downside,

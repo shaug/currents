@@ -22,7 +22,7 @@ use currents_types::{
         OrganizationAssignmentV1, OrganizationRecordV1, OrganizationSourceV1, RuleDefinitionV1,
         RuleGrantV1,
     },
-    planning::{CommitmentV1, OccurrenceMatchV1, PlannedLegV1, ScenarioV1, SettlementRuleV1},
+    planning::{CommitmentV1, OccurrenceMatchV1, PlannedLegV1, ScenarioV1},
     policy::{DatasetDefinitionV1, DatasetPolicyV1, PolicyReferenceV1},
     recognition::{AccountCatalogRevisionV1, ActivityStatusV1, SourceFacetBindingV1},
     records::{AuthoritativeRecordV1, RevisionV1},
@@ -251,16 +251,10 @@ impl Metadata {
             self.interpretation(attributed_choice);
         }
     }
-    fn planned_legs(
-        &mut self,
-        legs: &[PlannedLegV1],
-        commitment: CommitmentId,
-    ) -> Result<(), EngineError> {
+    fn planned_legs(&mut self, legs: &[PlannedLegV1], commitment: CommitmentId) {
         for leg in legs {
             self.define("PlannedLeg", scoped(commitment, leg.id), 0, true);
-            settlement(&leg.settlement)?;
         }
-        Ok(())
     }
     /// Record `id` of `kind`, one revision on the shared shape. The first
     /// revision is its own identity at version 1. Each revision defines its
@@ -293,24 +287,16 @@ impl Metadata {
     fn commitment(&mut self, c: &CommitmentV1) -> Result<(), EngineError> {
         let identity = c.revision.identity;
         self.content(&c.calendar_data.timezone_data)?;
-        self.planned_legs(&c.legs, identity)?;
-        settlement(&c.settlement)?;
+        self.planned_legs(&c.legs, identity);
         self.interpretation(&c.provenance);
         for exception in &c.exceptions {
-            self.planned_legs(&exception.legs, identity)?;
+            self.planned_legs(exception.action.legs(), identity);
         }
         Ok(())
     }
     fn occurrence_match(&mut self, m: &OccurrenceMatchV1) {
         let commitment = m.occurrence.commitment_id;
         self.reference(&["PlannedLeg"], scoped(commitment, m.planned_leg), None);
-    }
-}
-/// No versioned holiday calendar definition exists in C02 yet.
-fn settlement(rule: &SettlementRuleV1) -> Result<(), EngineError> {
-    match rule {
-        SettlementRuleV1::HolidayCalendar(_) => Err(EngineError::version()),
-        _ => Ok(()),
     }
 }
 /// Describe `item`, one of a commit's `items`. Each pending adoption is
@@ -731,7 +717,7 @@ pub(crate) fn describe(record: &AuthoritativeRecordV1) -> Result<Metadata, Engin
                 m.commitment(commitment)?;
             }
             for occurrence in &expanded.occurrences {
-                m.planned_legs(&occurrence.legs, occurrence.key.commitment_id)?;
+                m.planned_legs(&occurrence.legs, occurrence.key.commitment_id);
             }
             for assumption in &expanded.assumptions {
                 m.define(

@@ -7,8 +7,8 @@ use crate::{
     amount::Amount,
     errors::{EngineError, ErrorClass, Health, SafeNextAction},
     ids::{
-        AccountId, AssumptionId, CalendarId, ClientId, CommandId, CommitSeq, ConnectionId, Count,
-        DeviceId, Digest, FacetId, Fraction, GrantId, InstanceId, LineageId, Ordinal, PairingId,
+        AccountId, AssumptionId, ClientId, CommandId, CommitSeq, ConnectionId, Count, DeviceId,
+        Digest, FacetId, Fraction, GrantId, InstanceId, LineageId, Ordinal, PairingId,
         PlannedLegId, PostingId, RecordId, Seconds, SessionId, UnitId,
     },
     investments::{DisposalV1, LotSelectionV1, UnknownValueV1},
@@ -115,7 +115,6 @@ inert!(
     ConnectionId,
     DeviceId,
     ClientId,
-    CalendarId,
     String,
     bool,
     u8,

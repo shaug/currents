@@ -9,7 +9,6 @@ use currents_types::{
     },
     ids::{CommandId, CommitSeq, Count, DatasetPolicyId, Digest, Id, Seconds},
     ledger::{AuthorityKind, DecisionKind},
-    planning::{CalendarReferenceV1, SettlementRuleV1},
     policy::{DatasetPolicyV1, DatePolicyReferenceV1, PolicyReferenceV1, PolicyVersionsV1},
     records::{
         AuthoritativeRecordV1, DecisionEnvelopeV1, ReviewDisposition, ReviewRecordV1, RevisionV1,
@@ -261,20 +260,17 @@ async fn prefix_visibility() {
             version: 1,
         };
     }
-    let mut commitment = fixtures
+    let mut decision = fixtures
         .iter()
-        .find(|r| matches!(r, AuthoritativeRecordV1::Commitment(_)))
+        .find(|r| matches!(r, AuthoritativeRecordV1::Decision(_)))
         .unwrap()
         .clone();
-    if let AuthoritativeRecordV1::Commitment(c) = &mut commitment {
-        c.settlement = SettlementRuleV1::HolidayCalendar(CalendarReferenceV1 {
-            id: id(500),
-            version: 1,
-        });
+    if let AuthoritativeRecordV1::Decision(d) = &mut decision {
+        d.schema_version = 2;
     }
     for (unsupported, expected) in [
         (recognition, ErrorClass::InvalidReference),
-        (commitment, ErrorClass::UnsupportedVersion),
+        (decision, ErrorClass::UnsupportedVersion),
     ] {
         let err = store
             .writer()

@@ -584,6 +584,62 @@ fn planning_shapes(case: &Value) {
     ] {
         assert_eq!(decodes("amounts", &amounts), accepted, "{amounts}");
     }
+    // A `Skip` holds no date or legs, and only a `Replace` holds either.
+    let skip =
+        json!({"ordinal": "1", "action": {"kind": "Skip", "value": {}}, "reason": "Synthetic"});
+    let mut skipped = case.clone();
+    skipped["operation"]["value"]["exceptions"] = json!([skip]);
+    let body = decode::<CommandBodyV1>(&serde_json::to_vec(&skipped).unwrap()).unwrap();
+    assert_eq!(serde_json::to_value(&body).unwrap(), skipped);
+    let leg = case["operation"]["value"]["legs"][0].clone();
+    let date = case["operation"]["value"]["due_date"].clone();
+    let action = |action: Value| json!({"ordinal": "1", "action": action, "reason": "Synthetic"});
+    let mut dated_skip = skip.clone();
+    dated_skip["due_date"] = date.clone();
+    let mut skip_with_legs = skip.clone();
+    skip_with_legs["legs"] = json!([leg]);
+    for (exception, accepted) in [
+        (skip.clone(), true),
+        (
+            action(json!({"kind": "Replace", "value": {"due_date": date, "legs": []}})),
+            true,
+        ),
+        (
+            action(json!({"kind": "Replace", "value": {"due_date": null, "legs": [leg]}})),
+            true,
+        ),
+        (
+            action(json!({"kind": "Skip", "value": {"legs": [leg]}})),
+            false,
+        ),
+        (
+            action(json!({"kind": "Skip", "value": {"due_date": date}})),
+            false,
+        ),
+        (dated_skip, false),
+        (skip_with_legs, false),
+        (action(json!({"kind": "Cancel", "value": {}})), false),
+        (action(json!("Skip")), false),
+    ] {
+        assert_eq!(
+            decodes("exceptions", &json!([exception])),
+            accepted,
+            "{exception}"
+        );
+    }
+    // Settlement has no holiday calendar, and calendar data no holidays.
+    let calendar = |rule: Value| json!({"kind": "HolidayCalendar", "value": rule});
+    let holiday = calendar(json!({"id": leg["account_id"], "version": 1}));
+    assert!(!decodes("settlement", &holiday));
+    let mut with_holidays = case["operation"]["value"]["calendar_data"].clone();
+    assert!(decodes("calendar_data", &with_holidays));
+    with_holidays["holidays"] = json!([]);
+    assert!(!decodes("calendar_data", &with_holidays));
+    let schema = fs::read_to_string(
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../schemas/v1/contracts.json"),
+    )
+    .unwrap();
+    assert!(!schema.contains("HolidayCalendar") && !schema.contains("\"holidays\""));
 }
 
 /// Every record kind has an ID of its own, and `id()` returns it.
