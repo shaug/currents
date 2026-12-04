@@ -81,7 +81,9 @@ const EVIDENCE: &[&str] = &[
 
 /// Result effects use family existence, not changed-record or latest-version semantics.
 /// The canonical commit carries them directly; they are not synthetic item rows.
-/// Each account and amount effect has one permitted kind.
+/// Each account and amount effect has one permitted kind. Record and
+/// invalidation effects name a record by ID alone, so exactly one of `RECORDS`
+/// must define each.
 pub(crate) fn command_effects(effects: &EffectsV1) -> impl Iterator<Item = Reference> + '_ {
     effects
         .accounts
@@ -96,17 +98,30 @@ pub(crate) fn command_effects(effects: &EffectsV1) -> impl Iterator<Item = Refer
             id: amount.unit_id().to_string(),
             version: None,
         }))
+        .chain(
+            effects
+                .records
+                .iter()
+                .chain(&effects.invalidations)
+                .map(|id| Reference {
+                    kinds: RECORDS.iter().map(|kind| (*kind).into()).collect(),
+                    id: id.to_string(),
+                    version: None,
+                }),
+        )
 }
 
-/// Record and invalidation effects name a record by ID alone. Exactly one of
-/// `RECORDS` must define each.
-pub(crate) fn effect_records(effects: &EffectsV1) -> Vec<String> {
-    effects
-        .records
-        .iter()
-        .chain(&effects.invalidations)
-        .map(ToString::to_string)
-        .collect()
+impl Reference {
+    /// Whether this names a record by ID alone: any kind in `RECORDS`, at its
+    /// lowest version.
+    pub(crate) fn kindless(&self) -> bool {
+        self.version.is_none()
+            && self
+                .kinds
+                .iter()
+                .map(String::as_str)
+                .eq(RECORDS.iter().copied())
+    }
 }
 
 /// Every record, unit, account, amount and read basis in a record refers to
