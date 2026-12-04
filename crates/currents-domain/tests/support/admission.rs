@@ -6,7 +6,11 @@
 //! also admitted with the trail over a copy of the prior state whose
 //! adoptions all fail their audits, which shows that the trail audited no
 //! earlier adoption again. Include it beside `support/recognition.rs` as
-//! `fixture`.
+//! `fixture`. It includes `support/refusal.rs` and re-exports its items.
+#[path = "refusal.rs"]
+mod refusal;
+pub use refusal::{Refusal, refuses};
+
 use super::fixture::id;
 use currents_accounting::AccountingAdapter;
 use currents_domain::{
@@ -15,7 +19,7 @@ use currents_domain::{
 };
 use currents_types::{
     accounting::{AccountingBatchV1, AccountingIndex},
-    errors::{EngineError, ErrorClass, FieldPath},
+    errors::EngineError,
     ids::{CommitSeq, Digest, RecordId, UnitCatalogId},
     ledger::{
         AuthorityKind, DecisionKind, RecognitionCorrectionRevisionV1, UnitCatalogV1, UnitDefinition,
@@ -367,37 +371,6 @@ pub fn unfrozen(
 /// The state after committing and admitting `plan`.
 pub fn admitted(state: &DomainState, plan: &DecisionPlan) -> DomainState {
     admit(state, &planned(state, plan)).unwrap()
-}
-
-/// What a refusal names: the field it rejected, such as `"basis.quote"`, or
-/// the class of a refusal that names no field, such as a version refusal.
-pub enum Refusal {
-    Field(&'static str),
-    Class(ErrorClass),
-}
-
-impl From<&'static str> for Refusal {
-    fn from(field: &'static str) -> Self {
-        Self::Field(field)
-    }
-}
-
-impl From<ErrorClass> for Refusal {
-    fn from(class: ErrorClass) -> Self {
-        Self::Class(class)
-    }
-}
-
-impl Refusal {
-    /// Fails unless `error` names what this refusal names.
-    #[track_caller]
-    fn check(self, error: &EngineError) {
-        let field = error.field.as_ref().map(FieldPath::as_str);
-        match self {
-            Self::Field(expected) => assert_eq!(field, Some(expected), "{error:?}"),
-            Self::Class(class) => assert_eq!((error.class, field), (class, None), "{error:?}"),
-        }
-    }
 }
 
 /// Admission refuses `c` with `refusal`.
