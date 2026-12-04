@@ -1113,7 +1113,13 @@ pub(crate) const SUITES: &[Suite] = &[
         "currents-planning",
         "portable_planning",
         "",
-        &["cur_025_1", "cur_025_2", "cur_025_3", "cur_025_4"],
+        &[
+            "cur_025_1",
+            "cur_025_2",
+            "cur_025_3",
+            "cur_025_4",
+            "cur_025_replace_exceptions",
+        ],
     ),
     Suite::exact(
         "CUR-025",

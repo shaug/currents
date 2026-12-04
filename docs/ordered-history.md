@@ -134,8 +134,7 @@ schema differs fails closed; no in-place authoritative migration runs.
 
 Context-specific policies are not interchangeable. Decision governance pins an
 exact DatasetPolicy bundle; that is structural provenance, not an executable
-policy-definition claim. HolidayCalendar references are rejected until C02/C12
-provide a versioned calendar definition. Forecast assumption references resolve
+policy-definition claim. Forecast assumption references resolve
 only to the exact embedded assumption in that saved run, never another run with
 the same UUID. Facet references are scoped to their observation, and planned-leg
 identities to their commitment family; a matching UUID in another context is not
@@ -146,8 +145,8 @@ DatasetPolicy opening_policy and withholding_policy are DatasetPolicy family
 links. A self-link permits
 structural bootstrap only; it does not prove usable adopted rules. Recognition
 `date_policy` resolves only an exact DateConversionPolicy identity and version.
-A governance DatasetPolicy is the wrong role and fails the reference check;
-HolidayCalendar remains UnsupportedVersion. Structural storage resolution does
+A governance DatasetPolicy is the wrong role and fails the reference check.
+Structural storage resolution does
 not execute conversion, adoption or calendar semantics. C05 frozen manifests
 reference bounded encrypted instruction content and preserve the structured
 record1MiB limit. See [accounting freeze](accounting-freeze.md).
