@@ -45,8 +45,7 @@ without drifting the anchor; LastDay stays distinct from Day(30). Annual Februar
 the clamped ending date. Start/end and explicit per-ordinal exceptions filter the
 expansion. Default settlement is the due date, including weekends. Explicit next
 or previous weekday rules are supported. Explicit ranges preserve the supplied
-relative offset to the anchor. A holiday-calendar settlement fails with
-UnsupportedVersion; no bank calendar is inferred.
+relative offset to the anchor. Expansion infers no bank calendar.
 
 ## Revision and supersession contract
 
@@ -76,7 +75,7 @@ predecessor boundary, calculated as the maximum of:
 - one civil day after each still-active previous-series exception before
   from_ordinal, including date-shifted exceptions that survive the transition.
 
-Skipped, canceled, out-of-bounds and retired exceptions do not raise the bound.
+Skipped, out-of-bounds and retired exceptions do not raise the bound.
 If a surviving exception is on the maximum CivilDate, no successor date exists
 and the transition fails with PrecisionOrOverflow; the bound never wraps or
 saturates. A bound at the maximum date itself remains representable. Calendar
@@ -99,7 +98,7 @@ resolve_occurrence takes one commitment's revisions in order, as
 Records::revisions gives them, and resolves old keys through every successive
 transition. A retired key and its attached matches are inactive. A remapped key identifies the single target expectation;
 it never contributes a second expectation. Resolution checks the final target
-against its generation's latest revision: a later Skip, Cancel, or date/bounds
+against its generation's latest revision: a later Skip or date/bounds
 edit that removes it makes both direct and remapped keys inactive (None). A key
 that never existed in any accepted revision is invalid, not retired.
 expand_history uses the latest revision of each series and excludes
