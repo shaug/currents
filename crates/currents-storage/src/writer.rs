@@ -53,19 +53,24 @@ pub struct CommitReceipt {
 /// before COMMIT. An error from `check` rolls the commit back.
 pub trait CommitBasis {
     fn prior(&self) -> &DomainState;
-    /// Accepts every commit unless the caller supplies a check.
     fn check(
         &mut self,
         commit: &DomainCommitV1,
         frozen: &crate::FrozenCommit,
-    ) -> Result<(), EngineError> {
-        let _ = (commit, frozen);
-        Ok(())
-    }
+    ) -> Result<(), EngineError>;
 }
-impl CommitBasis for &DomainState {
+/// Synthetic tests only: a basis whose check accepts every commit. Replay
+/// checks such a commit only at the next recovery.
+#[cfg(feature = "synthetic-test-fixtures")]
+#[doc(hidden)]
+pub struct UncheckedBasis<'a>(pub &'a DomainState);
+#[cfg(feature = "synthetic-test-fixtures")]
+impl CommitBasis for UncheckedBasis<'_> {
     fn prior(&self) -> &DomainState {
-        self
+        self.0
+    }
+    fn check(&mut self, _: &DomainCommitV1, _: &crate::FrozenCommit) -> Result<(), EngineError> {
+        Ok(())
     }
 }
 impl<B: CommitBasis> CommitBasis for &mut B {

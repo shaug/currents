@@ -4,7 +4,7 @@ use crate::{
 };
 use currents_storage::CommitControl;
 use currents_types::{
-    errors::{EngineError, ErrorClass, Health, SafeNextAction},
+    errors::{EngineError, ErrorClass, SafeNextAction},
     ids::{ClientId, CommandId, Digest, GrantId},
     results::{CommandResultV1, CommandState, EffectsV1},
     time::OffsetDateTime,
@@ -113,8 +113,9 @@ pub(crate) struct PreviewEntry {
     pub import: Option<ImportEvidence>,
     pub bytes: usize,
 }
+/// The result of a command with no commit. Its health is empty, since every
+/// answer reports the service's health when it is given.
 pub(crate) fn status(id: CommandId, digest: Digest, state: CommandState) -> CommandResultV1 {
-    let uncertain = state == CommandState::ResultUnknown;
     CommandResultV1 {
         command_id: id,
         digest,
@@ -126,11 +127,7 @@ pub(crate) fn status(id: CommandId, digest: Digest, state: CommandState) -> Comm
             amounts: vec![],
             invalidations: vec![],
         },
-        health: if uncertain {
-            vec![Health::RecoveryInProgress]
-        } else {
-            vec![]
-        },
+        health: vec![],
     }
 }
 pub(crate) fn error(class: ErrorClass) -> EngineError {

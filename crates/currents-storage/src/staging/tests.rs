@@ -1,6 +1,6 @@
 //! Staging cleanup runs after COMMIT, so its failure never changes a commit's
 //! outcome. Leftover rows are removed when the store next opens.
-use crate::{CommitControl, CommitFailure, EncryptedStore, PreparedCommit};
+use crate::{CommitControl, CommitFailure, EncryptedStore, PreparedCommit, UncheckedBasis};
 use currents_accounting::AccountingAdapter;
 use currents_cipher::{CipherProfileV1, DatasetKey};
 use currents_types::{
@@ -135,7 +135,7 @@ async fn a_failed_cleanup_after_commit_returns_the_receipt() {
     fail_cleanup();
     let receipt = store
         .writer()
-        .commit(&prior, prepared)
+        .commit(UncheckedBasis(&prior), prepared)
         .await
         .unwrap_or_else(|_| panic!("a committed import must return its receipt"));
     assert_eq!(receipt.commit, CommitSeq(1));
@@ -227,7 +227,7 @@ async fn each_commit_in_a_session_leaves_staging_empty() {
         let bytes = format!("synthetic evidence {n}");
         let receipt = store
             .writer()
-            .commit(&prior, import(&prior, n, bytes.as_bytes()))
+            .commit(UncheckedBasis(&prior), import(&prior, n, bytes.as_bytes()))
             .await
             .unwrap_or_else(|_| panic!("commit {n} must succeed"));
         assert_eq!(receipt.commit, CommitSeq(n as u64));
@@ -247,12 +247,18 @@ async fn a_refused_commit_leaves_staging_empty() {
     let store = open(&dir.path().join("refused.db")).await;
     let prior = empty_state(&store).await;
     let first = import(&prior, 1, b"synthetic evidence 1");
-    if store.writer().commit(&prior, first).await.is_err() {
+    if store
+        .writer()
+        .commit(UncheckedBasis(&prior), first)
+        .await
+        .is_err()
+    {
         panic!("the first commit must succeed");
     }
     // The second command still names the empty history as its prior head.
     let stale = import(&prior, 2, b"synthetic evidence 2");
-    let Err(CommitFailure::DefinitelyRolledBack(_)) = store.writer().commit(&prior, stale).await
+    let Err(CommitFailure::DefinitelyRolledBack(_)) =
+        store.writer().commit(UncheckedBasis(&prior), stale).await
     else {
         panic!("a commit on a stale head must be refused");
     };
@@ -267,7 +273,10 @@ async fn replay_leaves_staging_empty() {
     let prior = empty_state(&source).await;
     let receipt = match source
         .writer()
-        .commit(&prior, import(&prior, 1, b"synthetic evidence"))
+        .commit(
+            UncheckedBasis(&prior),
+            import(&prior, 1, b"synthetic evidence"),
+        )
         .await
     {
         Ok(receipt) => receipt,

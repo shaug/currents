@@ -1,14 +1,17 @@
 //! One serialized writer; dropping a submit future never drops admitted work.
-use crate::{ImportEvidence, admission::*, commands::*, verified_prefix::Verified};
+use crate::{
+    ImportEvidence,
+    admission::*,
+    commands::*,
+    verified_prefix::{Basis, Verified, refused},
+};
 use currents_planning::calendar::CalendarEngine;
 use currents_protocol::{
     AuthorizationEnvelope, CanonicalLimits, CommandBodyV1, MAX_MESSAGE_BYTES, OperationV1,
     PreviewV1, QueryResponseV1, QueryV1, RequestContext, TrustedClock, canonical_bytes,
     canonical_bytes_with_limits, command_digest,
 };
-use currents_storage::{
-    CommitBasis, CommitControl, CommitFailure, EncryptedStore, FrozenCommit, PreparedCommit, Writer,
-};
+use currents_storage::{CommitControl, CommitFailure, EncryptedStore, PreparedCommit, Writer};
 use currents_types::{
     accounting::AccountingPrefixV1,
     errors::{EngineError, ErrorClass, Health},
@@ -22,9 +25,10 @@ use currents_types::{
 use sha2::{Digest as _, Sha256};
 use std::{
     collections::BTreeMap,
+    ops::{Deref, DerefMut},
     sync::{Arc, Mutex},
 };
-use tokio::sync::{Mutex as AsyncMutex, RwLock, oneshot};
+use tokio::sync::{Mutex as AsyncMutex, RwLock, RwLockWriteGuard, oneshot};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum ServiceProfile {
@@ -40,10 +44,10 @@ struct Meta {
 }
 impl Meta {
     /// The service's health. An unknown commit outcome withholds the prefix
-    /// until a reopened service recovers, as a new service's does.
+    /// until the service is closed, reopened and recovered.
     fn health(&self) -> Health {
         if self.poisoned {
-            Health::RecoveryInProgress
+            Health::ReopenRequired
         } else {
             self.replay_health
         }
@@ -61,11 +65,14 @@ struct Inner {
     /// The verified projection at `Meta::prefix` with its audit trail. It
     /// is behind the prefix while a step a busy store interrupted is
     /// unfinished, and absent under a prefix after a refused commit dropped
-    /// it. Only the holder of `serial` writes it; take it before `meta`.
+    /// it. Only the holder of `serial` writes it, through
+    /// `Service::write_projection`; take it before `meta`.
     projection: RwLock<Option<Verified>>,
     previews: Mutex<BTreeMap<(SessionId, CommandId), PreviewEntry>>,
     admissions: AsyncMutex<BTreeMap<CommandId, Admission>>,
-    tasks: AsyncMutex<Vec<tokio::task::JoinHandle<()>>>,
+    /// The task of every admitted command not yet awaited. `submit` adds
+    /// one with no await after admitting its command.
+    tasks: Mutex<Vec<tokio::task::JoinHandle<()>>>,
     recovery: crate::replay::RecoveryControl,
     #[cfg(feature = "synthetic-test-fixtures")]
     controls: Mutex<BTreeMap<CommandId, Arc<CommitControl>>>,
@@ -133,7 +140,7 @@ impl Service {
                 projection: RwLock::new(None),
                 previews: Mutex::new(BTreeMap::new()),
                 admissions: AsyncMutex::new(BTreeMap::new()),
-                tasks: AsyncMutex::new(vec![]),
+                tasks: Mutex::new(vec![]),
                 recovery: crate::replay::RecoveryControl::default(),
                 #[cfg(feature = "synthetic-test-fixtures")]
                 controls: Mutex::new(BTreeMap::new()),
@@ -242,7 +249,7 @@ impl Service {
         .await;
         let closed = destination.close().await;
         let result = result.and_then(|value| closed.map(|()| value));
-        let mut projection = self.inner.projection.write().await;
+        let mut projection = self.write_projection().await;
         let mut meta = self
             .inner
             .meta
@@ -300,7 +307,7 @@ impl Service {
         if admissions.values().any(|entry| entry.finished.is_none()) {
             return Err(error(ErrorClass::ResultUnknown));
         }
-        let mut projection = self.inner.projection.write().await;
+        let mut projection = self.write_projection().await;
         let mut meta = self
             .inner
             .meta
@@ -329,6 +336,25 @@ impl Service {
             self.inner.recovery.cancel();
         }
         Ok(meta.recovering)
+    }
+    /// The projection's write guard. A panic that unwinds through its holder
+    /// drops the projection before the lock is released.
+    async fn write_projection(&self) -> ProjectionWrite<'_> {
+        ProjectionWrite(self.inner.projection.write().await)
+    }
+    /// Withholds the prefix and drops the projection after an unknown commit
+    /// outcome, until the service is closed, reopened and recovered.
+    async fn poison(&self) -> Result<(), EngineError> {
+        let mut projection = self.write_projection().await;
+        let mut meta = self
+            .inner
+            .meta
+            .lock()
+            .map_err(|_| error(ErrorClass::IntegrityFailure))?;
+        meta.prefix = None;
+        *projection = None;
+        meta.poisoned = true;
+        Ok(())
     }
     /// Returns only an exact-current verified projection. A later append makes
     /// this snapshot unavailable until replay catches up; it never reads stale.
@@ -381,7 +407,7 @@ impl Service {
     /// Any other failure is a failed check: no write is accepted until a
     /// complete replay succeeds.
     async fn step(&self, writer: &Writer, next: AccountingPrefixV1) -> Result<(), EngineError> {
-        let mut projection = self.inner.projection.write().await;
+        let mut projection = self.write_projection().await;
         let advanced = async {
             let verified = match projection.take() {
                 Some(verified) => verified,
@@ -629,7 +655,8 @@ impl Service {
             .saturating_add(auth.approval.as_ref().map_or(0, String::len));
         self.reap_finished().await?;
         let mut admissions = self.inner.admissions.lock().await;
-        let prefix = self.prefix()?;
+        // An identical retry reads history, then the admission ledger, in
+        // every health state. Only a new command needs the prefix.
         let store = self.inner.store.read().await;
         if let Some(commit) = store
             .as_ref()
@@ -645,7 +672,7 @@ impl Service {
             if commit.command_result.digest != digest {
                 return Err(EngineError::refused("command_id"));
             }
-            return Ok(commit.command_result);
+            return self.reported(commit.command_result);
         }
         drop(store);
         let now = self.authenticate(&ctx, Some(&auth.capability))?;
@@ -655,8 +682,9 @@ impl Service {
             if entry.digest != digest {
                 return Err(EngineError::refused("command_id"));
             }
-            return Ok(entry.status(body.command_id));
+            return self.reported(entry.status(body.command_id));
         }
+        let prefix = self.prefix()?;
         if body.expected_head != prefix.through {
             return Err(error(ErrorClass::StaleBasis));
         }
@@ -722,16 +750,29 @@ impl Service {
         let id = body.command_id;
         let (tx, rx) = oneshot::channel();
         let service = self.clone();
+        let job = Job {
+            ctx,
+            body,
+            auth,
+            preview,
+            control,
+        };
         let task = tokio::spawn(async move {
-            let result = service
-                .execute(Job {
-                    ctx,
-                    body,
-                    auth,
-                    preview,
-                    control,
-                })
-                .await;
+            let _writer = service.inner.serial.lock().await;
+            // A panic in the command's work leaves its outcome unknown. The
+            // service never aborts this inner task, so every join error is
+            // a panic.
+            let run = tokio::spawn({
+                let service = service.clone();
+                async move { service.execute(job).await }
+            });
+            let result = match run.await {
+                Ok(result) => result,
+                Err(_) => service
+                    .poison()
+                    .await
+                    .map(|()| status(id, digest, CommandState::ResultUnknown)),
+            };
             let mut admissions = service.inner.admissions.lock().await;
             if result
                 .as_ref()
@@ -757,15 +798,23 @@ impl Service {
             }
             let _ = tx.send(result);
         });
-        self.inner.tasks.lock().await.push(task);
+        // No await separates the admission from tracking its task, so a
+        // dropped caller cannot leave the task untracked.
+        self.inner
+            .tasks
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .push(task);
         drop(admissions);
         #[cfg(feature = "synthetic-test-fixtures")]
         self.inner.admitted.notify_waiters();
-        rx.await
-            .unwrap_or_else(|_| Ok(status(id, digest, CommandState::ResultUnknown)))
+        match rx.await {
+            Ok(result) => self.reported(result?),
+            Err(_) => self.reported(status(id, digest, CommandState::ResultUnknown)),
+        }
     }
+    /// Runs an admitted command. The caller holds the writer lock.
     async fn execute(&self, job: Job) -> Result<CommandResultV1, EngineError> {
-        let _writer = self.inner.serial.lock().await;
         let digest = job.preview.challenge.preview.digest;
         {
             let mut admissions = self.inner.admissions.lock().await;
@@ -798,7 +847,8 @@ impl Service {
             state: CommandState::Committed,
             commit: None,
             effects: plan.effects,
-            health: vec![Health::Healthy],
+            // History stores no health; each answer reports the service's.
+            health: vec![],
         };
         let decision = DecisionEnvelopeV1 {
             id: plan.decision_id,
@@ -849,7 +899,7 @@ impl Service {
         // The writer freezes the plan again at the projection of `prefix`,
         // and replay's checks move the projection over the commit before
         // COMMIT, so previews wait for the outcome.
-        let mut projection = self.inner.projection.write().await;
+        let mut projection = self.write_projection().await;
         self.current(&projection)?;
         let mut basis = Basis {
             verified: projection
@@ -1061,6 +1111,8 @@ impl Service {
         if response.processed_head != basis || response.basis != *query.basis() {
             return Err(error(ErrorClass::IntegrityFailure));
         }
+        // The service's health, never the planner's claim.
+        response.health = vec![self.replay_health()?];
         // The response names the head it was answered at, so an earlier
         // basis marks the answer as historical.
         response.processed_head = prefix.through;
@@ -1069,33 +1121,44 @@ impl Service {
         Ok(response)
     }
     /// Await admitted operations, not just the lifetime of their callers.
+    /// A finished task that failed leaves its command's outcome unknown.
     async fn reap_finished(&self) -> Result<(), EngineError> {
-        let mut tasks = self.inner.tasks.lock().await;
-        while let Some(position) = tasks.iter().position(tokio::task::JoinHandle::is_finished) {
-            if tasks.swap_remove(position).await.is_err() {
-                let mut projection = self.inner.projection.write().await;
-                let mut meta = self
-                    .inner
-                    .meta
-                    .lock()
-                    .map_err(|_| error(ErrorClass::IntegrityFailure))?;
-                meta.prefix = None;
-                *projection = None;
-                meta.poisoned = true;
-                return Err(error(ErrorClass::ResultUnknown));
-            }
+        let finished: Vec<_> = self
+            .inner
+            .tasks
+            .lock()
+            .map_err(|_| error(ErrorClass::IntegrityFailure))?
+            .extract_if(.., |task| task.is_finished())
+            .collect();
+        let mut failed = false;
+        for task in finished {
+            failed |= task.await.is_err();
+        }
+        if failed {
+            self.poison().await?;
+            return Err(error(ErrorClass::ResultUnknown));
         }
         Ok(())
     }
+    /// Awaits every admitted command's task, then reports the first failure.
     pub async fn drain(&self) -> Result<(), EngineError> {
         let tasks = {
             let _admissions = self.inner.admissions.lock().await;
-            std::mem::take(&mut *self.inner.tasks.lock().await)
+            std::mem::take(
+                &mut *self
+                    .inner
+                    .tasks
+                    .lock()
+                    .map_err(|_| error(ErrorClass::IntegrityFailure))?,
+            )
         };
+        let mut outcome = Ok(());
         for task in tasks {
-            task.await.map_err(|_| error(ErrorClass::ResultUnknown))?;
+            if task.await.is_err() && outcome.is_ok() {
+                outcome = Err(error(ErrorClass::ResultUnknown));
+            }
         }
-        Ok(())
+        outcome
     }
     /// Stop admission and request cancellation, then resolve the writer boundary
     /// and await encrypted connection shutdown. This never undoes a commit.
@@ -1176,32 +1239,26 @@ impl Service {
     }
 }
 
-/// The service's verified projection as a commit's basis. Its check runs
-/// replay's checks of the commit, which move the projection over it in place.
-struct Basis<'a> {
-    verified: &'a mut Verified,
-    retained: crate::replay::Retained,
-    /// The check ran, so the projection may have moved.
-    checked: bool,
-}
-impl CommitBasis for Basis<'_> {
-    fn prior(&self) -> &DomainState {
-        &self.verified.state
-    }
-    fn check(&mut self, commit: &DomainCommitV1, frozen: &FrozenCommit) -> Result<(), EngineError> {
-        self.checked = true;
-        let Verified { state, trail } = &mut *self.verified;
-        crate::replay::apply(state, trail, commit, Ok(frozen), &self.retained).map_err(refused)
+/// The projection's write guard. Dropped while a panic unwinds, it drops
+/// the projection, so the next reader rebuilds it from history, as after a
+/// refused commit.
+struct ProjectionWrite<'a>(RwLockWriteGuard<'a, Option<Verified>>);
+impl Deref for ProjectionWrite<'_> {
+    type Target = Option<Verified>;
+    fn deref(&self) -> &Self::Target {
+        &self.0
     }
 }
-
-/// A plan replay refuses is the planner's error, never the caller's input.
-/// A busy store refuses nothing.
-fn refused(e: EngineError) -> EngineError {
-    if e == EngineError::unavailable() {
-        e
-    } else {
-        error(ErrorClass::IntegrityFailure)
+impl DerefMut for ProjectionWrite<'_> {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.0
+    }
+}
+impl Drop for ProjectionWrite<'_> {
+    fn drop(&mut self) {
+        if std::thread::panicking() {
+            *self.0 = None;
+        }
     }
 }
 

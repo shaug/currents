@@ -50744,7 +50744,8 @@
               "projection_lagging",
               "integrity_failed",
               "migration_required",
-              "recovery_in_progress"
+              "recovery_in_progress",
+              "reopen_required"
             ],
             "type": "string"
           },
@@ -72440,7 +72441,8 @@
                   "projection_lagging",
                   "integrity_failed",
                   "migration_required",
-                  "recovery_in_progress"
+                  "recovery_in_progress",
+                  "reopen_required"
                 ],
                 "type": "string"
               },
@@ -97133,7 +97135,8 @@
               "projection_lagging",
               "integrity_failed",
               "migration_required",
-              "recovery_in_progress"
+              "recovery_in_progress",
+              "reopen_required"
             ],
             "type": "string"
           },
@@ -154028,7 +154031,8 @@
                       "projection_lagging",
                       "integrity_failed",
                       "migration_required",
-                      "recovery_in_progress"
+                      "recovery_in_progress",
+                      "reopen_required"
                     ],
                     "type": "string"
                   },
@@ -154159,7 +154163,8 @@
                       "projection_lagging",
                       "integrity_failed",
                       "migration_required",
-                      "recovery_in_progress"
+                      "recovery_in_progress",
+                      "reopen_required"
                     ],
                     "type": "string"
                   },
