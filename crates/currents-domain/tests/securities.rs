@@ -69,6 +69,7 @@ use fixture::*;
 #[path = "support/admission.rs"]
 #[allow(dead_code)]
 mod admission;
+use admission::refusal::{Refusal, refuses};
 use admission::*;
 #[path = "support/associations.rs"]
 #[allow(dead_code)]
@@ -136,11 +137,17 @@ fn cur_021_security_identity_requires_source_identifier() {
     // A symbol alone is not identity.
     let mut symbol_only = seca();
     symbol_only.security.source_identifiers.clear();
-    assert!(InvestmentEngine::declare_security(&state, &symbol_only).is_err());
+    refuses(
+        InvestmentEngine::declare_security(&state, &symbol_only),
+        "source_identifiers",
+    );
     // A security unit is a security unit.
     let mut currency = seca();
     currency.unit.kind = UnitKind::Currency;
-    assert!(InvestmentEngine::declare_security(&state, &currency).is_err());
+    refuses(
+        InvestmentEngine::declare_security(&state, &currency),
+        "unit.kind",
+    );
 
     // The same symbol with another identifier is another security.
     let mut state = with_seca();
@@ -160,9 +167,15 @@ fn cur_021_security_identity_requires_source_identifier() {
     joined
         .local_mappings
         .push(mapping(source_id(BROKER, "SYN-0001")));
-    assert!(InvestmentEngine::revise_security(&state, &joined).is_err());
+    refuses(
+        InvestmentEngine::revise_security(&state, &joined),
+        "source_identifiers",
+    );
     let again = declaration(6020, "SCC", "SYN-0001", 4);
-    assert!(InvestmentEngine::declare_security(&state, &again).is_err());
+    refuses(
+        InvestmentEngine::declare_security(&state, &again),
+        "source_identifiers",
+    );
 }
 
 #[test]
@@ -197,13 +210,16 @@ fn cur_021_local_mapping_joins_sources() {
     // A revision keeps every identifier and mapping and extends the head.
     let mut dropped = revision(&state, SECA, SECA + 4);
     dropped.local_mappings.clear();
-    assert!(InvestmentEngine::revise_security(&state, &dropped).is_err());
+    refuses(
+        InvestmentEngine::revise_security(&state, &dropped),
+        "source_identifiers",
+    );
     let mut fork = revision(&state, SECA, SECA + 4);
     fork.revision.prior = Some(id(SECA));
-    assert!(InvestmentEngine::revise_security(&state, &fork).is_err());
+    refuses(InvestmentEngine::revise_security(&state, &fork), "revision");
     let mut moved = revision(&state, SECA, SECA + 4);
     moved.unit_id = unit_id(1);
-    assert!(InvestmentEngine::revise_security(&state, &moved).is_err());
+    refuses(InvestmentEngine::revise_security(&state, &moved), "unit_id");
 }
 
 #[test]
@@ -242,9 +258,9 @@ fn cur_021_control_roles_follow_unit_kind() {
         assert!(plan.is_ok(), "{role:?} in USD");
     }
     for (role, unit) in refused {
-        assert!(
-            CatalogEngine::set(&state, &account(6330, unit, control(role))).is_err(),
-            "{role:?}"
+        refuses(
+            CatalogEngine::set(&state, &account(6330, unit, control(role))),
+            "catalog.unit_id",
         );
     }
     // An external account may hold a security quantity.
@@ -277,14 +293,23 @@ fn cur_021_position_links_security_accounts() {
         position(6201, SECA, USD_HOLDING, K),
         position(6202, SECA, QB, K),
     ] {
-        assert!(InvestmentEngine::declare_position(&state, &bad).is_err());
+        refuses(
+            InvestmentEngine::declare_position(&state, &bad),
+            "quantity_account",
+        );
     }
     // The carrying account is not a carrying-amount control account.
-    assert!(InvestmentEngine::declare_position(&state, &position(6203, SECA, Q, 10)).is_err());
+    refuses(
+        InvestmentEngine::declare_position(&state, &position(6203, SECA, Q, 10)),
+        "carrying_account",
+    );
 
     commit_metadata(&mut state, &plan);
     // Q already belongs to SECA's position.
-    assert!(InvestmentEngine::declare_position(&state, &position(6204, SECA, Q, K)).is_err());
+    refuses(
+        InvestmentEngine::declare_position(&state, &position(6204, SECA, Q, K)),
+        "quantity_account",
+    );
 }
 
 #[test]
@@ -296,17 +321,17 @@ fn cur_021_ordinary_adoption_refuses_security_postings() {
     let terms = request.terms_mut();
     terms.postings[0].account_id = account_id(Q);
     request.movement_mut().unresolved_account = Some(account_id(40));
-    assert!(RecognitionEngine::adopt(&state, &request).is_err());
+    refuses(RecognitionEngine::adopt(&state, &request), "kind");
     // Nor against quantity control in the same unit.
     let mut controlled = request.clone();
     let terms = controlled.terms_mut();
     terms.postings[1].account_id = account_id(QUANTITY_CONTROL);
     controlled.movement_mut().unresolved_account = None;
-    assert!(RecognitionEngine::adopt(&state, &controlled).is_err());
+    refuses(RecognitionEngine::adopt(&state, &controlled), "kind");
     // Nor as pending exposure.
     let mut exposure = pending(binding, 300);
     exposure.legs[0].leg.account_id = account_id(Q);
-    assert!(RecognitionEngine::adopt(&state, &exposure).is_err());
+    refuses(RecognitionEngine::adopt(&state, &exposure), "kind");
 
     // An ordinary 96 USD purchase on B still adopts.
     let purchase = evidence(&mut state, 400, -96, None);
@@ -596,7 +621,10 @@ fn cur_021_1_buy_fee_capitalized_once() {
         effective: date("2026-11-03"),
         posting: date("2026-11-03"),
     });
-    assert!(InvestmentEngine::recognize(&state, &expensed).is_err());
+    refuses(
+        InvestmentEngine::recognize(&state, &expensed),
+        "terms.postings",
+    );
 }
 
 #[test]
@@ -633,7 +661,7 @@ fn cur_021_1_missing_side_stays_explicit() {
     assert_eq!(holdings.carrying, money_of(balance(0, 1)));
 
     let neither = trade(&state, 8200, TradeSideV1::Buy, None, None, 0);
-    assert!(InvestmentEngine::recognize(&state, &neither).is_err());
+    refuses(InvestmentEngine::recognize(&state, &neither), "cash");
 }
 
 #[test]
@@ -641,8 +669,8 @@ fn cur_021_1_no_sum_of_dollars_and_shares() {
     let (state, rows) = trading();
     let buy = buy_of(&state, &rows);
     assert!(InvestmentEngine::recognize(&state, &buy).is_ok());
-    let refused = |request: TradeRequestV1| {
-        assert!(InvestmentEngine::recognize(&state, &request).is_err());
+    let refused = |request: TradeRequestV1, refusal: Refusal| {
+        refuses(InvestmentEngine::recognize(&state, &request), refusal);
     };
     // The postings are B, K, Q and quantity control. Here USD sums to
     // -1,000 and SECA to +1,000, and neither unit balances on its own.
@@ -651,15 +679,15 @@ fn cur_021_1_no_sum_of_dollars_and_shares() {
     postings[2].amount = units(1000, SECA_UNIT);
     postings.remove(3);
     postings.remove(1);
-    refused(mixed);
+    refused(mixed, "terms.postings".into());
     // A SECA posting on K.
     let mut on_carrying = buy.clone();
     on_carrying.terms.postings[1].amount = units(10, SECA_UNIT);
-    refused(on_carrying);
+    refused(on_carrying, "terms.postings.amount".into());
     // A USD posting on Q.
     let mut on_quantity = buy.clone();
     on_quantity.terms.postings[2].amount = amount(10);
-    refused(on_quantity);
+    refused(on_quantity, "terms.postings.amount".into());
     // 0.00001 SECA exceeds exponent 4, and the engine never rounds it.
     let mut fine = buy.clone();
     let tiny = Amount::new(1, 5, unit_id(SECA_UNIT)).unwrap();
@@ -671,7 +699,7 @@ fn cur_021_1_no_sum_of_dollars_and_shares() {
     leg.sources[0].amount = tiny;
     fine.terms.postings[2].amount = tiny;
     fine.terms.postings[3].amount = tiny.checked_neg().unwrap();
-    refused(fine);
+    refused(fine, ErrorClass::PrecisionOrOverflow.into());
 }
 
 #[test]
@@ -685,11 +713,23 @@ fn cur_021_corrections_refuse_trades() {
         identity: id(104),
         version: 1,
     };
-    assert!(CorrectionEngine::correct(&state, &request).is_err());
-    assert!(CorrectionEngine::correct_durable(&state, id(8850), &request).is_err());
-    assert!(CorrectionEngine::reinterpret(&state, id(8850), &request, &policy, None).is_err());
+    refuses(
+        CorrectionEngine::correct(&state, &request),
+        ErrorClass::UnsupportedVersion,
+    );
+    refuses(
+        CorrectionEngine::correct_durable(&state, id(8850), &request),
+        ErrorClass::UnsupportedVersion,
+    );
+    refuses(
+        CorrectionEngine::reinterpret(&state, id(8850), &request, &policy, None),
+        ErrorClass::UnsupportedVersion,
+    );
     let adoption = posted(rows.cash["sale"].clone(), 8700, 30);
-    assert!(CorrectionEngine::replace_legs(&state, id(8850), &request, &adoption).is_err());
+    refuses(
+        CorrectionEngine::replace_legs(&state, id(8850), &request, &adoption),
+        ErrorClass::UnsupportedVersion,
+    );
 
     // A correction of an ordinary 96 USD purchase on B still has a plan.
     let purchase = evidence(&mut state, 400, -96, None);
@@ -719,7 +759,10 @@ fn cur_021_corrections_refuse_trades() {
             }],
         }),
     };
-    assert!(SegmentEngine::replace(&state, &replacement).is_err());
+    refuses(
+        SegmentEngine::replace(&state, &replacement),
+        ErrorClass::UnsupportedVersion,
+    );
 }
 
 /// Quantity account QY of brokerage account Y, in SECA.
@@ -1075,7 +1118,7 @@ fn cur_021_snapshot_replay() {
     // A snapshot under an already published receipt has no plan.
     let name = "holdings-x-complete-2026-12-31.json";
     let reused = ValidatedEvidenceBatchV1::new(receipted_batch(name, 7400, 7000)).unwrap();
-    assert!(EvidenceEngine::publish(&next, &reused).is_err());
+    refuses(EvidenceEngine::publish(&next, &reused), "receipt.id");
 }
 
 /// Security SECW, with quantity exponent 0.
@@ -1241,8 +1284,6 @@ fn secw_split(state: &DomainState, rows: &ActionRows) -> CorporateActionRequestV
         }],
         effective: day.clone(),
         posting: day.clone(),
-        unresolved_residual: SourceValue::Absent,
-        interpretation: SourceValue::Known(interpretation.clone()),
     };
     let mut terms = action_terms(8612, (B, DISPOSAL_CLEARING), binding.amount);
     for posting in &mut terms.postings {
@@ -1254,7 +1295,6 @@ fn secw_split(state: &DomainState, rows: &ActionRows) -> CorporateActionRequestV
         event: FinancialEventV1 {
             id: id(8610),
             legs: vec![leg.id],
-            interpretation: SourceValue::Known(interpretation),
         },
         cash: AdoptedLegV1 {
             leg,
@@ -1323,7 +1363,10 @@ fn cur_021_2_reinvested_dividend_is_one_pair() {
     // The pair owns the dividend row, so it is not separate income again.
     let again = posted(rows.cash["dividend"].clone(), 8800, INCOME);
     assert!(RecognitionEngine::adopt(&state, &again).is_ok());
-    assert!(RecognitionEngine::adopt(&next, &again).is_err());
+    refuses(
+        RecognitionEngine::adopt(&next, &again),
+        "legs.sources.facet",
+    );
     // A buy that pays other than the dividend is not its reinvestment.
     let mut other = request.clone();
     other.purchase = trade(
@@ -1334,7 +1377,7 @@ fn cur_021_2_reinvested_dividend_is_one_pair() {
         Some(&rows.quantity["reinvest"]),
         0,
     );
-    assert!(InvestmentEngine::reinvest(&state, &other).is_err());
+    refuses(InvestmentEngine::reinvest(&state, &other), "sources");
 }
 
 /// `adoption` with every leg, posting and bookkeeping date on `day`.
@@ -1639,14 +1682,14 @@ fn cur_021_2_split_keeps_carrying_amount() {
 
     // The split posts the exact ratio and names the security's bases.
     let wrong = seca_split(units(5, SECA_UNIT));
-    assert!(InvestmentEngine::act(&state, &wrong).is_err());
+    refuses(InvestmentEngine::act(&state, &wrong), "terms.postings");
     let mut skipped = request.clone();
     skipped.split_mut().split = SplitV1 {
         ratio: Fraction::new(2, 1).unwrap(),
         prior_basis: 2,
         resulting_basis: 3,
     };
-    assert!(InvestmentEngine::act(&state, &skipped).is_err());
+    refuses(InvestmentEngine::act(&state, &skipped), "terms");
     // A quantity dated before the split is refused once the split commits.
     let late = quantity_buy(
         &state,
@@ -1656,7 +1699,7 @@ fn cur_021_2_split_keeps_carrying_amount() {
         &rows.quantity["late"],
     );
     assert!(InvestmentEngine::recognize(&state, &late).is_ok());
-    assert!(InvestmentEngine::recognize(&next, &late).is_err());
+    refuses(InvestmentEngine::recognize(&next, &late), "effective");
     // A split dated before a quantity already recognized is refused.
     let mut early = request.clone();
     early.effective = date("2026-11-09");
@@ -1667,7 +1710,7 @@ fn cur_021_2_split_keeps_carrying_amount() {
     early.split_mut().adjustments[0].terms.bookkeeping_date = date("2026-11-09");
     assert!(InvestmentEngine::act(&state, &early).is_ok());
     let later = traded(&state, &late);
-    assert!(InvestmentEngine::act(&later, &early).is_err());
+    refuses(InvestmentEngine::act(&later, &early), "effective");
 }
 
 #[test]
@@ -1712,7 +1755,7 @@ fn cur_021_2_fractional_cash_in_lieu_is_distinct() {
     // The same split without its cash in lieu has no plan.
     let mut bare = request.clone();
     bare.split_mut().cash_in_lieu.clear();
-    assert!(InvestmentEngine::act(&state, &bare).is_err());
+    refuses(InvestmentEngine::act(&state, &bare), "terms.cash_in_lieu");
     // Nor does a split entry that holds the 30 USD itself, with or without
     // the separate event.
     let mut holding = bare.clone();
@@ -1721,7 +1764,7 @@ fn cur_021_2_fractional_cash_in_lieu_is_distinct() {
         .terms
         .postings
         .extend(cash.clone());
-    assert!(InvestmentEngine::act(&state, &holding).is_err());
+    refuses(InvestmentEngine::act(&state, &holding), "terms.postings");
     let mut twice = request.clone();
     for (k, mut posting) in (8690..).zip(cash) {
         posting.id = id(k);
@@ -1730,12 +1773,15 @@ fn cur_021_2_fractional_cash_in_lieu_is_distinct() {
             .postings
             .push(posting);
     }
-    assert!(InvestmentEngine::act(&state, &twice).is_err());
+    refuses(InvestmentEngine::act(&state, &twice), "terms.postings");
     // Nor cash in lieu of another fraction.
     let mut fraction = request.clone();
     fraction.split_mut().cash_in_lieu[0].fraction =
         secw_quantity(Amount::new(25, 2, unit_id(SECW_UNIT)).unwrap());
-    assert!(InvestmentEngine::act(&state, &fraction).is_err());
+    refuses(
+        InvestmentEngine::act(&state, &fraction),
+        "terms.cash_in_lieu",
+    );
 }
 
 #[test]
@@ -1766,7 +1812,7 @@ fn cur_021_unsupported_corporate_action_stays_unresolved() {
     for (numerator, denominator, change) in [(0, 1, -6), (-2, 1, -18)] {
         let mut bad = seca_split(units(change, SECA_UNIT));
         bad.split_mut().split = ratio(numerator, denominator);
-        assert!(InvestmentEngine::act(&state, &bad).is_err());
+        refuses(InvestmentEngine::act(&state, &bad), "terms");
     }
 }
 
@@ -2213,7 +2259,10 @@ fn cur_021_quantity_opening_boundary() {
     assert!(InvestmentEngine::recognize(&state, &buy(&state, 7700, "on-cutoff")).is_ok());
 
     let state = adopted(&state, &quantity_opening(&evidence, 7500, "2026-10-31", QY));
-    assert!(InvestmentEngine::recognize(&state, &buy(&state, 7700, "on-cutoff")).is_err());
+    refuses(
+        InvestmentEngine::recognize(&state, &buy(&state, 7700, "on-cutoff")),
+        ErrorClass::IncompleteBasis,
+    );
     let state = traded(&state, &buy(&state, 7720, "after"));
     let read = holdings_of(&state, PY, "2026-11-30");
     assert_eq!(read.quantity, quantity_of(balance(30, SECA_UNIT)));
@@ -2236,20 +2285,32 @@ fn cur_021_quantity_opening_refusals() {
     // An opening of 24 bound to the 25 position.
     let mut short = evidence.clone();
     short.amount = units(24, SECA_UNIT);
-    assert!(adopt(&state, &short, 7500, "2026-10-31").is_err());
+    refuses(adopt(&state, &short, 7500, "2026-10-31"), "amount");
     // An opening bound to a SECA movement row.
-    assert!(adopt(&state, &rows["row"], 7500, "2026-10-31").is_err());
+    refuses(
+        adopt(&state, &rows["row"], 7500, "2026-10-31"),
+        "legs.sources.facet",
+    );
     // An opening dated before a split of SECA.
     let plan = InvestmentEngine::act(&state, &action(7800, SECA, split(2, 1))).unwrap();
     let after_split = admit(&state, &planned(&state, &plan)).unwrap();
-    assert!(adopt(&after_split, &evidence, 7500, "2026-10-31").is_err());
+    refuses(
+        adopt(&after_split, &evidence, 7500, "2026-10-31"),
+        "effective",
+    );
 
     // Before QY opens, either snapshot's holding opens it.
     assert!(adopt(&state, &second, 7520, "2026-11-30").is_ok());
     let state = adopted(&state, &quantity_opening(&evidence, 7500, "2026-10-31", QY));
     // A second opening of QY, from either holding.
-    assert!(adopt(&state, &second, 7520, "2026-11-30").is_err());
-    assert!(adopt(&state, &evidence, 7540, "2026-10-31").is_err());
+    refuses(
+        adopt(&state, &second, 7520, "2026-11-30"),
+        ErrorClass::IncompleteBasis,
+    );
+    refuses(
+        adopt(&state, &evidence, 7540, "2026-10-31"),
+        ErrorClass::IncompleteBasis,
+    );
     assert_eq!(
         holdings_of(&state, PY, "2026-11-30").quantity,
         quantity_of(balance(25, SECA_UNIT))
@@ -2314,7 +2375,7 @@ fn cur_021_quantity_segment_replacement_refused() {
         }),
     };
     // An activity draft cannot backfill a quantity account; only trades do.
-    assert!(SegmentEngine::replace(&state, &replacement).is_err());
+    refuses(SegmentEngine::replace(&state, &replacement), "backfill");
     assert_eq!(
         holdings_of(&state, PY, "2026-10-31").quantity,
         quantity_of(balance(25, SECA_UNIT))
@@ -2531,7 +2592,7 @@ fn cur_021_transfer_keeps_security_identity() {
     // arrival posts QY after it, so it cannot restate them.
     let mut transit = action(8520, SECA, split(2, 1));
     transit.effective = date("2026-11-04");
-    assert!(InvestmentEngine::act(&after, &transit).is_err());
+    refuses(InvestmentEngine::act(&after, &transit), "effective");
     // The same split after the arrival doubles Y's 10 shares.
     let mut arrived = action(8520, SECA, split(2, 1));
     arrived
@@ -2547,7 +2608,7 @@ fn cur_021_transfer_keeps_security_identity() {
     // latest split has no plan once the split commits.
     let plan = InvestmentEngine::act(&state, &seca_split(units(10, SECA_UNIT))).unwrap();
     let split = committed(&state, &plan);
-    assert!(IdentityEngine::associate(&split, &family).is_err());
+    refuses(IdentityEngine::associate(&split, &family), "effective");
 
     // A revision of the committed family would reverse quantity postings a
     // later split may already have restated, so it has no plan, as a
@@ -2566,7 +2627,10 @@ fn cur_021_transfer_keeps_security_identity() {
         prior: Some(id(7150)),
     };
     revision.revision.retired_recognitions = family.revision.recognitions.clone();
-    assert!(IdentityEngine::associate(&after, &revision).is_err());
+    refuses(
+        IdentityEngine::associate(&after, &revision),
+        ErrorClass::UnsupportedVersion,
+    );
 }
 
 #[test]
@@ -2642,7 +2706,10 @@ fn cur_021_transfer_refuses_mixed_units() {
     // A family must deliver every share it sends: a departure alone would
     // leave 10 SECA in T, where a split would not restate them.
     let departure = security_family(capture, &rows, 7100, &[(Q, 0, SECA_UNIT, T)]);
-    assert!(IdentityEngine::associate(&state, &departure).is_err());
+    refuses(
+        IdentityEngine::associate(&state, &departure),
+        "legs.movement",
+    );
     // Each leg moves a position's quantity account, so shares never arrive
     // in a SECA account that a split does not adjust.
     let stray = security_family(
@@ -2651,7 +2718,10 @@ fn cur_021_transfer_refuses_mixed_units() {
         7100,
         &[(Q, 0, SECA_UNIT, T), (QN, 1, SECA_UNIT, T)],
     );
-    assert!(IdentityEngine::associate(&state, &stray).is_err());
+    refuses(
+        IdentityEngine::associate(&state, &stray),
+        "quantity_account",
+    );
     // A SECA leg with a SECB leg, each against clearing in its own unit.
     let secb = security_family(
         capture,
@@ -2659,10 +2729,10 @@ fn cur_021_transfer_refuses_mixed_units() {
         7100,
         &[(Q, 0, SECA_UNIT, T), (QB, 2, SECB_UNIT, TB)],
     );
-    assert!(IdentityEngine::associate(&state, &secb).is_err());
+    refuses(IdentityEngine::associate(&state, &secb), "legs.movement");
     // A SECA leg with a USD leg.
     let usd = security_family(capture, &rows, 7100, &[(Q, 0, SECA_UNIT, T), (B, 3, 1, TU)]);
-    assert!(IdentityEngine::associate(&state, &usd).is_err());
+    refuses(IdentityEngine::associate(&state, &usd), "legs.movement");
 }
 
 #[test]
@@ -2689,14 +2759,17 @@ fn cur_021_transfer_owns_arrival_row() {
     // Once a buy binds the row, a family that matches it would post the
     // same shares twice, so it has no plan.
     let bought = traded(&state, &buy);
-    assert!(IdentityEngine::associate(&bought, &family).is_err());
+    refuses(
+        IdentityEngine::associate(&bought, &family),
+        "revision.allocations",
+    );
     let after = associated(&state, &family);
     assert_eq!(
         holdings_of(&after, PY, "2026-11-05").quantity,
         quantity_of(balance(10, SECA_UNIT))
     );
     // The family owns the row, so the buy has no plan.
-    assert!(InvestmentEngine::recognize(&after, &buy).is_err());
+    refuses(InvestmentEngine::recognize(&after, &buy), "sources");
 }
 
 // Holdings claims compare what a source reports a position's quantity

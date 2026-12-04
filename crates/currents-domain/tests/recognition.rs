@@ -26,6 +26,7 @@ use fixture::*;
 #[path = "support/admission.rs"]
 #[allow(dead_code)]
 mod admission;
+use admission::refusal::{Refusal, refuses};
 
 #[test]
 fn cur_013_catalog_commands() {
@@ -65,12 +66,15 @@ fn cur_013_catalog_commands() {
             .display_name,
         "Renamed checking"
     );
-    assert!(CatalogEngine::current(&before, id(11)).is_err());
-    assert!(CatalogEngine::set(&state, &request).is_err());
+    refuses(CatalogEngine::current(&before, id(11)), "component_id");
+    refuses(CatalogEngine::set(&state, &request), "revision_id");
     request.prior_revision = Some(id(13));
     request.revision_id = id(14);
     request.catalog.unit_id = id::<UnitId>(999);
-    assert!(CatalogEngine::set(&state, &request).is_err());
+    refuses(
+        CatalogEngine::set(&state, &request),
+        ErrorClass::IncompleteBasis,
+    );
 }
 #[test]
 fn catalog_missing_ownership_and_invalid_control_reject() {
@@ -85,7 +89,10 @@ fn catalog_missing_ownership_and_invalid_control_reject() {
         role: ControlRoleV1::UnresolvedEquity,
         created_at: date("2026-11-01"),
     });
-    assert!(CatalogEngine::set(&state, &request).is_err());
+    refuses(
+        CatalogEngine::set(&state, &request),
+        "catalog.account_class",
+    );
     request.catalog.account_class = AccountClass::Equity;
     request.catalog.normal_sign = NormalSign::Credit;
     let plan = CatalogEngine::set(&state, &request).unwrap();
@@ -123,8 +130,11 @@ fn pending_is_explicit_durable_domain_only_and_never_age_expires() {
     // Projection has no clock/expiry argument; later unrelated commits cannot expire evidence.
     state.set_through(CommitSeq(10_000));
     assert_eq!(RecognitionEngine::pending(&state).unwrap(), exposures);
-    assert!(RecognitionEngine::adopt(&state, &request).is_err());
-    assert!(RecognitionEngine::adopt(&state, &pending(binding, 400)).is_err());
+    refuses(RecognitionEngine::adopt(&state, &request), "adoption_id");
+    refuses(
+        RecognitionEngine::adopt(&state, &pending(binding, 400)),
+        "facets",
+    );
 }
 #[test]
 fn pending_requires_exact_adopted_product_policy_and_facet() {
@@ -135,16 +145,28 @@ fn pending_requires_exact_adopted_product_policy_and_facet() {
     assert!(RecognitionEngine::adopt(&state, &valid).is_ok());
     let mut bad = valid.clone();
     bad.legs[0].sources[0].parse_product = id(200);
-    assert!(RecognitionEngine::adopt(&state, &bad).is_err());
+    refuses(
+        RecognitionEngine::adopt(&state, &bad),
+        ErrorClass::IncompleteBasis,
+    );
     let mut bad = valid.clone();
     bad.governing_policy.version = 2;
-    assert!(RecognitionEngine::adopt(&state, &bad).is_err());
+    refuses(
+        RecognitionEngine::adopt(&state, &bad),
+        ErrorClass::IncompleteBasis,
+    );
     let mut bad = valid.clone();
     bad.legs[0].sources[0].facet = id(901);
-    assert!(RecognitionEngine::adopt(&state, &bad).is_err());
+    refuses(
+        RecognitionEngine::adopt(&state, &bad),
+        "legs.leg.allocations",
+    );
     let mut bad = valid;
     bad.legs[0].leg.movement = amount(96);
-    assert!(RecognitionEngine::adopt(&state, &bad).is_err());
+    refuses(
+        RecognitionEngine::adopt(&state, &bad),
+        "legs.sources.amount",
+    );
 }
 
 #[test]
@@ -168,10 +190,16 @@ fn pending_reparse_and_source_revision_cannot_create_another_exposure() {
         .insert(AuthoritativeRecordV1::AddressedParseProduct(reparse));
     let mut next = binding;
     next.parse_product = id(205);
-    assert!(RecognitionEngine::adopt(&state, &pending(next, 400)).is_err());
+    refuses(
+        RecognitionEngine::adopt(&state, &pending(next, 400)),
+        "facets",
+    );
     // Explicit source revisions retain the original fact lineage even with fresh IDs.
     let revision = evidence(&mut state, 210, 80, Some(id(200)));
-    assert!(RecognitionEngine::adopt(&state, &pending(revision, 500)).is_err());
+    refuses(
+        RecognitionEngine::adopt(&state, &pending(revision, 500)),
+        "facets",
+    );
     assert_eq!(RecognitionEngine::pending(&state).unwrap().len(), 1);
 }
 
@@ -199,9 +227,15 @@ fn cur_013_1() {
     let later = evidence(&mut state, 220, -96, Some(id(210)));
     let mut duplicate = posted(later, 500, 30);
     duplicate.movement_mut().prior_pending = Some(id(300));
-    assert!(RecognitionEngine::adopt(&state, &duplicate).is_err());
+    refuses(
+        RecognitionEngine::adopt(&state, &duplicate),
+        "legs.sources.facet",
+    );
     let another = posted(final_source, 600, 30);
-    assert!(RecognitionEngine::adopt(&state, &another).is_err());
+    refuses(
+        RecognitionEngine::adopt(&state, &another),
+        "legs.sources.facet",
+    );
     assert!(RecognitionEngine::pending(&state).unwrap().is_empty());
 }
 
@@ -241,10 +275,6 @@ fn adoption_refuses_a_reason_of_only_whitespace() {
         ..interpretation()
     };
     request.interpretation = blank.clone();
-    request.event.interpretation = SourceValue::Known(blank.clone());
-    for item in &mut request.legs {
-        item.leg.interpretation = SourceValue::Known(blank.clone());
-    }
     let error = RecognitionEngine::adopt(&state, &request).unwrap_err();
     assert_eq!(
         error.field.as_ref().map(FieldPath::as_str),
@@ -302,9 +332,15 @@ fn cur_013_2() {
     let mut same_leg = posted(source.clone(), 400, 30);
     same_leg.legs[0].leg.id = request.legs[0].leg.id;
     same_leg.event.legs = vec![request.legs[0].leg.id];
-    assert!(RecognitionEngine::adopt(&state, &same_leg).is_err());
-    assert!(RecognitionEngine::adopt(&state, &posted(source, 500, 30)).is_err());
-    assert!(RecognitionEngine::adopt(&state, &posted(corroboration, 600, 30)).is_err());
+    refuses(RecognitionEngine::adopt(&state, &same_leg), "adoption_id");
+    refuses(
+        RecognitionEngine::adopt(&state, &posted(source, 500, 30)),
+        "legs.sources.facet",
+    );
+    refuses(
+        RecognitionEngine::adopt(&state, &posted(corroboration, 600, 30)),
+        "legs.sources.facet",
+    );
 }
 fn unknown_opening_case() {
     use currents_domain::recognition::RecognitionEngine;
@@ -328,7 +364,10 @@ fn unknown_opening_case() {
     assert_eq!(c.opening_boundary, SourceValue::Unknown);
     let mut bad = request;
     bad.movement_mut().unresolved_account = None;
-    assert!(RecognitionEngine::adopt(&state, &bad).is_err());
+    refuses(
+        RecognitionEngine::adopt(&state, &bad),
+        ErrorClass::IncompleteBasis,
+    );
 }
 #[test]
 fn cur_013_4() {
@@ -337,41 +376,44 @@ fn cur_013_4() {
     let source = evidence(&mut state, 200, -96, None);
     let valid = posted(source, 300, 30);
     assert!(RecognitionEngine::adopt(&state, &valid).is_ok());
-    let mut invalid = Vec::new();
+    let mut invalid: Vec<(_, Refusal)> = Vec::new();
     let mut bad = valid.clone();
     bad.terms_mut().postings.pop();
-    invalid.push(bad);
+    invalid.push((bad, "status.terms.postings".into()));
     let mut bad = valid.clone();
     bad.terms_mut().postings.clear();
-    invalid.push(bad);
+    invalid.push((bad, "status.terms.postings".into()));
     let mut bad = valid.clone();
     bad.terms_mut().postings[1].amount = amount(95);
-    invalid.push(bad);
+    invalid.push((bad, "status.terms.postings".into()));
     let mut bad = valid.clone();
     let posting = &mut bad.terms_mut().postings[1];
     posting.amount = in_unit(posting.amount, id::<UnitId>(999));
-    invalid.push(bad);
+    invalid.push((bad, ErrorClass::IncompleteBasis.into()));
     let mut bad = valid.clone();
     bad.terms_mut().postings[0].amount = Amount::new(-96001, 3, id::<UnitId>(1)).unwrap();
-    invalid.push(bad);
+    invalid.push((bad, ErrorClass::PrecisionOrOverflow.into()));
     let mut bad = valid.clone();
     bad.terms_mut().bookkeeping_date = TemporalValue::Unknown {
         original_text: "missing".into(),
     };
-    invalid.push(bad);
+    invalid.push((bad, ErrorClass::IncompleteBasis.into()));
     let mut bad = valid.clone();
     bad.terms_mut().date_policy = DatePolicyReferenceV1 {
         identity: id(104),
         version: 1,
     };
-    invalid.push(bad);
+    invalid.push((bad, ErrorClass::IncompleteBasis.into()));
     let before = state.records().clone();
-    for bad in invalid {
-        assert!(RecognitionEngine::adopt(&state, &bad).is_err());
+    for (bad, refusal) in invalid {
+        refuses(RecognitionEngine::adopt(&state, &bad), refusal);
         assert_eq!(state.records(), &before);
     }
     state.clear_accounting();
-    assert!(RecognitionEngine::adopt(&state, &valid).is_err());
+    refuses(
+        RecognitionEngine::adopt(&state, &valid),
+        ErrorClass::IncompleteBasis,
+    );
 }
 
 #[test]
@@ -413,13 +455,22 @@ fn cur_013_3() {
     assert_eq!(segment.opening, recognition.id);
     let inclusion = request.opening().unwrap().included_activity[0].clone();
     apply(&mut state, &plan);
-    assert!(RecognitionEngine::adopt(&state, &posted(inclusion.clone(), 800, 30)).is_err());
+    refuses(
+        RecognitionEngine::adopt(&state, &posted(inclusion.clone(), 800, 30)),
+        ErrorClass::IncompleteBasis,
+    );
     let revision = evidence(&mut state, 270, -96, Some(inclusion.observation));
-    assert!(RecognitionEngine::adopt(&state, &posted(revision, 900, 30)).is_err());
+    refuses(
+        RecognitionEngine::adopt(&state, &posted(revision, 900, 30)),
+        ErrorClass::IncompleteBasis,
+    );
     // A second anchor cannot silently replace the approved initial segment.
     let mut again = request;
     again.adoption_id = id(1000);
-    assert!(RecognitionEngine::adopt(&state, &again).is_err());
+    refuses(
+        RecognitionEngine::adopt(&state, &again),
+        ErrorClass::IncompleteBasis,
+    );
 }
 #[test]
 fn unsupported_or_contradictory_opening_basis_rejects() {
@@ -429,21 +480,24 @@ fn unsupported_or_contradictory_opening_basis_rejects() {
     assert!(RecognitionEngine::adopt(&state, &valid).is_ok());
     let mut bad = valid.clone();
     bad.opening_mut().component_id = id(31);
-    assert!(RecognitionEngine::adopt(&state, &bad).is_err());
+    refuses(RecognitionEngine::adopt(&state, &bad), "legs");
     let mut bad = valid.clone();
     bad.opening_mut().amount = amount(3301);
-    assert!(RecognitionEngine::adopt(&state, &bad).is_err());
+    refuses(RecognitionEngine::adopt(&state, &bad), "status.kind.amount");
     let mut bad = valid.clone();
     bad.opening_mut().cutoff = TemporalValue::Unknown {
         original_text: "unknown".into(),
     };
-    assert!(RecognitionEngine::adopt(&state, &bad).is_err());
+    refuses(
+        RecognitionEngine::adopt(&state, &bad),
+        ErrorClass::IncompleteBasis,
+    );
     let mut bad = valid.clone();
     bad.opening_mut().included_activity[0].amount = amount(-97);
-    assert!(RecognitionEngine::adopt(&state, &bad).is_err());
+    refuses(RecognitionEngine::adopt(&state, &bad), "amount");
     let mut bad = valid;
     bad.set_movement();
-    assert!(RecognitionEngine::adopt(&state, &bad).is_err());
+    refuses(RecognitionEngine::adopt(&state, &bad), "legs.sources.facet");
 }
 
 #[test]
@@ -453,14 +507,18 @@ fn complete_catalog_ownership_is_explicit_and_conflicts_reject() {
     assert!(CatalogEngine::set(&state, &request).is_ok());
     let mut wire = serde_json::to_value(&request).unwrap();
     wire.as_object_mut().unwrap().remove("ownership");
-    assert!(serde_json::from_value::<CatalogRequestV1>(wire).is_err());
+    let error = serde_json::from_value::<CatalogRequestV1>(wire).unwrap_err();
+    assert!(
+        error.to_string().contains("missing field `ownership`"),
+        "{error}"
+    );
     request.ownership.share = Fraction::new(-1, 1).unwrap();
-    assert!(CatalogEngine::set(&state, &request).is_err());
+    refuses(CatalogEngine::set(&state, &request), "ownership");
     request.ownership.share = Fraction::new(2, 1).unwrap();
-    assert!(CatalogEngine::set(&state, &request).is_err());
+    refuses(CatalogEngine::set(&state, &request), "ownership");
     request = catalog();
     request.ownership.account_id = id::<AccountId>(99);
-    assert!(CatalogEngine::set(&state, &request).is_err());
+    refuses(CatalogEngine::set(&state, &request), "ownership.account_id");
     request = catalog();
     let Some(AuthoritativeRecordV1::Dataset(dataset)) = state.records_mut().get_mut(&id(100))
     else {
@@ -469,7 +527,10 @@ fn complete_catalog_ownership_is_explicit_and_conflicts_reject() {
     let mut conflict = request.ownership.clone();
     conflict.share = Fraction::new(1, 2).unwrap();
     dataset.ownership_perimeter.push(conflict);
-    assert!(CatalogEngine::set(&state, &request).is_err());
+    refuses(
+        CatalogEngine::set(&state, &request),
+        ErrorClass::IncompleteBasis,
+    );
 }
 
 #[test]
@@ -486,7 +547,10 @@ fn opening_segment_identity_cannot_alias_another_new_record() {
     ] {
         let mut bad = valid.clone();
         bad.opening_mut().segment_id = SegmentId::new(collision.uuid()).unwrap();
-        assert!(RecognitionEngine::adopt(&state, &bad).is_err());
+        refuses(
+            RecognitionEngine::adopt(&state, &bad),
+            "status.kind.segment_id",
+        );
     }
 }
 #[test]
@@ -506,7 +570,7 @@ fn stored_adoption_audit_rejects_reused_recognition_lineage() {
         panic!()
     };
     r.lineage = id(304);
-    assert!(RecognitionEngine::audit(&state).is_err());
+    refuses(RecognitionEngine::audit(&state), "status.terms.lineage");
 }
 #[test]
 fn stored_initial_opening_audit_rejects_two_independent_anchors_on_one_component() {
@@ -530,7 +594,7 @@ fn stored_initial_opening_audit_rejects_two_independent_anchors_on_one_component
     assert!(RecognitionEngine::audit(&alone).is_ok());
     // Each anchor is individually well formed; their combined history is not.
     apply(&mut alone, &b);
-    assert!(RecognitionEngine::audit(&alone).is_err());
+    refuses(RecognitionEngine::audit(&alone), "prior_segment");
 }
 
 #[test]
@@ -557,8 +621,11 @@ fn retained_reparse_cannot_rename_an_owned_facet() {
         facet: id(901),
         amount: amount(-96),
     };
-    assert!(RecognitionEngine::adopt(&state, &posted(renamed, 400, 30)).is_err());
-    assert!(RecognitionEngine::audit(&state).is_err());
+    refuses(
+        RecognitionEngine::adopt(&state, &posted(renamed, 400, 30)),
+        "facet",
+    );
+    refuses(RecognitionEngine::audit(&state), "facet");
 }
 #[test]
 fn source_revision_and_multi_facet_products_cannot_create_new_ownership() {
@@ -575,7 +642,10 @@ fn source_revision_and_multi_facet_products_cannot_create_new_ownership() {
     };
     p.product.facets[0].lineage_key = id(901);
     revised.facet = id(901);
-    assert!(RecognitionEngine::adopt(&state, &posted(revised, 400, 30)).is_err());
+    refuses(
+        RecognitionEngine::adopt(&state, &posted(revised, 400, 30)),
+        "facet",
+    );
     let mut fresh = monetary_state();
     let source = evidence(&mut fresh, 200, -96, None);
     let Some(AuthoritativeRecordV1::AddressedParseProduct(p)) =
@@ -586,7 +656,10 @@ fn source_revision_and_multi_facet_products_cannot_create_new_ownership() {
     let mut extra = p.product.facets[0].clone();
     extra.lineage_key = id(901);
     p.product.facets.push(extra);
-    assert!(RecognitionEngine::adopt(&fresh, &posted(source, 300, 30)).is_err());
+    refuses(
+        RecognitionEngine::adopt(&fresh, &posted(source, 300, 30)),
+        ErrorClass::UnsupportedVersion,
+    );
 }
 
 #[test]
@@ -597,7 +670,10 @@ fn an_adoption_names_a_policy_version_the_records_hold() {
     let valid = posted(source, 300, 30);
     let mut later = valid.clone();
     later.governing_policy.version = 2;
-    assert!(RecognitionEngine::adopt(&state, &later).is_err());
+    refuses(
+        RecognitionEngine::adopt(&state, &later),
+        ErrorClass::IncompleteBasis,
+    );
     // Version 2 of policy 104 is its own record, and version 1 stays.
     let identity: DatasetPolicyId = id(104);
     let mut second = state.records().current(identity).unwrap().clone();
@@ -617,7 +693,10 @@ fn an_adoption_names_a_policy_version_the_records_hold() {
     for other in [id(105), id(103)] {
         let mut wrong = later.clone();
         wrong.governing_policy.identity = other;
-        assert!(RecognitionEngine::adopt(&state, &wrong).is_err());
+        refuses(
+            RecognitionEngine::adopt(&state, &wrong),
+            ErrorClass::IncompleteBasis,
+        );
     }
 }
 
@@ -632,7 +711,10 @@ fn replay_recognition_rejects_future_policy_and_orphan_authority_atomically() {
     let positive = admission::admit(&prior, &candidate).unwrap();
     assert_eq!(positive.through(), seq);
     let commit = candidate.commit;
-    for orphan in [true, false] {
+    for (orphan, class) in [
+        (true, ErrorClass::UnsupportedVersion),
+        (false, ErrorClass::IncompleteBasis),
+    ] {
         let mut bad = commit.clone();
         if orphan {
             bad.records
@@ -657,7 +739,7 @@ fn replay_recognition_rejects_future_policy_and_orphan_authority_atomically() {
                 .push(AuthoritativeRecordV1::DatasetPolicy(future));
         }
         let mut unchanged = prior.clone();
-        assert!(ReplayEngine::apply(&mut unchanged, &bad).is_err());
+        refuses(ReplayEngine::apply(&mut unchanged, &bad), class);
         assert_eq!(unchanged.records(), prior.records());
         assert_eq!(unchanged.through(), prior.through());
         assert_eq!(unchanged.domain_digest(), prior.domain_digest());
@@ -675,9 +757,9 @@ fn anchor_posting_date_opening_must_equal_cutoff() {
         for posting in &mut bad.terms_mut().postings {
             posting.effective = effective.clone();
         }
-        assert!(
-            RecognitionEngine::adopt(&state, &bad).is_err(),
-            "opening native date must equal its cutoff"
+        refuses(
+            RecognitionEngine::adopt(&state, &bad),
+            "status.terms.postings",
         );
         let mut corrupted = state.clone();
         let mut stored = plan.clone();
@@ -689,7 +771,10 @@ fn anchor_posting_date_opening_must_equal_cutoff() {
             }
         }
         apply(&mut corrupted, &stored);
-        assert!(RecognitionEngine::audit(&corrupted).is_err());
+        refuses(
+            RecognitionEngine::audit(&corrupted),
+            "status.terms.postings",
+        );
     }
 }
 
@@ -712,9 +797,9 @@ fn anchor_posting_date_activity_must_follow_cutoff() {
         for p in &mut bad.terms_mut().postings {
             p.effective = effective.clone();
         }
-        assert!(
-            RecognitionEngine::adopt(&state, &bad).is_err(),
-            "native activity must be strictly after the anchor"
+        refuses(
+            RecognitionEngine::adopt(&state, &bad),
+            ErrorClass::IncompleteBasis,
         );
     }
 }
@@ -752,7 +837,14 @@ fn reject_replayed_anchor_date(opening: bool) {
         }
     }
     let mut unchanged = prior.clone();
-    assert!(ReplayEngine::apply(&mut unchanged, &commit).is_err());
+    // The opening's postings now precede its cutoff; the activity's precede
+    // the anchor, whose basis it cannot use.
+    let refusal: Refusal = if opening {
+        "status.terms.postings".into()
+    } else {
+        ErrorClass::IncompleteBasis.into()
+    };
+    refuses(ReplayEngine::apply(&mut unchanged, &commit), refusal);
     assert_eq!(unchanged.records(), prior.records());
     assert_eq!(unchanged.through(), prior.through());
     assert_eq!(unchanged.domain_digest(), prior.domain_digest());
@@ -802,7 +894,10 @@ fn anchor_posting_date_instant_conversion_is_not_guessed() {
     for p in &mut request.terms_mut().postings {
         p.effective = instant.clone();
     }
-    assert!(RecognitionEngine::adopt(&state, &request).is_err());
+    refuses(
+        RecognitionEngine::adopt(&state, &request),
+        ErrorClass::IncompleteBasis,
+    );
     let valid = supported_opening(&mut state);
     let plan = RecognitionEngine::adopt(&state, &valid).unwrap();
     apply(&mut state, &plan);
@@ -812,7 +907,10 @@ fn anchor_posting_date_instant_conversion_is_not_guessed() {
     for p in &mut request.terms_mut().postings {
         p.effective = instant.clone();
     }
-    assert!(RecognitionEngine::adopt(&state, &request).is_err());
+    refuses(
+        RecognitionEngine::adopt(&state, &request),
+        ErrorClass::IncompleteBasis,
+    );
 }
 
 fn catalog_batch_commit(
@@ -870,7 +968,10 @@ fn catalog_batch_alias_replay_is_atomic() {
             candidate.records.reverse();
         }
         let mut state = prior.clone();
-        assert!(currents_domain::ReplayEngine::apply(&mut state, &candidate).is_err());
+        refuses(
+            currents_domain::ReplayEngine::apply(&mut state, &candidate),
+            "catalog.aliases",
+        );
         assert_eq!(state.records(), prior.records());
         assert_eq!(state.through(), prior.through());
         assert_eq!(state.domain_digest(), prior.domain_digest());

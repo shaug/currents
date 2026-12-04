@@ -121,8 +121,6 @@ pub(crate) fn transfer_request() -> (DomainState, AssociationRequestV1) {
             allocations: vec![],
             effective: date(&row.effective),
             posting: date(&row.effective),
-            unresolved_residual: SourceValue::Absent,
-            interpretation: SourceValue::Known(interpretation.clone()),
         };
         edges.push(CapturedFacetAllocationV1 {
             source: CapturedFacetBindingV1 {
@@ -174,7 +172,6 @@ pub(crate) fn transfer_request() -> (DomainState, AssociationRequestV1) {
     let event = FinancialEventV1 {
         id: id(2000),
         legs: legs.iter().map(|l| l.id).collect(),
-        interpretation: SourceValue::Known(interpretation.clone()),
     };
     let revision = AssociationRevisionV1 {
         id: id(3000),
@@ -271,7 +268,6 @@ pub(crate) fn payroll_request() -> (DomainState, AssociationRequestV1) {
         leg.id = id::<LegId>(2001 + n);
         leg.account_id = id::<AccountId>([90, 30, 60, 70, 10][position]);
         leg.movement = movement;
-        leg.interpretation = SourceValue::Known(request.revision.interpretation.clone());
         let mut recognition = recognition_template.clone();
         recognition.id = id::<RecognitionId>(4000 + n);
         recognition.lineage = id(4100 + n);
@@ -303,7 +299,6 @@ pub(crate) fn payroll_request() -> (DomainState, AssociationRequestV1) {
     request.revision.legs = request.legs.iter().map(|l| l.id).collect();
     request.revision.recognitions = request.recognitions.iter().map(|r| r.id).collect();
     request.events[0].legs = request.revision.legs.clone();
-    request.events[0].interpretation = SourceValue::Known(request.revision.interpretation.clone());
     (projection, request)
 }
 
@@ -321,13 +316,11 @@ pub(crate) fn revised_transfer(
     next.revision.retired_recognitions = original.revision.recognitions.clone();
     next.revision.interpretation.evidence = vec![capture.into()];
     next.events[0].id = fixture::id(7100);
-    next.events[0].interpretation = SourceValue::Known(next.revision.interpretation.clone());
     for (i, leg) in next.legs.iter_mut().enumerate() {
         let n = u32::try_from(i).unwrap();
         leg.id = fixture::id::<LegId>(7200 + n);
         leg.event_id = next.events[0].id;
         leg.movement = fixture::amount([-1100, 700, 400, -10][i]);
-        leg.interpretation = SourceValue::Known(next.revision.interpretation.clone());
         let r = &mut next.recognitions[i];
         r.id = fixture::id::<RecognitionId>(7300 + n);
         r.lineage = fixture::id(7400 + n);

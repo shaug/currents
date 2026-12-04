@@ -1048,8 +1048,8 @@ impl Generator {
         );
         let adopted = Self::interpretation(&[cash, quantity]);
         let event = self.id();
-        let cash_leg = self.ids.leg(event, brokerage, cash, day, &adopted);
-        let quantity_leg = self.ids.leg(event, holding, quantity, day, &adopted);
+        let cash_leg = self.ids.leg(event, brokerage, cash, day);
+        let quantity_leg = self.ids.leg(event, holding, quantity, day);
         let postings = vec![
             self.ids.posting(brokerage, cash.amount, day),
             self.ids.posting(
@@ -1072,7 +1072,6 @@ impl Generator {
             event: FinancialEventV1 {
                 id: event,
                 legs: vec![cash_leg.leg.id, quantity_leg.leg.id],
-                interpretation: SourceValue::Known(adopted.clone()),
             },
             cash: Some(cash_leg),
             quantity: Some(quantity_leg),
@@ -1096,10 +1095,8 @@ impl Generator {
         let checking = *household.checking.first().ok_or("checking")?;
         let adopted = Self::interpretation(&[paid, received]);
         let event = self.id();
-        let source = self.ids.leg(event, checking, paid, day, &adopted);
-        let destination = self
-            .ids
-            .leg(event, household.euro_cash, received, day, &adopted);
+        let source = self.ids.leg(event, checking, paid, day);
+        let destination = self.ids.leg(event, household.euro_cash, received, day);
         let postings = vec![
             self.ids.posting(checking, paid.amount, day),
             self.ids.posting(
@@ -1129,7 +1126,6 @@ impl Generator {
             event: FinancialEventV1 {
                 id: event,
                 legs: vec![source.leg.id, destination.leg.id],
-                interpretation: SourceValue::Known(adopted.clone()),
             },
             terms,
             source,
@@ -1170,7 +1166,7 @@ impl Generator {
     ) -> Fallible<()> {
         let adopted = Self::interpretation(&[cash]);
         let event = self.id();
-        let cash_leg = self.ids.leg(event, loan.payer, cash, day, &adopted);
+        let cash_leg = self.ids.leg(event, loan.payer, cash, day);
         let (principal, interest) = (dollars(principal)?, dollars(interest)?);
         let principal_leg = AdoptedLegV1 {
             leg: FinancialLegV1 {
@@ -1181,8 +1177,6 @@ impl Generator {
                 allocations: vec![],
                 effective: fixture::date(&day.text()),
                 posting: fixture::date(&day.text()),
-                unresolved_residual: SourceValue::Absent,
-                interpretation: SourceValue::Known(adopted.clone()),
             },
             sources: vec![],
         };
@@ -1199,7 +1193,6 @@ impl Generator {
             event: FinancialEventV1 {
                 id: event,
                 legs: vec![cash_leg.leg.id, principal_leg.leg.id],
-                interpretation: SourceValue::Known(adopted.clone()),
             },
             cash: cash_leg,
             principal_leg: Some(principal_leg),
@@ -1893,7 +1886,6 @@ impl Ids {
         account: AccountId,
         binding: &SourceFacetBindingV1,
         day: Day,
-        interpretation: &InterpretationV1,
     ) -> AdoptedLegV1 {
         AdoptedLegV1 {
             leg: FinancialLegV1 {
@@ -1908,8 +1900,6 @@ impl Ids {
                 }],
                 effective: fixture::date(&day.text()),
                 posting: fixture::date(&day.text()),
-                unresolved_residual: SourceValue::Absent,
-                interpretation: SourceValue::Known(interpretation.clone()),
             },
             sources: vec![binding.clone()],
         }
@@ -1947,13 +1937,12 @@ impl Ids {
     ) -> ActivityRequestV1 {
         let adopted = Generator::interpretation(&[binding]);
         let event = self.next();
-        let leg = self.leg(event, account, binding, day, &adopted);
+        let leg = self.leg(event, account, binding, day);
         ActivityRequestV1 {
             adoption_id: self.next(),
             event: FinancialEventV1 {
                 id: event,
                 legs: vec![leg.leg.id],
-                interpretation: SourceValue::Known(adopted.clone()),
             },
             legs: vec![leg],
             status: ActivityStatusV1::Pending,
@@ -1973,7 +1962,7 @@ impl Ids {
     ) -> Fallible<ActivityRequestV1> {
         let adopted = Generator::interpretation(&[binding]);
         let event = self.next();
-        let leg = self.leg(event, account, binding, day, &adopted);
+        let leg = self.leg(event, account, binding, day);
         let negated = binding.amount.checked_neg().map_err(fail("negate"))?;
         let postings = vec![
             self.posting(account, binding.amount, day),
@@ -1985,7 +1974,6 @@ impl Ids {
             event: FinancialEventV1 {
                 id: event,
                 legs: vec![leg.leg.id],
-                interpretation: SourceValue::Known(adopted.clone()),
             },
             legs: vec![leg],
             status: ActivityStatusV1::Posted(PostedActivityV1 {

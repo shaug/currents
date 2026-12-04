@@ -1,5 +1,8 @@
 //! Actual synthetic relationship input through the accepted trusted evidence seam.
+#[path = "../../currents-domain/tests/support/refusal.rs"]
+mod refusal;
 use currents_service as service_api;
+use refusal::{Refusal, refuses};
 
 use currents_service::ImportEvidence;
 use currents_types::{
@@ -73,7 +76,10 @@ fn relationship_import_identity_binds_complete_retained_metadata() {
     );
     let mut forged = capture;
     forged.capture.rows[0].facets[0].amount = "9999".into();
-    assert!(ImportEvidence::new_relationship(forged).is_err());
+    refuses(
+        ImportEvidence::new_relationship(forged).map(|_| ()),
+        "capture.rows",
+    );
 }
 
 #[path = "support/lifecycle.rs"]
@@ -251,12 +257,6 @@ async fn real_service_transfer_mode(
     if order.is_some() {
         request.revision.interpretation.evidence =
             (0..4).map(|i| fixture::id(1501 + 10 * i)).collect();
-        for event in &mut request.events {
-            event.interpretation = SourceValue::Known(request.revision.interpretation.clone());
-        }
-        for leg in &mut request.legs {
-            leg.interpretation = SourceValue::Known(request.revision.interpretation.clone());
-        }
         for edge in &mut request.revision.captured_allocations {
             let position = rows
                 .iter()
@@ -350,12 +350,6 @@ async fn real_service_transfer_mode(
             }
             next.revision.interpretation.evidence =
                 vec![capture.id.into(), fixture::id(1701), fixture::id(1711)];
-            for event in &mut next.events {
-                event.interpretation = SourceValue::Known(next.revision.interpretation.clone());
-            }
-            for leg in &mut next.legs {
-                leg.interpretation = SourceValue::Known(next.revision.interpretation.clone());
-            }
             let current = f.state();
             assert_eq!(
                 current.records().get(&capture.id.into()),
@@ -363,13 +357,13 @@ async fn real_service_transfer_mode(
             );
             assert_eq!(capture.raw, original_raw);
             let stale = request.revision.captured_allocations[0].source.clone();
-            assert!(
+            refuses(
                 currents_domain::associations::IdentityEngine::captured_facet(
                     &current,
                     &stale,
-                    fixture::amount(1).unit_id()
-                )
-                .is_err()
+                    fixture::amount(1).unit_id(),
+                ),
+                "parse_revision",
             );
         } else {
             publish_relationship_rows(&mut f, 1700, revised.clone()).await;
@@ -551,12 +545,6 @@ async fn cur_015_2_real_service_payroll_retains_five_facets_and_owner_tax_choice
             request.recognitions[1].postings[0].account_id = request.legs[1].account_id;
             request.revision.interpretation.reason =
                 "Explicit synthetic owner choice: tax prepayment, not tax expense".into();
-            for leg in &mut request.legs {
-                leg.interpretation = SourceValue::Known(request.revision.interpretation.clone());
-            }
-            for event in &mut request.events {
-                event.interpretation = SourceValue::Known(request.revision.interpretation.clone());
-            }
         }
         submit(&mut f, 13001, OperationV1::AssociateLegs(request.clone())).await;
         let state = f.state();
@@ -638,12 +626,13 @@ async fn cur_015_4_real_service_duplicates_expiry_reparse_and_reconnect() {
     );
     repeated.interpretation.reason =
         "Explicit synthetic reparse must not create a second economic movement".into();
-    repeated.event.interpretation = SourceValue::Known(repeated.interpretation.clone());
-    repeated.legs[0].leg.interpretation = SourceValue::Known(repeated.interpretation.clone());
     let mut rejected = f.body(39000);
     rejected.expected_head = f.prefix().await.through;
     rejected.operation = OperationV1::AdoptActivity(repeated);
-    assert!(f.service.preview(f.ctx(), rejected).await.is_err());
+    refuses(
+        f.service.preview(f.ctx(), rejected).await,
+        "legs.sources.facet",
+    );
     let survivor = requests[1].event.legs[0];
     let revision = AssociationRevisionV1 {
         id: fixture::id(9000),
@@ -958,13 +947,13 @@ async fn cur_015_opening_boundary_encrypted_initial_and_remap() {
                     let mut body = f.body(21003);
                     body.expected_head = before_prefix.through;
                     body.operation = OperationV1::AssociateLegs(request);
-                    assert!(
-                        f.service.preview(f.ctx(), body.clone()).await.is_err(),
-                        "preview accepted remap={remap}, day={day}"
+                    refuses(
+                        f.service.preview(f.ctx(), body.clone()).await,
+                        ErrorClass::IncompleteBasis,
                     );
-                    assert!(
-                        f.service.submit(f.ctx(), body, f.auth(None)).await.is_err(),
-                        "submit accepted remap={remap}, day={day}"
+                    refuses(
+                        f.service.submit(f.ctx(), body, f.auth(None)).await,
+                        ErrorClass::Unauthorized,
                     );
                     let (after, after_prefix) = verified_opening_state(&f).await;
                     assert!(after_prefix == before_prefix);
@@ -1035,8 +1024,14 @@ async fn cur_015_remap_lineage_rejection_preserves_encrypted_replay() {
         let mut body = f.body(21100 + offset as u128);
         body.expected_head = before.through;
         body.operation = OperationV1::AssociateLegs(colliding);
-        assert!(f.service.preview(f.ctx(), body.clone()).await.is_err());
-        assert!(f.service.submit(f.ctx(), body, f.auth(None)).await.is_err());
+        refuses(
+            f.service.preview(f.ctx(), body.clone()).await,
+            "recognitions.lineage",
+        );
+        refuses(
+            f.service.submit(f.ctx(), body, f.auth(None)).await,
+            ErrorClass::Unauthorized,
+        );
         assert_eq!(f.prefix().await, before);
         assert_eq!(f.service.verified_projection().unwrap().records(), &records);
     }
@@ -1104,40 +1099,75 @@ fn cur_015_3_parser_profile_rejects_forgery_and_preserves_capture_wire() {
     assert_eq!(capture.capture.rows[0].facets[0].amount, "5000");
     for case in 0..8 {
         let mut forged = batch.clone();
-        match case {
-            0 => forged.contents[0].bytes.push(b' '),
-            1 => forged.revision.row.facets[0].amount = "9999".into(),
-            2 => forged.revision.row.facets[0].unit = "EUR".into(),
-            3 => forged.revision.row.source_revision = "fabricated".into(),
-            4 => forged.receipt.parser_version = "unsupported".into(),
-            5 => forged.revision.correction.corrections[0].expected_amount = "4999".into(),
-            6 => forged.revision.prior_parse = Some(id(999)),
-            _ => forged.revision.capture = id(999),
-        }
-        assert!(
-            ImportEvidence::new_relationship_parse(forged)
-                .and_then(|e| e.plan(&state))
-                .is_err(),
-            "case {case}"
+        let field = match case {
+            0 => {
+                forged.contents[0].bytes.push(b' ');
+                "profile.byte_count"
+            }
+            1 => {
+                forged.revision.row.facets[0].amount = "9999".into();
+                "row"
+            }
+            2 => {
+                forged.revision.row.facets[0].unit = "EUR".into();
+                "row"
+            }
+            3 => {
+                forged.revision.row.source_revision = "fabricated".into();
+                "row"
+            }
+            4 => {
+                forged.receipt.parser_version = "unsupported".into();
+                "receipt_id"
+            }
+            5 => {
+                forged.revision.correction.corrections[0].expected_amount = "4999".into();
+                "correction"
+            }
+            6 => {
+                forged.revision.prior_parse = Some(id(999));
+                "prior_parse"
+            }
+            _ => {
+                forged.revision.capture = id(999);
+                "capture"
+            }
+        };
+        refuses(
+            ImportEvidence::new_relationship_parse(forged).and_then(|e| e.plan(&state)),
+            field,
         );
     }
     for case in 0..4 {
         let mut p = profile.clone();
-        match case {
-            0 => p.corrections[0].expected_amount = "4999".into(),
-            1 => p.corrections[0].amount = "NaN".into(),
-            2 => p.corrections.push(p.corrections[0].clone()),
-            _ => p.corrections[0].facet = "unknown".into(),
-        }
-        assert!(
+        let refusal: Refusal = match case {
+            0 => {
+                p.corrections[0].expected_amount = "4999".into();
+                "corrections".into()
+            }
+            1 => {
+                p.corrections[0].amount = "NaN".into();
+                ErrorClass::PrecisionOrOverflow.into()
+            }
+            2 => {
+                p.corrections.push(p.corrections[0].clone());
+                "corrections".into()
+            }
+            _ => {
+                p.corrections[0].facet = "unknown".into();
+                "corrections".into()
+            }
+        };
+        refuses(
             currents_acquisition::identity::RelationshipSourceParser::correct(
                 &capture.capture,
                 None,
                 serde_json::to_vec(&p).unwrap(),
                 context.clone(),
-                id(201)
+                id(201),
             )
-            .is_err()
+            .map(|_| ()),
+            refusal,
         );
     }
 }

@@ -1,5 +1,8 @@
 //! Synthetic C04 acceptance. Native-limit assertions use only the private seam;
 //! durable closure assertions use real accepted C05 manifests end to end.
+#[path = "../../currents-domain/tests/support/refusal.rs"]
+mod refusal;
+use refusal::refuses;
 #[path = "support/closure.rs"]
 mod fixtures;
 use currents_accounting::{AccountingAdapter, AtomicStore, ClosureControl, test_fixtures};
@@ -131,6 +134,14 @@ async fn seed(store: &EncryptedStore, path: &std::path::Path) -> DomainState {
     }
     state
 }
+
+/// The refusal of a write that definitely rolled back.
+fn rolled_back(failure: currents_storage::CommitFailure) -> EngineError {
+    match failure {
+        currents_storage::CommitFailure::DefinitelyRolledBack(error) => error,
+        unknown => panic!("{unknown:?}"),
+    }
+}
 #[tokio::test]
 async fn cur_007_1() {
     let dir = tempfile::tempdir().unwrap();
@@ -173,16 +184,17 @@ async fn cur_007_1() {
         panic!()
     };
     m.id = ManifestId::new(uuid::Uuid::from_u128(999998)).unwrap();
-    assert!(
+    refuses(
         store
             .writer()
             .synthetic_append(
                 changed,
                 AccountingAdapter::prepare_closure(&batch).unwrap(),
-                &ClosureControl::default()
+                &ClosureControl::default(),
             )
             .await
-            .is_err()
+            .map_err(rolled_back),
+        ErrorClass::InvalidReference,
     );
     // Validate content binding, prebinding digest, prefix and fixed expectations.
     for case in 0..8 {
@@ -204,16 +216,17 @@ async fn cur_007_1() {
             _ => {} // A valid but stale prefix must fail inside the locked transaction.
         }
         let control = ClosureControl::default();
-        assert!(
+        refuses(
             store
                 .writer()
                 .synthetic_append(
                     bad,
                     AccountingAdapter::prepare_closure(&batch).unwrap(),
-                    &control
+                    &control,
                 )
                 .await
-                .is_err()
+                .map_err(rolled_back),
+            ErrorClass::InvalidReference,
         );
         assert!(!control.request_cancel());
         assert_eq!(leaves(reader.pool()).await, after);
@@ -570,7 +583,12 @@ async fn cur_015_multiple_corrections_never_publish_a_partial_native_prefix() {
     let reader = pool(&path).await;
     let before = leaves(reader.pool()).await;
     let fault = test_fixtures::fault_control(test_fixtures::ClosureFault::DiskFullAfter600);
-    assert!(append(&store, 3, &batch, &records, &fault).await.is_err());
+    refuses(
+        append(&store, 3, &batch, &records, &fault)
+            .await
+            .map_err(rolled_back),
+        ErrorClass::StorageFailure,
+    );
     assert!(test_fixtures::observed_sqlite_full(&fault));
     assert_eq!(fault.completed_operations(), 600);
     assert_eq!(leaves(reader.pool()).await, before);
@@ -649,7 +667,7 @@ async fn cur_015_initial_multidate_batch_is_atomic_and_replayable() {
     let before = leaves(reader.pool()).await;
     let fault = test_fixtures::fault_control(test_fixtures::ClosureFault::DiskFullAfter600);
     let failed = append(&store, 2, &batch, &records, &fault).await;
-    assert!(failed.is_err());
+    let failed = refuses(failed.map_err(rolled_back), ErrorClass::StorageFailure);
     assert!(
         test_fixtures::observed_sqlite_full(&fault),
         "expected injected fault, observed {failed:?}; completed {}",
@@ -738,13 +756,10 @@ async fn cur_015_revision_family_preserves_prefix_and_rejects_forks() {
         posting: TemporalValue::Unknown {
             original_text: String::new(),
         },
-        unresolved_residual: SourceValue::Absent,
-        interpretation: SourceValue::Absent,
     };
     let event = FinancialEventV1 {
         id: id(7001),
         legs: vec![leg.id],
-        interpretation: SourceValue::Absent,
     };
     let family = AssociationRevisionV1 {
         id: id(7010),
@@ -820,16 +835,17 @@ async fn cur_015_revision_family_preserves_prefix_and_rejects_forks() {
         .unwrap();
     let mut fork = revision;
     fork.id = id(7012);
-    assert!(
+    refuses(
         store
             .writer()
             .synthetic_append_records(append_record(
                 7102,
                 second.seq.0,
-                vec![AuthoritativeRecordV1::AssociationRevision(fork)]
+                vec![AuthoritativeRecordV1::AssociationRevision(fork)],
             ))
             .await
-            .is_err()
+            .map_err(rolled_back),
+        ErrorClass::IntegrityFailure,
     );
     assert_eq!(
         store.history().read_prefix(first.seq).await.unwrap().last(),
@@ -852,9 +868,9 @@ async fn cur_015_revision_family_preserves_prefix_and_rejects_forks() {
     let mut projection = DomainState::new(index);
     projection.clear_accounting();
     let before = projection.clone();
-    assert!(
-        currents_domain::ReplayEngine::apply(&mut projection, &first).is_err(),
-        "structural persistence is not complete financial replay admission"
+    refuses(
+        currents_domain::ReplayEngine::apply(&mut projection, &first),
+        "recognitions",
     );
     assert_eq!(projection.records(), before.records());
     assert_eq!(projection.through(), before.through());

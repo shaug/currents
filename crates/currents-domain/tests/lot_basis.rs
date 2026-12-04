@@ -57,6 +57,7 @@ use fixture::*;
 #[path = "support/admission.rs"]
 #[allow(dead_code)]
 mod admission;
+use admission::refusal::{Refusal, refuses};
 #[path = "support/associations.rs"]
 #[allow(dead_code)]
 mod association_fixtures;
@@ -287,8 +288,9 @@ fn cur_022_1_unrealized_needs_compatible_price() {
         }
     );
     // Only the carrying currency compares with the lots' cost.
-    assert!(
-        BasisEngine::unrealized(&priced, id(P), unit_id(SECA_UNIT), civil("2026-03-02")).is_err()
+    refuses(
+        BasisEngine::unrealized(&priced, id(P), unit_id(SECA_UNIT), civil("2026-03-02")),
+        "currency",
     );
 }
 
@@ -560,7 +562,10 @@ fn cur_022_basis_read_writes_nothing() {
     );
     // Only a live sale's quantity leg names a disposal.
     let buy_leg = id::<LegId>(8203);
-    assert!(BasisEngine::allocate(&state, buy_leg, LotSelectionV1::Fifo).is_err());
+    refuses(
+        BasisEngine::allocate(&state, buy_leg, LotSelectionV1::Fifo),
+        "disposal",
+    );
 }
 
 /// Adoption `n` of trade `sale`'s FIFO basis with gain account G, posting
@@ -803,7 +808,7 @@ fn cur_022_3_unknown_basis_posts_no_gain() {
     let state = trades(&opened, &rows, &[(8240, Sell, "cohort-sale-3")]);
     let proceeds = balance_of(&state, DISPOSAL_CLEARING);
     let request = adoption(9000, 8240, "2026-04-01", &[]);
-    assert!(BasisEngine::adopt(&state, &request).is_err());
+    refuses(BasisEngine::adopt(&state, &request), "disposal");
     let mut gain = request.clone();
     gain.terms.postings = adoption(
         9000,
@@ -816,7 +821,7 @@ fn cur_022_3_unknown_basis_posts_no_gain() {
     )
     .terms
     .postings;
-    assert!(BasisEngine::adopt(&state, &gain).is_err());
+    refuses(BasisEngine::adopt(&state, &gain), "disposal");
     // D keeps the proceeds.
     assert_eq!(proceeds, Some(usd(&"-390.00".into())));
 
@@ -857,7 +862,7 @@ fn cur_022_3_unknown_basis_posts_no_gain() {
     )
     .terms
     .postings;
-    assert!(BasisEngine::adopt(&state, &with_gain).is_err());
+    refuses(BasisEngine::adopt(&state, &with_gain), "terms.postings");
 }
 
 #[test]
@@ -950,19 +955,19 @@ fn cur_022_adoption_order_and_refusals() {
     assert!(BasisEngine::adopt(&state, &first).is_ok());
     let later = adopted(&state, &second);
     // Once the later sale is adopted, the earlier one is refused.
-    assert!(BasisEngine::adopt(&later, &first).is_err());
+    refuses(BasisEngine::adopt(&later, &first), "disposal");
     // A sale is adopted once.
     let again = adoption(9040, 8340, "2026-07-03", &second_postings);
-    assert!(BasisEngine::adopt(&later, &again).is_err());
+    refuses(BasisEngine::adopt(&later, &again), "disposal");
     let after_first = adopted(&state, &first);
-    assert!(BasisEngine::adopt(&after_first, &first).is_err());
+    refuses(BasisEngine::adopt(&after_first, &first), "disposal");
     assert!(BasisEngine::adopt(&after_first, &second).is_ok());
 
     // A gain account with another role.
     let mut expense = first.clone();
     expense.gain_account = account_id(FEE_EXPENSE);
     expense.terms.postings[2].account_id = account_id(FEE_EXPENSE);
-    assert!(BasisEngine::adopt(&state, &expense).is_err());
+    refuses(BasisEngine::adopt(&state, &expense), "gain_account");
 
     // A sale whose cash side is missing.
     let state = trades(&base, &rows, &[(8200, Buy, "plain-buy")]);
@@ -984,23 +989,26 @@ fn cur_022_adoption_order_and_refusals() {
             (K, usd(&"-100.00".into())),
         ],
     );
-    assert!(BasisEngine::adopt(&state, &request).is_err());
+    refuses(BasisEngine::adopt(&state, &request), "disposal");
 
     // The catalog refuses a realized-gain account in a security unit and
     // takes one in USD as an income account.
     let role = control(ControlRoleV1::RealizedGain);
     let seca = account(6170, unit_id(SECA_UNIT), role.clone());
-    assert!(CatalogEngine::set(&base, &seca).is_err());
+    refuses(CatalogEngine::set(&base, &seca), "catalog.unit_id");
     let mut equity = account(6170, unit_id(1), role.clone());
     equity.catalog.account_class = AccountClass::Equity;
-    assert!(CatalogEngine::set(&base, &equity).is_err());
+    refuses(CatalogEngine::set(&base, &equity), "catalog.account_class");
     assert!(CatalogEngine::set(&base, &account(6170, unit_id(1), role)).is_ok());
 
     // Activity adoption refuses a posting to G and takes the same row
     // against an expense account.
     let mut state = base;
     let purchase = evidence(&mut state, 400, -96, None);
-    assert!(RecognitionEngine::adopt(&state, &posted(purchase.clone(), 500, G)).is_err());
+    refuses(
+        RecognitionEngine::adopt(&state, &posted(purchase.clone(), 500, G)),
+        ErrorClass::UnsupportedVersion,
+    );
     assert!(RecognitionEngine::adopt(&state, &posted(purchase, 500, FEE_EXPENSE)).is_ok());
 }
 
@@ -1103,7 +1111,7 @@ fn cur_022_unresolved_action_leaves_basis_unknown() {
                 reason: UnknownBasisV1::UnresolvedAction(id(8500))
             }
         );
-        assert!(BasisEngine::adopt(&state, &request).is_err());
+        refuses(BasisEngine::adopt(&state, &request), "disposal");
     }
     // A merger after the sale leaves it known.
     let state = sold_after("2026-03-03");
@@ -1153,15 +1161,12 @@ fn three_for_two(state: &DomainState, rows: &Rows) -> CorporateActionRequestV1 {
         }],
         effective: on.clone(),
         posting: on,
-        unresolved_residual: SourceValue::Absent,
-        interpretation: SourceValue::Known(interpretation.clone()),
     };
     request.split_mut().cash_in_lieu.push(CashInLieuRequestV1 {
         position: id(P),
         event: FinancialEventV1 {
             id: id(8510),
             legs: vec![leg.id],
-            interpretation: SourceValue::Known(interpretation),
         },
         cash: AdoptedLegV1 {
             leg,
@@ -1259,7 +1264,10 @@ fn cur_022_cash_in_lieu_allocates_fraction() {
     );
     // A cash in lieu is always FIFO.
     let first_lot = id::<RecognitionId>(8204);
-    assert!(BasisEngine::allocate(&state, leg, explicit(&[(first_lot, 1)])).is_err());
+    refuses(
+        BasisEngine::allocate(&state, leg, explicit(&[(first_lot, 1)])),
+        "selection",
+    );
     let request = cash_in_lieu_adoption();
     let plan = BasisEngine::adopt(&state, &request).unwrap();
     let next = admit(&state, &planned(&state, &plan)).unwrap();
@@ -1288,7 +1296,7 @@ fn cur_022_cash_in_lieu_allocates_fraction() {
     );
     let mut again = request.clone();
     again.id = id(9100);
-    assert!(BasisEngine::adopt(&next, &again).is_err());
+    refuses(BasisEngine::adopt(&next, &again), "disposal");
     // Replay refuses the recognition without its disposal basis.
     let batch = AccountingAdapter::freeze(&plan.accounting, &state).unwrap();
     rejected(
@@ -1330,7 +1338,10 @@ fn cur_022_sale_after_split_uses_new_quantities() {
     assert_eq!(balance_of(&next, K), Some(usd(&"17.33".into())));
     // Once the later sale is adopted first, the cash in lieu is refused.
     let sale_first = adopted(&early, &request);
-    assert!(BasisEngine::adopt(&sale_first, &cash_in_lieu_adoption()).is_err());
+    refuses(
+        BasisEngine::adopt(&sale_first, &cash_in_lieu_adoption()),
+        "disposal",
+    );
 }
 
 #[test]
@@ -1361,7 +1372,10 @@ fn cur_022_unknown_cash_in_lieu_still_consumes() {
             reason: UnknownBasisV1::UnknownCost
         }
     );
-    assert!(BasisEngine::adopt(&state, &cash_in_lieu_adoption()).is_err());
+    refuses(
+        BasisEngine::adopt(&state, &cash_in_lieu_adoption()),
+        "disposal",
+    );
     // The later sale counts the cash in lieu's 0.5 as consumed, takes the
     // unknown lot's remaining 1 and one known share at 26.00 ÷ 3.
     let sold = trades(&state, &rows, &[(8240, Sell, "split-sale")]);
@@ -1603,7 +1617,11 @@ fn cur_022_2_explicit_choice_needs_support_and_preview() {
     );
     let mut unknown_field = encoded;
     unknown_field["value"]["note"] = "synthetic".into();
-    assert!(serde_json::from_value::<LotSelectionV1>(unknown_field).is_err());
+    let error = serde_json::from_value::<LotSelectionV1>(unknown_field).unwrap_err();
+    assert!(
+        error.to_string().contains("unknown field `note`"),
+        "{error}"
+    );
     assert_eq!(
         basis.shares,
         [known_share(
@@ -1642,9 +1660,15 @@ fn cur_022_2_explicit_choice_refusals() {
     );
     let state = other_position_buy(&state, &rows, 8280, "other-buy");
     let disposal = id::<LegId>(8243);
-    let refused = |selection: LotSelectionV1| {
-        assert!(BasisEngine::allocate(&state, disposal, selection.clone()).is_err());
-        assert!(BasisEngine::adopt(&state, &explicit_adoption(selection)).is_err());
+    let refused = |selection: LotSelectionV1, field: &'static str| {
+        refuses(
+            BasisEngine::allocate(&state, disposal, selection.clone()),
+            field,
+        );
+        refuses(
+            BasisEngine::adopt(&state, &explicit_adoption(selection)),
+            field,
+        );
     };
     let supported = explicit(&[(lot_of(8200), 3)]);
     assert!(BasisEngine::adopt(&state, &explicit_adoption(supported.clone())).is_ok());
@@ -1663,22 +1687,28 @@ fn cur_022_2_explicit_choice_refusals() {
             ..interpretation()
         },
     ] {
-        refused(LotSelectionV1::Explicit {
-            acquisitions: acquisitions.clone(),
-            attributed_choice,
-        });
+        refused(
+            LotSelectionV1::Explicit {
+                acquisitions: acquisitions.clone(),
+                attributed_choice,
+            },
+            "selection.attributed_choice",
+        );
     }
     // A lot bought on 2026-04-15, after the sale.
-    refused(explicit(&[(lot_of(8260), 3)]));
+    refused(explicit(&[(lot_of(8260), 3)]), "selection.acquisitions");
     // The opening, whose acquisition date is unknown.
-    refused(explicit(&[(opening_lot(), 3)]));
+    refused(explicit(&[(opening_lot(), 3)]), "selection.acquisitions");
     // 6 from the 5-SECA lot.
-    refused(explicit(&[(lot_of(8200), 6)]));
+    refused(explicit(&[(lot_of(8200), 6)]), "selection.acquisitions");
     // A lot of another position.
-    refused(explicit(&[(lot_of(8280), 3)]));
+    refused(explicit(&[(lot_of(8280), 3)]), "selection.acquisitions");
     // A total other than the sale's, and a lot named twice.
-    refused(explicit(&[(lot_of(8200), 2)]));
-    refused(explicit(&[(lot_of(8200), 1), (lot_of(8200), 2)]));
+    refused(explicit(&[(lot_of(8200), 2)]), "selection.acquisitions");
+    refused(
+        explicit(&[(lot_of(8200), 1), (lot_of(8200), 2)]),
+        "selection.acquisitions",
+    );
 
     // Once the cohort sale takes 3 from the March lot, it has 2 left: a sale
     // of 4 on 2026-05-01 may take 2 from it and 2 from the April lot, but
@@ -1687,7 +1717,10 @@ fn cur_022_2_explicit_choice_refusals() {
     let later = trades(&adopted_state, &rows, &[(8300, Sell, "cohort-sale-4")]);
     let disposal = id::<LegId>(8303);
     let beyond = explicit(&[(lot_of(8200), 3), (lot_of(8260), 1)]);
-    assert!(BasisEngine::allocate(&later, disposal, beyond).is_err());
+    refuses(
+        BasisEngine::allocate(&later, disposal, beyond),
+        "selection.acquisitions",
+    );
     let o = oracle("explicit_two_lots");
     let within = explicit(&[(lot_of(8200), 2), (lot_of(8260), 2)]);
     assert_eq!(
@@ -2247,13 +2280,17 @@ fn cur_022_trade_correction_refusals() {
     let (_, rows) = basis_trading();
     let state = adopted(&fractional(), &fractional_adoption());
     let buy = (&rows.cash["fifo-buy-1"], &rows.quantity["fifo-buy-1"]);
-    let refused = |state: &DomainState, retired: RecognitionId, request: &TradeRequestV1| {
+    let version = ErrorClass::UnsupportedVersion;
+    let refused = |state: &DomainState,
+                   retired: RecognitionId,
+                   request: &TradeRequestV1,
+                   refusal: Refusal| {
         let before = (
             state.through(),
             state.domain_digest(),
             state.records().clone(),
         );
-        assert!(replace_trade(state, retired, request).is_err());
+        refuses(replace_trade(state, retired, request), refusal);
         assert_eq!(
             (
                 state.through(),
@@ -2271,17 +2308,22 @@ fn cur_022_trade_correction_refusals() {
         (&rows.cash["known-buy"], &rows.quantity["fifo-buy-1"]),
         None,
     );
-    refused(&state, recognition(8200), &other);
+    refused(&state, recognition(8200), &other, "replacement".into());
     // A replacement for another position.
     let mut elsewhere = retrade(&state, 8400, Buy, buy, Some("2026-02-03"));
     elsewhere.position = id(6210);
-    refused(&state, recognition(8200), &elsewhere);
+    refused(&state, recognition(8200), &elsewhere, "position".into());
     // A second correction of the retired trade.
     let first = retrade(&state, 8400, Buy, buy, Some("2026-02-03"));
     let plan = replace_trade(&state, recognition(8200), &first).unwrap();
     let next = admit(&state, &planned(&state, &plan)).unwrap();
     let second = retrade(&next, 8600, Buy, buy, Some("2026-02-04"));
-    refused(&next, recognition(8200), &second);
+    refused(
+        &next,
+        recognition(8200),
+        &second,
+        "active_recognition".into(),
+    );
     // The replacement is the live tip and may be corrected in turn.
     let tip = CorrectionV1 {
         active_recognition: recognition(8400),
@@ -2301,7 +2343,7 @@ fn cur_022_trade_correction_refusals() {
         (&rows.cash["reinvest"], &rows.quantity["reinvest"]),
         Some("2026-11-16"),
     );
-    refused(&state, recognition(8420), &again);
+    refused(&state, recognition(8420), &again, version.into());
 
     // A split adjustment.
     let state = fractional();
@@ -2309,11 +2351,11 @@ fn cur_022_trade_correction_refusals() {
     let plan = InvestmentEngine::act(&state, &split).unwrap();
     let split = admit(&state, &planned(&state, &plan)).unwrap();
     let request = retrade(&split, 8400, Buy, buy, Some("2026-02-03"));
-    refused(&split, id::<RecognitionId>(8501), &request);
+    refused(&split, id::<RecognitionId>(8501), &request, version.into());
     // A buy before the split, moved after it: the split already posted the
     // quantity it held.
     let later = retrade(&split, 8400, Buy, buy, Some("2026-04-02"));
-    refused(&split, recognition(8200), &later);
+    refused(&split, recognition(8200), &later, version.into());
     // That correction is unsupported until #220 corrects splits.
     assert_eq!(
         replace_trade(&split, recognition(8200), &later).unwrap_err(),
@@ -2593,7 +2635,7 @@ fn cur_022_transfer_keeps_acquisition_dates() {
 
     // The family's lots move once, and replay derives the record again.
     let again = lot_transfer(9150, LotSelectionV1::Fifo, Some(cost));
-    assert!(BasisEngine::transfer(&next, &again).is_err());
+    refuses(BasisEngine::transfer(&next, &again), "family");
     let batch = AccountingAdapter::freeze(&plan.accounting, &state).unwrap();
     let mut records = plan.records.clone();
     if let AuthoritativeRecordV1::LotTransfer(t) = &mut records[0] {
@@ -2633,7 +2675,7 @@ fn cur_022_transfer_partial_and_unknown_lots() {
     );
     // Terms that post a cost for lots of unknown cost have no plan.
     let posting = lot_transfer(9100, LotSelectionV1::Fifo, Some(usd(&"1.00".into())));
-    assert!(BasisEngine::transfer(&state, &posting).is_err());
+    refuses(BasisEngine::transfer(&state, &posting), "terms");
 
     // X holds both lots and moves 7 FIFO: Y receives 6 at 600.00 and 1 at
     // 120.00, and X keeps 3 of the March lot at 360.00.
@@ -2641,8 +2683,9 @@ fn cur_022_transfer_partial_and_unknown_lots() {
     let state = moved(&bought, o["moved"].as_str().unwrap());
     let cost = usd(&o["moved_cost"]);
     // A request without the known cost's terms has no plan.
-    assert!(
-        BasisEngine::transfer(&state, &lot_transfer(9100, LotSelectionV1::Fifo, None)).is_err()
+    refuses(
+        BasisEngine::transfer(&state, &lot_transfer(9100, LotSelectionV1::Fifo, None)),
+        "terms",
     );
     let next = transferred(
         &state,
@@ -2682,7 +2725,10 @@ fn cur_022_transfer_lots_not_before_arrival() {
     );
     // Nor may an explicit selection name a moved lot before it arrives.
     let early = explicit(&[(lot_of(8200), 2)]);
-    assert!(BasisEngine::allocate(&state, id::<LegId>(8303), early).is_err());
+    refuses(
+        BasisEngine::allocate(&state, id::<LegId>(8303), early),
+        "selection.acquisitions",
+    );
 }
 
 #[test]
@@ -2729,7 +2775,10 @@ fn cur_022_trade_correction_reaches_transfer() {
         prior: Some(id(7850)),
     };
     remap.revision.retired_recognitions = [7810, 7811].map(id::<RecognitionId>).to_vec();
-    assert!(IdentityEngine::associate(&state, &remap).is_err());
+    refuses(
+        IdentityEngine::associate(&state, &remap),
+        ErrorClass::UnsupportedVersion,
+    );
 
     // Correcting the 2026-02-02 buy's cost reverses the lot transfer and
     // Y's allocation in the same commit.
@@ -3011,13 +3060,17 @@ fn cur_022_4_split_correction_reverses_gain() {
 #[test]
 fn cur_022_split_correction_refusals() {
     let state = split_sold();
-    let refused = |state: &DomainState, action: u32, corrected: CorporateActionRequestV1| {
+    let version = ErrorClass::UnsupportedVersion;
+    let refused = |state: &DomainState,
+                   action: u32,
+                   corrected: CorporateActionRequestV1,
+                   refusal: Refusal| {
         let before = (
             state.through(),
             state.domain_digest(),
             state.records().clone(),
         );
-        assert!(correct_split(state, action, corrected).is_err());
+        refuses(correct_split(state, action, corrected), refusal);
         assert_eq!(
             (
                 state.through(),
@@ -3029,10 +3082,10 @@ fn cur_022_split_correction_refusals() {
     };
     // A corrected day after the 2026-04-01 sale, or on it: the old split
     // preceded the sale's quantity.
-    refused(&state, 8500, two_for_one("2026-04-15"));
-    refused(&state, 8500, two_for_one("2026-04-01"));
+    refused(&state, 8500, two_for_one("2026-04-15"), "effective".into());
+    refused(&state, 8500, two_for_one("2026-04-01"), "effective".into());
     // A corrected day before the second buy, which the old split followed.
-    refused(&state, 8500, two_for_one("2026-02-05"));
+    refused(&state, 8500, two_for_one("2026-02-05"), "effective".into());
     // A state whose accounting index lags it.
     let mut lagging = state.clone();
     lagging.accounting_mut().unwrap().prefix.through = CommitSeq(state.through().0 - 1);
@@ -3046,15 +3099,15 @@ fn cur_022_split_correction_refusals() {
         balance(3, SECA_UNIT),
         "2026-03-02",
     );
-    refused(&state, 8500, reused);
+    refused(&state, 8500, reused, "terms.recognition_id".into());
     // A new adjustment whose recognition reuses the retired action's ID 8500.
     let mut reused = two_for_one("2026-03-02");
     reused.split_mut().adjustments[0].terms.recognition_id = id::<RecognitionId>(8500);
-    refused(&state, 8500, reused);
+    refused(&state, 8500, reused, "terms.recognition_id".into());
     // A new adjustment whose lineage reuses the correction's ID 8790.
     let mut reused = two_for_one("2026-03-02");
     reused.split_mut().adjustments[0].terms.lineage = id(8790);
-    refused(&state, 8500, reused);
+    refused(&state, 8500, reused, "terms.lineage".into());
     // A split that a later split follows: P's 2 shares split 2-for-1 again
     // on 2026-05-01 from basis 2 to basis 3.
     let mut later = action_on(8600, SECA, split(2, 1), "2026-05-01");
@@ -3077,13 +3130,13 @@ fn cur_022_split_correction_refusals() {
         });
     let plan = InvestmentEngine::act(&state, &later).unwrap();
     let twice = admit(&state, &planned(&state, &plan)).unwrap();
-    refused(&twice, 8500, two_for_one("2026-03-02"));
+    refused(&twice, 8500, two_for_one("2026-03-02"), version.into());
     // An unsupported action.
     let mut merger = merger_on("2026-03-15");
     merger.id = id(8600);
     let plan = InvestmentEngine::act(&state, &merger).unwrap();
     let merged = admit(&state, &planned(&state, &plan)).unwrap();
-    refused(&merged, 8600, two_for_one("2026-03-20"));
+    refused(&merged, 8600, two_for_one("2026-03-20"), version.into());
     // A second correction of the retired split; the replacement is the
     // live tip and may be corrected in turn.
     let (_, next, _) = split_corrected();
@@ -3095,7 +3148,7 @@ fn cur_022_split_correction_refusals() {
         balance(3, SECA_UNIT),
         "2026-03-03",
     );
-    refused(&next, 8500, again.clone());
+    refused(&next, 8500, again.clone(), "action".into());
     let tip = InvestmentEngine::correct_split(
         &next,
         &SplitCorrectionRequestV1 {
@@ -3593,7 +3646,7 @@ fn cur_022_backfill_refusals() {
         Ok(SegmentPreviewV1::Ready(_))
     ));
     let refused = |request: &SegmentReplacementV1| {
-        assert!(SegmentEngine::replace(&state, request).is_err());
+        refuses(SegmentEngine::replace(&state, request), "backfill");
     };
     // A quantity leg after the old cutoff.
     let (cash, quantity) = (&rows.cash["late-buy"], &rows.quantity["late-buy"]);
@@ -3603,7 +3656,7 @@ fn cur_022_backfill_refusals() {
     let elsewhere = with_p2(&state, &[]);
     let other = on_p2(backfill_buy(&elsewhere, &rows));
     let other = backfill(&opening, vec![other], &[Q, QUANTITY_CONTROL, B, Q2, K2]);
-    assert!(SegmentEngine::replace(&elsewhere, &other).is_err());
+    refuses(SegmentEngine::replace(&elsewhere, &other), "backfill");
     // A trade with a missing quantity side.
     let cash_only = trade(&state, 8640, Buy, Some(&rows.cash["backfill-buy"]), None, 0);
     refused(&backfill(&opening, vec![cash_only], &approved));
@@ -3659,7 +3712,7 @@ fn cur_022_backfill_refusals() {
     let split = seca_split_on(units(10, SECA_UNIT), "2026-02-01");
     let plan = InvestmentEngine::act(&unsplit, &split).unwrap();
     let split = admit(&unsplit, &planned(&unsplit, &plan)).unwrap();
-    assert!(SegmentEngine::replace(&split, &lone).is_err());
+    refuses(SegmentEngine::replace(&split, &lone), "effective");
 }
 
 #[test]

@@ -14,7 +14,7 @@ use currents_types::{
     amount::Amount,
     errors::EngineError,
     ids::{AccountId, EventId, FacetId, LegId, ObservationId, RecognitionId, RecordId, UnitId},
-    ledger::{AccountClass, InterpretationV1, Lifecycle, RecognitionV1, UnitKind},
+    ledger::{AccountClass, Lifecycle, RecognitionV1, UnitKind},
     loans::{
         LoanAmountV1, LoanPaymentRecordV1, LoanPaymentV1, LoanPrincipalLegV1,
         LoanUnresolvedPortionV1,
@@ -27,7 +27,6 @@ use currents_types::{
     records::AuthoritativeRecordV1,
     results::{AccountingIntent, DecisionPlan},
     state::DomainState,
-    time::SourceValue,
 };
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -55,7 +54,6 @@ fn portion(
 fn principal_leg(
     state: &DomainState,
     event: EventId,
-    interpretation: &InterpretationV1,
     item: &AdoptedLegV1,
     loan: AccountId,
     principal: Amount,
@@ -68,19 +66,13 @@ fn principal_leg(
         return Err(EngineError::refused("principal_leg.leg.movement").naming(leg.id));
     }
     if !item.sources.is_empty() {
-        return known_leg(state, event, interpretation, item, UnitKind::Currency).map(Some);
+        return known_leg(state, event, item, UnitKind::Currency).map(Some);
     }
     if leg.event_id != event {
         return Err(EngineError::refused("principal_leg.leg.event_id").naming(leg.id));
     }
     if !leg.allocations.is_empty() {
         return Err(EngineError::refused("principal_leg.leg.allocations").naming(leg.id));
-    }
-    if leg.unresolved_residual != SourceValue::Absent {
-        return Err(EngineError::refused("principal_leg.leg.unresolved_residual").naming(leg.id));
-    }
-    if leg.interpretation != SourceValue::Known(interpretation.clone()) {
-        return Err(EngineError::refused("principal_leg.leg.interpretation").naming(leg.id));
     }
     if !known_time(&leg.effective) {
         return Err(EngineError::refused("principal_leg.leg.effective").naming(leg.id));
@@ -129,19 +121,10 @@ impl LoanEngine {
         let interpretation = &request.interpretation;
         owner_interpretation(state, interpretation, "interpretation")?;
         let event = &request.event;
-        if event.interpretation != SourceValue::Known(interpretation.clone()) {
-            return Err(EngineError::refused("event.interpretation").naming(event.id));
-        }
 
         // The cash leaves another external account in the loan's unit.
         let cash = &request.cash;
-        let mut facts = BTreeSet::from([known_leg(
-            state,
-            event.id,
-            interpretation,
-            cash,
-            UnitKind::Currency,
-        )?]);
+        let mut facts = BTreeSet::from([known_leg(state, event.id, cash, UnitKind::Currency)?]);
         if cash.leg.account_id == loan.account_id {
             return Err(EngineError::refused("cash.leg.account_id").naming(cash.leg.id));
         }
@@ -213,14 +196,9 @@ impl LoanEngine {
         let mut legs = vec![cash];
         match (&request.principal_leg, principal) {
             (Some(item), Some(principal)) if principal.signum() != 0 => {
-                if let Some(fact) = principal_leg(
-                    state,
-                    event.id,
-                    interpretation,
-                    item,
-                    loan.account_id,
-                    principal.amount(),
-                )? && !facts.insert(fact)
+                if let Some(fact) =
+                    principal_leg(state, event.id, item, loan.account_id, principal.amount())?
+                    && !facts.insert(fact)
                 {
                     return Err(EngineError::refused("principal_leg"));
                 }

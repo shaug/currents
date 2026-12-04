@@ -775,9 +775,7 @@ fn transfers(
             if (least, most) == (0, 0) {
                 continue;
             }
-            let known = matches!(leg.unresolved_residual, SourceValue::Absent)
-                && leg.movement.unit_id() == currency
-                && !unknown_sender;
+            let known = leg.movement.unit_id() == currency && !unknown_sender;
             // Funds in flight belong to the receiver; funds counted twice are
             // removed from the sender, whose share counted them.
             let counted_at = |share| {

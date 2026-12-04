@@ -2679,8 +2679,6 @@ fn transfer_leg(
         allocations,
         effective: date(day),
         posting: date(day),
-        unresolved_residual: SourceValue::Absent,
-        interpretation: SourceValue::Known(interpretation()),
     }
 }
 
@@ -2920,42 +2918,6 @@ fn cur_018_2_partial_receipts() {
     assert_eq!(
         total(&state, ASKED, SCOPED),
         AggregateV1::Exact(dollars(7000))
-    );
-}
-
-#[test]
-fn cur_018_2_unknown_amount_is_indeterminate() {
-    let mut state = transfer_world();
-    let [receiving] = transfer(&mut state, true, &[(1000, false)])[..] else {
-        panic!("one receiving leg")
-    };
-    let Some(AuthoritativeRecordV1::FinancialLeg(leg)) =
-        state.records_mut().get_mut(&RecordId::from(receiving))
-    else {
-        panic!("the receiving leg")
-    };
-    leg.unresolved_residual = SourceValue::Unknown;
-    transfer_balances(&mut state, 4000, 2000, &[S2]);
-    let AggregateV1::Indeterminate {
-        components,
-        obstructions,
-    } = total(&state, ASKED, SCOPED)
-    else {
-        panic!("an indeterminate aggregate")
-    };
-    assert_eq!(
-        obstructions,
-        vec![AggregateObstructionV1::TransferMembership]
-    );
-    assert_eq!(
-        components
-            .iter()
-            .map(|c| (c.component, c.amount.clone()))
-            .collect::<Vec<_>>(),
-        vec![
-            (id(CHECKING + 1), SourceValue::Known(amount(4000))),
-            (id(SAVINGS_B + 1), SourceValue::Known(amount(2000))),
-        ]
     );
 }
 
