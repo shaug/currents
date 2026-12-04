@@ -6,10 +6,10 @@
 //! also admitted with the trail over a copy of the prior state whose
 //! adoptions all fail their audits, which shows that the trail audited no
 //! earlier adoption again. Include it beside `support/recognition.rs` as
-//! `fixture`. It includes `support/refusal.rs` and re-exports its items.
+//! `fixture`. It includes `support/refusal.rs` as `admission::refusal`.
 #[path = "refusal.rs"]
-mod refusal;
-pub use refusal::{Refusal, refuses};
+pub mod refusal;
+use refusal::Refusal;
 
 use super::fixture::id;
 use currents_accounting::AccountingAdapter;
