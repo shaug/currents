@@ -19,6 +19,10 @@ that holds one replays in time that grows faster than the history
 After startup, a preview or a submit of an import or an adoption costs at most
 1.3 times as much at 50,000 records as at 5,000
 ([commands measured on 2026-12-01](#commands-measured-on-2026-12-01)). A
+dataset policy submit costs at most 1.5 times as much at 50,000 records as at
+5,000. Its preview answers each component's position twice, so it grows with
+the legs of the accounts that have a daily feed
+([commands measured on 2026-12-03](#commands-measured-on-2026-12-03)). A
 position query reads the live legs on the named accounts and the observation
 versions their aliases bind, instead of every leg and every observation
 version. It still reads every transfer association revision when a component
@@ -86,11 +90,14 @@ runs it:
 owner host that approves every command, and a fixed clock. It then times what
 an owner's client calls, round by round: `Service::preview` and
 `Service::submit` of an import of one card purchase into the first checking
-account, the same two calls for its adoption, and `Service::query` of that
-account's position. Even rounds adopt the purchase as a pending hold, and odd
-rounds post it against a spending category and consume the hold. It prints the
-median of each call in milliseconds. Each round adds about ten records to the
-history.
+account, the same two calls for its adoption, `Service::query` of that
+account's position and of checking 2's, and the same two calls for a
+`SetDatasetPolicy` command. That command revises the freshness thresholds of
+the house's and the car's estimates, as the history's quarterly revisions do,
+with its basis at the head. Even rounds adopt the purchase as a pending hold,
+and odd rounds post it against a spending category and consume the hold. It
+prints the median of each call in milliseconds. Each round adds about a dozen
+records to the history.
 
 ```text
 cargo run --release --locked -p currents-service --example replay_benchmark -- \
@@ -345,3 +352,33 @@ legs to that account through the whole history, and the query sums them. What
 checking 2's query still reads in full are the catalog revisions, policy
 revisions and manual observations, which grow with the owner's monthly edits
 rather than with imports.
+
+## Commands measured on 2026-12-03
+
+These runs measured commit cb98081, whose `commands` mode also previews and
+submits a dataset policy revision in each round. That commit plans the
+revision once and reads pending adoptions from the service's trail when it
+answers each component's position for the preview. It also clears the policy
+revision's commit with the trail. The commit was built in release mode and ran
+40 rounds on the 5,038- and 50,059-record stores of the history above, one
+size after the other, three times. The load average was between 8 and 69. The
+table gives the median of the three medians.
+
+| Median, ms | 5,038 | 50,059 | 50,059 / 5,038 |
+| --- | ---: | ---: | ---: |
+| Import preview | 0.22 | 0.22 | 1.00 |
+| Import submit | 10.83 | 6.72 | 0.62 |
+| Adoption preview | 0.52 | 0.52 | 1.00 |
+| Adoption submit | 11.75 | 7.69 | 0.65 |
+| Checking 0 query | 0.18 | 0.60 | 3.33 |
+| Checking 2 query | 0.07 | 0.08 | 1.14 |
+| Policy preview | 1.63 | 5.77 | 3.54 |
+| Policy submit | 6.02 | 4.50 | 0.75 |
+
+The submits follow the machine's load more than the history's size. In the
+quietest pair, with the load average near 9, a policy submit took 3.17 ms at
+5,038 records and 4.50 ms at 50,059, 1.42 times as much. A policy preview
+answers each of the household's 55 components twice, once under each policy,
+and each answer sums that component's own legs. Its cost therefore grows with
+the accounts that have a daily feed, as checking 0's query does. Neither the
+preview nor the submit audits an earlier adoption.
