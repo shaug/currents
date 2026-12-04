@@ -37,12 +37,10 @@ The [constitution](docs/constitution.md) governs every design. Four of its princ
 Install the toolchain that `rust-toolchain.toml` names, then follow [CONTRIBUTING.md](CONTRIBUTING.md) to install the CI tools and set `CURRENTS_TOOLS_BIN` and `CURRENTS_MSRV_BIN`. Build and test with `cargo build --workspace` and `cargo test --workspace`. Run these gates:
 
 - `cargo xtask check quality`
-- `cargo xtask check core`
 - `cargo xtask check msrv`
-- `cargo xtask check docs`
 - `cargo xtask check privacy`
 
-[AGENTS.md](AGENTS.md) says which gates cover which changes.
+`check quality` also runs the core gate, the docs gate and the CUR-001 ticket, so a separate `check core` or `check docs` repeats work.
 
 ## Documents
 

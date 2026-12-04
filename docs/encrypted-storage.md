@@ -75,8 +75,8 @@ Authority definitions, references and content references have covering indexes
 beginning with `(seq, position)`. The audit's metadata count, enumeration and
 membership queries that filter on this pair use these indexes rather than
 scanning those tables across the full history. The definitions' primary key is
-`(id, kind, version)`, so a command effect that names a record by ID alone is one
-search of that key. The private query-plan regressions explain the same SQL
+`(id, kind, version)`, so a reference or command effect that names a record by ID
+alone is one search of that key. The private query-plan regressions explain the same SQL
 constants used by the reader. `cargo xtask qualify generated-drift` executes
 these regressions and the inventory comparison, in addition to `duplicate_bytes`.
 The inventory assertion compares every object and its recomputed fingerprint with
@@ -103,7 +103,7 @@ The separate `key-init.patch` introduces trusted prepared-pool construction;
 patches in that order to verify provenance.
 
 C01 reserves key/profile/sys ownership to cipher, not all SQLx use. The private
-storage and accounting adapters now import exact workspace SQLx for schema and
+storage and accounting adapters import exact workspace SQLx for schema and
 pool construction. They cannot import sys directly; domain/service/transfer
 remain barred from SQLx, and only accounting calls doubleentry. Cipher still
 has no owner/domain/accounting dependencies. No raw native handle or SQL enters

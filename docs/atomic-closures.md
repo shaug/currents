@@ -1,4 +1,4 @@
-# Atomic native closures (CUR007)
+# Atomic native closures
 
 This private C04 boundary extends the accepted ordered authority transaction.
 It does not implement service admission/grants, financial intent freezing,
