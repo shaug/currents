@@ -768,6 +768,7 @@ fn scoped(parent: impl Display, id: impl Display) -> String {
 mod tests {
     use super::*;
     use currents_types::{
+        errors::ErrorClass,
         fx::{FxExchangeV1, FxRatesV1},
         ids::EventId,
         investments::{DisposalBasisV1, DisposalV1, HoldingsSnapshotV1},
@@ -939,8 +940,12 @@ mod tests {
                 (951, 950, 2, Some(951)),
                 (950, 950, 2, Some(949)),
             ] {
-                assert!(
-                    describe(&revised(kind, id, identity, version, prior)).is_err(),
+                let error = describe(&revised(kind, id, identity, version, prior))
+                    .err()
+                    .unwrap();
+                assert_eq!(
+                    (error.class, error.field.as_ref().map(|f| f.as_str())),
+                    (ErrorClass::InvalidReference, None),
                     "{kind} {id} {identity} {version} {prior:?}"
                 );
             }

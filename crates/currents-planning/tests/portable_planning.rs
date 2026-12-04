@@ -1,4 +1,6 @@
 //! CUR025 portable behavior through public APIs, with only synthetic records.
+#[path = "../../currents-domain/tests/support/refusal.rs"]
+mod refusal;
 use currents_planning::{
     calendar::{CalendarEngine, ConversionPolicy, MAX_TIMEZONE_BYTES},
     commitments::{CommitmentEngine, resolve_occurrence},
@@ -20,6 +22,7 @@ use currents_types::{
     state::DomainState,
     time::{Date, SourceValue},
 };
+use refusal::refuses;
 fn date(s: &str) -> Date {
     serde_json::from_value::<CivilDateV1>(serde_json::json!(s))
         .unwrap()
@@ -341,10 +344,9 @@ fn cur_025_2() {
         engine.resolve_local(gap, ConversionPolicy::Reject),
         Err(EngineError::refused("local"))
     );
-    assert!(
-        engine
-            .resolve_local(overlap, ConversionPolicy::Reject)
-            .is_err()
+    refuses(
+        engine.resolve_local(overlap, ConversionPolicy::Reject),
+        "local",
     );
     for local in [gap, overlap] {
         let earlier = engine
@@ -359,7 +361,10 @@ fn cur_025_2() {
     let wire = serde_json::to_string(&saved).unwrap();
     assert!(!wire.contains("T00:00"));
     let (_, bytes) = jiff_tzdb::get(&c.calendar_data.timezone).unwrap();
-    assert!(CalendarEngine::new(&c.calendar_data.timezone, "future-tzdb", bytes).is_err());
+    refuses(
+        CalendarEngine::new(&c.calendar_data.timezone, "future-tzdb", bytes).map(drop),
+        ErrorClass::UnsupportedVersion,
+    );
     let mut historical = c.calendar_data.clone();
     historical.timezone_data_version = "previous-accepted-release".into();
     let older = CalendarEngine::from_saved(&historical, bytes).unwrap();
@@ -378,18 +383,28 @@ fn cur_025_2() {
     assert_eq!(restored, engine.expand(&c, c.start.0, 12).unwrap());
     let mut wrong = c.clone();
     wrong.calendar_data.timezone_data.digest = Digest([42; 32]);
-    assert!(engine.expand(&wrong, c.start.0, 1).is_err());
+    refuses(
+        engine.expand(&wrong, c.start.0, 1),
+        ErrorClass::UnsupportedVersion,
+    );
     wrong = c.clone();
     wrong.calendar_data.timezone = "UTC".into();
-    assert!(engine.expand(&wrong, c.start.0, 1).is_err());
-    assert!(CalendarEngine::new("America/New_York", "synthetic", b"not tzif").is_err());
-    assert!(
+    refuses(
+        engine.expand(&wrong, c.start.0, 1),
+        ErrorClass::UnsupportedVersion,
+    );
+    refuses(
+        CalendarEngine::new("America/New_York", "synthetic", b"not tzif").map(drop),
+        ErrorClass::UnsupportedVersion,
+    );
+    refuses(
         CalendarEngine::new(
             "America/New_York",
             "synthetic",
-            &vec![0; MAX_TIMEZONE_BYTES + 1]
+            &vec![0; MAX_TIMEZONE_BYTES + 1],
         )
-        .is_err()
+        .map(drop),
+        ErrorClass::UnsupportedVersion,
     );
 }
 #[test]
@@ -599,11 +614,10 @@ fn cur_025_3() {
     );
     let mut duplicate = valid_transition.clone();
     duplicate.supersession.as_mut().unwrap().remaps[1].new = Some(key(&valid_transition, 0));
-    assert!(
-        CommitmentEngine::new(calendar())
-            .set(&s, &duplicate)
-            .is_err(),
-        "duplicate remap targets must be rejected"
+    // duplicate remap targets must be rejected
+    refuses(
+        CommitmentEngine::new(calendar()).set(&s, &duplicate),
+        "supersession.remaps.new",
     );
     let mut wrong_generation = valid_transition.clone();
     wrong_generation.supersession.as_mut().unwrap().remaps[0]
@@ -611,18 +625,16 @@ fn cur_025_3() {
         .as_mut()
         .unwrap()
         .series_generation = 999;
-    assert!(
-        CommitmentEngine::new(calendar())
-            .set(&s, &wrong_generation)
-            .is_err(),
-        "a remap target in the wrong generation must be rejected"
+    // a remap target in the wrong generation must be rejected
+    refuses(
+        CommitmentEngine::new(calendar()).set(&s, &wrong_generation),
+        "supersession.remaps.new",
     );
     let mut absent_transition = duplicate.clone();
     absent_transition.supersession = None;
-    assert!(
-        CommitmentEngine::new(calendar())
-            .set(&s, &absent_transition)
-            .is_err()
+    refuses(
+        CommitmentEngine::new(calendar()).set(&s, &absent_transition),
+        "supersession",
     );
     // A revision names its prior, the current revision, and the version
     // after it, under an ID no record has.
@@ -756,17 +768,20 @@ fn supersession_boundary_regressions() {
             assert_eq!(serde_json::to_value(&saved).unwrap(), wire);
             let mut missing_bound = wire;
             missing_bound.as_object_mut().unwrap().remove("not_before");
-            assert!(serde_json::from_value::<CommitmentSupersessionV1>(missing_bound).is_err());
+            assert!(
+                serde_json::from_value::<CommitmentSupersessionV1>(missing_bound)
+                    .unwrap_err()
+                    .to_string()
+                    .contains("missing field `not_before`")
+            );
         }
         let mut accepted = state(&first);
         save(&mut accepted, &first);
         for forged_floor in ["2024-01-01", "2024-01-20"] {
             let mut forged = second.clone();
             forged.supersession.as_mut().unwrap().not_before = CivilDateV1(date(forged_floor));
-            assert!(
-                planner.set(&accepted, &forged).is_err(),
-                "transition must attest the exact derived floor, not merely a stricter or weaker one"
-            );
+            // transition must attest the exact derived floor, not merely a stricter or weaker one
+            refuses(planner.set(&accepted, &forged), "supersession.not_before");
         }
         save(&mut accepted, &second);
         let mut history = vec![first.clone(), second.clone()];
@@ -779,7 +794,7 @@ fn supersession_boundary_regressions() {
         safe.legs[0].amounts = nominal(42001);
         let mut rewritten_boundary = safe.clone();
         rewritten_boundary.supersession.as_mut().unwrap().not_before = first.start;
-        assert!(planner.set(&accepted, &rewritten_boundary).is_err());
+        refuses(planner.set(&accepted, &rewritten_boundary), "supersession");
         save(&mut accepted, &safe);
         history.push(safe.clone());
         let edited = planner.expand_history(&history, first.start.0, 1).unwrap();
@@ -802,18 +817,18 @@ fn supersession_boundary_regressions() {
         let mut unsafe_edit = revise(&safe);
         unsafe_edit.start = CivilDateV1(date(if shifted { "2024-01-15" } else { "2024-01-01" }));
         unsafe_edit.due_date = unsafe_edit.start;
-        assert!(
-            planner.set(&accepted, &unsafe_edit).is_err(),
-            "later edit must preserve the predecessor boundary (shifted={shifted})"
-        );
+        // later edit must preserve the predecessor boundary (shifted={shifted})
+        refuses(planner.set(&accepted, &unsafe_edit), "start");
         let mut invalid_history = history.clone();
         invalid_history.push(unsafe_edit);
-        assert!(
-            planner
-                .expand_history(&invalid_history, first.start.0, 1)
-                .is_err()
+        refuses(
+            planner.expand_history(&invalid_history, first.start.0, 1),
+            "start",
         );
-        assert!(resolve_occurrence(&invalid_history, &key(&first, 0)).is_err());
+        refuses(
+            resolve_occurrence(&invalid_history, &key(&first, 0)),
+            "start",
+        );
 
         // A legal earlier anchor can leave ordinal zero inactive. The following
         // transition must inherit the earlier generation's boundary, not reopen it.
@@ -834,7 +849,10 @@ fn supersession_boundary_regressions() {
         });
         let mut lost_inheritance = third.clone();
         lost_inheritance.supersession.as_mut().unwrap().not_before = first.start;
-        assert!(planner.set(&accepted, &lost_inheritance).is_err());
+        refuses(
+            planner.set(&accepted, &lost_inheritance),
+            "supersession.not_before",
+        );
         save(&mut accepted, &third);
         history.push(third.clone());
         assert_eq!(
@@ -852,13 +870,11 @@ fn supersession_boundary_regressions() {
         third = revise(&third);
         third.start = CivilDateV1(date("2024-01-01"));
         third.due_date = third.start;
-        assert!(
-            planner.set(&accepted, &third).is_err(),
-            "successive transitions must not forget inherited boundary"
-        );
+        // successive transitions must not forget inherited boundary
+        refuses(planner.set(&accepted, &third), "start");
         history.push(third);
-        assert!(planner.expand_history(&history, first.start.0, 1).is_err());
-        assert!(resolve_occurrence(&history, &key(&first, 0)).is_err());
+        refuses(planner.expand_history(&history, first.start.0, 1), "start");
+        refuses(resolve_occurrence(&history, &key(&first, 0)), "start");
     }
 }
 

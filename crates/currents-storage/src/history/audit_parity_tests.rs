@@ -144,13 +144,23 @@ async fn rejected_native_is_rolled_back(
         .writer()
         .synthetic_append_native(invalid)
         .await
-        .unwrap_err();
+        .err()
+        .unwrap();
     assert!(matches!(error, CommitFailure::DefinitelyRolledBack(error) if error.class == class));
     assert_eq!(
         store.history().read_prefix(first.seq).await.unwrap(),
         vec![first.clone()]
     );
-    assert!(store.history().stream_prefix(CommitSeq(2)).await.is_err());
+    let error = store
+        .history()
+        .stream_prefix(CommitSeq(2))
+        .await
+        .err()
+        .unwrap();
+    assert_eq!(
+        (error.class, error.field.as_ref().map(|f| f.as_str())),
+        (ErrorClass::IntegrityFailure, None)
+    );
     let probe = store
         .writer()
         .accounting

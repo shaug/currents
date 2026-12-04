@@ -1,4 +1,7 @@
 //! Public contract conformance, synthetic inputs only.
+#[path = "../../currents-domain/tests/support/refusal.rs"]
+mod refusal;
+use refusal::refuses;
 use std::{fs, path::PathBuf};
 fn fixture(name: &str) -> String {
     fs::read_to_string(
@@ -92,8 +95,14 @@ fn canonical_vectors() {
         amount(i128::MAX, 0).checked_ratio(2, 2, 0).unwrap(),
         amount(i128::MAX, 0)
     );
-    assert!(amount(1, 1).coefficient_at(0).is_err());
-    assert!(amount(1, 0).checked_ratio(1, 3, 0).is_err());
+    refuses(
+        amount(1, 1).coefficient_at(0),
+        ErrorClass::PrecisionOrOverflow,
+    );
+    refuses(
+        amount(1, 0).checked_ratio(1, 3, 0),
+        ErrorClass::PrecisionOrOverflow,
+    );
     assert_eq!(
         serde_json::to_value(CommitSeq(u64::MAX)).unwrap(),
         u64::MAX.to_string()
@@ -173,11 +182,11 @@ fn strict_bounds() {
     assert_eq!(serde_json::to_value(o).unwrap(), *effect);
     let mut unkinded = assertion.clone();
     unkinded.as_object_mut().unwrap().remove("kind");
-    assert!(
+    refuses(
         decode::<currents_types::queries::PositionAssertionV1>(
-            &serde_json::to_vec(&unkinded).unwrap()
-        )
-        .is_err()
+            &serde_json::to_vec(&unkinded).unwrap(),
+        ),
+        ErrorClass::InvalidReference,
     );
 
     let unit = json!({"id":"00000000-0000-0000-0000-000000000001","exponent":18,"native_code":"USD","kind":"Currency"});
@@ -187,15 +196,15 @@ fn strict_bounds() {
     );
     let mut bad_unit = unit.clone();
     bad_unit["exponent"] = json!(19);
-    assert!(
-        decode::<currents_types::ledger::UnitDefinition>(&serde_json::to_vec(&bad_unit).unwrap())
-            .is_err()
+    refuses(
+        decode::<currents_types::ledger::UnitDefinition>(&serde_json::to_vec(&bad_unit).unwrap()),
+        ErrorClass::InvalidReference,
     );
     bad_unit = unit;
     bad_unit["native_code"] = json!("usd");
-    assert!(
-        decode::<currents_types::ledger::UnitDefinition>(&serde_json::to_vec(&bad_unit).unwrap())
-            .is_err()
+    refuses(
+        decode::<currents_types::ledger::UnitDefinition>(&serde_json::to_vec(&bad_unit).unwrap()),
+        ErrorClass::InvalidReference,
     );
     let dtos: Value = serde_json::from_str(&fixture("dtos.json")).unwrap();
     macro_rules! roundtrip {
@@ -227,14 +236,17 @@ fn strict_bounds() {
     assert_eq!(requests.len(), 6);
     let mut missing = dtos["CommandResultV1"].clone();
     missing.as_object_mut().unwrap().remove("commit");
-    assert!(
-        decode::<currents_types::results::CommandResultV1>(&serde_json::to_vec(&missing).unwrap())
-            .is_err()
+    refuses(
+        decode::<currents_types::results::CommandResultV1>(&serde_json::to_vec(&missing).unwrap()),
+        ErrorClass::InvalidReference,
     );
 
     let bounds: Value = serde_json::from_str(&fixture("bounds.json")).unwrap();
     for value in bounds.as_object().unwrap().values() {
-        assert!(decode::<Amount>(&serde_json::to_vec(value).unwrap()).is_err());
+        refuses(
+            decode::<Amount>(&serde_json::to_vec(value).unwrap()),
+            ErrorClass::InvalidReference,
+        );
     }
     for coefficient in [
         "1e2",
@@ -243,9 +255,12 @@ fn strict_bounds() {
         "1.0",
         "99999999999999999999999999999999999999999999999999999999999",
     ] {
-        assert!(decode::<Amount>(&serde_json::to_vec(&json!({"coefficient":coefficient,"scale":0,"unit_id":"00000000-0000-0000-0000-000000000001"})).unwrap()).is_err());
+        refuses(decode::<Amount>(&serde_json::to_vec(&json!({"coefficient":coefficient,"scale":0,"unit_id":"00000000-0000-0000-0000-000000000001"})).unwrap()), ErrorClass::InvalidReference);
     }
-    assert!(amount(i128::MAX, 0).coefficient_at(1).is_err());
+    refuses(
+        amount(i128::MAX, 0).coefficient_at(1),
+        ErrorClass::PrecisionOrOverflow,
+    );
     // An overflow in arithmetic names the caller's field.
     let overflow = amount(i128::MAX, 0)
         .checked_add(&amount(1, 0), "legs.movement")
@@ -254,31 +269,56 @@ fn strict_bounds() {
         (overflow.class, overflow.field.unwrap().as_str()),
         (ErrorClass::PrecisionOrOverflow, "legs.movement")
     );
-    assert!(amount(i128::MAX, 0).checked_ratio(2, 1, 0).is_err());
+    refuses(
+        amount(i128::MAX, 0).checked_ratio(2, 1, 0),
+        ErrorClass::PrecisionOrOverflow,
+    );
     let baseline: CommandBodyV1 = decode(fixture("command.json").as_bytes()).unwrap();
     let digest = command_digest(&baseline).unwrap();
     let mut unknown = serde_json::to_value(&baseline).unwrap();
     unknown["operation"]["kind"] = json!("UnknownFinancialCommand");
-    assert!(decode::<CommandBodyV1>(&serde_json::to_vec(&unknown).unwrap()).is_err());
+    refuses(
+        decode::<CommandBodyV1>(&serde_json::to_vec(&unknown).unwrap()),
+        ErrorClass::InvalidReference,
+    );
     unknown = serde_json::to_value(&baseline).unwrap();
     unknown["protocol_version"] = json!(2);
-    assert!(decode::<CommandBodyV1>(&serde_json::to_vec(&unknown).unwrap()).is_err());
-    assert!(
-        decode::<AuthoritativeRecordV1>(br#"{"kind":"UnknownFinancialEvent","value":{}}"#).is_err()
+    refuses(
+        decode::<CommandBodyV1>(&serde_json::to_vec(&unknown).unwrap()),
+        ErrorClass::InvalidReference,
     );
-    assert!(decode::<Value>(&vec![b' '; MAX_MESSAGE_BYTES + 1]).is_err());
+    refuses(
+        decode::<AuthoritativeRecordV1>(br#"{"kind":"UnknownFinancialEvent","value":{}}"#),
+        ErrorClass::InvalidReference,
+    );
+    refuses(
+        decode::<Value>(&vec![b' '; MAX_MESSAGE_BYTES + 1]),
+        ErrorClass::InvalidReference,
+    );
     let nested = format!("{}0{}", "[".repeat(65), "]".repeat(65));
     // A message refused as a whole names no field.
     assert_eq!(
         decode::<Value>(nested.as_bytes()),
         Err(currents_types::errors::EngineError::malformed())
     );
-    assert!(decode::<Value>(br#"{"x":1,"x":2}"#).is_err());
-    assert!(decode::<Value>(br#"{"x":1,"\u0078":2}"#).is_err());
-    assert!(decode::<CommitSeq>(b"9007199254740993").is_err());
-    assert!(decode::<CommitSeq>(br#""18446744073709551616""#).is_err());
-    assert!(decode::<Seconds>(b"60").is_err());
-    assert!(decode::<Count>(br#""-1""#).is_err());
+    refuses(
+        decode::<Value>(br#"{"x":1,"x":2}"#),
+        ErrorClass::InvalidReference,
+    );
+    refuses(
+        decode::<Value>(br#"{"x":1,"\u0078":2}"#),
+        ErrorClass::InvalidReference,
+    );
+    refuses(
+        decode::<CommitSeq>(b"9007199254740993"),
+        ErrorClass::InvalidReference,
+    );
+    refuses(
+        decode::<CommitSeq>(br#""18446744073709551616""#),
+        ErrorClass::InvalidReference,
+    );
+    refuses(decode::<Seconds>(b"60"), ErrorClass::InvalidReference);
+    refuses(decode::<Count>(br#""-1""#), ErrorClass::InvalidReference);
     assert!(Fraction::new(1, 0).is_none());
     for (numerator, denominator) in [
         ("1", "0"),
@@ -288,9 +328,15 @@ fn strict_bounds() {
         ("1", "9223372036854775808"),
     ] {
         let wire = json!({"numerator":numerator,"denominator":denominator});
-        assert!(decode::<Fraction>(&serde_json::to_vec(&wire).unwrap()).is_err());
+        refuses(
+            decode::<Fraction>(&serde_json::to_vec(&wire).unwrap()),
+            ErrorClass::InvalidReference,
+        );
     }
-    assert!(decode::<Fraction>(br#"{"numerator":1,"denominator":2}"#).is_err());
+    refuses(
+        decode::<Fraction>(br#"{"numerator":1,"denominator":2}"#),
+        ErrorClass::InvalidReference,
+    );
     assert_eq!(
         command_digest(&baseline).unwrap(),
         digest,
@@ -400,7 +446,10 @@ fn temporal_precision() {
         assert!(seen.insert(bytes.clone()));
         assert_eq!(decode::<SourceValue<String>>(&bytes).unwrap(), value);
     }
-    assert!(decode::<SourceValue<String>>(b"null").is_err());
+    refuses(
+        decode::<SourceValue<String>>(b"null"),
+        ErrorClass::InvalidReference,
+    );
     let unknown = TemporalValue::Unknown {
         original_text: "9am somewhere".into(),
     };
@@ -408,7 +457,7 @@ fn temporal_precision() {
         decode::<TemporalValue>(&canonical_bytes(&unknown).unwrap()).unwrap(),
         unknown
     );
-    assert!(decode::<TemporalValue>(br#"{"kind":"Instant","utc":"2026-11-09T09:00:00","original_offset":null,"original_zone":null,"precision":"Unknown","original_text":"9am"}"#).is_err());
+    refuses(decode::<TemporalValue>(br#"{"kind":"Instant","utc":"2026-11-09T09:00:00","original_offset":null,"original_zone":null,"precision":"Unknown","original_text":"9am"}"#), ErrorClass::InvalidReference);
     let instant=br#"{"kind":"Instant","utc":"2026-11-09T09:00:00Z","original_offset":null,"original_zone":null,"precision":"Unknown","original_text":"9am"}"#;
     let t: TemporalValue = decode(instant).unwrap();
     let TemporalValue::Instant {
@@ -479,13 +528,19 @@ fn digest_auth() {
     assert!(!String::from_utf8(bytes).unwrap().contains("CANARY"));
     let mut injection = decision;
     injection["capability"] = json!(auth1.capability);
-    assert!(decode::<DecisionEnvelopeV1>(&serde_json::to_vec(&injection).unwrap()).is_err());
+    refuses(
+        decode::<DecisionEnvelopeV1>(&serde_json::to_vec(&injection).unwrap()),
+        ErrorClass::InvalidReference,
+    );
 }
 
 fn specified_commands() {
     let rejected: Vec<Value> = serde_json::from_str(&fixture("rejected-commands.json")).unwrap();
     for case in rejected {
-        assert!(decode::<CommandBodyV1>(&serde_json::to_vec(&case).unwrap()).is_err());
+        refuses(
+            decode::<CommandBodyV1>(&serde_json::to_vec(&case).unwrap()),
+            ErrorClass::InvalidReference,
+        );
     }
     let cases: Vec<Value> = serde_json::from_str(&fixture("specified-commands.json")).unwrap();
     for case in cases {
@@ -502,11 +557,17 @@ fn specified_commands() {
             for months in [0, 2, 13] {
                 let mut horizon = case.clone();
                 horizon["operation"]["value"]["request"]["months"] = json!(months);
-                assert!(decode::<CommandBodyV1>(&serde_json::to_vec(&horizon).unwrap()).is_err());
+                refuses(
+                    decode::<CommandBodyV1>(&serde_json::to_vec(&horizon).unwrap()),
+                    ErrorClass::InvalidReference,
+                );
             }
             let mut invalid_date = case.clone();
             invalid_date["operation"]["value"]["request"]["start"] = json!("2026-02-30");
-            assert!(decode::<CommandBodyV1>(&serde_json::to_vec(&invalid_date).unwrap()).is_err());
+            refuses(
+                decode::<CommandBodyV1>(&serde_json::to_vec(&invalid_date).unwrap()),
+                ErrorClass::InvalidReference,
+            );
         }
         if kind == "SetCommitment" {
             planning_shapes(&case);
@@ -518,14 +579,18 @@ fn specified_commands() {
                 .as_object_mut()
                 .unwrap()
                 .remove(field);
-            assert!(
-                decode::<CommandBodyV1>(&serde_json::to_vec(&missing).unwrap()).is_err(),
-                "{kind}.{field} cannot silently disappear"
+            // {kind}.{field} cannot silently disappear
+            refuses(
+                decode::<CommandBodyV1>(&serde_json::to_vec(&missing).unwrap()),
+                ErrorClass::InvalidReference,
             );
         }
         let mut injected = case.clone();
         injected["operation"]["value"]["capability"] = json!("CANARY");
-        assert!(decode::<CommandBodyV1>(&serde_json::to_vec(&injected).unwrap()).is_err());
+        refuses(
+            decode::<CommandBodyV1>(&serde_json::to_vec(&injected).unwrap()),
+            ErrorClass::InvalidReference,
+        );
     }
 }
 
@@ -737,9 +802,15 @@ fn history_preimage_budget() {
     commit.records.push(record);
     let wire = serde_json::to_vec(&commit).unwrap();
     assert!(wire.len() > MAX_MESSAGE_BYTES);
-    assert!(decode::<currents_types::results::DomainCommitV1>(&wire).is_err());
-    assert!(canonical_bytes(&commit).is_err());
-    assert!(currents_protocol::commit_digest(&commit).is_err());
+    refuses(
+        decode::<currents_types::results::DomainCommitV1>(&wire),
+        ErrorClass::InvalidReference,
+    );
+    refuses(canonical_bytes(&commit), ErrorClass::InvalidReference);
+    refuses(
+        currents_protocol::commit_digest(&commit),
+        ErrorClass::InvalidReference,
+    );
     let limits = CanonicalLimits {
         max_bytes: wire.len(),
         max_collection_items: 20000,
@@ -753,20 +824,26 @@ fn history_preimage_budget() {
         max_bytes: wire.len() - 1,
         ..limits
     };
-    assert!(canonical_bytes_with_limits(&commit, too_small).is_err());
-    assert!(commit_digest_with_limits(&commit, too_small).is_err());
+    refuses(
+        canonical_bytes_with_limits(&commit, too_small),
+        ErrorClass::InvalidReference,
+    );
+    refuses(
+        commit_digest_with_limits(&commit, too_small),
+        ErrorClass::InvalidReference,
+    );
     let many = vec![0u8; currents_protocol::MAX_COLLECTION_ITEMS + 1];
-    assert!(canonical_bytes(&many).is_err());
+    refuses(canonical_bytes(&many), ErrorClass::InvalidReference);
     assert!(canonical_bytes_with_limits(&many, limits).is_ok());
-    assert!(
+    refuses(
         canonical_bytes_with_limits(
             &many,
             CanonicalLimits {
                 max_collection_items: many.len() - 1,
                 ..limits
-            }
-        )
-        .is_err()
+            },
+        ),
+        ErrorClass::InvalidReference,
     );
     let operations: Vec<CommandBodyV1> = decode(fixture("operations.json").as_bytes()).unwrap();
     let mut body = operations
@@ -781,7 +858,10 @@ fn history_preimage_budget() {
     if let currents_protocol::OperationV1::AdoptInterpretation(ref mut adoption) = body.operation {
         adoption.interpretation.reason = "x".repeat(MAX_MESSAGE_BYTES);
     }
-    assert!(currents_protocol::command_digest(&body).is_err());
+    refuses(
+        currents_protocol::command_digest(&body),
+        ErrorClass::InvalidReference,
+    );
 }
 
 fn error_contracts() {
@@ -832,7 +912,10 @@ fn error_contracts() {
         for field in ["class", "affected_scope", "field", "next_action"] {
             let mut missing = value.clone();
             missing.as_object_mut().unwrap().remove(field);
-            assert!(decode::<EngineError>(&serde_json::to_vec(&missing).unwrap()).is_err());
+            refuses(
+                decode::<EngineError>(&serde_json::to_vec(&missing).unwrap()),
+                ErrorClass::InvalidReference,
+            );
         }
         // A field path names fields; it cannot carry caller text.
         for text in [
@@ -844,17 +927,26 @@ fn error_contracts() {
         ] {
             let mut free_text = value.clone();
             free_text["field"] = json!(text);
-            assert!(decode::<EngineError>(&serde_json::to_vec(&free_text).unwrap()).is_err());
+            refuses(
+                decode::<EngineError>(&serde_json::to_vec(&free_text).unwrap()),
+                ErrorClass::InvalidReference,
+            );
         }
         for field in ["sql", "path", "capability", "diagnostic"] {
             let mut unsafe_field = value.clone();
             unsafe_field[field] = json!("SYNTHETIC-PRIVATE-CANARY");
-            assert!(decode::<EngineError>(&serde_json::to_vec(&unsafe_field).unwrap()).is_err());
+            refuses(
+                decode::<EngineError>(&serde_json::to_vec(&unsafe_field).unwrap()),
+                ErrorClass::InvalidReference,
+            );
         }
         for field in ["class", "next_action"] {
             let mut unknown = value.clone();
             unknown[field] = json!("future_unknown_semantics");
-            assert!(decode::<EngineError>(&serde_json::to_vec(&unknown).unwrap()).is_err());
+            refuses(
+                decode::<EngineError>(&serde_json::to_vec(&unknown).unwrap()),
+                ErrorClass::InvalidReference,
+            );
         }
     }
 }
@@ -905,7 +997,10 @@ fn canonical_boundary_limits() {
             }
         }
     }
-    assert!(decode::<Value>(br#"{"duplicate":0,"duplicate":1}"#).is_err());
+    refuses(
+        decode::<Value>(br#"{"duplicate":0,"duplicate":1}"#),
+        ErrorClass::InvalidReference,
+    );
 }
 
 /// No identifier names the nil UUID: construction and decoding refuse it.
@@ -914,8 +1009,16 @@ fn nil_identifiers() {
     let nil = uuid::Uuid::nil();
     assert!(RecordId::new(nil).is_none());
     assert!(<TradeId as Id>::new(nil).is_none());
-    assert!(serde_json::from_value::<RecordId>(json!(nil)).is_err());
-    assert!(decode::<TradeId>(&serde_json::to_vec(&json!(nil)).unwrap()).is_err());
+    assert!(
+        serde_json::from_value::<RecordId>(json!(nil))
+            .unwrap_err()
+            .to_string()
+            .contains("nil identifier")
+    );
+    refuses(
+        decode::<TradeId>(&serde_json::to_vec(&json!(nil)).unwrap()),
+        ErrorClass::InvalidReference,
+    );
     let named = uuid::Uuid::from_u128(1);
     let id: TradeId = serde_json::from_value(json!(named)).unwrap();
     assert_eq!(id.uuid(), named);

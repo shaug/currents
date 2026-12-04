@@ -1,4 +1,6 @@
 //! Synthetic C04 authority behavior through the private storage API.
+#[path = "../../currents-domain/tests/support/refusal.rs"]
+mod refusal;
 use currents_cipher::{CipherProfileV1, DatasetKey};
 use currents_storage::{EncryptedStore, HistoryAppend};
 use currents_types::{
@@ -16,7 +18,16 @@ use currents_types::{
     results::{CommandResultV1, CommandState, DomainCommitV1, EffectsV1},
     time::{SourceValue, TemporalValue},
 };
+use refusal::refuses;
 use sha2::{Digest as _, Sha256};
+
+/// The refusal of a commit that definitely rolled back.
+fn rolled_back<T>(result: Result<T, currents_storage::CommitFailure>) -> Result<T, EngineError> {
+    result.map_err(|failure| match failure {
+        currents_storage::CommitFailure::DefinitelyRolledBack(error) => error,
+        unknown => panic!("{unknown:?}"),
+    })
+}
 
 fn id<T: Id>(n: u128) -> T {
     T::new(uuid::Uuid::from_u128(n)).unwrap()
@@ -206,38 +217,45 @@ async fn prefix_visibility() {
         disposition: ReviewDisposition::Reviewed,
         reason: "synthetic".into(),
     });
-    assert!(
-        store
-            .writer()
-            .synthetic_append_records(HistoryAppend {
-                prior_head: CommitSeq(2),
-                records: vec![invalid],
-                decisions: vec![],
-                result: command(3),
-                staged: vec![],
-            })
-            .await
-            .is_err()
+    refuses(
+        rolled_back(
+            store
+                .writer()
+                .synthetic_append_records(HistoryAppend {
+                    prior_head: CommitSeq(2),
+                    records: vec![invalid],
+                    decisions: vec![],
+                    result: command(3),
+                    staged: vec![],
+                })
+                .await,
+        ),
+        ErrorClass::InvalidReference,
     );
     let AuthoritativeRecordV1::ObservationVersion(mut wrong) = second.records[2].clone() else {
         panic!("observation")
     };
     wrong.id = id(400);
     wrong.revision.prior = Some(id(1));
-    assert!(
-        store
-            .writer()
-            .synthetic_append_records(HistoryAppend {
-                prior_head: CommitSeq(2),
-                records: vec![AuthoritativeRecordV1::ObservationVersion(wrong)],
-                decisions: vec![],
-                result: command(4),
-                staged: vec![],
-            })
-            .await
-            .is_err()
+    refuses(
+        rolled_back(
+            store
+                .writer()
+                .synthetic_append_records(HistoryAppend {
+                    prior_head: CommitSeq(2),
+                    records: vec![AuthoritativeRecordV1::ObservationVersion(wrong)],
+                    decisions: vec![],
+                    result: command(4),
+                    staged: vec![],
+                })
+                .await,
+        ),
+        ErrorClass::IntegrityFailure,
     );
-    assert!(store.history().read_prefix(CommitSeq(3)).await.is_err());
+    refuses(
+        store.history().read_prefix(CommitSeq(3)).await,
+        ErrorClass::IntegrityFailure,
+    );
     assert_eq!(
         store
             .history()
@@ -298,18 +316,20 @@ async fn prefix_visibility() {
     decision.command_id = command(6).command_id;
     decision.command_digest = command(6).digest;
     decision.policy.version = 99;
-    assert!(
-        store
-            .writer()
-            .synthetic_append_records(HistoryAppend {
-                prior_head: CommitSeq(2),
-                records: vec![],
-                decisions: vec![decision],
-                result: command(6),
-                staged: vec![],
-            })
-            .await
-            .is_err()
+    refuses(
+        rolled_back(
+            store
+                .writer()
+                .synthetic_append_records(HistoryAppend {
+                    prior_head: CommitSeq(2),
+                    records: vec![],
+                    decisions: vec![decision],
+                    result: command(6),
+                    staged: vec![],
+                })
+                .await,
+        ),
+        ErrorClass::InvalidReference,
     );
     let mut content = store
         .history()
@@ -318,12 +338,13 @@ async fn prefix_visibility() {
         .unwrap();
     assert_eq!(content.next().await.unwrap().unwrap(), b"first");
     assert!(content.next().await.unwrap().is_none());
-    assert!(
+    refuses(
         store
             .history()
             .stream_content(CommitSeq(1), Digest(Sha256::digest(b"second").into()))
             .await
-            .is_err()
+            .map(drop),
+        ErrorClass::IntegrityFailure,
     );
     drop(content);
     drop(stream);
@@ -355,7 +376,9 @@ async fn duplicate_bytes() {
             sqlx::raw_sql(sqlx::AssertSqlSafe(sql))
                 .execute(pool.pool())
                 .await
-                .is_err()
+                .unwrap_err()
+                .to_string()
+                .contains("immutable authority")
         );
     }
     pool.close().await;
@@ -402,7 +425,10 @@ async fn staging_failure() {
             .unwrap()
             .is_empty()
     );
-    assert!(store.stage(&vec![0; 100 * 1_048_576 + 1]).await.is_err());
+    refuses(
+        store.stage(&vec![0; 100 * 1_048_576 + 1]).await.map(drop),
+        ErrorClass::InvalidReference,
+    );
     let corrupt = store.stage(b"corrupt-staging").await.unwrap();
     let pool = tamper_pool(&path).await;
     sqlx::query("UPDATE currents_staging_chunks SET bytes=x'ff'")
@@ -411,18 +437,20 @@ async fn staging_failure() {
         .unwrap();
     pool.close().await;
     let record = receipt(7, corrupt.digest(), 15, false);
-    assert!(
-        store
-            .writer()
-            .synthetic_append_records(HistoryAppend {
-                prior_head: CommitSeq(0),
-                records: vec![record],
-                decisions: vec![],
-                result: command(7),
-                staged: vec![corrupt],
-            })
-            .await
-            .is_err()
+    refuses(
+        rolled_back(
+            store
+                .writer()
+                .synthetic_append_records(HistoryAppend {
+                    prior_head: CommitSeq(0),
+                    records: vec![record],
+                    decisions: vec![],
+                    result: command(7),
+                    staged: vec![corrupt],
+                })
+                .await,
+        ),
+        ErrorClass::IntegrityFailure,
     );
     assert!(
         store
@@ -506,12 +534,12 @@ async fn chain_tamper() {
             .await
             .is_ok()
     );
-    assert!(
+    refuses(
         store
             .history()
             .verify_checkpoint(CommitSeq(1), Digest([0x55; 32]))
-            .await
-            .is_err()
+            .await,
+        ErrorClass::IntegrityFailure,
     );
     // A privileged attacker can recompute every local digest. Only an independent
     // saved checkpoint distinguishes that coherent rewrite from the original.
@@ -544,12 +572,12 @@ async fn chain_tamper() {
         .await
         .unwrap();
     assert!(store.history().read_prefix(CommitSeq(1)).await.is_ok());
-    assert!(
+    refuses(
         store
             .history()
             .verify_checkpoint(CommitSeq(1), c.digest)
-            .await
-            .is_err()
+            .await,
+        ErrorClass::IntegrityFailure,
     );
     pool.close().await;
     store.close().await.unwrap();
@@ -577,9 +605,10 @@ async fn chain_tamper() {
             .await
             .unwrap();
         pool.close().await;
-        assert!(
-            store.history().read_prefix(CommitSeq(1)).await.is_err(),
-            "{mutation}"
+        // {mutation}
+        refuses(
+            store.history().read_prefix(CommitSeq(1)).await,
+            ErrorClass::IntegrityFailure,
         );
         store.close().await.unwrap();
     }

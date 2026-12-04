@@ -1,4 +1,7 @@
 //! CUR025 synthetic durable C03 planning qualification.
+#[path = "../../currents-domain/tests/support/refusal.rs"]
+mod refusal;
+use refusal::refuses;
 #[path = "support/lifecycle.rs"]
 #[allow(dead_code)]
 mod support;
@@ -452,8 +455,9 @@ async fn cur_025_service_durable_revisions_and_no_recognition() {
     assert_eq!(store.writer().audited_prefix().await.unwrap(), tip);
     let retained = content(&store, tip.through, calendar_data.timezone_data.digest).await;
     // A different available tzdb version cannot silently substitute for saved data.
-    assert!(
-        CalendarEngine::new(zone, "synthetic-upgrade-not-the-pinned-version", &retained).is_err()
+    refuses(
+        CalendarEngine::new(zone, "synthetic-upgrade-not-the-pinned-version", &retained).map(drop),
+        ErrorClass::UnsupportedVersion,
     );
     let restored = CalendarEngine::new(zone, version, &retained).unwrap();
     serve(&mut f, store).await;
@@ -606,12 +610,14 @@ async fn durable_boundary_regressions(
                 assert_eq!(f.prefix().await.through, tip.through);
                 let mut invalid_history = history.clone();
                 invalid_history.push(unsafe_edit);
-                assert!(
-                    engine
-                        .expand_history(&invalid_history, first.start.0, 1)
-                        .is_err()
+                refuses(
+                    engine.expand_history(&invalid_history, first.start.0, 1),
+                    "start",
                 );
-                assert!(resolve_occurrence(&invalid_history, &key(&first, 1, 0)).is_err());
+                refuses(
+                    resolve_occurrence(&invalid_history, &key(&first, 1, 0)),
+                    "start",
+                );
             }
             if let Some(revision) = expected.get(i) {
                 let mut body = f.body(100_000 + case * 100 + i as u128);
