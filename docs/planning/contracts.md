@@ -2910,8 +2910,9 @@ requested date. A component with no source candidate selects its latest
 observations when their amounts agree, before the anchored balance, and
 labels them with the governing freshness threshold that names the
 component. `manual_assertions` names those latest observations, selected or
-in conflict, and `unlisted` counts the rest. A liability's observation subtracts from the
-aggregate as an amount owed and moves no income or expense account. The
+in conflict, and `unlisted` counts the rest. A liability's observation
+subtracts from the aggregate as an amount owed and moves no income or expense
+account. The
 aggregate counts a selected observation with a known share at the share that
 governs the requested date; admission checked that share only against the
 as-of date. A selected observation whose share is not `Known`
