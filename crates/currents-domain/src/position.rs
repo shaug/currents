@@ -1,14 +1,16 @@
 //! Per-component position selection (C09). For each component in scope, the
-//! query lists the source balances its aliases bind, selects the latest
-//! compatible one at or before the requested date, counts and sums the
-//! journal's known movements, and reports the anchored balance of an account
-//! with an anchor. Without a source candidate, the owner's latest manual
-//! observation (C11) is selected before the anchored balance. Beside them it labels the freshness of each
-//! selected balance or observation and lists pending activity,
-//! the selected sources' reported coverage and any journal discrepancy. It
-//! reads the state and writes nothing. It never rolls a source balance
-//! forward. An explanation is the graph of one component's selection inputs
-//! at the same basis.
+//! query selects the latest compatible source balance at or before the
+//! requested date, counts and sums the journal's known movements, and
+//! reports the anchored balance of an account with an anchor. Without a
+//! source candidate, the owner's latest manual observation (C11) is selected
+//! before the anchored balance. It lists the balances and observations that
+//! decide or block the selection and the latest balance of each other kind,
+//! and counts the rest, so the response does not grow with a component's
+//! history. Beside them it labels the freshness of each selected balance or
+//! observation and lists pending activity, the coverage of each selected
+//! balance's date and any journal discrepancy. It reads the state and writes
+//! nothing. It never rolls a source balance forward. An explanation is the
+//! graph of one component's selection inputs at the same basis.
 use crate::activity_predicate::civil_date;
 use crate::aggregation::{self, Basis, Found};
 use crate::audit_trail::AuditTrail;
@@ -21,12 +23,11 @@ use currents_types::{
     amount::Amount,
     errors::EngineError,
     evidence::{
-        BalanceKindV1, CoverageStatus, CoverageV1, ImportReceiptV1, ObservationKind,
-        ObservationVersionV1, SourceAliasV1, SourceIdentityV1,
+        BalanceKindV1, CoverageV1, ObservationKind, ObservationVersionV1, SourceAliasV1,
+        SourceIdentityV1,
     },
     ids::{
-        AccountId, CommitSeq, ComponentId, ConnectionId, LegId, ObservationId, ReceiptId, RecordId,
-        Seconds,
+        AccountId, CommitSeq, ComponentId, ConnectionId, LegId, ObservationId, RecordId, Seconds,
     },
     ledger::{AccountComponentV1, AccountingSegmentV1, FinancialLegV1},
     loans::LoanPaymentRecordV1,
@@ -36,13 +37,14 @@ use currents_types::{
         PolicySettingV1,
     },
     queries::{
-        AccountMovementV1, AccountScope, AnchoredBalanceV1, ExplanationEdgeV1,
+        AccountMovementV1, AccountScope, AnchoredBalanceV1, BalanceCoverageV1, ExplanationEdgeV1,
         ExplanationNodeKindV1, ExplanationNodeV1, ExplanationRelationshipV1, ExplanationV1,
         FreshnessStatus, FreshnessV1, ManualAssertionV1, MissingInputV1, MovementSummaryV1,
-        OmissionReasonV1, PositionAssertionV1, PositionResponseV1,
+        OmissionReasonV1, PositionAssertionV1, PositionDiscrepancyV1, PositionResponseV1,
+        UnlistedEvidenceV1,
     },
     recognition::{AccountCatalogRevisionV1, ActivityAdoptionV1},
-    reconciliation::{ReconciliationClaimV1, ReconciliationKindV1, ReconciliationRequestV1},
+    reconciliation::{ReconciliationKindV1, ReconciliationRequestV1},
     records::AuthoritativeRecordV1,
     requests::SetAccountCatalogV1,
     state::{DomainState, Kind},
@@ -111,8 +113,10 @@ impl Boundary {
     }
 }
 
-/// A balance that can be selected for a component.
+/// A balance that can be selected for a component, and its place among the
+/// component's balances.
 struct Candidate {
+    entry: usize,
     observation: ObservationId,
     source: SourceIdentityV1,
     as_of: TemporalValue,
@@ -317,11 +321,44 @@ fn aliases(state: &DomainState) -> Vec<(&SourceAliasV1, ComponentId)> {
     found
 }
 
+/// One balance an alias binds to a component, with its boundary when its
+/// as-of is known.
+struct Bound {
+    assertion: PositionAssertionV1,
+    boundary: Option<Boundary>,
+}
+
 /// The source balances that bind one component.
 #[derive(Default)]
 struct Reading {
     candidates: Vec<Candidate>,
-    assertions: Vec<PositionAssertionV1>,
+    balances: Vec<Bound>,
+}
+
+/// Which of `balances` the response lists: each candidate in `pool`, the
+/// selected or conflicting ones, and each balance of a kind other than
+/// `Posted` with a known as-of that no other balance of that kind with a
+/// known as-of is later than.
+fn listing(balances: &[Bound], pool: &[&Candidate]) -> Vec<bool> {
+    let latest = |b: &Bound| {
+        let kind = b.assertion.kind;
+        kind != BalanceKindV1::Posted
+            && b.boundary.is_some_and(|at| {
+                !balances.iter().any(|o| {
+                    o.assertion.kind == kind && o.boundary.is_some_and(|later| later.after(at))
+                })
+            })
+    };
+    balances
+        .iter()
+        .enumerate()
+        .map(|(i, b)| pool.iter().any(|c| c.entry == i) || latest(b))
+        .collect()
+}
+
+/// A count of unlisted evidence.
+fn count(n: usize) -> Result<u32, EngineError> {
+    u32::try_from(n).map_err(|_| EngineError::precision())
 }
 
 /// Each component's source balances whose boundary does not start after
@@ -403,24 +440,9 @@ fn balances(
                     miss(MissingInputV1::UnknownAsOf);
                 }
                 let reading = readings.entry(*component).or_default();
-                reading.assertions.push(PositionAssertionV1 {
-                    id: observation.id,
-                    component: *component,
-                    amount,
-                    kind,
-                    as_of: facet.temporal.clone(),
-                    source: observation.source.clone(),
-                    coverage: CoverageV1 {
-                        scope: DateScope {
-                            start: None,
-                            end: None,
-                            basis: DateBasis::Effective,
-                        },
-                        status: CoverageStatus::Unknown,
-                    },
-                });
                 if let (true, Some(boundary)) = (fits, boundary) {
                     reading.candidates.push(Candidate {
+                        entry: reading.balances.len(),
                         observation: observation.id,
                         source: observation.source.clone(),
                         as_of: facet.temporal.clone(),
@@ -428,6 +450,17 @@ fn balances(
                         amount,
                     });
                 }
+                reading.balances.push(Bound {
+                    assertion: PositionAssertionV1 {
+                        id: observation.id,
+                        component: *component,
+                        amount,
+                        kind,
+                        as_of: facet.temporal.clone(),
+                        source: observation.source.clone(),
+                    },
+                    boundary,
+                });
             }
         }
     }
@@ -571,18 +604,20 @@ pub(crate) fn freshness(
     }
 }
 
-/// The unrecorded Balance claim on `account` for a selected balance as of a
-/// civil date, when it reports a difference. `legs` are the live legs on the
-/// account. A balance whose observation holds another facet is not one a
-/// Balance claim compares. Without an anchor at or before the date the claim
-/// compares nothing, so it reports none.
+/// The unrecorded Balance claim on `component`'s account for a selected
+/// balance as of a civil date, as a short entry, when it reports a
+/// difference. `legs` are the live legs on the account. A balance whose
+/// observation holds another facet is not one a Balance claim compares.
+/// Without an anchor at or before the date the claim compares nothing, so it
+/// reports none.
 fn discrepancy<'s>(
     state: &'s DomainState,
     basis: &ReadBasis,
+    component: ComponentId,
     account: AccountId,
     candidate: &Candidate,
     legs: &[&'s FinancialLegV1],
-) -> Result<Option<ReconciliationClaimV1>, EngineError> {
+) -> Result<Option<PositionDiscrepancyV1>, EngineError> {
     let Boundary::Date(day) = candidate.boundary else {
         return Ok(None);
     };
@@ -608,7 +643,15 @@ fn discrepancy<'s>(
         },
         Some(legs),
     )?;
-    Ok((!claim.differences.is_empty()).then_some(claim))
+    Ok(
+        (!claim.differences.is_empty()).then_some(PositionDiscrepancyV1 {
+            component,
+            observation: candidate.observation,
+            claim: claim.id,
+            differences: claim.differences,
+            reasons: claim.reasons,
+        }),
+    )
 }
 
 /// Each leg on `component`'s account of the `pending` adoptions, dated on or
@@ -646,19 +689,43 @@ fn pending(
     Ok(found)
 }
 
-/// The reported coverage of every receipt from one of `sources`, in the
-/// order the receipts were committed.
-fn coverage(state: &DomainState, sources: &[SourceIdentityV1]) -> Vec<CoverageV1> {
-    let mut receipts: Vec<(CommitSeq, ReceiptId, &ImportReceiptV1)> = sources
-        .iter()
-        .flat_map(|source| state.records().receipts_from(source))
-        .filter_map(|r| Some((state.first_commit(r.id)?, r.id, r)))
-        .collect();
-    receipts.sort_by_key(|(commit, id, _)| (*commit, *id));
-    receipts
-        .into_iter()
-        .flat_map(|(.., receipt)| receipt.reported_coverage.iter().cloned())
-        .collect()
+/// The coverage of a selected balance's as-of: of the receipts from its
+/// source committed through `through` that report an entry containing the
+/// as-of, the one committed last, and among one commit's the one with the
+/// higher ID, with those entries in its order. An entry contains the as-of
+/// when its start is on or before it and its end on or after it, whatever
+/// the timezone, by any date basis.
+fn coverage(
+    state: &DomainState,
+    candidate: &Candidate,
+    through: CommitSeq,
+) -> Option<BalanceCoverageV1> {
+    let at = candidate.boundary;
+    let contains = |c: &CoverageV1| {
+        c.scope
+            .start
+            .is_none_or(|start| Boundary::Date(start).by(at))
+            && c.scope.end.is_none_or(|end| at.by(Boundary::Date(end)))
+    };
+    state
+        .records()
+        .receipts_from(&candidate.source)
+        .filter_map(|receipt| {
+            let commit = state.first_commit(receipt.id).filter(|c| *c <= through)?;
+            let entries: Vec<CoverageV1> = receipt
+                .reported_coverage
+                .iter()
+                .filter(|c| contains(c))
+                .cloned()
+                .collect();
+            (!entries.is_empty()).then_some((commit, receipt.id, entries))
+        })
+        .max_by_key(|(commit, id, _)| (*commit, *id))
+        .map(|(_, receipt, entries)| BalanceCoverageV1 {
+            observation: candidate.observation,
+            receipt,
+            entries,
+        })
 }
 
 /// One position query's response, with what an explanation reads beside
@@ -714,11 +781,12 @@ impl PositionEngine {
 
         let mut assertions = Vec::new();
         let mut manual_assertions = Vec::new();
+        let mut unlisted = Vec::new();
         let mut movements = Vec::new();
         let mut anchored_balance = Vec::new();
         let mut selected = BTreeSet::new();
         let mut labels = Vec::new();
-        let mut sources = Vec::new();
+        let mut coverages = Vec::new();
         let mut discrepancies = Vec::new();
         let mut pending_movements = Vec::new();
         let mut found = Vec::new();
@@ -726,15 +794,29 @@ impl PositionEngine {
         for (component, catalog) in &components {
             let reading = readings.remove(component).unwrap_or_default();
             let legs = dependencies::live_legs_on(state, catalog.account_id)?;
-            let chosen = select(&reading.candidates, &priority).ok();
-            if chosen.is_none() {
-                codes.insert(MissingInputV1::Conflict);
-            }
-            let listed = observations.get(component).map_or(&[][..], Vec::as_slice);
-            let manual_chosen = manual_tier(chosen.as_deref(), listed);
-            if manual_chosen.is_err() {
-                codes.insert(MissingInputV1::ManualConflict);
-            }
+            let (chosen, pool) = match select(&reading.candidates, &priority) {
+                Ok(selected) => (Some(selected.clone()), selected),
+                Err(conflicting) => {
+                    codes.insert(MissingInputV1::Conflict);
+                    (None, conflicting)
+                }
+            };
+            let current = observations.get(component).map_or(&[][..], Vec::as_slice);
+            let manual_chosen = manual_tier(chosen.as_deref(), current);
+            let manual_pool = match &manual_chosen {
+                Ok(pool) => pool.clone(),
+                Err(pool) => {
+                    codes.insert(MissingInputV1::ManualConflict);
+                    pool.clone()
+                }
+            };
+            let shown = listing(&reading.balances, &pool);
+            let hidden = shown.iter().filter(|s| !**s).count();
+            unlisted.push(UnlistedEvidenceV1 {
+                component: *component,
+                assertions: count(hidden)?,
+                manual_assertions: count(current.len().saturating_sub(manual_pool.len()))?,
+            });
             // Labels, coverage and discrepancies describe the selection and
             // never change it.
             for candidate in chosen.iter().flatten() {
@@ -746,12 +828,15 @@ impl PositionEngine {
                     candidate.boundary,
                     evaluated,
                 ));
-                if !sources.contains(&candidate.source) {
-                    sources.push(candidate.source.clone());
+                if let Some(entry) = coverage(state, candidate, basis.through_commit)
+                    && coverages.last() != Some(&entry)
+                {
+                    coverages.push(entry);
                 }
                 discrepancies.extend(discrepancy(
                     state,
                     basis,
+                    *component,
                     catalog.account_id,
                     candidate,
                     &legs,
@@ -829,8 +914,14 @@ impl PositionEngine {
                 },
             };
             found.push((*component, amount));
-            assertions.extend(reading.assertions);
-            manual_assertions.extend(listed.iter().map(manual_assertion));
+            assertions.extend(
+                reading
+                    .balances
+                    .into_iter()
+                    .zip(shown)
+                    .filter_map(|(b, shown)| shown.then_some(b.assertion)),
+            );
+            manual_assertions.extend(manual_pool.iter().map(|m| manual_assertion(m)));
             anchored_balance.extend(anchored.map(|(balance, _)| balance));
             candidates.insert(*component, reading.candidates);
         }
@@ -840,12 +931,13 @@ impl PositionEngine {
             scope: scope.clone(),
             assertions,
             manual_assertions,
+            unlisted,
             movements,
             anchored_balance,
             selected_basis: selected.into_iter().collect(),
             pending: pending_movements,
             freshness: labels,
-            coverage: coverage(state, &sources),
+            coverage: coverages,
             discrepancies,
             missing_inputs: codes.into_iter().collect(),
             aggregate: household.aggregate,
@@ -863,7 +955,7 @@ impl PositionEngine {
     }
 
     /// The graph behind `component`'s position at `basis`, read as `query`
-    /// reads it: the balances that could be selected, a selected manual
+    /// reads it: the selected or conflicting balances, a selected manual
     /// observation, the anchor and its opening, each rate the aggregate reads
     /// to convert the component's amount, and the policy revisions the query
     /// uses for the component.
@@ -905,20 +997,13 @@ impl PositionEngine {
             Ok(selected) => (selected, Vec::new()),
             Err(conflicting) => (Vec::new(), conflicting),
         };
-        let has = |pool: &[&Candidate], c: &Candidate| {
-            pool.iter().any(|o| o.observation == c.observation)
-        };
-
         let mut graph = Graph::default();
-        for candidate in &candidates {
-            let role = if has(&selected, candidate) {
-                "selected balance"
-            } else if has(&conflicting, candidate) {
-                "conflicting balance"
-            } else {
-                "candidate balance"
-            };
-            let summary = format!("{role} as of {}", date_of(&candidate.as_of));
+        let roles = selected
+            .iter()
+            .map(|c| ("selected", c))
+            .chain(conflicting.iter().map(|c| ("conflicting", c)));
+        for (role, candidate) in roles {
+            let summary = format!("{role} balance as of {}", date_of(&candidate.as_of));
             graph.node(
                 candidate.observation,
                 ExplanationNodeKindV1::Evidence,

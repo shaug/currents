@@ -1570,14 +1570,6 @@
         "original_text": "2026-11-30"
       },
       "component": "00000000-0000-0000-0000-000000000002",
-      "coverage": {
-        "scope": {
-          "basis": "Effective",
-          "end": null,
-          "start": null
-        },
-        "status": "Unknown"
-      },
       "id": "00000000-0000-0000-0000-000000000003",
       "kind": "Payoff",
       "source": {
