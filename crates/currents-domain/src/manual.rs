@@ -47,12 +47,7 @@ fn governs(
     share: Fraction,
 ) -> Result<bool, EngineError> {
     Ok(match governing_share(state, root, day)? {
-        // Each side of a governing share comes from an `i64`, so the
-        // cross products fit in an `i128`.
-        Governed::Share((numerator, denominator)) => {
-            i128::from(share.numerator()).checked_mul(denominator)
-                == i128::from(share.denominator()).checked_mul(numerator)
-        }
+        Governed::Share(governing) => share == governing,
         Governed::Unknown => true,
         Governed::Outside => false,
     })

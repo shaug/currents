@@ -1838,6 +1838,10 @@ fn cur_018_overlap_declaration_rules() {
     refuses(&state, &revision);
     revision.overlaps = vec![];
     assert!(CatalogEngine::set(&state, &revision).is_ok());
+    // A total owned 2/4 over part P, owned 1/2: the same share.
+    let mut request = brokerage_total(&[P]);
+    request.ownership.share = Fraction::new(2, 4).unwrap();
+    assert!(CatalogEngine::set(&state, &request).is_ok());
     // An undeclared part, a closed part, the total itself, which does not
     // exist yet, a repeated part and a part owned at another share.
     for parts in [
@@ -3121,6 +3125,64 @@ fn cur_018_senders_at_different_shares() {
         obstructions,
         vec![AggregateObstructionV1::TransferMembership]
     );
+}
+
+/// Savings C, which sends in place of A in `equal_senders`.
+const SAVINGS_C: u32 = 4700;
+
+/// Savings S, owned 1/2, and savings C, owned `numerator / denominator`,
+/// send 400.00 and 600.00 to B. S and C report under complete S1 coverage
+/// without their outflow lines, so both still hold the funds, and B holds
+/// them too.
+fn equal_senders(numerator: i64, denominator: i64) -> DomainState {
+    let mut state = transfer_world();
+    let mut request = catalog();
+    request.revision_id = id(SAVINGS_C + 2);
+    request.catalog.component_id = id(SAVINGS_C + 1);
+    request.catalog.account_id = account(SAVINGS_C);
+    request.ownership.account_id = account(SAVINGS_C);
+    request.ownership.share = Fraction::new(numerator, denominator).unwrap();
+    request.catalog.display_name = "C".into();
+    request.catalog.aliases = vec![alias(S1, "C-1")];
+    let plan = CatalogEngine::set(&state, &request).unwrap();
+    apply(&mut state, &plan);
+    let legs = [
+        transfer_leg(&mut state, 5100, S1, account(SAVINGS_C), -600, SENT, false),
+        transfer_leg(&mut state, 5110, S1, account(SAVINGS), -400, SENT, false),
+        transfer_leg(
+            &mut state,
+            5200,
+            S2,
+            account(SAVINGS_B),
+            1000,
+            RECEIVED,
+            true,
+        ),
+    ];
+    let ids: Vec<LegId> = legs.iter().map(|l| l.id).collect();
+    let mut records: Vec<_> = legs
+        .into_iter()
+        .map(AuthoritativeRecordV1::FinancialLeg)
+        .collect();
+    records.push(transfer_revision(TRANSFER, None, &ids, vec![]));
+    publish(&mut state, records);
+    transfer_balances(&mut state, 5000, 3000, &[S1]);
+    for (n, original, value) in [(2020, "B-1", 2000), (2030, "C-1", 1000)] {
+        let mut report = Report::posted(n, S1, value, AS_OF);
+        report.original_ids = vec![original];
+        publish(&mut state, report.records());
+    }
+    state
+}
+
+#[test]
+fn cur_018_senders_at_equal_shares_written_differently() {
+    // Shares of 1/2 and 2/4 are one share, so the copy to remove is known:
+    // 1,000.00 + 500.00 at 1/2, plus B's 3,000.00, less 1,000.00 at 1/2.
+    let scope = [SAVINGS, SAVINGS_C, SAVINGS_B];
+    let halves = total(&equal_senders(1, 2), ASKED, &scope);
+    assert_eq!(halves, AggregateV1::Exact(dollars(4000)));
+    assert_eq!(total(&equal_senders(2, 4), ASKED, &scope), halves);
 }
 
 #[test]
