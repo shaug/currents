@@ -5,9 +5,9 @@
 //! record is of a kind that cannot change an earlier adoption's audit.
 //! `AuditTrail::extend` lists those kinds with each one's reason. Any other
 //! commit, such as a correction, an association revision, a split correction
-//! or a new account, and any new record the record cannot clear, gets the
-//! full audit, so every result, error included, is the one the full audit
-//! gives.
+//! or a second component on an account, and any new record the record cannot
+//! clear, gets the full audit, so every result, error included, is the one
+//! the full audit gives.
 use crate::recognition::{
     Fact, Ownership, Pending, RecognitionEngine, audit_adoption, facet_of, fact,
 };
@@ -332,6 +332,24 @@ impl AuditTrail {
                 // An audit reads a catalog's origin, which a revision keeps;
                 // the lifecycle matters only to a new adoption.
                 R::AccountCatalogRevision(_) => {}
+                // No recognition or identity audit reads a commitment, and
+                // domain replay leaves commitments to service replay.
+                R::Commitment(_) => {}
+                // An earlier adoption's audit finds components only by its
+                // legs' accounts, through `catalog::components`. Each of
+                // those accounts had exactly one component, because that
+                // audit passed, so a component that is the only one on its
+                // account changes none of them.
+                R::AccountComponent(c)
+                    if crate::catalog::components(state, c.account_id).len() == 1 => {}
+                // Only association revisions and the transfer joins of
+                // segment backfills read relationship evidence, through
+                // `IdentityEngine::captured_facet`,
+                // `IdentityEngine::retained_facet` and
+                // `relationship_parse::require_current`. A prefix with
+                // neither has no such read to change.
+                R::RelationshipCapture(_) | R::RelationshipParseRevision(_) if !self.associated => {
+                }
                 // An earlier quantity opening's audit reads the one position
                 // on its account and the one snapshot that lists its
                 // evidence. Replay refuses a second position on a quantity

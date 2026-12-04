@@ -19,10 +19,12 @@ use currents_domain::{
 };
 use currents_types::{
     accounting::{AccountingBatchV1, AccountingIndex},
+    associations::AssociationRevisionV1,
     errors::EngineError,
     ids::{CommitSeq, Digest, RecordId, UnitCatalogId},
     ledger::{
-        AuthorityKind, DecisionKind, RecognitionCorrectionRevisionV1, UnitCatalogV1, UnitDefinition,
+        AccountComponentV1, AuthorityKind, DecisionKind, RecognitionCorrectionRevisionV1,
+        SegmentReemissionV1, UnitCatalogV1, UnitDefinition,
     },
     policy::PolicyReferenceV1,
     records::{AuthoritativeRecordV1, DecisionEnvelopeV1, RevisionV1},
@@ -264,10 +266,22 @@ pub fn admit(state: &DomainState, c: &Candidate) -> Result<DomainState, EngineEr
 /// The trail clears `c` after `state`, as `docs/replay.md` states: `state`
 /// holds no correction revision, `c` writes only new IDs, and each record is
 /// of a kind the trail clears. A parse product must be of a new observation
-/// version and a segment a new opening's first.
+/// version, a segment a new opening's first, a component the only one on its
+/// account, and relationship evidence after no association revision or
+/// segment re-emission.
 pub fn clears(state: &DomainState, c: &Candidate) -> bool {
     use AuthoritativeRecordV1 as R;
     let records = state.records();
+    let associated = records.of::<AssociationRevisionV1>().next().is_some()
+        || records.of::<SegmentReemissionV1>().next().is_some();
+    let on = |account| {
+        let prior = records.of::<AccountComponentV1>();
+        let new = c.commit.records.iter().filter_map(|r| match r {
+            R::AccountComponent(component) => Some(component),
+            _ => None,
+        });
+        prior.chain(new).filter(|c| c.account_id == account).count()
+    };
     let mut ids = BTreeSet::new();
     let fresh = c
         .commit
@@ -283,7 +297,10 @@ pub fn clears(state: &DomainState, c: &Candidate) -> bool {
         && c.commit.records.iter().all(|record| match record {
             R::AddressedParseProduct(p) => ids.contains(&p.product.source_version_id.into()),
             R::AccountingSegment(s) => s.prior_segment.is_none(),
-            R::ImportReceipt(_)
+            R::AccountComponent(component) => on(component.account_id) == 1,
+            R::RelationshipCapture(_) | R::RelationshipParseRevision(_) => !associated,
+            R::Commitment(_)
+            | R::ImportReceipt(_)
             | R::ObservationVersion(_)
             | R::FinancialEvent(_)
             | R::FinancialLeg(_)

@@ -241,7 +241,7 @@ fn manual_assertion(m: &Manual) -> ManualAssertionV1 {
 /// The requested date of `basis`, once the state can answer at it: the
 /// basis names the state's commit, the accounting index is current with the
 /// state, and the effective scope ends on a date by effective date.
-fn requested(state: &DomainState, basis: &ReadBasis) -> Result<Date, EngineError> {
+pub(crate) fn requested(state: &DomainState, basis: &ReadBasis) -> Result<Date, EngineError> {
     if basis.through_commit != state.through() {
         return Err(dependencies::stale());
     }
@@ -729,12 +729,11 @@ fn coverage(
 }
 
 /// One position query's response, with what an explanation reads beside
-/// it: the requested date, the governing policy, and each component's
-/// candidate balances and current manual observations.
+/// it: the requested date, and each component's candidate balances and
+/// current manual observations.
 struct Answer<'s> {
     response: PositionResponseV1,
     day: Date,
-    policy: GoverningPolicyV1,
     candidates: BTreeMap<ComponentId, Vec<Candidate>>,
     observations: BTreeMap<ComponentId, Vec<Manual<'s>>>,
 }
@@ -758,21 +757,34 @@ impl PositionEngine {
         scope: &AccountScope,
         trail: Option<&AuditTrail>,
     ) -> Result<PositionResponseV1, EngineError> {
-        Ok(Self::answer(state, basis, scope, trail)?.response)
+        let policy = PolicyEngine::governing(state, requested(state, basis)?)?;
+        Self::query_governed(state, basis, scope, trail, &policy)
     }
 
-    /// The position of each component in `scope`, read as `query_traced`
-    /// describes, with what an explanation reads beside it.
+    /// `query_traced` with `policy` in place of the policy that governs the
+    /// requested date.
+    pub(crate) fn query_governed(
+        state: &DomainState,
+        basis: &ReadBasis,
+        scope: &AccountScope,
+        trail: Option<&AuditTrail>,
+        policy: &GoverningPolicyV1,
+    ) -> Result<PositionResponseV1, EngineError> {
+        Ok(Self::answer(state, basis, scope, trail, policy)?.response)
+    }
+
+    /// The position of each component in `scope` under `policy`, read as
+    /// `query_traced` describes, with what an explanation reads beside it.
     fn answer<'s>(
         state: &'s DomainState,
         basis: &ReadBasis,
         scope: &AccountScope,
         trail: Option<&AuditTrail>,
+        policy: &GoverningPolicyV1,
     ) -> Result<Answer<'s>, EngineError> {
         let day = requested(state, basis)?;
         let components = components(state, scope)?;
-        let policy = PolicyEngine::governing(state, day)?;
-        let priority = priority(&policy);
+        let priority = priority(policy);
         let evaluated = basis.evaluation_instant.unix_timestamp_nanos();
         let held = RecognitionEngine::pending_traced(state, trail)?;
         let mut codes = BTreeSet::new();
@@ -925,7 +937,7 @@ impl PositionEngine {
             anchored_balance.extend(anchored.map(|(balance, _)| balance));
             candidates.insert(*component, reading.candidates);
         }
-        let household = aggregation::aggregate(state, day, evaluated, found)?;
+        let household = aggregation::aggregate(state, policy, day, evaluated, found)?;
         let response = PositionResponseV1 {
             basis: basis.clone(),
             scope: scope.clone(),
@@ -948,7 +960,6 @@ impl PositionEngine {
         Ok(Answer {
             response,
             day,
-            policy,
             candidates,
             observations,
         })
@@ -980,13 +991,13 @@ impl PositionEngine {
             accounts: vec![],
             components: vec![component],
         };
+        let policy = PolicyEngine::governing(state, requested(state, basis)?)?;
         let Answer {
             response,
             day,
-            policy,
             mut candidates,
             mut observations,
-        } = Self::answer(state, basis, &scope, trail)?;
+        } = Self::answer(state, basis, &scope, trail, &policy)?;
         let account = CatalogEngine::current(state, component)?.catalog.account_id;
         let candidates = candidates.remove(&component).unwrap_or_default();
         let choice = select(&candidates, &priority(&policy));

@@ -14,7 +14,6 @@
   "crates/currents-domain/tests/recognition.rs": 50,
   "crates/currents-domain/tests/reconciliation_claims.rs": 12,
   "crates/currents-domain/tests/reinterpretation.rs": 2,
-  "crates/currents-domain/tests/replay_trail.rs": 6,
   "crates/currents-domain/tests/securities.rs": 50,
   "crates/currents-domain/tests/segment_replacement.rs": 11,
   "crates/currents-planning/tests/portable_planning.rs": 19,

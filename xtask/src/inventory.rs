@@ -730,6 +730,7 @@ pub(crate) const SUITES: &[Suite] = &[
             "cur_018_policy_later_revision_wins_inside_its_dates",
             "cur_018_policy_rejects_bad_requests",
             "cur_018_policy_replay_rejects_forged_revision",
+            "cur_018_policy_affected_matches_each_component_s_queries",
             "cur_018_1_older_as_of_received_later_does_not_replace_newer",
             "cur_018_1_requested_date_limits_candidates",
             "cur_018_1_overlapping_boundaries_conflict",
