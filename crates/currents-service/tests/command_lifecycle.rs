@@ -70,11 +70,12 @@ async fn cur_010_1() {
     );
     let mut changed = body.clone();
     changed.expected_head = CommitSeq(1);
-    assert!(
+    assert_eq!(
         reopened
             .submit(f.ctx(), changed, f.auth(None))
             .await
-            .is_err()
+            .unwrap_err(),
+        EngineError::refused("command_id")
     );
     f.host
         .unrelated
@@ -159,7 +160,10 @@ async fn cur_010_2() {
     );
     test_fixtures::release_control(&held);
     assert_eq!(a.await.unwrap().unwrap().state, CommandState::ResultUnknown);
-    assert!(b.await.unwrap().is_err());
+    assert_eq!(
+        b.await.unwrap().unwrap_err().class,
+        ErrorClass::ResultUnknown
+    );
     f.service.close().await.unwrap();
     let reopened = f.reopen().await;
     assert_eq!(
@@ -266,11 +270,17 @@ async fn cur_010_3() {
                 a = f.auth(a.approval);
             }
         }
-        assert!(f.service.submit(f.ctx(), b, a).await.is_err());
+        assert_eq!(
+            f.service.submit(f.ctx(), b, a).await.unwrap_err().class,
+            ErrorClass::Unauthorized
+        );
         f.service.close().await.unwrap();
     }
     let f = Fixture::new().await;
-    assert!(f.production().await.is_err());
+    assert_eq!(
+        f.production().await.err().map(|e| e.class),
+        Some(ErrorClass::Unauthorized)
+    );
     let query = f.query();
     let response = f.service.query(f.ctx(), query.clone()).await.unwrap();
     assert_eq!(response.basis, *query.basis());
@@ -825,7 +835,10 @@ async fn a_panicked_command_task_leaves_an_unknown_outcome() {
             .class,
         ErrorClass::IncompleteBasis
     );
-    assert!(f.service.query(f.ctx(), f.query()).await.is_err());
+    assert_eq!(
+        f.service.query(f.ctx(), f.query()).await.unwrap_err().class,
+        ErrorClass::ResultUnknown
+    );
     // An identical retry answers; a reused ID with other content is refused.
     let retry = f.service.submit(f.ctx(), body.clone(), auth).await.unwrap();
     assert_eq!(retry, unknown);

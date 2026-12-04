@@ -166,7 +166,7 @@ async fn a_panic_holding_the_projection_drops_it() {
         let _guard = guard;
         panic!("synthetic panic holding the projection");
     }));
-    assert!(panicked.is_err());
+    panicked.expect_err("the closure panics");
     assert!(f.service.inner.projection.read().await.is_none());
     // The next preview rebuilds the projection at the unchanged prefix.
     let preview = f.service.preview(f.ctx(), review_at(&f, 91, 1)).await;
