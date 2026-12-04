@@ -57,7 +57,7 @@ use fixture::*;
 #[path = "support/admission.rs"]
 #[allow(dead_code)]
 mod admission;
-use admission::{admitted, indexed, refused, unfrozen};
+use admission::{admitted, indexed, refusal, refused, unfrozen};
 #[path = "support/associations.rs"]
 #[allow(dead_code)]
 mod association_fixtures;
@@ -1765,11 +1765,17 @@ fn cur_018_liability_opening_credits_the_amount_owed() {
     // Debiting the card by the amount owed contradicts the evidence.
     let mut state = carded();
     let opening = card_opening(&mut state, 400, 400);
-    assert!(RecognitionEngine::adopt(&state, &opening).is_err());
+    refusal::refuses(
+        RecognitionEngine::adopt(&state, &opening),
+        "legs.sources.amount",
+    );
     // So does crediting it by a balance in journal sign.
     let mut state = carded();
     let opening = card_opening(&mut state, -400, -400);
-    assert!(RecognitionEngine::adopt(&state, &opening).is_err());
+    refusal::refuses(
+        RecognitionEngine::adopt(&state, &opening),
+        "legs.sources.amount",
+    );
 }
 
 /// A balance claim on card D at the end of 2026-11-10 from the balance in
@@ -1979,11 +1985,7 @@ fn cur_018_overlap_declaration_rules() {
     state = admitted(&state, &plan);
 
     let refuses = |state: &DomainState, request: &CatalogRequestV1| {
-        assert!(
-            CatalogEngine::set(state, request).is_err(),
-            "accepted {:?}",
-            request.overlaps
-        );
+        refusal::refuses(CatalogEngine::set(state, request), "overlaps");
     };
     // An overlap list on a revision.
     let mut revision = checking(Q, S1, "Q");
@@ -3217,9 +3219,9 @@ fn cur_018_admission_checks_matched_bank_lines() {
                 bad.revision.allocations.push(again);
             }
         }
-        assert!(
-            IdentityEngine::associate(&state, &bad).is_err(),
-            "case {case}"
+        refusal::refuses(
+            IdentityEngine::associate(&state, &bad),
+            "revision.allocations",
         );
     }
 }
