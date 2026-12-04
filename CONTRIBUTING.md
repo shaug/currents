@@ -76,6 +76,12 @@ it rejects entries whose function no longer starts cargo. Each CI job's timeout
 leaves room above that job's slowest recent run, so a job that slows down
 sharply fails instead of running for an hour.
 
+A change that routes a command or a query adds a sample of it to
+`crates/currents-service/tests/audit_fallbacks.rs`. That test fails when a
+routed command or a position read runs the full recognition audit, unless its
+`FULL_AUDIT` table names the case with a reason, and the reason names the open
+ticket that removes the fallback.
+
 The quality gate's bare-refusal check (`cargo xtask qualify bare-refusals`)
 parses every `.rs` file under `crates/` and counts the `assert!` calls whose
 first argument ends in `.is_err()`. Such a check passes on a refusal from the

@@ -1,5 +1,12 @@
 # Replay and command cost
 
+A command's preview and its submit each cost at most 1.5 times as much at
+50,000 records of the benchmark household as at 5,000, and a position query
+runs no full recognition audit. The benchmark's `commands` mode checks the
+bound for imports and adoptions, and
+`crates/currents-service/tests/audit_fallbacks.rs` fails when a routed command
+or a position read runs the full audit without a named reason.
+
 Full replay costs about the same per commit at every position in a household
 history, so its total grows linearly with the history. In the benchmark's
 50,059-record history of imports, adoptions, pending holds, loan payments,

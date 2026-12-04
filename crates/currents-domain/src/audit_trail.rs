@@ -3,11 +3,11 @@
 //! writes only new IDs, the next audit checks the new records against that
 //! record instead of revalidating every earlier adoption, when each new
 //! record is of a kind that cannot change an earlier adoption's audit.
-//! `AuditTrail::extend` lists those kinds with each one's reason. Any other
-//! commit, such as a correction, an association revision, a split correction
-//! or a second component on an account, and any new record the record cannot
-//! clear, gets the full audit, so every result, error included, is the one
-//! the full audit gives.
+//! `AuditTrail::extend` names every record kind with the reason it clears
+//! or gets the full audit. Any other commit, such as a correction, an
+//! association revision, a split correction or a second component on an
+//! account, and any new record the record cannot clear, gets the full audit,
+//! so every result, error included, is the one the full audit gives.
 use crate::recognition::{
     Fact, Ownership, Pending, RecognitionEngine, audit_adoption, facet_of, fact,
 };
@@ -383,6 +383,10 @@ impl AuditTrail {
                 // A parse product of a new observation version joins no
                 // earlier version's products.
                 R::AddressedParseProduct(p) if versions.contains(&p.product.source_version_id) => {}
+                // A product of an earlier observation version, such as a
+                // reparse, can change what an earlier adoption's audit reads
+                // of that version.
+                R::AddressedParseProduct(_) => return false,
                 // No audit reads these kinds. A policy revision changes no
                 // dataset policy, and an audit checks splits only when it
                 // admits a new opening. Their recognitions are checked below.
@@ -417,6 +421,9 @@ impl AuditTrail {
                 // account changes none of them.
                 R::AccountComponent(c)
                     if crate::catalog::components(state, c.account_id).len() == 1 => {}
+                // A second component on an account changes what
+                // `catalog::components` gives an earlier adoption's audit.
+                R::AccountComponent(_) => return false,
                 // Only association revisions and the transfer joins of
                 // segment backfills read relationship evidence, through
                 // `IdentityEngine::captured_facet`,
@@ -425,6 +432,10 @@ impl AuditTrail {
                 // neither has no such read to change.
                 R::RelationshipCapture(_) | R::RelationshipParseRevision(_) if !self.associated => {
                 }
+                // After an association revision or a segment re-emission, new
+                // relationship evidence can change those reads. #322 clears
+                // it.
+                R::RelationshipCapture(_) | R::RelationshipParseRevision(_) => return false,
                 // An earlier quantity opening's audit reads the one position
                 // on its account and the one snapshot that lists its
                 // evidence. Replay refuses a second position on a quantity
@@ -441,7 +452,33 @@ impl AuditTrail {
                 // An earlier opening's audit reads its component's segments,
                 // and a new opening's audit reads the same chain.
                 R::AccountingSegment(s) if s.prior_segment.is_none() => segments.push(s.id),
-                _ => return false,
+                // A segment that follows another changes the chain an earlier
+                // opening's audit reads.
+                R::AccountingSegment(_) => return false,
+                // A correction can retire, split or replace an earlier
+                // adoption, and an association revision or a segment
+                // re-emission can supersede adoptions and re-emit their
+                // segments. #322 clears these kinds.
+                R::RecognitionCorrectionRevision(_)
+                | R::AssociationRevision(_)
+                | R::SegmentReemission(_) => return false,
+                // A split correction reverses the retired action's
+                // recognitions and the disposal bases and lot transfers after
+                // it, which the trail does not record.
+                R::SplitCorrection(_) => return false,
+                // Only genesis declares the dataset, its policy and its date
+                // conversion policies, and the audits read them.
+                R::Dataset(_) | R::DatasetPolicy(_) | R::DateConversionPolicy(_) => return false,
+                // The domain planner writes no alias record and no review,
+                // so the trail does not decide whether one can change an
+                // earlier adoption's audit.
+                R::AccountAlias(_) | R::Review(_) => return false,
+                // A commit carries its decisions beside its records, and the
+                // service refuses a plan whose records hold one.
+                R::Decision(_) => return false,
+                // Replay refuses these kinds, so no verified commit holds
+                // one.
+                R::OccurrenceMatch(_) | R::Scenario(_) | R::ForecastRun(_) => return false,
             }
         }
         // Each first segment is a new opening's.

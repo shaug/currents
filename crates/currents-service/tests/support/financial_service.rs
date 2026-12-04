@@ -139,6 +139,19 @@ pub(super) async fn bootstrap_genesis(
     planner: Arc<dyn CommandPlanner>,
     units: &[UnitDefinition],
 ) -> (Fixture, NativeHead) {
+    bootstrap_genesis_in(path, evidence, shape, planner, units, None).await
+}
+/// `bootstrap_genesis`, with the dataset in `zone`, when one is given, and
+/// that zone's bundled TZif bytes retained under import receipt 992, so a
+/// commitment can name the calendar they hold.
+pub(super) async fn bootstrap_genesis_in(
+    path: &Path,
+    evidence: &[RetainedEvidence<'_>],
+    shape: impl Fn(u32, &mut ObservationVersionV1, &mut AddressedParseProductV1),
+    planner: Arc<dyn CommandPlanner>,
+    units: &[UnitDefinition],
+    zone: Option<&str>,
+) -> (Fixture, NativeHead) {
     // Genesis goes in before any service opens the file, so the service
     // replays once, from genesis, instead of first recovering an empty file.
     let store = open(path).await;
@@ -149,6 +162,9 @@ pub(super) async fn bootstrap_genesis(
         match r {
             AuthoritativeRecordV1::Dataset(mut d) => {
                 d.id = support::id::<DatasetId>(1000);
+                if let Some(zone) = zone {
+                    d.household_timezone = SourceValue::Known(zone.into());
+                }
                 records.push(AuthoritativeRecordV1::Dataset(d));
             }
             AuthoritativeRecordV1::DatasetPolicy(_)
@@ -221,6 +237,31 @@ pub(super) async fn bootstrap_genesis(
         }
         records.push(AuthoritativeRecordV1::ObservationVersion(o));
         records.push(AuthoritativeRecordV1::AddressedParseProduct(p));
+    }
+    if let Some(zone) = zone {
+        let (_, tzif) = jiff_tzdb::get(zone).unwrap();
+        let content = store.stage(tzif).await.unwrap();
+        records.push(AuthoritativeRecordV1::ImportReceipt(ImportReceiptV1 {
+            id: fixture::id(992),
+            source: SourceIdentityV1 {
+                source: "synthetic".into(),
+                connection_id: fixture::id(993),
+                device_id: None,
+            },
+            adapter_version: "synthetic-timezone/1".into(),
+            parser_version: "1".into(),
+            requested_coverage: vec![],
+            reported_coverage: vec![],
+            received_time: serde_json::from_str("\"2026-11-01T12:00:00Z\"").unwrap(),
+            result: ImportResult::Complete,
+            cursor: SourceValue::Absent,
+            contents: vec![ContentReferenceV1 {
+                digest: content.digest(),
+                byte_count: Count(tzif.len() as u64),
+                media_type: "application/tzif".into(),
+            }],
+        }));
+        staged.push(content);
     }
     let units = records
         .iter()
