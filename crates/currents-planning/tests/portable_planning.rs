@@ -1,4 +1,6 @@
 //! CUR025 portable behavior through public APIs, with only synthetic records.
+#[path = "../../currents-domain/tests/support/refusal.rs"]
+mod refusal;
 use currents_planning::{
     calendar::{CalendarEngine, ConversionPolicy, MAX_TIMEZONE_BYTES},
     commitments::{CommitmentEngine, resolve_occurrence},
@@ -12,13 +14,15 @@ use currents_types::{
         AnnualRecurrenceV1, CivilDateV1, CommitmentSupersessionV1, CommitmentV1,
         MonthlyRecurrenceV1, OccurrenceKeyV1, OccurrenceRemapV1, OccurrenceV1, PlannedLegV1,
         PlanningAmountsV1, PlanningEmptyV1, PlanningExceptionActionV1, PlanningExceptionV1,
-        PlanningRangeV1, RecurrenceDayV1, RecurrenceIntervalV1, RecurrenceV1, SettlementRuleV1,
+        PlanningRangeV1, PlanningReplacementV1, RecurrenceDayV1, RecurrenceIntervalV1,
+        RecurrenceV1, SettlementRuleV1,
     },
     records::AuthoritativeRecordV1,
     results::AccountingIntent,
     state::DomainState,
     time::{Date, SourceValue},
 };
+use refusal::refuses;
 fn date(s: &str) -> Date {
     serde_json::from_value::<CivilDateV1>(serde_json::json!(s))
         .unwrap()
@@ -45,6 +49,30 @@ fn daily(interval: u32) -> RecurrenceV1 {
 }
 fn weekly(interval: u32) -> RecurrenceV1 {
     RecurrenceV1::Weekly(RecurrenceIntervalV1 { interval })
+}
+fn skip(ordinal: u64, reason: &str) -> PlanningExceptionV1 {
+    PlanningExceptionV1 {
+        ordinal: Ordinal(ordinal),
+        action: PlanningExceptionActionV1::Skip(PlanningEmptyV1 {}),
+        reason: reason.into(),
+    }
+}
+/// A `Replace` that moves occurrence `ordinal` to `due`, if any, and swaps
+/// in `legs`, if any.
+fn replace(
+    ordinal: u64,
+    due: Option<&str>,
+    legs: Vec<PlannedLegV1>,
+    reason: &str,
+) -> PlanningExceptionV1 {
+    PlanningExceptionV1 {
+        ordinal: Ordinal(ordinal),
+        action: PlanningExceptionActionV1::Replace(PlanningReplacementV1 {
+            due_date: due.map(|d| CivilDateV1(date(d))),
+            legs,
+        }),
+        reason: reason.into(),
+    }
 }
 fn calendar() -> CalendarEngine {
     let (zone, bytes) = jiff_tzdb::get("America/New_York").unwrap();
@@ -220,13 +248,7 @@ fn cur_025_1() {
     );
     c.end = Some(CivilDateV1(date("2024-06-08")));
     assert_eq!(engine.expand(&c, c.start.0, 1).unwrap().len(), 2);
-    c.exceptions = vec![PlanningExceptionV1 {
-        ordinal: Ordinal(1),
-        action: PlanningExceptionActionV1::Skip,
-        due_date: None,
-        legs: vec![],
-        reason: "synthetic skip".into(),
-    }];
+    c.exceptions = vec![skip(1, "synthetic skip")];
     assert_eq!(engine.expand(&c, c.start.0, 1).unwrap().len(), 1);
     // Each refusal names the field it rejected.
     for months in [0, 2, 13] {
@@ -322,10 +344,9 @@ fn cur_025_2() {
         engine.resolve_local(gap, ConversionPolicy::Reject),
         Err(EngineError::refused("local"))
     );
-    assert!(
-        engine
-            .resolve_local(overlap, ConversionPolicy::Reject)
-            .is_err()
+    refuses(
+        engine.resolve_local(overlap, ConversionPolicy::Reject),
+        "local",
     );
     for local in [gap, overlap] {
         let earlier = engine
@@ -340,17 +361,13 @@ fn cur_025_2() {
     let wire = serde_json::to_string(&saved).unwrap();
     assert!(!wire.contains("T00:00"));
     let (_, bytes) = jiff_tzdb::get(&c.calendar_data.timezone).unwrap();
-    assert!(CalendarEngine::new(&c.calendar_data.timezone, "future-tzdb", bytes).is_err());
+    refuses(
+        CalendarEngine::new(&c.calendar_data.timezone, "future-tzdb", bytes).map(drop),
+        ErrorClass::UnsupportedVersion,
+    );
     let mut historical = c.calendar_data.clone();
     historical.timezone_data_version = "previous-accepted-release".into();
     let older = CalendarEngine::from_saved(&historical, bytes).unwrap();
-    // A saved snapshot that the bytes do not rebuild names the field.
-    let mut unsupported = historical.clone();
-    unsupported.holidays = vec![c.start];
-    assert_eq!(
-        CalendarEngine::from_saved(&unsupported, bytes).err(),
-        Some(EngineError::refused("holidays"))
-    );
     let mut historical_commitment = c.clone();
     historical_commitment.calendar_data = historical;
     assert_eq!(
@@ -366,18 +383,28 @@ fn cur_025_2() {
     assert_eq!(restored, engine.expand(&c, c.start.0, 12).unwrap());
     let mut wrong = c.clone();
     wrong.calendar_data.timezone_data.digest = Digest([42; 32]);
-    assert!(engine.expand(&wrong, c.start.0, 1).is_err());
+    refuses(
+        engine.expand(&wrong, c.start.0, 1),
+        ErrorClass::UnsupportedVersion,
+    );
     wrong = c.clone();
     wrong.calendar_data.timezone = "UTC".into();
-    assert!(engine.expand(&wrong, c.start.0, 1).is_err());
-    assert!(CalendarEngine::new("America/New_York", "synthetic", b"not tzif").is_err());
-    assert!(
+    refuses(
+        engine.expand(&wrong, c.start.0, 1),
+        ErrorClass::UnsupportedVersion,
+    );
+    refuses(
+        CalendarEngine::new("America/New_York", "synthetic", b"not tzif").map(drop),
+        ErrorClass::UnsupportedVersion,
+    );
+    refuses(
         CalendarEngine::new(
             "America/New_York",
             "synthetic",
-            &vec![0; MAX_TIMEZONE_BYTES + 1]
+            &vec![0; MAX_TIMEZONE_BYTES + 1],
         )
-        .is_err()
+        .map(drop),
+        ErrorClass::UnsupportedVersion,
     );
 }
 #[test]
@@ -467,20 +494,12 @@ fn cur_025_3() {
             .expand_history(prefix, date("2024-01-01"), 12)
             .unwrap();
         assert!(saved.iter().any(|o| o.key == target));
-        for removal in ["cancel", "skip", "end", "start"] {
+        for removal in ["skip", "end", "start"] {
             let mut removed = revise(latest);
             match removal {
-                "cancel" | "skip" => removed.exceptions.push(PlanningExceptionV1 {
-                    ordinal: Ordinal(0),
-                    action: if removal == "cancel" {
-                        PlanningExceptionActionV1::Cancel
-                    } else {
-                        PlanningExceptionActionV1::Skip
-                    },
-                    due_date: None,
-                    legs: vec![],
-                    reason: "Synthetic owner removed the expectation".into(),
-                }),
+                "skip" => removed
+                    .exceptions
+                    .push(skip(0, "Synthetic owner removed the expectation")),
                 "end" => removed.end = Some(removed.start),
                 "start" => removed.start = CivilDateV1(date(later_start)),
                 _ => unreachable!(),
@@ -550,27 +569,19 @@ fn cur_025_3() {
             Err(EngineError::refused("occurrence"))
         );
     }
-    for action in [
-        PlanningExceptionActionV1::Cancel,
-        PlanningExceptionActionV1::Skip,
-    ] {
-        let mut never_active = commitment();
-        never_active.exceptions.push(PlanningExceptionV1 {
-            ordinal: Ordinal(0),
-            action,
-            due_date: None,
-            legs: vec![],
-            reason: "Synthetic occurrence absent from its first revision".into(),
-        });
-        let mut accepted = state(&never_active);
-        save(&mut accepted, &never_active);
-        assert_eq!(
-            resolve_occurrence(std::slice::from_ref(&never_active), &key(&never_active, 0))
-                .unwrap_err()
-                .class,
-            ErrorClass::InvalidReference
-        );
-    }
+    let mut never_active = commitment();
+    never_active.exceptions.push(skip(
+        0,
+        "Synthetic occurrence absent from its first revision",
+    ));
+    let mut accepted = state(&never_active);
+    save(&mut accepted, &never_active);
+    assert_eq!(
+        resolve_occurrence(std::slice::from_ref(&never_active), &key(&never_active, 0))
+            .unwrap_err()
+            .class,
+        ErrorClass::InvalidReference
+    );
     let mut bounded = commitment();
     bounded.end = Some(bounded.start);
     save(&mut state(&bounded), &bounded);
@@ -603,11 +614,10 @@ fn cur_025_3() {
     );
     let mut duplicate = valid_transition.clone();
     duplicate.supersession.as_mut().unwrap().remaps[1].new = Some(key(&valid_transition, 0));
-    assert!(
-        CommitmentEngine::new(calendar())
-            .set(&s, &duplicate)
-            .is_err(),
-        "duplicate remap targets must be rejected"
+    // duplicate remap targets must be rejected
+    refuses(
+        CommitmentEngine::new(calendar()).set(&s, &duplicate),
+        "supersession.remaps.new",
     );
     let mut wrong_generation = valid_transition.clone();
     wrong_generation.supersession.as_mut().unwrap().remaps[0]
@@ -615,18 +625,16 @@ fn cur_025_3() {
         .as_mut()
         .unwrap()
         .series_generation = 999;
-    assert!(
-        CommitmentEngine::new(calendar())
-            .set(&s, &wrong_generation)
-            .is_err(),
-        "a remap target in the wrong generation must be rejected"
+    // a remap target in the wrong generation must be rejected
+    refuses(
+        CommitmentEngine::new(calendar()).set(&s, &wrong_generation),
+        "supersession.remaps.new",
     );
     let mut absent_transition = duplicate.clone();
     absent_transition.supersession = None;
-    assert!(
-        CommitmentEngine::new(calendar())
-            .set(&s, &absent_transition)
-            .is_err()
+    refuses(
+        CommitmentEngine::new(calendar()).set(&s, &absent_transition),
+        "supersession",
     );
     // A revision names its prior, the current revision, and the version
     // after it, under an ID no record has.
@@ -689,6 +697,37 @@ fn cur_025_4() {
     );
 }
 
+/// A `Replace` must change its occurrence's date or legs, and its legs follow
+/// the commitment's leg rules under `exceptions.action.legs`.
+#[test]
+fn cur_025_replace_exceptions() {
+    let engine = calendar();
+    let mut c = commitment();
+    let nominal_dates: Vec<_> = (engine.expand(&c, c.start.0, 1).unwrap())
+        .iter()
+        .map(|o| o.due_date)
+        .collect();
+    let mut swapped = c.legs.clone();
+    swapped[0].amounts = nominal(4200);
+    c.exceptions = vec![replace(0, None, swapped.clone(), "Synthetic new amount")];
+    let replaced = engine.expand(&c, c.start.0, 1).unwrap();
+    assert_eq!(replaced[0].due_date, nominal_dates[0]);
+    assert_eq!(replaced[0].legs[0].amounts, swapped[0].amounts);
+    assert_eq!(replaced[1].legs[0].amounts, commitment().legs[0].amounts);
+
+    c.exceptions = vec![replace(0, None, vec![], "Synthetic no change")];
+    assert_eq!(
+        engine.expand(&c, c.start.0, 1),
+        Err(EngineError::refused("exceptions.action"))
+    );
+    let repeated = vec![swapped[0].clone(), swapped[0].clone()];
+    c.exceptions = vec![replace(0, None, repeated, "Synthetic repeated leg")];
+    assert_eq!(
+        engine.expand(&c, c.start.0, 1),
+        Err(EngineError::refused("exceptions.action.legs.id"))
+    );
+}
+
 // These assertions would fail if same-generation admission or history validation
 // forgot the predecessor boundary. Explicit dates are independent test oracles.
 fn supersession_boundary_regressions() {
@@ -699,13 +738,12 @@ fn supersession_boundary_regressions() {
         first.due_date = first.start;
         first.recurrence = daily(1);
         if shifted {
-            first.exceptions.push(PlanningExceptionV1 {
-                ordinal: Ordinal(0),
-                action: PlanningExceptionActionV1::Replace,
-                due_date: Some(CivilDateV1(date("2024-01-15"))),
-                legs: vec![],
-                reason: "Synthetic surviving pre-cutoff date shift".into(),
-            });
+            first.exceptions.push(replace(
+                0,
+                Some("2024-01-15"),
+                vec![],
+                "Synthetic surviving pre-cutoff date shift",
+            ));
         }
         let mut second = revise(&first);
         second.series_generation = 2;
@@ -730,17 +768,20 @@ fn supersession_boundary_regressions() {
             assert_eq!(serde_json::to_value(&saved).unwrap(), wire);
             let mut missing_bound = wire;
             missing_bound.as_object_mut().unwrap().remove("not_before");
-            assert!(serde_json::from_value::<CommitmentSupersessionV1>(missing_bound).is_err());
+            assert!(
+                serde_json::from_value::<CommitmentSupersessionV1>(missing_bound)
+                    .unwrap_err()
+                    .to_string()
+                    .contains("missing field `not_before`")
+            );
         }
         let mut accepted = state(&first);
         save(&mut accepted, &first);
         for forged_floor in ["2024-01-01", "2024-01-20"] {
             let mut forged = second.clone();
             forged.supersession.as_mut().unwrap().not_before = CivilDateV1(date(forged_floor));
-            assert!(
-                planner.set(&accepted, &forged).is_err(),
-                "transition must attest the exact derived floor, not merely a stricter or weaker one"
-            );
+            // transition must attest the exact derived floor, not merely a stricter or weaker one
+            refuses(planner.set(&accepted, &forged), "supersession.not_before");
         }
         save(&mut accepted, &second);
         let mut history = vec![first.clone(), second.clone()];
@@ -753,7 +794,7 @@ fn supersession_boundary_regressions() {
         safe.legs[0].amounts = nominal(42001);
         let mut rewritten_boundary = safe.clone();
         rewritten_boundary.supersession.as_mut().unwrap().not_before = first.start;
-        assert!(planner.set(&accepted, &rewritten_boundary).is_err());
+        refuses(planner.set(&accepted, &rewritten_boundary), "supersession");
         save(&mut accepted, &safe);
         history.push(safe.clone());
         let edited = planner.expand_history(&history, first.start.0, 1).unwrap();
@@ -776,18 +817,18 @@ fn supersession_boundary_regressions() {
         let mut unsafe_edit = revise(&safe);
         unsafe_edit.start = CivilDateV1(date(if shifted { "2024-01-15" } else { "2024-01-01" }));
         unsafe_edit.due_date = unsafe_edit.start;
-        assert!(
-            planner.set(&accepted, &unsafe_edit).is_err(),
-            "later edit must preserve the predecessor boundary (shifted={shifted})"
-        );
+        // later edit must preserve the predecessor boundary (shifted={shifted})
+        refuses(planner.set(&accepted, &unsafe_edit), "start");
         let mut invalid_history = history.clone();
         invalid_history.push(unsafe_edit);
-        assert!(
-            planner
-                .expand_history(&invalid_history, first.start.0, 1)
-                .is_err()
+        refuses(
+            planner.expand_history(&invalid_history, first.start.0, 1),
+            "start",
         );
-        assert!(resolve_occurrence(&invalid_history, &key(&first, 0)).is_err());
+        refuses(
+            resolve_occurrence(&invalid_history, &key(&first, 0)),
+            "start",
+        );
 
         // A legal earlier anchor can leave ordinal zero inactive. The following
         // transition must inherit the earlier generation's boundary, not reopen it.
@@ -808,7 +849,10 @@ fn supersession_boundary_regressions() {
         });
         let mut lost_inheritance = third.clone();
         lost_inheritance.supersession.as_mut().unwrap().not_before = first.start;
-        assert!(planner.set(&accepted, &lost_inheritance).is_err());
+        refuses(
+            planner.set(&accepted, &lost_inheritance),
+            "supersession.not_before",
+        );
         save(&mut accepted, &third);
         history.push(third.clone());
         assert_eq!(
@@ -826,13 +870,11 @@ fn supersession_boundary_regressions() {
         third = revise(&third);
         third.start = CivilDateV1(date("2024-01-01"));
         third.due_date = third.start;
-        assert!(
-            planner.set(&accepted, &third).is_err(),
-            "successive transitions must not forget inherited boundary"
-        );
+        // successive transitions must not forget inherited boundary
+        refuses(planner.set(&accepted, &third), "start");
         history.push(third);
-        assert!(planner.expand_history(&history, first.start.0, 1).is_err());
-        assert!(resolve_occurrence(&history, &key(&first, 0)).is_err());
+        refuses(planner.expand_history(&history, first.start.0, 1), "start");
+        refuses(resolve_occurrence(&history, &key(&first, 0)), "start");
     }
 }
 
@@ -842,13 +884,8 @@ fn supersession_boundary_edge_controls() {
     first.start = CivilDateV1(date("9999-10-01"));
     first.due_date = first.start;
     first.recurrence = daily(1);
-    first.exceptions = vec![PlanningExceptionV1 {
-        ordinal: Ordinal(0),
-        action: PlanningExceptionActionV1::Replace,
-        due_date: Some(CivilDateV1(date("9999-12-31"))),
-        legs: vec![],
-        reason: "Synthetic final representable date".into(),
-    }];
+    let reason = "Synthetic final representable date";
+    first.exceptions = vec![replace(0, Some("9999-12-31"), vec![], reason)];
     let mut next = revise(&first);
     next.series_generation = 2;
     next.recurrence = weekly(1);
@@ -864,13 +901,12 @@ fn supersession_boundary_edge_controls() {
     });
     // Only active, surviving pre-cutoff exceptions contribute. Ignoring either
     // liveness or the ordinal cutoff would incorrectly reject these controls.
-    for inactive in ["skip", "cancel", "end", "before-start", "retired"] {
+    for inactive in ["skip", "end", "before-start", "retired"] {
         let mut prior = first.clone();
         match inactive {
-            "skip" => prior.exceptions[0].action = PlanningExceptionActionV1::Skip,
-            "cancel" => prior.exceptions[0].action = PlanningExceptionActionV1::Cancel,
+            "skip" => prior.exceptions[0] = skip(0, reason),
             "end" => prior.end = Some(CivilDateV1(date("9999-10-10"))),
-            "before-start" => prior.exceptions[0].due_date = Some(CivilDateV1(date("9999-09-30"))),
+            "before-start" => prior.exceptions[0] = replace(0, Some("9999-09-30"), vec![], reason),
             "retired" => prior.exceptions[0].ordinal = Ordinal(10),
             _ => unreachable!(),
         }
@@ -907,7 +943,7 @@ fn supersession_boundary_edge_controls() {
 
     // An inclusive floor at MAX is representable. Only an active predecessor
     // at MAX would require an impossible successor. No wrap/saturation is valid.
-    first.exceptions[0].due_date = Some(CivilDateV1(date("9999-12-30")));
+    first.exceptions[0] = replace(0, Some("9999-12-30"), vec![], reason);
     next.start = CivilDateV1(date("9999-12-31"));
     next.due_date = next.start;
     next.supersession.as_mut().unwrap().from_ordinal = Ordinal(91);

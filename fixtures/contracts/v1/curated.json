@@ -40,7 +40,6 @@
       "calendar_data": {
         "timezone": "synthetic",
         "timezone_data_version": "synthetic",
-        "holidays": [],
         "timezone_data": {
           "digest": "a4d26868017c0ccffe2efe50944ef4211834660cca834c6e9f86dec6a88246fa",
           "byte_count": "6",
@@ -1487,7 +1486,6 @@
       "calendar_data": {
         "timezone": "synthetic",
         "timezone_data_version": "synthetic",
-        "holidays": [],
         "timezone_data": {
           "digest": "a4d26868017c0ccffe2efe50944ef4211834660cca834c6e9f86dec6a88246fa",
           "byte_count": "6",

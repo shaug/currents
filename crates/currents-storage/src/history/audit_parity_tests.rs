@@ -4,13 +4,21 @@ use crate::EncryptedStore;
 use currents_cipher::{CipherPool, CipherProfileV1, DatasetKey};
 use currents_types::{
     errors::SafeNextAction, ids::GrantId, ids::Id, ledger::AuthorityKind, ledger::DecisionKind,
-    ledger::UnitCatalogV1, ledger::UnitDefinition, ledger::UnitKind, planning::CalendarReferenceV1,
-    planning::CommitmentV1, planning::PlanningAmountsV1, planning::SettlementRuleV1,
-    policy::PolicyReferenceV1, records::ReviewDisposition, records::ReviewRecordV1,
-    records::RevisionV1, results::EffectsV1,
+    ledger::UnitCatalogV1, ledger::UnitDefinition, ledger::UnitKind, planning::CommitmentV1,
+    planning::PlanningAmountsV1, policy::PolicyReferenceV1, records::ReviewDisposition,
+    records::ReviewRecordV1, records::RevisionV1, results::EffectsV1,
 };
 use std::path::Path;
 
+/// A decision whose schema version no supported reader knows.
+fn unsupported_decision() -> AuthoritativeRecordV1 {
+    let AuthoritativeRecordV1::Decision(mut decision) = fixture("Decision") else {
+        unreachable!()
+    };
+    decision.id = id(90_002);
+    decision.schema_version = 2;
+    AuthoritativeRecordV1::Decision(decision)
+}
 fn id<T: Id>(n: u128) -> T {
     T::new(uuid::Uuid::from_u128(n)).unwrap()
 }
@@ -136,13 +144,23 @@ async fn rejected_native_is_rolled_back(
         .writer()
         .synthetic_append_native(invalid)
         .await
-        .unwrap_err();
+        .err()
+        .unwrap();
     assert!(matches!(error, CommitFailure::DefinitelyRolledBack(error) if error.class == class));
     assert_eq!(
         store.history().read_prefix(first.seq).await.unwrap(),
         vec![first.clone()]
     );
-    assert!(store.history().stream_prefix(CommitSeq(2)).await.is_err());
+    let error = store
+        .history()
+        .stream_prefix(CommitSeq(2))
+        .await
+        .err()
+        .unwrap();
+    assert_eq!(
+        (error.class, error.field.as_ref().map(|f| f.as_str())),
+        (ErrorClass::IntegrityFailure, None)
+    );
     let probe = store
         .writer()
         .accounting
@@ -535,17 +553,13 @@ async fn unsupported_descriptor_preserves_upgrade_classification() {
     let path = directory.path().join("unsupported.db");
     let store = open(&path).await;
     let first = baseline(&store).await;
-    let (catalog, mut commitment) = commitment();
+    let (catalog, commitment) = commitment();
     let mut valid = input(1);
     valid.records = vec![
         catalog.clone(),
-        AuthoritativeRecordV1::Commitment(commitment.clone()),
+        AuthoritativeRecordV1::Commitment(commitment),
     ];
-    commitment.settlement = SettlementRuleV1::HolidayCalendar(CalendarReferenceV1 {
-        id: id(1),
-        version: 1,
-    });
-    let unsupported = AuthoritativeRecordV1::Commitment(commitment);
+    let unsupported = unsupported_decision();
     let mut invalid = input(1);
     invalid.records = vec![catalog, unsupported.clone()];
     rejected_native_is_rolled_back(&store, &first, invalid, ErrorClass::UnsupportedVersion).await;
@@ -604,7 +618,7 @@ async fn stored_failures_keep_item_order(reference_first: bool) {
     let path = directory.path().join("order.db");
     let store = open(&path).await;
     let first = baseline(&store).await;
-    let (catalog, mut commitment) = commitment();
+    let (catalog, commitment) = commitment();
     let targeting = |target: u128| {
         AuthoritativeRecordV1::Review(ReviewRecordV1 {
             id: id(80_002),
@@ -620,7 +634,7 @@ async fn stored_failures_keep_item_order(reference_first: bool) {
         (reference_at, targeting(80_001)),
         (
             unsupported_at,
-            AuthoritativeRecordV1::Commitment(commitment.clone()),
+            AuthoritativeRecordV1::Commitment(commitment),
         ),
     ];
     records.sort_by_key(|(position, _)| *position);
@@ -628,12 +642,8 @@ async fn stored_failures_keep_item_order(reference_first: bool) {
         .records
         .extend(records.into_iter().map(|(_, record)| record));
     let (store, mut commit) = accepted_boundary(store, &path, &first, valid).await;
-    commitment.settlement = SettlementRuleV1::HolidayCalendar(CalendarReferenceV1 {
-        id: id(1),
-        version: 1,
-    });
     commit.records[reference_at] = targeting(9_999);
-    commit.records[unsupported_at] = AuthoritativeRecordV1::Commitment(commitment);
+    commit.records[unsupported_at] = unsupported_decision();
     let pool = tamper_pool(&path).await;
     rewrite_item(&pool, &mut commit, reference_at, false).await;
     rewrite_item(&pool, &mut commit, unsupported_at, false).await;

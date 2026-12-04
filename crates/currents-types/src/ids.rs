@@ -134,8 +134,6 @@ ids!(
     DeviceId,
     /// An authenticated client of the service.
     ClientId,
-    /// A holiday calendar a settlement rule follows.
-    CalendarId,
 );
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Digest(pub [u8; 32]);

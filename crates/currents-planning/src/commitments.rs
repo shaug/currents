@@ -39,8 +39,14 @@ impl CommitmentEngine {
         // Each leg, with the paths its refusals name.
         let legs = (commitment.legs.iter()).map(|leg| (leg, "legs.account_id", "legs.amounts"));
         let replaced = (commitment.exceptions.iter())
-            .flat_map(|e| &e.legs)
-            .map(|leg| (leg, "exceptions.legs.account_id", "exceptions.legs.amounts"));
+            .flat_map(|e| e.action.legs())
+            .map(|leg| {
+                (
+                    leg,
+                    "exceptions.action.legs.account_id",
+                    "exceptions.action.legs.amounts",
+                )
+            });
         for (leg, account_id, amounts) in legs.chain(replaced) {
             let account = state
                 .records()
@@ -294,13 +300,10 @@ fn occurrence_date(c: &CommitmentV1, ordinal: u64) -> Result<Option<Date>, Engin
         return Ok(None);
     };
     if let Some(e) = c.exceptions.iter().find(|e| e.ordinal.0 == ordinal) {
-        if matches!(
-            e.action,
-            PlanningExceptionActionV1::Skip | PlanningExceptionActionV1::Cancel
-        ) {
+        let PlanningExceptionActionV1::Replace(r) = &e.action else {
             return Ok(None);
-        }
-        if let Some(d) = e.due_date {
+        };
+        if let Some(d) = r.due_date {
             date = d.0;
         }
     }
