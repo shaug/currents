@@ -120,11 +120,35 @@ fn canonical_vectors() {
             .unwrap(),
         Fraction::new(1, 2).unwrap()
     );
-    assert!(
-        Fraction::new(2, 4)
-            .unwrap()
-            .same_value(Fraction::new(1, 2).unwrap())
+    // A fraction holds one form for each value: terms reduce on
+    // construction and on decoding, so equal values compare and hash equal.
+    let fraction = |n, d| Fraction::new(n, d).unwrap();
+    let decoded = decode::<Fraction>(br#"{"numerator":"2","denominator":"4"}"#).unwrap();
+    assert_eq!(decoded, fraction(1, 2));
+    assert_eq!(
+        serde_json::to_value(decoded).unwrap(),
+        json!({"numerator":"1","denominator":"2"})
     );
+    assert_eq!(fraction(-2, 4), fraction(-1, 2));
+    assert_eq!(fraction(0, 5), Fraction::ZERO);
+    let hash = |f: Fraction| {
+        let mut hasher = std::hash::DefaultHasher::new();
+        std::hash::Hash::hash(&f, &mut hasher);
+        std::hash::Hasher::finish(&hasher)
+    };
+    assert_eq!(hash(fraction(2, 4)), hash(fraction(1, 2)));
+    // Fractions order by value.
+    let ordered = [
+        fraction(-1, 2),
+        Fraction::ZERO,
+        fraction(1, 3),
+        fraction(1, 2),
+        Fraction::ONE,
+    ];
+    assert!(ordered.windows(2).all(|w| w[0] < w[1]));
+    let mut shuffled = [ordered[3], ordered[0], ordered[4], ordered[2], ordered[1]];
+    shuffled.sort();
+    assert_eq!(shuffled, ordered);
 }
 fn strict_bounds() {
     let specified: Value = serde_json::from_str(&fixture("position-incomplete.json")).unwrap();
