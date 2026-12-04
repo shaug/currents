@@ -67,7 +67,6 @@ pub fn state() -> DomainState {
     .unwrap();
     dataset.id = id::<DatasetId>(100);
     dataset.unit_catalog = id(101);
-    dataset.ownership_perimeter = vec![];
     state
         .records_mut()
         .insert(AuthoritativeRecordV1::Dataset(dataset));

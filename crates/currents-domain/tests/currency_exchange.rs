@@ -1903,7 +1903,6 @@ fn adopt(state: &mut DomainState, set: impl FnOnce(&DomainState, &mut SetDataset
         ownership_perimeter: None,
         source_priority: None,
         freshness_thresholds: None,
-        timezone: None,
         reporting_currency: None,
     };
     set(state, &mut request);

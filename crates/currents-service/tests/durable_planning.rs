@@ -162,9 +162,6 @@ async fn seeded(path: &Path) -> Seeded {
     let unit_catalog = declared.records().of::<UnitCatalogV1>().next().unwrap();
     dataset.unit_catalog = unit_catalog.id;
     dataset.reporting_currency = unit_catalog.units[0].id;
-    dataset.commit_head = CommitSeq(1);
-    dataset.ownership_perimeter = vec![];
-    dataset.policy_versions.timezone_data = version.into();
     let unit = dataset.reporting_currency;
     let account = declared
         .records()

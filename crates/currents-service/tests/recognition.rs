@@ -26,7 +26,7 @@ use currents_types::{
     },
     ids::{
         AccountId, CommandId, CommitSeq, Count, DatasetId, DatasetPolicyId, Digest, Fraction,
-        InstanceId, RecognitionId, Seconds, UnitId,
+        InstanceId, RecognitionId, UnitId,
     },
     ledger::{AccountClass, NormalSign},
     policy::DatePolicyReferenceV1,
@@ -163,15 +163,10 @@ async fn bootstrap_with(path: &Path, planner: Arc<dyn CommandPlanner>) -> (Fixtu
         match r {
             AuthoritativeRecordV1::Dataset(mut d) => {
                 d.id = support::id::<DatasetId>(1000);
-                d.ownership_perimeter.clear();
                 records.push(AuthoritativeRecordV1::Dataset(d));
             }
-            AuthoritativeRecordV1::DatasetPolicy(mut p) => {
-                p.opening_policy = p.id;
-                p.withholding_policy = p.id;
-                records.push(AuthoritativeRecordV1::DatasetPolicy(p));
-            }
-            AuthoritativeRecordV1::UnitCatalog(_)
+            AuthoritativeRecordV1::DatasetPolicy(_)
+            | AuthoritativeRecordV1::UnitCatalog(_)
             | AuthoritativeRecordV1::DateConversionPolicy(_) => records.push(r),
             _ => {}
         }
@@ -838,7 +833,6 @@ async fn historical_adoption_keeps_exact_policy_versions_after_later_policy_reco
         version: 2,
         prior: Some(data::id(104)),
     };
-    policy.freshness_seconds = Seconds(2);
     let date = DateConversionPolicyV1 {
         id: data::id(9103),
         revision: RevisionV1 {
@@ -887,9 +881,9 @@ async fn historical_adoption_keeps_exact_policy_versions_after_later_policy_reco
     let versions: Vec<_> = state
         .records()
         .revisions(policy)
-        .map(|p| (p.revision.version, p.freshness_seconds))
+        .map(|p| (p.revision.version, p.id))
         .collect();
-    assert_eq!(versions, [(1, Seconds(1)), (2, Seconds(2))]);
+    assert_eq!(versions, [(1, data::id(104)), (2, data::id(9104))]);
     assert_eq!(
         state.accounting().unwrap().recognitions[&data::id::<RecognitionId>(403)][0].date_policy,
         first

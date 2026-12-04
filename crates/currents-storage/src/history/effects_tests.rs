@@ -4,12 +4,12 @@ use super::*;
 use crate::EncryptedStore;
 use currents_cipher::{CipherPool, CipherProfileV1, DatasetKey};
 use currents_types::{
-    amount::Amount, ids::AccountId, ids::Fraction, ids::Id, ids::RecordId, ids::Seconds,
-    ids::UnitId, ledger::AccountClass, ledger::AccountComponentV1, ledger::AuthorityKind,
-    ledger::DecisionKind, ledger::Lifecycle, ledger::NormalSign, ledger::UnitCatalogV1,
-    ledger::UnitDefinition, ledger::UnitKind, policy::DatasetPolicyV1, policy::OwnershipV1,
-    policy::PolicyReferenceV1, policy::PolicyVersionsV1, records::ReviewDisposition,
-    records::ReviewRecordV1, records::RevisionV1, results::EffectsV1, time::SourceValue,
+    amount::Amount, ids::AccountId, ids::Fraction, ids::Id, ids::RecordId, ids::UnitId,
+    ledger::AccountClass, ledger::AccountComponentV1, ledger::AuthorityKind, ledger::DecisionKind,
+    ledger::Lifecycle, ledger::NormalSign, ledger::UnitCatalogV1, ledger::UnitDefinition,
+    ledger::UnitKind, policy::DatasetPolicyV1, policy::OwnershipV1, policy::PolicyReferenceV1,
+    records::ReviewDisposition, records::ReviewRecordV1, records::RevisionV1, results::EffectsV1,
+    time::SourceValue,
 };
 use std::path::Path;
 
@@ -581,17 +581,6 @@ fn adopting(
     records.push(AuthoritativeRecordV1::DatasetPolicy(DatasetPolicyV1 {
         id: id(500),
         revision: RevisionV1::first(id(500)),
-        policies: PolicyVersionsV1 {
-            selection: 1,
-            recognition: 1,
-            query: 1,
-            calendar: 1,
-            timezone_data: "synthetic".into(),
-        },
-        source_precedence: vec![],
-        freshness_seconds: Seconds(1),
-        opening_policy: id(500),
-        withholding_policy: id(500),
     }));
     let mut input = append_input(prior, records);
     input.decisions.push(DecisionEnvelopeV1 {

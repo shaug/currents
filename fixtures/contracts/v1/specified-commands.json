@@ -17,24 +17,6 @@
         "ownership_perimeter": null,
         "source_priority": null,
         "freshness_thresholds": null,
-        "timezone": {
-          "value": {
-            "state": "Unknown"
-          },
-          "basis": {
-            "dataset_id": "00000000-0000-0000-0000-000000000001",
-            "through_commit": "3",
-            "effective_scope": {
-              "start": null,
-              "end": null,
-              "basis": "Effective"
-            },
-            "evaluation_instant": "2026-11-09T12:00:00Z",
-            "query_semantics_version": 1,
-            "selection_policy_version": 1,
-            "unit_catalog_version": 1
-          }
-        },
         "reporting_currency": {
           "value": {
             "state": "Known",
@@ -203,32 +185,6 @@
                 "seconds": "86400"
               }
             ]
-          },
-          "basis": {
-            "dataset_id": "00000000-0000-0000-0000-000000000001",
-            "through_commit": "3",
-            "effective_scope": {
-              "start": null,
-              "end": null,
-              "basis": "Effective"
-            },
-            "evaluation_instant": "2026-11-09T12:00:00Z",
-            "query_semantics_version": 1,
-            "selection_policy_version": 1,
-            "unit_catalog_version": 1
-          }
-        },
-        "timezone": {
-          "value": {
-            "state": "Known",
-            "value": {
-              "zone": {
-                "state": "Known",
-                "value": "Etc/UTC"
-              },
-              "timezone_data_version": "synthetic-2026",
-              "calendar_version": 1
-            }
           },
           "basis": {
             "dataset_id": "00000000-0000-0000-0000-000000000001",

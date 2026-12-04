@@ -265,15 +265,10 @@ async fn bootstrap(path: &Path) -> (Fixture, NativeHead) {
         match r {
             AuthoritativeRecordV1::Dataset(mut d) => {
                 d.id = support::id::<DatasetId>(1000);
-                d.ownership_perimeter.clear();
                 records.push(AuthoritativeRecordV1::Dataset(d));
             }
-            AuthoritativeRecordV1::DatasetPolicy(mut p) => {
-                p.opening_policy = p.id;
-                p.withholding_policy = p.id;
-                records.push(AuthoritativeRecordV1::DatasetPolicy(p));
-            }
-            AuthoritativeRecordV1::UnitCatalog(_)
+            AuthoritativeRecordV1::DatasetPolicy(_)
+            | AuthoritativeRecordV1::UnitCatalog(_)
             | AuthoritativeRecordV1::DateConversionPolicy(_) => records.push(r),
             _ => {}
         }

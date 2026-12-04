@@ -1,4 +1,4 @@
 {
-  "canonical_utf8": "{\"command_id\":\"00000000-0000-0000-0000-000000000001\",\"dataset_id\":\"00000000-0000-0000-0000-000000000001\",\"expected_head\":\"1\",\"operation\":{\"kind\":\"SetDatasetPolicy\",\"value\":{\"effective_scope\":{\"basis\":\"Effective\",\"end\":\"2026-11-09\",\"start\":\"2026-11-09\"},\"freshness_thresholds\":null,\"ownership_perimeter\":null,\"policy_id\":\"00000000-0000-0000-0000-000000000001\",\"prior_version\":null,\"reporting_currency\":null,\"source_priority\":null,\"timezone\":null}},\"protocol_version\":1}",
-  "sha256": "a750c34336a100813e7a4f6e17a5f74792ab9b9767bc0bb62bf7fd11aa27eb5e"
+  "canonical_utf8": "{\"command_id\":\"00000000-0000-0000-0000-000000000001\",\"dataset_id\":\"00000000-0000-0000-0000-000000000001\",\"expected_head\":\"1\",\"operation\":{\"kind\":\"SetDatasetPolicy\",\"value\":{\"effective_scope\":{\"basis\":\"Effective\",\"end\":\"2026-11-09\",\"start\":\"2026-11-09\"},\"freshness_thresholds\":null,\"ownership_perimeter\":null,\"policy_id\":\"00000000-0000-0000-0000-000000000001\",\"prior_version\":null,\"reporting_currency\":null,\"source_priority\":null}},\"protocol_version\":1}",
+  "sha256": "88ac3f3ba7172c54af6edced105b38fe9d772f90fcbd25dbcd3191526695aff2"
 }
