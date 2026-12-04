@@ -1,4 +1,4 @@
-# CUR015 explicit source-to-economic associations
+# Explicit source-to-economic associations
 
 This is a synthetic-only qualification surface, not household readiness or a
 production provider. `cargo xtask ticket CUR-015` executes the exact registered

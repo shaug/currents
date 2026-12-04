@@ -20,8 +20,7 @@ After startup, a preview or a submit of an import or an adoption costs at most
 1.3 times as much at 50,000 records as at 5,000
 ([commands measured on 2026-12-01](#commands-measured-on-2026-12-01)). A
 position query reads the live legs on the named accounts and the observation
-versions their aliases bind, instead of every leg and every observation
-version. It still reads every transfer association revision when a component
+versions their aliases bind. It reads every transfer association revision when a component
 counts toward the aggregate, every loan payment when an anchored balance
 decides a component, and every catalog revision, policy revision and manual
 observation. The benchmark writes no aliases or association revisions, so its
@@ -80,7 +79,7 @@ replay. `phases` repeats the same work with a timer around each phase, and
 reads the process's user CPU time at each tenth of the history. `measure`
 runs each mode in its own process under `/usr/bin/time` for peak memory and
 CPU time. The benchmark is a release-mode example, not a test, so CI never
-runs it:
+runs it.
 
 `commands` replays a copy of a store into a service with `DomainPlanner`, an
 owner host that approves every command, and a fixed clock. It then times what
@@ -101,7 +100,7 @@ cargo run --release --locked -p currents-service --example replay_benchmark -- \
     commands --source DIR/source-50000.db [--rounds 40]
 ```
 
-## Measured at 0af6e60
+## Measured at 53cde2d and 22011b1
 
 These runs used a history of imports, posted adoptions, trades and exchanges
 alone, for the first 49 accounts above. From 2016-01-01 it imported each
@@ -111,75 +110,8 @@ interest and a buy of each position, two dollar-to-euro exchanges a month, and
 occasional euro spending. That is about 18,000 records and 3,000 commits a
 year.
 
-The machine was an Apple M5 Max (18 cores, 128 GiB) on macOS 26, building
-from `main` at 0af6e60. Other agents shared it, and the load average ranged
-from 5 to 70 during the runs. Wall times for the same store varied up to 2.6×
-between runs, and store open up to 19×. User CPU time varied by about 10%, so
-treat the wall times as indicative and the CPU time, the growth and the phase
-shares as the result. The 5,000- and 20,000-record stores were also generated
-and replayed at b397ccf, where their user CPU was 9 to 12% higher.
-
-| Records | Commits | History | Open | `recover_into` | User CPU | Peak memory |
-| ---: | ---: | --- | ---: | ---: | ---: | ---: |
-| 5,072 | 859 | 3 months | 2.4–46 s | 64–165 s | 50–57 s | 73–80 MiB |
-| 20,033 | 3,360 | 13 months | 12–24 s | 554–782 s | 265–290 s | 181–199 MiB |
-| 50,038 | 8,382 | 2.8 years | 254–414 s | 2,324–2,487 s | 1,108 s | 487 MiB |
-| 100,017 | 16,773 | 5.6 years | 188–442 s | not run | 170–178 s (open) | 62 MiB (open) |
-
-Open and `recover_into` are wall times. User CPU covers one process that opens
-the store and runs `recover_into`; that process also spent about as much
-system CPU (1,160 s at 50,000 records).
-
-From 5,000 to 50,000 records the history grew 9.8× in commits, user CPU grew
-22× and the fastest wall time grew 36×. Peak memory grew linearly, at about
-10 KiB per record, because the domain projection held every record.
-
-Two kinds of work took nearly all of the phase run:
-
-| Work in the phase run | 20,000 records | 50,000 records |
-| --- | ---: | ---: |
-| Whole-history passes | 524 s (80%) | 1,222 s (50%) |
-| Per-commit replay loop | 128 s (20%) | 1,205 s (49%) |
-| Total | 655 s | 2,458 s |
-
-Opening the store read and verified the whole history once. `recover_into`
-then audited the source prefix, took its replay evidence (two passes),
-streamed it for replay, audited the destination (two passes) and checked the
-source again (three passes). Much of a pass was SQLCipher work: with
-`cipher_memory_security` on, every SQLite allocation calls `mlock` and
-`munlock`. Samples of the running replay showed those two calls as the
-busiest frames, and system CPU often exceeded user CPU.
-
-For each commit, replay cloned the whole projection, and
-`ReplayEngine::apply` cloned the record map again. `apply` also planned each
-adoption again with `RecognitionEngine::adopt`, which revalidated every
-earlier adoption and scanned every earlier recognition for overlap. The
-native rebuild cloned the projection once more to check the accounting index,
-and `RecognitionEngine::audit` revalidated every adoption a second time. The
-table shows milliseconds per commit in the first and last tenth of each
-history.
-
-| Phase | 5,000 first | 5,000 last | 20,000 first | 20,000 last | 50,000 first | 50,000 last |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Read and verify the commit | 2.1 | 3.3 | 5.1 | 3.4 | 17 | 56 |
-| Clone the projection | 0.02 | 0.7 | 0.15 | 2.7 | 0.4 | 9.8 |
-| `ReplayEngine::apply` | 0.07 | 3.9 | 0.6 | 16 | 2.0 | 102 |
-| Native rebuild | 6.8 | 17 | 15 | 23 | 53 | 130 |
-| `RecognitionEngine::audit` | 0.02 | 2.1 | 0.3 | 9.4 | 1.1 | 60 |
-
-Clone, apply and the recognition audit rose in proportion to the records
-before the commit, so their total grew with the square of the history. At
-50,000 records `apply` alone took 294 s and the recognition audit 184 s. The
-read and the native rebuild did storage work, and their times moved with the
-machine's load rather than with position; the rebuild took 525 s at 50,000
-records. The identity audit stayed under 1 ms per commit. From 5,000 to
-50,000 records the total grew by about the 1.35 power of the history in user
-CPU and the 1.6 power in wall time.
-
-## Measured at 53cde2d and 22011b1
-
-A 50,000-record store of that history was measured on the same machine at
-53cde2d and at 22011b1. The record formats differ between the two
+A 50,000-record store of that history was measured on an Apple M5 Max (18
+cores, 128 GiB) with macOS 26, at 53cde2d and at 22011b1. The record formats differ between the two
 commits, so the store was generated again for 22011b1; it holds the same
 synthetic history. The load average was 30–55 for the 53cde2d runs and 15–22
 for the 22011b1 runs, so compare user CPU.
@@ -212,57 +144,6 @@ a little, to 0.3 ms per commit at 50,000 records. The rest was storage work,
 and it grew linearly: opening the store verified the history once (64 s of
 user CPU at 50,000 records), recovery read it twice more, and replay wrote and
 verified each commit in the destination.
-
-## Measured on 2026-11-30
-
-The runs used commit ca96a5f, built in release mode from a copy outside the
-repository, on the Apple M5 Max (18 cores, 128 GiB) with macOS 26.7.1. Up to
-twelve other agents shared the machine. The load average was 9 to 17 during
-the `phases` run of the full mix and up to 98 during the other runs. User CPU
-time is the result; wall times are context.
-
-At ca96a5f, replay of this history grew with its square. `phases` reads the
-process's user CPU at each tenth of the replay loop. In the 50,059-record
-history, a commit in the last tenth cost 4.1 times as much user CPU as one
-in the second tenth. Per commit, in milliseconds:
-
-| Tenth | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| User CPU | 9.3 | 11.9 | 16.6 | 19.3 | 25.3 | 27.0 | 27.5 | 32.8 | 34.1 | 49.0 |
-| `ReplayEngine::apply` (wall) | 1.1 | 2.6 | 5.4 | 7.0 | 10.5 | 11.2 | 11.8 | 14.8 | 15.6 | 23.7 |
-| Recognition and identity audits (wall) | 0.8 | 2.1 | 4.4 | 5.7 | 8.9 | 9.0 | 9.8 | 12.2 | 13.0 | 20.1 |
-
-The read and the native rebuild stayed between 2.7 and 18 ms per commit and
-followed the machine's load. Apply and the audits rose in proportion to the
-history before each commit. The audit trail covered none of the new kinds, so
-a commit that adopted a hold, posted a purchase against a hold, expired a
-hold, paid a loan, renamed a category, recorded an estimate or revised the
-policy ran the full recognition and identity audits again. About one commit
-in four was such a commit. `apply` also planned each hold and each purchase
-against a hold against every earlier adoption, and copied the state for a
-rename or an estimate.
-
-The whole process that opens the store and runs `recover_into` took 397 s
-of user CPU and 420 s of system CPU, and held 267 MiB at its peak. The
-history of imports, adoptions, trades and exchanges alone took 226 s of user
-CPU at 50,000 records ([measured at 53cde2d and
-22011b1](#measured-at-53cde2d-and-22011b1)). `recover_into` took 1,536 s of
-wall time with the load average near 80. The `phases` run took 216 s of user
-CPU in its replay loop and 336 s in all.
-
-The statement variant's 50,148-record history ran from 2016-01-01 to
-2019-03-31 and held 585 statements with their documents in a 323 MB store.
-It wrote no holds, so few of its commits left the audit trail, and its
-replay loop's user CPU per commit rose only from 10.7 ms in the second
-tenth to 14.6 ms in the last:
-
-| Tenth | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| User CPU, statements | 10.5 | 10.7 | 11.9 | 12.6 | 12.6 | 13.1 | 14.1 | 13.3 | 14.6 | 14.6 |
-
-Its evidence bytes moved the cost into storage. The `phases` process took
-176 s of user CPU and 651 s of system CPU, and auditing the destination
-alone took 1,332 s of wall time with the load average between 30 and 90.
 
 ## Measured on 2026-12-01
 

@@ -1,4 +1,4 @@
-# CUR014 synthetic developer-preview gate
+# Synthetic developer-preview gate
 
 This is a **synthetic-only developer preview**, not a usable household MVP.
 No private financial input, live provider, signed host or production profile is enabled.
