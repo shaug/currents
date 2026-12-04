@@ -423,17 +423,18 @@ const BARE_REFUSALS: &str = "docs/bare-refusals.json";
 /// wherever they appear, including inside other macros.
 #[derive(Default)]
 struct BareRefusals(u64);
-impl<'ast> syn::visit::Visit<'ast> for BareRefusals {
-    fn visit_macro(&mut self, mac: &'ast syn::Macro) {
+impl BareRefusals {
+    /// Counts one macro body. A body of comma-separated expressions, such as
+    /// an `assert!` or `vec!` body, is parsed; any other body, such as a
+    /// `proptest!` block, is scanned token by token for macro calls.
+    fn body(&mut self, assert: bool, body: syn::buffer::Cursor) {
+        use syn::parse::Parser;
         let parser = syn::punctuated::Punctuated::<syn::Expr, syn::Token![,]>::parse_terminated;
-        let Ok(args) = mac.parse_body_with(parser) else {
+        let Ok(args) = parser.parse2(body.token_stream()) else {
+            self.scan(body);
             return;
         };
-        if mac
-            .path
-            .segments
-            .last()
-            .is_some_and(|s| s.ident == "assert")
+        if assert
             && matches!(args.first(), Some(syn::Expr::MethodCall(call))
                 if call.method == "is_err" && call.args.is_empty())
         {
@@ -442,6 +443,38 @@ impl<'ast> syn::visit::Visit<'ast> for BareRefusals {
         for arg in &args {
             syn::visit::Visit::visit_expr(self, arg);
         }
+    }
+    /// Counts every `name!(…)` call among `cursor`'s tokens, at any depth.
+    fn scan(&mut self, mut cursor: syn::buffer::Cursor) {
+        while !cursor.eof() {
+            if let Some((name, after)) = cursor.ident()
+                && let Some((_, after)) = after.punct().filter(|(p, _)| p.as_char() == '!')
+                && let Some((inside, _, _, next)) = after.any_group()
+            {
+                self.body(name == "assert", inside);
+                cursor = next;
+            } else if let Some((inside, _, _, next)) = cursor.any_group() {
+                self.scan(inside);
+                cursor = next;
+            } else if let Some((_, next)) = cursor.token_tree() {
+                cursor = next;
+            } else {
+                break;
+            }
+        }
+    }
+}
+impl<'ast> syn::visit::Visit<'ast> for BareRefusals {
+    fn visit_macro(&mut self, mac: &'ast syn::Macro) {
+        let assert = mac
+            .path
+            .segments
+            .last()
+            .is_some_and(|s| s.ident == "assert");
+        self.body(
+            assert,
+            syn::buffer::TokenBuffer::new2(mac.tokens.clone()).begin(),
+        );
     }
 }
 
@@ -1343,12 +1376,18 @@ mod tests {
                     assert!(r.is_err(5));
                     assert_eq!(r.is_err(), true);
                     debug_assert!(r.is_err());
+                    vec![0; { assert!(f().is_err()); 3 }];
+                    tokio::select! { r = f() => assert!(r.is_err()), }
                 }
+            }
+            proptest! {
+                #[test]
+                fn p(x in 0u8..3) { assert!(f(x).is_err()); assert!(f(x).is_ok()); }
             }
         "#;
         let mut counter = BareRefusals::default();
         syn::visit::Visit::visit_file(&mut counter, &syn::parse_file(source).unwrap());
-        assert_eq!(counter.0, 4);
+        assert_eq!(counter.0, 7);
     }
 
     #[test]
