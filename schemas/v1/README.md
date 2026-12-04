@@ -1,7 +1,6 @@
 # Currents contracts v1
 
-CUR-002 publishes the foundational C02/C03 DTOs, not a service, replay engine,
-financial validator, native accounting adapter or storage implementation.
+This folder holds the generated C02 and C03 DTO schemas.
 `contracts.json` is generated from the same Rust field/variant declarations.
 Select a root using `#/$defs/CommandBodyV1`, `#/$defs/RequestV1`,
 `#/$defs/AuthoritativeRecordV1`, etc. Definitions are intentionally closed:

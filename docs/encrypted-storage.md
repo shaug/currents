@@ -103,7 +103,7 @@ The separate `key-init.patch` introduces trusted prepared-pool construction;
 patches in that order to verify provenance.
 
 C01 reserves key/profile/sys ownership to cipher, not all SQLx use. The private
-storage and accounting adapters now import exact workspace SQLx for schema and
+storage and accounting adapters import exact workspace SQLx for schema and
 pool construction. They cannot import sys directly; domain/service/transfer
 remain barred from SQLx, and only accounting calls doubleentry. Cipher still
 has no owner/domain/accounting dependencies. No raw native handle or SQL enters

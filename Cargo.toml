@@ -7,7 +7,7 @@ exclude = ["vendor/libsqlite3-sys", "vendor/doubleentry", "vendor/sqlx-sqlite"]
 version = "0.0.0"
 edition = "2024"
 publish = false
-# Candidate MSRV is qualified separately; no rust-version promise yet.
+# The candidate MSRV is qualified separately; the workspace sets no rust-version.
 
 [workspace.dependencies]
 currents-types = { path = "crates/currents-types" }
