@@ -1,4 +1,4 @@
-# Ordered authority (CUR008)
+# Ordered authority
 
 This private synthetic storage boundary extends C04. It does not implement C05
 financial freezing, C03 (CUR-010) admission/idempotency/restart resolution, C07 parsing,
@@ -102,8 +102,7 @@ exhaustive AuthoritativeRecordV1 match in storage/references.rs adds what the
 walk cannot know: exact policy, date-policy and commitment versions, the
 narrower kinds that evidence and claim dependencies may name, and storage's own
 families, such as facets, planned legs, pending adoptions and successors. A
-missing ID or wrong kind fails the transaction. Storage does not claim that
-absent provenance contract or semantic allocation conservation is implemented.
+missing ID or wrong kind fails the transaction.
 
 Committed CommandResultV1 effects receive the same structural checks on append,
 prefix reads and reopen. `records` and `invalidations` resolve to the existing
@@ -113,9 +112,10 @@ of that set. `accounts` resolves to Account families defined by
 AccountComponent.account_id, and each `amounts[].unit_id` to Unit families defined
 by catalog units. Exactly one permitted kind must exist in this dataset at the
 same or an earlier commit; multiple versions of that kind are not ambiguous and
-no latest-version meaning is introduced. Each `records` and `invalidations` ID
-is one search of the definitions' ID-led primary key, which counts the permitted
-kinds that define it. These result references remain in the canonical commit
+no latest-version meaning is introduced. Each `records` and `invalidations` ID,
+like each bare record ID an item refers to, is one search of the definitions'
+ID-led primary key, which finds the permitted kinds that define it and the
+lowest version. These result references remain in the canonical commit
 rather than synthetic item/index rows. Validation runs after
 same-commit definitions are available and before publication, so a bad result
 rolls back any native operation. Amounts are validated by the existing amount rules. This does
@@ -138,7 +138,7 @@ policy-definition claim. Forecast assumption references resolve
 only to the exact embedded assumption in that saved run, never another run with
 the same UUID. Facet references are scoped to their observation, and planned-leg
 identities to their commitment family; a matching UUID in another context is not
-sufficient. These structural checks do not supply the missing exact parser or
+sufficient. These checks are structural; they check no parser or
 occurrence-generation semantics.
 
 DatasetPolicy opening_policy and withholding_policy are DatasetPolicy family

@@ -1,13 +1,15 @@
 //! Command-result references are authority even when no record was changed.
+use super::definitions::PROBES_PER_QUERY;
 use super::*;
 use crate::EncryptedStore;
 use currents_cipher::{CipherPool, CipherProfileV1, DatasetKey};
 use currents_types::{
-    amount::Amount, ids::AccountId, ids::Fraction, ids::Id, ids::RecordId, ids::UnitId,
-    ledger::AccountClass, ledger::AccountComponentV1, ledger::Lifecycle, ledger::NormalSign,
-    ledger::UnitCatalogV1, ledger::UnitDefinition, ledger::UnitKind, policy::OwnershipV1,
-    records::ReviewDisposition, records::ReviewRecordV1, records::RevisionV1, results::EffectsV1,
-    time::SourceValue,
+    amount::Amount, ids::AccountId, ids::Fraction, ids::Id, ids::RecordId, ids::Seconds,
+    ids::UnitId, ledger::AccountClass, ledger::AccountComponentV1, ledger::AuthorityKind,
+    ledger::DecisionKind, ledger::Lifecycle, ledger::NormalSign, ledger::UnitCatalogV1,
+    ledger::UnitDefinition, ledger::UnitKind, policy::DatasetPolicyV1, policy::OwnershipV1,
+    policy::PolicyReferenceV1, policy::PolicyVersionsV1, records::ReviewDisposition,
+    records::ReviewRecordV1, records::RevisionV1, results::EffectsV1, time::SourceValue,
 };
 use std::path::Path;
 
@@ -497,18 +499,16 @@ async fn command_effects_cannot_resolve_another_dataset() {
     );
 }
 
-// More item probes and more effect IDs than one lookup statement holds. A bad
-// effect in the last chunk still rejects on both paths.
+// More record IDs, from item references and from effects, than one lookup
+// statement holds. A bad effect in the last chunk still rejects on both paths.
 #[tokio::test]
 async fn lookups_beyond_one_chunk_keep_every_check() {
-    let reviews: Vec<u128> = (5_000..5_130).collect();
-    let probes = reviews.len() * crate::references::RECORDS.len();
-    assert!(probes > super::definitions::PROBES_PER_QUERY, "{probes}");
+    let reviews: Vec<u128> = (5_000..).take(PROBES_PER_QUERY + 1).collect();
     let commit_input = |last: RecordId| {
         let mut records = definitions(1000);
         records.extend(reviews.iter().map(|n| review(*n)));
         records.push(AuthoritativeRecordV1::Review(ReviewRecordV1 {
-            id: id(6_000),
+            id: id(4_000),
             targets: reviews.iter().map(|n| id(*n)).collect(),
             disposition: ReviewDisposition::Reviewed,
             reason: "synthetic".into(),
@@ -522,7 +522,7 @@ async fn lookups_beyond_one_chunk_keep_every_check() {
             .extend(reviews.iter().map(|n| id::<RecordId>(*n)));
         input.result.effects.records.extend(std::iter::repeat_n(
             id::<RecordId>(reviews[0]),
-            super::definitions::PROBES_PER_QUERY,
+            PROBES_PER_QUERY,
         ));
         *input.result.effects.records.last_mut().unwrap() = last;
         input
@@ -569,4 +569,180 @@ async fn lookups_beyond_one_chunk_keep_every_check() {
         .err()
         .unwrap();
     assert_eq!(error.class, ErrorClass::IntegrityFailure);
+}
+
+/// A commit of `records` with one decision after them that adopts `adopted`.
+/// The decision's policy is the dataset policy `500`, which the commit defines.
+fn adopting(
+    prior: u64,
+    mut records: Vec<AuthoritativeRecordV1>,
+    adopted: &[RecordId],
+) -> HistoryAppend {
+    records.push(AuthoritativeRecordV1::DatasetPolicy(DatasetPolicyV1 {
+        id: id(500),
+        revision: RevisionV1::first(id(500)),
+        policies: PolicyVersionsV1 {
+            selection: 1,
+            recognition: 1,
+            query: 1,
+            calendar: 1,
+            timezone_data: "synthetic".into(),
+        },
+        source_precedence: vec![],
+        freshness_seconds: Seconds(1),
+        opening_policy: id(500),
+        withholding_policy: id(500),
+    }));
+    let mut input = append_input(prior, records);
+    input.decisions.push(DecisionEnvelopeV1 {
+        id: id(501),
+        commit: CommitSeq(prior + 1),
+        // The synthetic append adds its manifest after the records.
+        item_position: u32::try_from(input.records.len() + 1).unwrap(),
+        decision_type: DecisionKind::Review,
+        schema_version: 1,
+        actor: id(800),
+        authority: AuthorityKind::Owner,
+        grant_id: None,
+        command_id: input.result.command_id,
+        command_digest: input.result.digest,
+        references: vec![],
+        recorded_time: serde_json::from_str("\"2026-01-01T00:00:00Z\"").unwrap(),
+        adopted_result: adopted.to_vec(),
+        policy: PolicyReferenceV1 {
+            identity: id(500),
+            version: 1,
+        },
+        corrections: vec![],
+        supersedes: vec![],
+    });
+    input
+}
+
+// A decision's adopted result names each record by ID alone. Storage finds
+// each ID's kind with one record lookup and stores the same reference rows
+// that a probe of every permitted kind finds.
+#[tokio::test]
+async fn kindless_references_take_one_lookup() {
+    let adopted: Vec<RecordId> = (10_000..15_000).map(id).collect();
+    let directory = tempfile::tempdir().unwrap();
+    let store = open(&directory.path().join("kindless.db")).await;
+    let records = (10_000..15_000).map(review).collect();
+    let commit = store
+        .writer()
+        .synthetic_append_records(adopting(0, records, &adopted))
+        .await
+        .unwrap();
+    assert_eq!(
+        store.history().read_prefix(CommitSeq(1)).await.unwrap(),
+        vec![commit.clone()]
+    );
+    let names: std::collections::BTreeSet<String> =
+        adopted.iter().map(ToString::to_string).collect();
+    let pool = &store.history().pool;
+
+    let mut items = commit.records.clone();
+    items.extend(
+        commit
+            .decisions
+            .iter()
+            .cloned()
+            .map(AuthoritativeRecordV1::Decision),
+    );
+    let mut probes = Probes::default();
+    let mut tx = pool.begin().await.unwrap();
+    let described = describe(&mut tx, &items, 1, &mut probes, &mut BTreeMap::new()).await;
+    tx.rollback().await.unwrap();
+    assert!(described.iter().all(Result::is_ok));
+    assert_eq!(
+        probes.probed_ids().filter(|id| names.contains(*id)).count(),
+        0
+    );
+
+    let mut stored: Vec<(String, String, i64)> = sqlx::query_as(
+        "SELECT target_kind,target_id,target_version FROM currents_references WHERE seq=1 AND position=?",
+    )
+    .bind(i64::try_from(commit.records.len()).unwrap())
+    .fetch_all(pool)
+    .await
+    .unwrap();
+    stored.retain(|(_, id, _)| names.contains(id));
+    stored.sort();
+    // Probe every permitted kind of each ID, one statement per chunk.
+    let probed: Vec<(&str, &String)> = names
+        .iter()
+        .flat_map(|id| {
+            crate::references::RECORDS
+                .iter()
+                .map(move |kind| (*kind, id))
+        })
+        .collect();
+    let mut versions: Vec<Option<i64>> = vec![];
+    for chunk in probed.chunks(PROBES_PER_QUERY) {
+        let json: Vec<(&str, &String, Option<i64>)> =
+            chunk.iter().map(|(kind, id)| (*kind, *id, None)).collect();
+        versions.extend(
+            sqlx::query_scalar::<_, Option<i64>>(DEFINITION_VERSIONS)
+                .bind(serde_json::to_string(&json).unwrap())
+                .bind(1_i64)
+                .fetch_all(pool)
+                .await
+                .unwrap(),
+        );
+    }
+    let mut expected: Vec<(String, String, i64)> = probed
+        .iter()
+        .zip(&versions)
+        .filter_map(|((kind, id), version)| Some(((*kind).to_owned(), (*id).clone(), (*version)?)))
+        .collect();
+    expected.sort();
+    assert_eq!(expected.len(), adopted.len());
+    assert_eq!(stored, expected);
+    store.close().await.unwrap();
+}
+
+// An adopted ID that no kind defines, or that two kinds define, is refused on
+// append and fails a read of a stored commit altered to name it.
+#[tokio::test]
+async fn kindless_reference_names_one_kind() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("one-kind.db");
+    let store = open(&path).await;
+    // The unit catalog and the review both define ID 1001.
+    let records = || {
+        let mut records = definitions(1000);
+        records.push(review(1001));
+        records
+    };
+    let mut failures = vec![];
+    for (case, target) in [("missing", id(9999)), ("ambiguous", id(1001))] {
+        let refused = store
+            .writer()
+            .synthetic_append_records(adopting(0, records(), &[target]))
+            .await;
+        if !matches!(&refused, Err(CommitFailure::DefinitelyRolledBack(e)) if e.class == ErrorClass::InvalidReference)
+        {
+            failures.push(format!("append {case}: {refused:?}"));
+        }
+    }
+    let commit = store
+        .writer()
+        .synthetic_append_records(adopting(0, records(), &[id(1005)]))
+        .await
+        .unwrap();
+    let pool = currents_cipher::open_pool(&path, DatasetKey::new([0x47; 32]), CipherProfileV1, 1)
+        .await
+        .unwrap();
+    for (case, target) in [("missing", id(9999)), ("ambiguous", id(1001))] {
+        let mut commits = vec![commit.clone()];
+        commits[0].decisions[0].adopted_result = vec![target];
+        rewrite_commits(&pool, &mut commits).await;
+        match store.history().read_prefix(CommitSeq(1)).await {
+            Err(error) if error.class == ErrorClass::IntegrityFailure => {}
+            read => failures.push(format!("read {case}: {read:?}")),
+        }
+    }
+    pool.close().await;
+    store.close().await.unwrap();
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
 }

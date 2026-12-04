@@ -1,10 +1,11 @@
 # Workspace and dependency qualification
 
-CUR-001 establishes a synthetic-only Rust workspace. All 15 members are private.
-It adds no financial behavior, native owner, signing, release workflow or credential
-access. The upstream accounting kernel is resolved at the design's immutable
-commit; its private transaction/key-initialization patches remain the owning
-accounting/storage tickets' work. A successful build does not qualify encryption.
+Every workspace member is private (`publish = false`). The workspace has no
+financial behavior outside its crates' engines, and no signing, release workflow
+or credential access. The upstream accounting kernel is resolved at the design's
+commit, with Currents' private patches in `patches/doubleentry/` (see
+[encrypted storage](encrypted-storage.md)). A successful build does not qualify
+encryption.
 
 ## Reproduce the local checks
 

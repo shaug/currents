@@ -11,24 +11,25 @@ institutional credentials, raw private diagnostics or financial state.
 
 ## Checks
 
-Run the gates that cover your change before you push:
+Run these gates before you push:
 
 - `cargo xtask check quality`
-- `cargo xtask check core`
 - `cargo xtask check msrv`
-- `cargo xtask check docs`
 - `cargo xtask check privacy`
+
+`check quality` also runs the core gate, the docs gate and the CUR-001 ticket,
+so a separate `check core` or `check docs` repeats work.
 
 A failing check means the change is not ready. Do not weaken lints, compiler
 settings, `deny.toml` or CI to make a check pass. A function-scoped lint
 exception needs a reason and a matching entry in `docs/lint-allowlist.json`.
 
-Worktrees under `.claude/worktrees` sit inside the main checkout. Tests that run
-a nested `cargo` (`cur_001_3` in `workspace_gates.rs`, and the tests in
-`quality_gates.rs` and `doubleentry_suite.rs`) fail there because cargo finds the
-parent checkout's `Cargo.toml`. Before you treat those failures as
-real, copy the worktree without `target/` and `.git/` to a directory outside the
-repository, run `git init` and commit there, and run the gate from the copy.
+Worktrees under `.claude/worktrees` sit inside the main checkout. Tests that
+start `cargo` (each one is listed in `docs/nested-cargo-tests.json`) fail there
+because cargo finds the parent checkout's `Cargo.toml`. Before you treat those
+failures as real, copy the worktree without `target/` and `.git/` to a directory
+outside the repository, run `git init` and commit there, and run the gate from
+the copy.
 
 ## Test cost
 
@@ -76,3 +77,10 @@ the input, so a refusal test names what the refusal names.
 
 Fill in every section of `.github/pull_request_template.md`. For a new or
 changed slow-test entry, give the durations from the pull request's own CI run.
+
+Write "Closes #N" when merging completes the ticket, and "Refs #N" when
+post-merge checks gate it. Once a Refs PR's post-merge checks pass on main, edit
+its body to "Closes #N" so GitHub links the PR, and close the ticket by hand
+with the evidence. A Refs body never quotes a closing keyword (close, fix,
+resolve or their forms) followed by `#N`, because GitHub closes the ticket at
+merge when it finds one.
