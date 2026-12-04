@@ -42,7 +42,6 @@
   {
     "kind": "Dataset",
     "value": {
-      "commit_head": "1",
       "format_versions": {
         "canonical": 1,
         "protocol": 1,
@@ -52,14 +51,6 @@
         "state": "Missing"
       },
       "id": "00000000-0000-0000-0000-000000000001",
-      "ownership_perimeter": [],
-      "policy_versions": {
-        "calendar": 1,
-        "query": 1,
-        "recognition": 1,
-        "selection": 1,
-        "timezone_data": "synthetic"
-      },
       "reporting_currency": "00000000-0000-0000-0000-000000000001",
       "unit_catalog": "00000000-0000-0000-0000-000000000001"
     }
@@ -67,23 +58,12 @@
   {
     "kind": "DatasetPolicy",
     "value": {
-      "freshness_seconds": "1",
       "id": "00000000-0000-0000-0000-000000000001",
-      "opening_policy": "00000000-0000-0000-0000-000000000001",
-      "policies": {
-        "calendar": 1,
-        "query": 1,
-        "recognition": 1,
-        "selection": 1,
-        "timezone_data": "synthetic"
-      },
       "revision": {
         "identity": "00000000-0000-0000-0000-000000000001",
         "prior": null,
         "version": 1
-      },
-      "source_precedence": [],
-      "withholding_policy": "00000000-0000-0000-0000-000000000001"
+      }
     }
   },
   {
@@ -136,13 +116,6 @@
         }
       },
       "id": "00000000-0000-0000-0000-000000000001"
-    }
-  },
-  {
-    "kind": "OwnershipPerimeter",
-    "value": {
-      "id": "00000000-0000-0000-0000-000000000001",
-      "ownership": []
     }
   },
   {
@@ -736,7 +709,6 @@
       "prior_version": null,
       "reporting_currency": null,
       "source_priority": null,
-      "timezone": null,
       "version": 1
     }
   },

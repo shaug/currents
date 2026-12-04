@@ -22,10 +22,10 @@ use currents_types::{
     },
     ids::{
         AccountId, CaptureId, CommandId, CommitSeq, ConnectionId, Count, Digest, Id, LegId,
-        ManifestId, ReceiptId, RecordId, RelationshipParseId, Seconds, UnitId,
+        ManifestId, ReceiptId, RecordId, RelationshipParseId, UnitId,
     },
     ledger::{AuthorityKind, DecisionKind, FinancialEventV1, FinancialLegV1, InterpretationV1},
-    policy::{DatasetPolicyV1, PolicyReferenceV1, PolicyVersionsV1},
+    policy::{DatasetPolicyV1, PolicyReferenceV1},
     records::{AuthoritativeRecordV1, RevisionV1},
     results::{
         AccountingIntent, CommandResultV1, CommandState, DomainCommitV1, EffectsV1, NoEffectV1,
@@ -732,17 +732,6 @@ async fn cur_015_revision_family_preserves_prefix_and_rejects_forks() {
     let policy = DatasetPolicyV1 {
         id: id(7000),
         revision: RevisionV1::first(id(7000)),
-        policies: PolicyVersionsV1 {
-            selection: 1,
-            recognition: 1,
-            query: 1,
-            calendar: 1,
-            timezone_data: "synthetic".into(),
-        },
-        source_precedence: vec![],
-        freshness_seconds: Seconds(1),
-        opening_policy: id(7000),
-        withholding_policy: id(7000),
     };
     let leg = FinancialLegV1 {
         id: id::<LegId>(7002),

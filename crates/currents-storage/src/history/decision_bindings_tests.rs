@@ -3,9 +3,9 @@ use super::*;
 use crate::EncryptedStore;
 use currents_cipher::{CipherPool, CipherProfileV1, DatasetKey};
 use currents_types::{
-    errors::SafeNextAction, ids::Id, ids::Seconds, ledger::AuthorityKind, ledger::DecisionKind,
-    policy::DatasetPolicyV1, policy::PolicyReferenceV1, policy::PolicyVersionsV1,
-    records::ReviewDisposition, records::ReviewRecordV1, records::RevisionV1, results::EffectsV1,
+    errors::SafeNextAction, ids::Id, ledger::AuthorityKind, ledger::DecisionKind,
+    policy::DatasetPolicyV1, policy::PolicyReferenceV1, records::ReviewDisposition,
+    records::ReviewRecordV1, records::RevisionV1, results::EffectsV1,
 };
 use std::path::Path;
 
@@ -65,17 +65,6 @@ fn decisions_input() -> HistoryAppend {
         AuthoritativeRecordV1::DatasetPolicy(DatasetPolicyV1 {
             id: id(500),
             revision: RevisionV1::first(id(500)),
-            policies: PolicyVersionsV1 {
-                selection: 1,
-                recognition: 1,
-                query: 1,
-                calendar: 1,
-                timezone_data: "synthetic".into(),
-            },
-            source_precedence: vec![],
-            freshness_seconds: Seconds(1),
-            opening_policy: id(500),
-            withholding_policy: id(500),
         }),
         // A Decision between other records is legal; no placement rule is added.
         AuthoritativeRecordV1::Decision(decision(501, 1)),

@@ -272,7 +272,6 @@ fn adopted_bases(request: &SetDatasetPolicyV1) -> Vec<&ReadBasis> {
         request.ownership_perimeter.as_ref().map(|c| &c.basis),
         request.source_priority.as_ref().map(|c| &c.basis),
         request.freshness_thresholds.as_ref().map(|c| &c.basis),
-        request.timezone.as_ref().map(|c| &c.basis),
         request.reporting_currency.as_ref().map(|c| &c.basis),
     ]
     .into_iter()

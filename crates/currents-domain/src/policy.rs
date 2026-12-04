@@ -145,7 +145,6 @@ pub(crate) fn request_of(revision: &DatasetPolicyRevisionV1) -> SetDatasetPolicy
         ownership_perimeter: revision.ownership_perimeter.clone(),
         source_priority: revision.source_priority.clone(),
         freshness_thresholds: revision.freshness_thresholds.clone(),
-        timezone: revision.timezone.clone(),
         reporting_currency: revision.reporting_currency.clone(),
     }
 }
@@ -204,7 +203,6 @@ impl PolicyEngine {
         if request.ownership_perimeter.is_none()
             && request.source_priority.is_none()
             && request.freshness_thresholds.is_none()
-            && request.timezone.is_none()
             && request.reporting_currency.is_none()
         {
             return Err(EngineError::refused("reporting_currency"));
@@ -254,7 +252,6 @@ impl PolicyEngine {
                 }
             }
         }
-        adopted(state, dataset, "timezone.basis", &request.timezone)?;
         if let Some(currency) = adopted(
             state,
             dataset,
@@ -273,7 +270,6 @@ impl PolicyEngine {
             ownership_perimeter: request.ownership_perimeter.clone(),
             source_priority: request.source_priority.clone(),
             freshness_thresholds: request.freshness_thresholds.clone(),
-            timezone: request.timezone.clone(),
             reporting_currency: request.reporting_currency.clone(),
         };
         Ok(DecisionPlan {
@@ -343,7 +339,6 @@ fn governing_among<'r>(
         ownership_perimeter: setting(&in_effect, |r| &r.ownership_perimeter),
         source_priority: setting(&in_effect, |r| &r.source_priority),
         freshness_thresholds: setting(&in_effect, |r| &r.freshness_thresholds),
-        timezone: setting(&in_effect, |r| &r.timezone),
         reporting_currency: setting(&in_effect, |r| &r.reporting_currency),
     })
 }

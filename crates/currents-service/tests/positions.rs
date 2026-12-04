@@ -415,7 +415,6 @@ fn policy(prior_version: Option<u32>) -> SetDatasetPolicyV1 {
         ownership_perimeter: None,
         source_priority: None,
         freshness_thresholds: None,
-        timezone: None,
         reporting_currency: None,
     }
 }
@@ -638,7 +637,6 @@ async fn cur_018_policy_unknown_not_defaulted() {
     let mut world = World::new(Name::A).await;
     let head = world.head().await;
     let mut request = policy(None);
-    request.timezone = change(head, SourceValue::Unknown);
     request.reporting_currency = change(head, SourceValue::Unknown);
     let (_, after, result) = world.change(57_040, request, &NAMES).await;
     let state = world.f.service.verified_projection().unwrap();
@@ -647,10 +645,6 @@ async fn cur_018_policy_unknown_not_defaulted() {
     else {
         panic!("the committed revision")
     };
-    assert_eq!(
-        revision.timezone.as_ref().map(|c| &c.value),
-        Some(&SourceValue::Unknown)
-    );
     assert_eq!(
         revision.reporting_currency.as_ref().map(|c| &c.value),
         Some(&SourceValue::Unknown)

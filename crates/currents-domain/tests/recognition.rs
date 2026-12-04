@@ -77,14 +77,9 @@ fn cur_013_catalog_commands() {
     );
 }
 #[test]
-fn catalog_missing_ownership_and_invalid_control_reject() {
-    let mut state = state();
-    state.records_mut().remove(&id(100));
+fn internal_control_account_needs_an_equity_class_and_keeps_its_boundary() {
+    let state = state();
     let mut request = catalog();
-    assert_eq!(
-        CatalogEngine::set(&state, &request).unwrap_err().class,
-        ErrorClass::IncompleteBasis
-    );
     request.origin = AccountOriginV1::Internal(InternalAccountV1 {
         role: ControlRoleV1::UnresolvedEquity,
         created_at: date("2026-11-01"),
@@ -502,7 +497,7 @@ fn unsupported_or_contradictory_opening_basis_rejects() {
 
 #[test]
 fn complete_catalog_ownership_is_explicit_and_conflicts_reject() {
-    let mut state = state();
+    let state = state();
     let mut request = catalog();
     assert!(CatalogEngine::set(&state, &request).is_ok());
     let mut wire = serde_json::to_value(&request).unwrap();
@@ -519,18 +514,20 @@ fn complete_catalog_ownership_is_explicit_and_conflicts_reject() {
     request = catalog();
     request.ownership.account_id = id::<AccountId>(99);
     refuses(CatalogEngine::set(&state, &request), "ownership.account_id");
+    // An external account takes the share its request states; no dataset
+    // record holds a share for it.
     request = catalog();
-    let Some(AuthoritativeRecordV1::Dataset(dataset)) = state.records_mut().get_mut(&id(100))
-    else {
-        panic!()
-    };
-    let mut conflict = request.ownership.clone();
-    conflict.share = Fraction::new(1, 2).unwrap();
-    dataset.ownership_perimeter.push(conflict);
-    refuses(
-        CatalogEngine::set(&state, &request),
-        ErrorClass::IncompleteBasis,
-    );
+    request.ownership.share = Fraction::new(1, 2).unwrap();
+    let plan = CatalogEngine::set(&state, &request).unwrap();
+    let ownership: Vec<_> = plan
+        .records
+        .iter()
+        .filter_map(|r| match r {
+            AuthoritativeRecordV1::AccountComponent(a) => Some(&a.ownership),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(ownership, [&request.ownership]);
 }
 
 #[test]

@@ -12,10 +12,10 @@ use currents_types::{
     errors::{EngineError, ErrorClass, Health, SafeNextAction},
     ids::{
         AccountId, ClientId, CommandId, CommitSeq, DatasetId, DecisionId, Digest, GrantId, Id,
-        InstanceId, RecordId, ReviewId, Seconds, SessionId,
+        InstanceId, RecordId, ReviewId, SessionId,
     },
     ledger::DecisionKind,
-    policy::{DatasetPolicyV1, PolicyReferenceV1, PolicyVersionsV1, SetDatasetPolicyV1},
+    policy::{DatasetPolicyV1, PolicyReferenceV1, SetDatasetPolicyV1},
     queries::ReviewFilterV1,
     records::{AuthoritativeRecordV1, ReviewDisposition, ReviewRecordV1, RevisionV1},
     results::{
@@ -312,17 +312,6 @@ impl CommandPlanner for Planner {
         records.push(AuthoritativeRecordV1::DatasetPolicy(DatasetPolicyV1 {
             id: id(700),
             revision: RevisionV1::first(id(700)),
-            policies: PolicyVersionsV1 {
-                selection: 1,
-                recognition: 1,
-                query: 1,
-                calendar: 1,
-                timezone_data: "synthetic".into(),
-            },
-            source_precedence: vec![],
-            freshness_seconds: Seconds(300),
-            opening_policy: id(700),
-            withholding_policy: id(700),
         }));
         let accounting = AccountingIntent::MetadataDeclaration(MetadataDeclarationV1 {
             accounts: records
@@ -537,7 +526,6 @@ impl Fixture {
                 ownership_perimeter: None,
                 source_priority: None,
                 freshness_thresholds: None,
-                timezone: None,
                 reporting_currency: None,
             }),
         }

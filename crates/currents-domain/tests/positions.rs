@@ -115,7 +115,6 @@ fn request(prior_version: Option<u32>, effective_scope: DateScope) -> SetDataset
         ownership_perimeter: None,
         source_priority: None,
         freshness_thresholds: None,
-        timezone: None,
         reporting_currency: None,
     }
 }
@@ -179,7 +178,6 @@ fn not_set() -> GoverningPolicyV1 {
         ownership_perimeter: PolicySettingV1::NotSet,
         source_priority: PolicySettingV1::NotSet,
         freshness_thresholds: PolicySettingV1::NotSet,
-        timezone: PolicySettingV1::NotSet,
         reporting_currency: PolicySettingV1::NotSet,
     }
 }
@@ -197,8 +195,6 @@ fn policy(n: u32) -> AuthoritativeRecordV1 {
     .unwrap();
     policy.id = id(n);
     policy.revision = RevisionV1::first(policy.id);
-    policy.opening_policy = id(n);
-    policy.withholding_policy = id(n);
     AuthoritativeRecordV1::DatasetPolicy(policy)
 }
 
@@ -266,7 +262,6 @@ fn cur_018_policy_revision_round_trip() {
     assert_eq!(recorded.ownership_perimeter, r.ownership_perimeter);
     assert_eq!(recorded.source_priority, r.source_priority);
     assert_eq!(recorded.freshness_thresholds, r.freshness_thresholds);
-    assert_eq!(recorded.timezone, None);
     assert_eq!(recorded.reporting_currency, None);
     assert!(plan.invalidations.is_empty());
     assert!(matches!(plan.accounting, AccountingIntent::NoEffect(_)));
@@ -295,7 +290,6 @@ fn cur_018_policy_revision_round_trip() {
                 version: 1,
                 value: SourceValue::Known(thresholds),
             },
-            timezone: PolicySettingV1::NotSet,
             reporting_currency: PolicySettingV1::NotSet,
         }
     );
@@ -309,24 +303,15 @@ fn cur_018_policy_revision_round_trip() {
 fn cur_018_policy_unknown_stays_unknown() {
     let mut state = world();
     let mut r = request(None, scope(Some("2026-11-01"), None));
-    r.timezone = change(&state, SourceValue::Unknown);
     r.reporting_currency = change(&state, SourceValue::Unknown);
     let plan = PolicyEngine::set(&state, &r).unwrap();
     let recorded = revision(&plan);
-    assert_eq!(recorded.timezone.unwrap().value, SourceValue::Unknown);
     assert_eq!(
         recorded.reporting_currency.unwrap().value,
         SourceValue::Unknown
     );
     state = admitted(&state, &plan);
     let governing = PolicyEngine::governing(&state, day("2026-11-05")).unwrap();
-    assert_eq!(
-        governing.timezone,
-        PolicySettingV1::Set {
-            version: 1,
-            value: SourceValue::Unknown,
-        }
-    );
     assert_eq!(
         governing.reporting_currency,
         PolicySettingV1::Set {
