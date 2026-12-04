@@ -185,7 +185,7 @@ unit tests only; they do not qualify a runtime or populate the null destination.
 
 ## Hosted patched-OS observations (supplemental only)
 
-The original `native-supplemental.yml` workflow supported manual dispatch and PRs
+The `native-supplemental.yml` workflow supports manual dispatch and PRs
 that change native inputs or its collector. It does not replace the existing CI
 or the exact-minimum platform gate. Its `macos-15` hosted runner is required to
 actually report arm64 and macOS 15.x; an Intel or different-major runner fails.
@@ -217,13 +217,10 @@ SHA-256 digests, parsed tests/summaries and xcresult bundles under
 `target/native-supplemental/`. The report uses the distinct
 `SupplementalNativeObservationV1` schema. A successful workflow means only that
 four supplemental runs were observed. Its native and production qualification
-statuses remain **Blocked**, with minimum-runtime qualification **Pending** (historical reports name the
-then-requested exact 15.0 baseline).
+statuses remain **Blocked**, with minimum-runtime qualification **Pending**.
 This report cannot be supplied to the five-role native evidence aggregator.
 A macOS 15.8.x or iOS 18.5/18.6 observation must retain its actual version.
-Historical supplemental reports are not converted into full qualification
-merely because the requested baseline is now 15.8.2. Publishing or dispatching the workflow is a separate step;
-adding these files does not establish any hosted runtime result.
+A supplemental report never counts as full qualification.
 
 The workflow has a read-only contents token, no supplied secrets, no persisted
 checkout credentials, immutable action references and a 30-minute job limit.

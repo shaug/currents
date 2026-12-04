@@ -1,4 +1,4 @@
-# Apple Card acquisition route (CUR-044)
+# Apple Card acquisition route
 
 ## Current disposition
 
@@ -44,4 +44,4 @@ Statement import remains an independent, non-automatic route. CUR-044 exercises
 the existing synthetic CSV parser without claiming Apple statement format parity.
 No actual export, complete account history or owner-accepted limitation is proven.
 Unknown acceptance remains unknown. A future explicit limitation cannot waive
-accounting, transfer, privacy or security invariants. C15 and C16 remain unchanged.
+accounting, transfer, privacy or security invariants.

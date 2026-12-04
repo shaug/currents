@@ -1,7 +1,8 @@
-# Serialized commands (CUR010)
+# Serialized commands
 
-C03's five Service operations compose the accepted encrypted C04 writer and C05
-frozen instructions. This is a synthetic-only private library boundary, not a
+C03's Service operations (`preview`, `preview_import`, `submit`,
+`command_result`, `cancel` and `query`) compose the accepted encrypted C04
+writer and C05 frozen instructions. This is a synthetic-only private library boundary, not a
 signed host, a complete financial domain engine, or production activation.
 `Service::new` takes ownership of one EncryptedStore, dataset/instance identity,
 HostGrants, CommandPlanner and a fresh TrustedClock. It rejects Production and
@@ -10,7 +11,7 @@ and establishes its instance/session identities; caller DTOs cannot do this.
 
 ## Trusted seams and dependency direction
 
-Service imports the already-owned C03 DTOs from currents-protocol. Protocol still
+Service imports the already-owned C03 DTOs from currents-protocol. Protocol
 depends only on types; service has no SQLx, cipher or accounting dependency.
 Storage exposes PreparedCommit, CommitControl, CommitReceipt, command_record and
 audited_prefix. These are private typed adapters over existing history and native
@@ -125,7 +126,7 @@ rollback-capable work, drains submitted COMMIT and awaits all encrypted connecti
 shutdown before returning. Subsequent client calls are locked; a new owner needs
 fresh host authentication. Failure to drain does not claim a fully closed owner.
 
-The four named tests cover dropped replies/new capabilities, changed digests,
+The service tests cover dropped replies/new capabilities, changed digests,
 unauthorized result probes, blocked writer status, pre-audit absence, stale plans,
 queued revocation/expiry, mismatched approvals, scope canaries, actual precommit
 rollback, close races, lost COMMIT acknowledgment and subprocess death before
@@ -133,7 +134,7 @@ COMMIT settles. Reopen checks native/domain prefixes and durable results. Fixed
 fault controls are absent from default production features. Process kill is not
 physical power-loss qualification. Synthetic passes enable no production gates.
 
-## CUR014 bounded evidence intake
+## Bounded evidence intake
 
 The trusted host passes an opaque `ImportEvidence` to `Service::preview_import`,
 which gives it to the planner with the verified state; `Service::preview` gives
