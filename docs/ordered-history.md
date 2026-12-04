@@ -50,11 +50,10 @@ The source is pinned doubleentry 0.9.0 commit
 3c514c97169a98d96f0668e6addfd92e1e8f6f69. Use its unsigned
 `Checkpoint::new(KeyName::from(ledger_id), TreeHead).text()` with origin
 `currents/dataset-v1`, no extension lines, and exact UTF-8 bytes (including final
-newline). This retains native size and root. `NativeHead.semantics_version = 1`;
+newline). This retains native size and root.
 `NativeHead.checkpoint = SHA256(exact checkpoint text)`. Persist the text with
-each domain commit and verify origin, canonical round trip, empty extensions,
-version and digest. Unknown versions fail closed. The version identifies this
-pinned checkpoint adapter, not a claim that C05 financial semantics are complete.
+each domain commit and verify origin, canonical round trip, empty extensions
+and digest.
 
 Golden vectors in fixtures/contracts/v1/native-checkpoint.json cover an empty
 domain history (native genesis), a real monetary append, and unchanged no-effect

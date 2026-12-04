@@ -9,7 +9,6 @@ fn commit() -> DomainCommitV1 {
         records: vec![],
         decisions: vec![],
         native_head_after: NativeHead {
-            semantics_version: 1,
             checkpoint: Digest::default(),
         },
         command_result: CommandResultV1 {

@@ -371,6 +371,8 @@ impl World {
             .unwrap();
         assert_eq!(result.commit, Some(CommitSeq(prior.0 + 1)));
         assert_eq!(result.effects, preview.effects);
+        self.f
+            .assert_decided(body.command_id, DecisionKind::Policy, None);
         let state = self.f.state();
         // The preview's one record is the committed revision.
         let [revision] = result.effects.records.as_slice() else {

@@ -55,9 +55,6 @@ fn apply_with(
     commit: &DomainCommitV1,
     trail: Option<&crate::audit_trail::AuditTrail>,
 ) -> Result<bool, EngineError> {
-    if commit.native_head_after.semantics_version != 1 {
-        return Err(EngineError::version());
-    }
     if commit.seq.0
         != state
             .through()
@@ -78,19 +75,6 @@ fn apply_with(
     let mut organized = false;
     for record in &commit.records {
         match record {
-            AuthoritativeRecordV1::Dataset(v) => {
-                if v.format_versions.records != 1
-                    || v.format_versions.canonical != 1
-                    || v.format_versions.protocol != 1
-                {
-                    return Err(EngineError::version());
-                }
-            }
-            AuthoritativeRecordV1::FrozenAccountingManifest(v) => {
-                if v.native_semantics != 1 {
-                    return Err(EngineError::version());
-                }
-            }
             AuthoritativeRecordV1::Decision(v) => decision(commit, v)?,
             // These owners have not delivered semantic validation yet. Full
             // structural closure alone must never certify financial trust.
@@ -110,7 +94,9 @@ fn apply_with(
             | AuthoritativeRecordV1::RuleDefinition(_)
             | AuthoritativeRecordV1::RuleGrant(_) => organized = true,
             // These kinds carry no version beyond the record format.
-            AuthoritativeRecordV1::DateConversionPolicy(_)
+            AuthoritativeRecordV1::Dataset(_)
+            | AuthoritativeRecordV1::FrozenAccountingManifest(_)
+            | AuthoritativeRecordV1::DateConversionPolicy(_)
             | AuthoritativeRecordV1::DatasetPolicy(_)
             | AuthoritativeRecordV1::DatasetPolicyRevision(_)
             | AuthoritativeRecordV1::UnitCatalog(_)

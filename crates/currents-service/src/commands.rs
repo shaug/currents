@@ -27,7 +27,7 @@ pub struct CommandPlan {
     pub approval_scope: ApprovalScopeV1,
     pub decision_id: DecisionId,
     pub manifest_id: ManifestId,
-    pub policy: PolicyReferenceV1,
+    pub policy: Option<PolicyReferenceV1>,
 }
 impl CommandPlan {
     pub(crate) fn validate_scope(&self) -> Result<(), EngineError> {

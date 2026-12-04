@@ -23,7 +23,7 @@ use currents_types::{
     ledger::{AccountClass, DecisionKind, NormalSign, UnitDefinition, UnitKind},
     manual::ManualPositionV1,
     measure::Money,
-    policy::OwnershipV1,
+    policy::{OwnershipV1, PolicyReferenceV1},
     queries::{AccountScope, AggregateObstructionV1, AggregateV1, PositionResponseV1},
     recognition::{AccountOriginV1, CatalogRequestV1, ControlRoleV1, InternalAccountV1},
     records::AuthoritativeRecordV1,
@@ -208,12 +208,13 @@ fn other_client(f: &support::Fixture) -> RequestContext {
 
 /// Previews `body` from both clients, checks that the previews agree and name
 /// `accounts` for `operation`, then submits it once from the first client
-/// and again from the second. Returns the result.
+/// and again from the second. Checks that the decision states `operation`
+/// and names `policy`, and returns the result.
 async fn commit_from_two_clients(
     f: &mut support::Fixture,
     body: &CommandBodyV1,
     accounts: &[u32],
-    operation: DecisionKind,
+    (operation, policy): (DecisionKind, Option<PolicyReferenceV1>),
     records: &[u32],
 ) -> CommandResultV1 {
     let prior = f.prefix().await.through;
@@ -249,6 +250,7 @@ async fn commit_from_two_clients(
         .unwrap();
     assert_eq!(retry, result);
     assert_eq!(f.prefix().await.through, CommitSeq(prior.0 + 1));
+    f.assert_decided(body.command_id, operation, policy);
     result
 }
 
@@ -294,16 +296,20 @@ async fn cur_024_wire_commands() {
         &mut f,
         &manual,
         &[H],
-        DecisionKind::Interpretation,
+        (DecisionKind::Interpretation, None),
         &[OBSERVATION],
     )
     .await;
     let payment = body(&f, 24_101, golden("RecordLoanPayment")).await;
+    let OperationV1::RecordLoanPayment(request) = &payment.operation else {
+        panic!("a loan payment")
+    };
+    let policy = Some(request.governing_policy.clone());
     commit_from_two_clients(
         &mut f,
         &payment,
         &[C, M, F, U],
-        DecisionKind::Recognition,
+        (DecisionKind::Recognition, policy),
         &[PAYMENT, EVENT, CASH_LEG, PRINCIPAL_LEG, RECOGNITION],
     )
     .await;
@@ -538,11 +544,15 @@ async fn cur_023_wire_exchange() {
     f.host.shared_grant.store(true, SeqCst);
 
     let exchange = body(&f, 23_200, golden("RecordFxExchange")).await;
+    let OperationV1::RecordFxExchange(request) = &exchange.operation else {
+        panic!("an exchange")
+    };
+    let policy = Some(request.governing_policy.clone());
     commit_from_two_clients(
         &mut f,
         &exchange,
         &[A, E, XU, XE],
-        DecisionKind::Recognition,
+        (DecisionKind::Recognition, policy),
         &[
             EXCHANGE,
             EXCHANGE + 1,
@@ -788,17 +798,18 @@ async fn import_rows(
 
 /// Previews golden command `kind` as command `n` from two clients and
 /// commits it once, checking that the preview names `accounts` for
-/// `operation` and creates `records`.
+/// `decision`'s kind and creates `records`, and that the decision names
+/// `decision`'s policy.
 async fn golden_step(
     f: &mut support::Fixture,
     n: u128,
     kind: &str,
     accounts: &[u32],
-    operation: DecisionKind,
+    decision: (DecisionKind, Option<PolicyReferenceV1>),
     records: &[u32],
 ) -> OperationV1 {
     let body = body(f, n, golden(kind)).await;
-    commit_from_two_clients(f, &body, accounts, operation, records).await;
+    commit_from_two_clients(f, &body, accounts, decision, records).await;
     body.operation
 }
 
@@ -831,7 +842,7 @@ async fn cur_022_wire_investment_commands() {
         22_001,
         "DeclareSecurity",
         &[],
-        Catalog,
+        (Catalog, None),
         &[SECA + 2, SECA],
     )
     .await
@@ -841,8 +852,15 @@ async fn cur_022_wire_investment_commands() {
     for (n, request) in (22_010..).zip(investment_accounts()) {
         submit(&mut f, n, OperationV1::SetAccountCatalog(request)).await;
     }
-    let OperationV1::DeclarePosition(mut position) =
-        golden_step(&mut f, 22_020, "DeclarePosition", &[Q, K], Catalog, &[P]).await
+    let OperationV1::DeclarePosition(mut position) = golden_step(
+        &mut f,
+        22_020,
+        "DeclarePosition",
+        &[Q, K],
+        (Catalog, None),
+        &[P],
+    )
+    .await
     else {
         panic!("a position declaration")
     };
@@ -861,12 +879,15 @@ async fn cur_022_wire_investment_commands() {
     let quantity = "original_id,amount,unit,effective,description\n\
         buy,3,SCA,2026-02-02,synthetic buy of 3 SECA\n";
     import_rows(&mut f, 22_031, QUANTITY_ROWS, quantity, security.unit).await;
+    let OperationV1::RecordTrade(trade) = golden("RecordTrade") else {
+        panic!("a trade")
+    };
     golden_step(
         &mut f,
         22_040,
         "RecordTrade",
         &[C, K, Q, QC],
-        Recognition,
+        (Recognition, Some(trade.governing_policy)),
         &TRADE,
     )
     .await;
@@ -889,7 +910,7 @@ async fn cur_022_wire_investment_commands() {
         22_051,
         "TransferLots",
         &[K, K2],
-        Recognition,
+        (Recognition, None),
         &LOT_TRANSFER,
     )
     .await;
@@ -899,7 +920,7 @@ async fn cur_022_wire_investment_commands() {
         22_060,
         "RecordCorporateAction",
         &[C, Q, QC, DC],
-        Recognition,
+        (Recognition, None),
         &SPLIT,
     )
     .await;
@@ -908,7 +929,7 @@ async fn cur_022_wire_investment_commands() {
         22_061,
         "AdoptDisposalBasis",
         &[DC, K2, G],
-        Recognition,
+        (Recognition, None),
         &BASIS,
     )
     .await;
@@ -917,7 +938,7 @@ async fn cur_022_wire_investment_commands() {
         22_062,
         "CorrectSplit",
         &[C, Q, Q2, QC, DC, K2, G],
-        Correction,
+        (Correction, None),
         &CORRECTION,
     )
     .await;

@@ -41,7 +41,6 @@ use std::collections::BTreeSet;
 /// catalogs, so commits after it can be admitted.
 pub fn indexed(mut state: DomainState) -> DomainState {
     let mut index = AccountingIndex::empty(NativeHead {
-        semantics_version: 1,
         checkpoint: Digest([0; 32]),
     });
     index.prefix.through = state.through();
@@ -110,7 +109,6 @@ pub fn commit(
         state.accounting().unwrap().prefix.native_head.clone()
     } else {
         NativeHead {
-            semantics_version: 1,
             checkpoint: Digest([u8::try_from(seq.0 % 256).unwrap(); 32]),
         }
     };
@@ -207,10 +205,10 @@ pub fn decided(state: &DomainState, plan: &DecisionPlan, kind: DecisionKind) -> 
         references: vec![],
         recorded_time: serde_json::from_value(serde_json::json!("2026-12-01T00:00:00Z")).unwrap(),
         adopted_result: adopted.clone(),
-        policy: PolicyReferenceV1 {
+        policy: Some(PolicyReferenceV1 {
             identity: id(104),
             version: 1,
-        },
+        }),
         corrections: vec![],
         supersedes: vec![],
     }];

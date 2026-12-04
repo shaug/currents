@@ -267,6 +267,11 @@ async fn real_service_transfer_mode(
     }
     let before = f.state();
     let result = submit(&mut f, 12001, OperationV1::AssociateLegs(request.clone())).await;
+    f.assert_decided(
+        support::id(12001),
+        currents_types::ledger::DecisionKind::Interpretation,
+        Some(request.revision.governing_policy.clone()),
+    );
     let mut after = f.state();
     assert_eq!(after.through(), result.commit.unwrap());
     assert_ne!(

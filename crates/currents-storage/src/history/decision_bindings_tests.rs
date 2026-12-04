@@ -54,10 +54,10 @@ fn decisions_input() -> HistoryAppend {
         references: vec![id(502)],
         recorded_time: serde_json::from_str("\"2026-01-01T00:00:00Z\"").unwrap(),
         adopted_result: vec![],
-        policy: PolicyReferenceV1 {
+        policy: Some(PolicyReferenceV1 {
             identity: id(500),
             version: 1,
-        },
+        }),
         corrections: vec![],
         supersedes: vec![],
     };
@@ -200,6 +200,53 @@ async fn decision_schema_version_other_than_one_is_refused() {
         assert!(store.history().stream_prefix(CommitSeq(2)).await.is_err());
         store.close().await.unwrap();
     }
+}
+
+/// Storage checks a decision's policy only when the decision names one: a
+/// decision that names no policy commits, and one that names a missing
+/// DatasetPolicy version is refused.
+#[tokio::test]
+async fn a_decision_names_a_stored_policy_version_or_none() {
+    let directory = tempfile::tempdir().unwrap();
+    let store = open(&directory.path().join("policy.db")).await;
+    let first = store
+        .writer()
+        .synthetic_append_records(input(0))
+        .await
+        .unwrap();
+    let mut missing = decisions_input();
+    missing.decisions[1].policy = Some(PolicyReferenceV1 {
+        identity: id(500),
+        version: 2,
+    });
+    let error = store
+        .writer()
+        .synthetic_append_records(missing)
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(
+            error,
+            CommitFailure::DefinitelyRolledBack(EngineError {
+                class: ErrorClass::InvalidReference,
+                ..
+            })
+        ),
+        "{error:?}"
+    );
+    let mut unnamed = decisions_input();
+    unnamed.decisions[1].policy = None;
+    let second = store
+        .writer()
+        .synthetic_append_records(unnamed)
+        .await
+        .unwrap();
+    assert_eq!(second.decisions[1].policy, None);
+    assert_eq!(
+        store.history().read_prefix(second.seq).await.unwrap(),
+        vec![first, second]
+    );
+    store.close().await.unwrap();
 }
 
 async fn rejects_binding_and_rolls_back_native(container: Container, binding: Binding) {

@@ -446,7 +446,6 @@ impl SegmentEngine {
         let index = state.accounting().ok_or_else(incomplete)?;
         if index.prefix.through != state.through()
             || index.prefix.domain_digest != state.domain_digest()
-            || index.prefix.native_head.semantics_version != 1
         {
             return Err(EngineError::refused("prior_segment").naming(request.prior_segment));
         }

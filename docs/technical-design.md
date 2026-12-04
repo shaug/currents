@@ -63,12 +63,12 @@ The public format and headless reader are the portability guarantee. Linux core/
 
 | Record | Required meaning |
 |---|---|
-| Dataset | Stable UUID, format versions, household timezone, reporting currency, and unit catalog. |
+| Dataset | Stable UUID, household timezone, reporting currency, and unit catalog. |
 | Account/component | Stable internal identity, asset/liability/income/expense/equity class, unit, normal sign, institution/source aliases, household ownership fraction, coverage intervals, and optional opening boundary. Brokerage cash, holdings, and reported total are explicitly overlapping components. |
 | Import receipt | Source/connection/device identity, adapter/parser version, request and reported coverage, received time, result, cursor, truncation/completeness flags, and content references. |
 | Observation version | Source identity and original IDs, sanitized source bytes or lossless source representation, reported fields and temporal precision, semantic kind, version/tombstone relationships, and content digest. |
 | Financial event and leg | Local economic identity and typed account movement, related evidence allocations, and lifecycle/transfer/payroll relationships. The adoption, association, trade, FX, corporate action or loan payment record that adopts them holds the interpretation. A relationship alone does not recognize money. |
-| Domain decision | UUID, ordered commit/item position, type/schema version, actor and authority, command ID/digest, references, decision time, adopted result, governing policy, and correction/supersession links. |
+| Domain decision | UUID, ordered commit/item position, type/schema version, actor and authority, command ID/digest, references, decision time, adopted result, governing policy when the request names one, and correction/supersession links. |
 | Recognition | Stable recognition/lineage identity; complete posting IDs, accounts, exact units/amounts, effective and posting dates, recognition kind, evidence allocation, and scope. |
 | Reconciliation claim | Comparison type, scope, cutoffs, evidence and decision dependencies, matched allocations, differences/exclusions, status, and reason. |
 | Organization/planning | Versioned parties, aliases, categories, tags, notes, reporting allocations, rules, review dispositions, commitments, scenarios, and saved forecast inputs/outputs. |

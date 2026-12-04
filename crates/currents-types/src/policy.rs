@@ -9,11 +9,6 @@ use crate::{
     records::RevisionV1,
     time::{DateScope, ReadBasis, SourceValue},
 };
-dto!(FormatVersionsV1 {
-    records: u32,
-    protocol: u32,
-    canonical: u32
-});
 dto!(OwnershipV1 {
     account_id: AccountId,
     share: Fraction
@@ -29,7 +24,7 @@ dto!(DatePolicyReferenceV1 {
     identity: DatePolicyId,
     version: u32
 });
-dto!(DatasetDefinitionV1 { id:DatasetId, format_versions:FormatVersionsV1, household_timezone:SourceValue<String>, reporting_currency:UnitId, unit_catalog:UnitCatalogId });
+dto!(DatasetDefinitionV1 { id:DatasetId, household_timezone:SourceValue<String>, reporting_currency:UnitId, unit_catalog:UnitCatalogId });
 // Each version has its own ID; `revision` names the policy's identity, the
 // version and the revision it replaces.
 dto!(DatasetPolicyV1 { id:DatasetPolicyId, revision:RevisionV1<DatasetPolicyId> });

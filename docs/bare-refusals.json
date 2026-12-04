@@ -1,5 +1,4 @@
 {
-  "crates/currents-accounting/src/authority.rs": 1,
   "crates/currents-accounting/tests/adapter.rs": 37,
   "crates/currents-acquisition/tests/file_import.rs": 21,
   "crates/currents-acquisition/tests/holdings_sources.rs": 1,
