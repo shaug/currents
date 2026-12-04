@@ -682,6 +682,15 @@ fn listing(request: &ManualPositionV1) -> ManualAssertionV1 {
     }
 }
 
+/// Each component's unlisted balances and manual observations.
+fn unlisted(response: &PositionResponseV1) -> Vec<(ComponentId, u32, u32)> {
+    response
+        .unlisted
+        .iter()
+        .map(|u| (u.component, u.assertions, u.manual_assertions))
+        .collect()
+}
+
 fn codes(response: &PositionResponseV1) -> &[MissingInputV1] {
     &response.missing_inputs
 }
@@ -993,6 +1002,7 @@ fn cur_024_manual_selection_order() {
     // selected, and the anchored balance is still reported.
     let response = position(&state, &[C]);
     assert_eq!(response.manual_assertions, vec![listing(&estimate)]);
+    assert_eq!(unlisted(&response), vec![(component(C), 0, 0)]);
     assert_eq!(response.selected_basis, vec![RecordId::from(estimate.id)]);
     let [anchored] = response.anchored_balance.as_slice() else {
         panic!("one anchored balance")
@@ -1001,11 +1011,24 @@ fn cur_024_manual_selection_order() {
     assert_eq!(response.aggregate, exact("9800.00"));
 
     // A posted S1 balance is selected over the later observation, which is
-    // only listed.
+    // counted and not listed. So is the revision of an earlier observation;
+    // the observation it revises and one dated after the requested date are
+    // not counted.
     publish(&mut state, report(2000, S1, "10250.00", "2026-11-10"));
+    let mut earlier = selected(3001, "checking_estimate");
+    earlier.as_of = date("2026-11-15");
+    record(&mut state, &earlier);
+    let mut revised = selected(3002, "checking_estimate");
+    revised.prior_observation = Some(earlier.id);
+    revised.as_of = date("2026-11-16");
+    record(&mut state, &revised);
+    let mut after = selected(3003, "checking_estimate");
+    after.as_of = date("2026-12-01");
+    record(&mut state, &after);
     let response = position(&state, &[C]);
     assert_eq!(response.selected_basis, vec![id(2000)]);
-    assert_eq!(response.manual_assertions, vec![listing(&estimate)]);
+    assert!(response.manual_assertions.is_empty());
+    assert_eq!(unlisted(&response), vec![(component(C), 0, 2)]);
     assert_eq!(response.aggregate, exact("10250.00"));
     assert!(!codes(&response).contains(&MissingInputV1::ManualConflict));
 
@@ -1014,7 +1037,8 @@ fn cur_024_manual_selection_order() {
     publish(&mut state, report(2010, S2, "10300.00", "2026-11-10"));
     let response = position(&state, &[C]);
     assert!(response.selected_basis.is_empty());
-    assert_eq!(response.manual_assertions, vec![listing(&estimate)]);
+    assert!(response.manual_assertions.is_empty());
+    assert_eq!(unlisted(&response), vec![(component(C), 0, 2)]);
     assert!(codes(&response).contains(&MissingInputV1::Conflict));
     assert!(!codes(&response).contains(&MissingInputV1::ManualConflict));
     assert_eq!(
@@ -1032,6 +1056,7 @@ fn cur_024_manual_selection_order() {
     record(&mut state, &revision);
     let response = position(&state, &[H]);
     assert_eq!(response.manual_assertions, vec![listing(&revision)]);
+    assert_eq!(unlisted(&response), vec![(component(H), 0, 0)]);
     assert_eq!(response.selected_basis, vec![RecordId::from(revision.id)]);
     assert_eq!(response.aggregate, exact("410000.00"));
 
@@ -1062,6 +1087,22 @@ fn cur_024_manual_selection_order() {
         obstructions(&response.aggregate),
         vec![AggregateObstructionV1::ManualConflict]
     );
+
+    // Of 300 current observations of H on distinct dates, only the latest is
+    // listed, and it is selected.
+    let mut state = checking_world();
+    let mut latest = None;
+    for i in 0..300 {
+        let mut appraisal = selected(4000 + i, "house_appraisal");
+        appraisal.as_of = date(&format!("2026-{:02}-{:02}", 1 + i / 28, 1 + i % 28));
+        record(&mut state, &appraisal);
+        latest = Some(appraisal);
+    }
+    let latest = latest.unwrap();
+    let response = position(&state, &[H]);
+    assert_eq!(response.manual_assertions, vec![listing(&latest)]);
+    assert_eq!(response.selected_basis, vec![RecordId::from(latest.id)]);
+    assert_eq!(unlisted(&response), vec![(component(H), 0, 299)]);
 }
 
 #[test]
@@ -1088,10 +1129,7 @@ fn cur_024_4_manual_liability_sign() {
     let november = selected(3021, "loan_owed_november");
     record(&mut state, &november);
     let response = position(&state, &[C, L]);
-    assert_eq!(
-        response.manual_assertions,
-        vec![listing(&october), listing(&november)]
-    );
+    assert_eq!(response.manual_assertions, vec![listing(&november)]);
     assert_eq!(response.selected_basis, vec![RecordId::from(november.id)]);
     assert_eq!(response.aggregate, exact("7000.00"));
 
@@ -1166,11 +1204,21 @@ fn lender() -> SourceIdentityV1 {
     }
 }
 
-/// S1's report `n` of M's balance of `kind`: observation `n`, its product
-/// `n + 1`, its balance facet `n + 2` and its receipt `n + 3`.
+/// S1's report `n` of M's balance of `kind` on the loan day.
 fn lender_report(n: u32, value: &str, kind: BalanceKindV1) -> Vec<AuthoritativeRecordV1> {
+    lender_report_on(n, value, kind, LOAN_DAY)
+}
+
+/// S1's report `n` of M's balance of `kind` as of `day`: observation `n`,
+/// its product `n + 1`, its balance facet `n + 2` and its receipt `n + 3`.
+fn lender_report_on(
+    n: u32,
+    value: &str,
+    kind: BalanceKindV1,
+    day: &str,
+) -> Vec<AuthoritativeRecordV1> {
     let facet = id(n + 2);
-    let as_of = date(LOAN_DAY);
+    let as_of = date(day);
     let receipt = serde_json::from_value(json!({
         "id": id::<RecordId>(n + 3),
         "source": lender(),
@@ -1346,7 +1394,7 @@ fn cur_024_loan_balance_kinds_kept_apart() {
     let [discrepancy] = response.discrepancies.as_slice() else {
         panic!("one discrepancy")
     };
-    assert_eq!(discrepancy.evidence_dependencies, vec![id(POSTED)]);
+    assert_eq!(discrepancy.observation, id(POSTED));
     // M counts 9,300.00 owed.
     assert_eq!(response.aggregate, AggregateV1::Exact(dollars(-9300)));
 
@@ -1366,6 +1414,29 @@ fn cur_024_loan_balance_kinds_kept_apart() {
     };
     assert_eq!(anchored.amount, SourceValue::Known(amount(-9450)));
     assert_eq!(response.aggregate, AggregateV1::Exact(dollars(-9450)));
+}
+
+#[test]
+fn cur_024_latest_lender_balance_of_each_kind_listed() {
+    // S1's balance of each kind on the loan day is listed, and the posted one
+    // is selected.
+    let mut state = loan_world(&LENDER_REPORTS);
+    let response = loan_position(&state);
+    assert_eq!(listed(&response), reported(&LENDER_REPORTS));
+    assert_eq!(response.selected_basis, vec![id(POSTED)]);
+    assert_eq!(unlisted(&response), vec![(component(M), 0, 0)]);
+
+    // An older balance of each kind is counted and not listed.
+    for (n, value, kind) in LENDER_REPORTS {
+        publish(
+            &mut state,
+            lender_report_on(n + 100, value, kind, "2026-11-15"),
+        );
+    }
+    let response = loan_position(&state);
+    assert_eq!(listed(&response), reported(&LENDER_REPORTS));
+    assert_eq!(response.selected_basis, vec![id(POSTED)]);
+    assert_eq!(unlisted(&response), vec![(component(M), 4, 0)]);
 }
 
 #[test]

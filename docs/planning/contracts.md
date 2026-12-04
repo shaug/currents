@@ -661,7 +661,7 @@ creates, and refuses a commit where two totals list one part.
 
 Files: `crates/currents-domain/src/{reconciliation,position,aggregation,history,review}.rs`.
 
-`ReconciliationRequestV1 { kind:Balance|Activity|Relationship|Holdings, scope, cutoffs:DateScope, evidence, exclusions, basis }`; `ClaimV1` is the `ReconciliationClaimV1` record; `ReconciliationEngine::evaluate(state,&request)->Result<ReconciliationClaimV1,EngineError>`; `ReconciliationEngine::confirm(state,claim:ClaimId,digest:Digest)->Result<DecisionPlan,EngineError>`; `record`, `dispute` and `lifecycle` follow the CUR-017 claim lifecycle checkpoint. `SetDatasetPolicyV1 { policy_id:DatasetPolicyId, prior_version, effective_scope, ownership_perimeter, source_priority, freshness_thresholds, timezone, reporting_currency }` contains typed optional changes with explicit unknowns and adopted basis; `PolicyEngine::set(state:&DomainState,request:&SetDatasetPolicyV1)->Result<DecisionPlan,EngineError>` previews material meaning changes and required invalidation without altering prior policy versions. `PositionEngine::query(state:&DomainState,basis:&ReadBasis,scope:&AccountScope)->Result<PositionResponseV1,EngineError>` and `PositionEngine::explain(state,basis,component:ComponentId)->Result<ExplanationV1,EngineError>` (see the CUR-018 position explanation checkpoint); response contains assertions, movement summaries, anchored balances, selected basis, pending, freshness/coverage, discrepancies, missing inputs, the aggregate's rate conversions and holding valuations, and `AggregateV1 = Exact(Money)|KnownSubtotal{known,omitted,obstructions}|Range{low,high}|Indeterminate{components,obstructions}` (see the CUR-018 household aggregate checkpoint). Ownership shares exact rational; range only when alternatives evidenced. `HistoryEngine::query(state,basis,filter:HistoryFilterV1)->Result<HistoryResponseV1,EngineError>`; `ReviewEngine::set(state,request:ReviewDispositionV1)->Result<DecisionPlan,EngineError>`. Filter names account/party/category/tag/date basis/page cursor; response includes unknown/incomplete buckets. Every paged result pins the same basis, and a later commit does not move it: the service answers each page from the state at that basis. `ExplanationV1` is a scoped graph of evidence/decisions/selected policies, not unrestricted raw records.
+`ReconciliationRequestV1 { kind:Balance|Activity|Relationship|Holdings, scope, cutoffs:DateScope, evidence, exclusions, basis }`; `ClaimV1` is the `ReconciliationClaimV1` record; `ReconciliationEngine::evaluate(state,&request)->Result<ReconciliationClaimV1,EngineError>`; `ReconciliationEngine::confirm(state,claim:ClaimId,digest:Digest)->Result<DecisionPlan,EngineError>`; `record`, `dispute` and `lifecycle` follow the CUR-017 claim lifecycle checkpoint. `SetDatasetPolicyV1 { policy_id:DatasetPolicyId, prior_version, effective_scope, ownership_perimeter, source_priority, freshness_thresholds, timezone, reporting_currency }` contains typed optional changes with explicit unknowns and adopted basis; `PolicyEngine::set(state:&DomainState,request:&SetDatasetPolicyV1)->Result<DecisionPlan,EngineError>` previews material meaning changes and required invalidation without altering prior policy versions. `PositionEngine::query(state:&DomainState,basis:&ReadBasis,scope:&AccountScope)->Result<PositionResponseV1,EngineError>` and `PositionEngine::explain(state,basis,component:ComponentId)->Result<ExplanationV1,EngineError>` (see the CUR-018 position explanation checkpoint); response contains assertions, counts of unlisted evidence, movement summaries, anchored balances, selected basis, pending, freshness/coverage, discrepancies, missing inputs, the aggregate's rate conversions and holding valuations, and `AggregateV1 = Exact(Money)|KnownSubtotal{known,omitted,obstructions}|Range{low,high}|Indeterminate{components,obstructions}` (see the CUR-018 household aggregate checkpoint). Ownership shares exact rational; range only when alternatives evidenced. `HistoryEngine::query(state,basis,filter:HistoryFilterV1)->Result<HistoryResponseV1,EngineError>`; `ReviewEngine::set(state,request:ReviewDispositionV1)->Result<DecisionPlan,EngineError>`. Filter names account/party/category/tag/date basis/page cursor; response includes unknown/incomplete buckets. Every paged result pins the same basis, and a later commit does not move it: the service answers each page from the state at that basis. `ExplanationV1` is a scoped graph of evidence/decisions/selected policies, not unrestricted raw records.
 
 `ReviewDispositionV1 { targets, disposition, reason }` sets the review state
 that `ReviewRecordV1 { id, targets, disposition, reason }` records. A
@@ -803,11 +803,20 @@ Only a balance with no reason, or with `CircularAnchor` alone, is compared.
 A balance that compares equal is listed in `matched_allocations`. A
 difference stays visible; no entry or adjustment is proposed, and `record`
 returns `AccountingIntent::NoEffect`. The claim records the account's unit,
-no exclusions, and in `accounting_dependencies` the
-anchor's segment and every live leg on the account through the boundary or
-without a civil date. Its digest covers the same inputs as an Activity
-digest, with the anchor and no coverage, under its own domain tag.
-`applicability` rechecks it the same way.
+no exclusions, and in `accounting_dependencies`:
+
+- the segment of the account's active anchor;
+- each live leg on the account whose effective date is after the anchor's
+  cutoff and whose date by the request's basis is on or before the boundary,
+  the legs the journal balance adds;
+- each live leg on the account with no civil date by the request's basis;
+  and
+- each live leg that allocates the named observation.
+
+When the account has no active anchor, or its cutoff is after the boundary,
+it records only the last two groups. Its digest covers the same inputs as an
+Activity digest, with that anchor and no coverage, under its own domain tag.
+`applicability` reads the same legs and rechecks it the same way.
 
 Applicability adds `InvalidationReasonV1::Anchor`: the anchor that decides the
 claim changed, such as an opening adopted after an Activity claim whose
@@ -1059,8 +1068,9 @@ service's authorization, approval, retry and stale-head rules.
 
 ```text
 PositionEngine::query(state:&DomainState,basis:&ReadBasis,scope:&AccountScope)->Result<PositionResponseV1,EngineError>
-PositionAssertionV1 { id, component, amount, kind:BalanceKindV1, as_of, source, coverage }
+PositionAssertionV1 { id, component, amount, kind:BalanceKindV1, as_of, source }
 ManualAssertionV1 { id, component, amount:Amount, as_of:TemporalValue, method, ownership_share:SourceValue<Fraction> }
+UnlistedEvidenceV1 { component, assertions:u32, manual_assertions:u32 }
 MovementSummaryV1 { account, component, count:u32, net_movement:SourceValue<Amount> }
 MissingInputV1 = ambiguous_alias | incompatible_balance_kind | unknown_balance_kind | incompatible_unit | unknown_as_of | unknown_amount | conflict | manual_conflict | unknown_opening | missing_date_mapping | unresolved_loan_payment
 ```
@@ -1068,10 +1078,11 @@ MissingInputV1 = ambiguous_alias | incompatible_balance_kind | unknown_balance_k
 Each value of a code enum such as `MissingInputV1` serializes as its
 snake-case code, and a sorted list orders the codes alphabetically.
 
-The query reports, for each component in scope, the source balances that
-assert its position, the one it selects, the count and net movement of the
-journal's known movements, and the anchored balance of an account with an
-anchor. It reads the state and writes nothing.
+The query reports, for each component in scope, the balance it selects and
+the evidence that decides or blocks that selection, the count and net
+movement of the journal's known movements, and the anchored balance of an
+account with an anchor. Its size does not grow with a component's history of
+balances and manual observations. It reads the state and writes nothing.
 
 It refuses with `StaleBasis` a basis whose `through_commit` is not the
 state's commit, and a state whose accounting index lags it. It refuses with
@@ -1085,13 +1096,26 @@ A balance facet of an observation version asserts a component's position
 when the version is current (no later explicit revision, and not a
 tombstone), its source identity equals the source of one of the component's
 aliases, and its original IDs contain that alias's original ID. A component's
-aliases are those its root and catalog revisions declare. `assertions` lists
+aliases are those its root and catalog revisions declare. The query reads
 each such balance whose boundary does not start after the requested date
-ends, with the observation version's ID and the balance's kind; a version
-with several balance facets lists each. Only a `Posted` balance in the
-component's unit with a known as-of time, bound to that component alone, is a
-candidate. Every other listed balance stays evidence and adds its code to
-`missing_inputs`.
+ends; a version with several balance facets has one balance for each. Only a
+`Posted` balance in the component's unit with a known as-of time, bound to
+that component alone, is a candidate. Every other balance it reads stays
+evidence and adds its code to `missing_inputs`, whether `assertions` lists
+it or not.
+
+`assertions` lists, for each component, the candidates that selection
+(below) selects or finds in conflict. It also lists, for each balance kind
+other than `Posted`, the component's balances of that kind with a known
+as-of that no other balance of that kind with a known as-of is later than;
+balances that tie are all listed. So a loan's latest payoff quote, statement
+balance and accrued-interest figure stay beside its posted balance. It lists
+no other balance: not an older candidate, a candidate that source priority
+removes, an older balance of another kind, a `Posted` balance that is not a
+candidate, or a balance with an unknown as-of. Each entry holds the
+observation version's ID and the balance's kind. A balance appears once,
+and entries are in component order, then observation version ID order, then
+facet order.
 
 A date-only as-of is an interval and an instant is a point. All date-only
 values, the requested date included, read in one unknown timezone between
@@ -1109,19 +1133,28 @@ their amounts are equal; otherwise they are a conflict and none is
 selected. Receipt and commit order never decide.
 
 An owner's manual observation (C11) is the next tier (technical design
-section 6). `manual_assertions` lists each current observation of a
-component in scope, one that no later observation names as its prior,
-whose as-of date is on or before the requested date. Each entry holds the
+section 6). An observation is current when no later observation names it as
+its prior. A component with at least one source candidate keeps its source
+selection or conflict, and its observations decide nothing. For a component
+with none, the current observations with the latest as-of date on or before
+the requested date are all selected when their amounts are equal. When they
+differ, none is selected and `missing_inputs` lists `manual_conflict`.
+`manual_assertions` lists those observations, selected or in conflict, and
+no observation of a component with a source candidate. Each entry holds the
 observation's ID, component, amount, as-of date, method and stated share, in
-component order and then ID order. A revised observation is not listed; its
-revision is, when its own date qualifies. A component with at least one
-source candidate keeps its source selection or conflict, and its
-observations are only listed. Otherwise the listed observations with the
-latest as-of date are all selected when their amounts are equal.
-When they differ, none is selected and `missing_inputs` lists
-`manual_conflict`. The anchored balance decides only a component with no
-candidate and no listed observation. A manual observation is never rolled
-forward and never refreshes itself.
+component order and then ID order. The anchored balance decides only a
+component with no candidate and no current observation on or before the
+requested date. A manual observation is never rolled forward and never
+refreshes itself.
+
+`unlisted` holds one entry for each component in scope, in component order,
+zeros included. Its `assertions` counts each balance the component's aliases
+bind that has a known amount, whose as-of is unknown or does not start after
+the requested date ends, and that `assertions` does not list; a version with
+several balance facets counts each. Its `manual_assertions` counts each
+current observation of the component dated on or before the requested date
+that `manual_assertions` does not list. A count past `u32::MAX` refuses with
+`PrecisionOrOverflow`.
 
 `selected_basis` lists the selected observation version IDs and manual
 observation IDs in ID order.
@@ -1151,11 +1184,12 @@ sorted:
 - `unknown_balance_kind`: a balance is `Unknown`.
 - `incompatible_unit`: a balance is not in the component's unit.
 - `unknown_as_of`: a balance's as-of time is unknown.
-- `unknown_amount`: a balance's amount is not known. It is not listed in
-  `assertions`.
+- `unknown_amount`: a balance's amount is not known. It is neither listed in
+  `assertions` nor counted in `unlisted`.
 - `conflict`: the remaining candidates' amounts differ.
-- `manual_conflict`: a component has no candidate, and its latest listed
-  manual observations' amounts differ.
+- `manual_conflict`: a component has no candidate, and the amounts of its
+  latest current manual observations on or before the requested date
+  differ.
 - `unknown_opening`: the component has no anchor at or before the requested
   date.
 - `missing_date_mapping`: a live leg on the component's account has no civil
@@ -1171,14 +1205,15 @@ The incomplete buckets of a history response use the same codes.
 `aggregate` and `conversions` follow the household aggregate checkpoint
 below. `freshness`,
 `pending`, `coverage` and `discrepancies` follow the position labels
-checkpoint below. Each assertion's `coverage` is an unbounded `Unknown`
-entry. There is no route or query dispatch.
+checkpoint below. There is no route or query dispatch.
 
 ### CUR-018 position labels checkpoint
 
 ```text
 FreshnessStatus = Fresh | Stale | Unknown | NotAssessed
 FreshnessV1 { source:RecordId, status, as_of:TemporalValue, threshold_seconds }
+BalanceCoverageV1 { observation:ObservationId, receipt:ReceiptId, entries:Vec<CoverageV1> }
+PositionDiscrepancyV1 { component, observation:ObservationId, claim:ClaimId, differences:Vec<Amount>, reasons:Vec<ClaimReasonV1> }
 ```
 
 The labels describe each component's selection and leave `selected_basis`,
@@ -1215,18 +1250,30 @@ before the requested date. Each entry names the leg ID and its allocated
 observations as evidence. A pending leg is never counted in `movements`, the
 anchored balance or a selected amount.
 
-`coverage` lists the reported coverage entries of every receipt whose source
-identity equals a selected balance's source, in receipt commit order. Each
-receipt appears once, even when several components select from its source.
+`coverage` holds at most one entry for each selected balance, in component
+order and then observation version ID order. The query reads the receipts
+from the balance's source committed through the basis's `through_commit`,
+and never a receipt committed after it. Of those that report a coverage
+entry containing the balance's as-of, the entry names the one committed
+last, and among receipts of one commit the one with the higher ID. It names
+the balance's observation version, that receipt, and that receipt's
+reported entries that contain the as-of, in the receipt's order. An entry
+contains the as-of when its start, if any, is on or before the as-of and its
+end, if any, is on or after it, whatever the timezone, by the boundary
+comparison of the position selection checkpoint. Any date basis counts. A
+selected balance with no such receipt has no entry.
 
-`discrepancies` holds the Balance claim `ReconciliationEngine::evaluate`
-gives for a selected balance whose as-of is a civil date, when the claim
-reports a difference. The request names the component's account, that date as the
+`discrepancies` holds an entry for each selected balance whose as-of is a
+civil date when the Balance claim `ReconciliationEngine::evaluate` gives for
+it reports a difference, in component order and then observation version ID
+order. The request names the component's account, that date as the
 `cutoffs` end, the selected observation version as its only evidence and the
-query's basis. A balance whose observation version has another facet is not
-evaluated. Without an anchor at or before the date the claim compares
-nothing, so it is not listed. The claim is not recorded, and a discrepancy
-adjusts neither balance.
+query's basis. The entry names the component, the observation version, the
+claim's ID, and the claim's `differences` and `reasons`. Evaluating that
+request gives the whole claim, with its dependencies. A balance whose
+observation version has another facet is not evaluated. Without an anchor at
+or before the date the claim compares nothing, so it has no entry. The claim
+is not recorded, and a discrepancy adjusts neither balance.
 
 ### CUR-018 household aggregate checkpoint
 
@@ -1534,18 +1581,19 @@ end or another date basis. It never answers from another commit.
 
 A position page is one scoped query of at most 256 components, and every
 page names the caller's basis (ruling G10 on #27). Each component's
-assertions, selection, labels, anchored balance, movements and pending legs
-are the same whether it is queried alone or with others at the same basis,
-and its explanation names the same selection and labels. There is no
+assertions, unlisted counts, selection, labels, coverage, discrepancies,
+anchored balance, movements and pending legs are the same whether it is
+queried alone or with others at the same basis, and its explanation names
+the same selection and labels. There is no
 position cursor. A commit between two pages leaves the later page at their
 basis.
 
 `basis` is the caller's basis and `roots` is the component. `nodes` lists,
 in ID order:
 
-- `Evidence`: each observation version with a candidate balance for the
-  component (the position selection checkpoint), and each selected manual
-  observation.
+- `Evidence`: each observation version with a selected or conflicting
+  candidate balance for the component (the position selection checkpoint),
+  and each selected manual observation.
 - `Decision`: the anchor's segment and opening recognition, when the
   component's account has an active anchor whose cutoff is on or before the
   requested date.
@@ -2857,11 +2905,12 @@ the same record. Storage references the component and the evidence, and checks
 the revision chain once (C02).
 
 The position query (C09, the CUR-018 position selection, labels and
-aggregate checkpoints) lists each current observation on or before the
-requested date in `manual_assertions`. A component with no source candidate
-selects its latest observations when their amounts agree, before the
-anchored balance, and labels them with the governing freshness threshold
-that names the component. A liability's observation subtracts from the
+aggregate checkpoints) reads each current observation on or before the
+requested date. A component with no source candidate selects its latest
+observations when their amounts agree, before the anchored balance, and
+labels them with the governing freshness threshold that names the
+component. `manual_assertions` names those latest observations, selected or
+in conflict, and `unlisted` counts the rest. A liability's observation subtracts from the
 aggregate as an amount owed and moves no income or expense account. The
 aggregate counts a selected observation with a known share at the share that
 governs the requested date; admission checked that share only against the
