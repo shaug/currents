@@ -770,6 +770,31 @@ async fn a_plan_replay_refuses_is_refused_before_commit() {
     f.service.close().await.unwrap();
 }
 
+/// A cancel at the pause before COMMIT stops the commit before replay's
+/// check moves the projection, so the projection stays at the prior head.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_cancelled_commit_keeps_the_projection() {
+    let f = Fixture::new().await;
+    let before = f.state();
+    let body = f.body(53);
+    let control = Arc::new(test_fixtures::fault_control(
+        ClosureFault::PauseBeforeCommit,
+    ));
+    f.service
+        .set_test_control(body.command_id, control.clone())
+        .unwrap();
+    let task = f.spawn(&body).await;
+    wait_paused(&control).await;
+    f.service.cancel(f.ctx(), body.command_id).await.unwrap();
+    assert_eq!(task.await.unwrap().unwrap_err().class, ErrorClass::Canceled);
+    // No preview, command or query rebuilt it.
+    let kept = f.service.verified_projection().unwrap();
+    assert_eq!(kept.through(), before.through());
+    assert_eq!(kept.domain_digest(), before.domain_digest());
+    assert_eq!(kept.records(), before.records());
+    f.service.close().await.unwrap();
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_retry_after_a_lost_acknowledgment_reads_history() {
     let f = Fixture::new().await;

@@ -113,18 +113,28 @@ Recovery retains the verified latest-record domain projection with its exact
 prefix and the audit trail its replay built. Each of the service's own commits
 moves that projection and its trail forward in place before COMMIT.
 `Writer::commit` calls the service's check once the commit's native closure and
-references are written, inside the writer transaction. The check runs replay's
+references are written, inside the writer transaction. It passes its last
+cancel point and submits COMMIT before the check, so a cancel stops the commit
+before the check moves the projection, and a cancel that arrives after the
+check starts does not stop the commit. The check runs replay's
 per-commit checks: retained content, domain records, the accounting index,
 which must match the frozen batch, and the trail's audits. When a check
 refuses the plan, the commit fails with `IntegrityFailure`: neither history
 nor the native ledger moves, and replay health stays `Healthy`. The check may
 have moved the projection part of the way, so the service drops it, and the
-next preview, command or query rebuilds it from the history's start. After
+next preview, command or query rebuilds it from the history's start. Only a
+refused plan or a failed COMMIT after the check drops the projection; a
+cancelled commit leaves it at the prior head. After
 COMMIT the service only takes the new prefix. It does not rebuild a second
 native ledger for the commit, and it copies neither the projection nor the
 trail. The planner reads both, so an adoption or an expiry plans against the
 trail, and a position query and a dataset policy preview take their pending
-adoptions from it, without auditing every earlier adoption. A preview that arrives during a commit waits
+adoptions from it, without auditing every earlier adoption. A query at an
+earlier commit reads its pending adoptions from the trail too: the trail
+records the commit that consumed each pending adoption, so `AuditTrail::at`
+gives the ones nothing had consumed by that commit. After a correction
+revision it gives none, and such a query runs the full audit. A preview that
+arrives during a commit waits
 for it and then sees the new head. A busy store, such as a full connection
 pool or a held lock, fails no check: a rebuild it interrupts leaves replay
 health as it was, and the next preview, command or query repeats it, or
