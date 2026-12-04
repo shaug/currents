@@ -149,3 +149,32 @@ async fn a_preview_rebuilds_the_projection_for_the_next_command() {
     );
     f.service.close().await.unwrap();
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_panic_holding_the_projection_drops_it() {
+    let f = Fixture::new().await;
+    let body = f.body(90);
+    let result = f
+        .service
+        .submit(f.ctx(), body.clone(), f.approve(&body).await)
+        .await
+        .unwrap();
+    assert_eq!(result.commit, Some(CommitSeq(1)));
+    let before = f.service.prefix().unwrap();
+    let guard = f.service.write_projection().await;
+    let panicked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || {
+        let _guard = guard;
+        panic!("synthetic panic holding the projection");
+    }));
+    panicked.expect_err("the closure panics");
+    assert!(f.service.inner.projection.read().await.is_none());
+    // The next preview rebuilds the projection at the unchanged prefix.
+    let preview = f.service.preview(f.ctx(), review_at(&f, 91, 1)).await;
+    assert_eq!(preview.unwrap().expected_head, CommitSeq(1));
+    assert_eq!(f.service.prefix().unwrap(), before);
+    assert_eq!(
+        f.service.verified_projection().unwrap().through(),
+        CommitSeq(1)
+    );
+    f.service.close().await.unwrap();
+}

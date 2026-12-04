@@ -4,7 +4,7 @@ use currents_domain::correction::{CorrectionEngine, CorrectionPreviewV1};
 use currents_protocol::OperationV1;
 use currents_service as service_api;
 use currents_service::synthetic_commit_verified_correction;
-use currents_storage::{CommitControl, PreparedCommit, ReplayReport};
+use currents_storage::{CommitControl, PreparedCommit, ReplayReport, UncheckedBasis};
 use currents_types::{
     errors::EngineError,
     evidence::{ImportContext, ImportFormat, ImportRowIds, ParserProfile, SourceIdentityV1},
@@ -329,7 +329,7 @@ async fn cur_016_leg_correction_encrypted_commit() {
     let noted = store
         .writer()
         .commit(
-            &adopted,
+            UncheckedBasis(&adopted),
             PreparedCommit {
                 evidence: vec![],
                 result: CommandResultV1 {

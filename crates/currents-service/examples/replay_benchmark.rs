@@ -48,7 +48,9 @@ use currents_service::{
     ApprovalChallenge, DomainPlanner, HostGrants, ImportEvidence, ResultAccess, Service,
     ServiceProfile,
 };
-use currents_storage::{CommitControl, EncryptedStore, EvidenceHashes, PreparedCommit};
+use currents_storage::{
+    CommitControl, EncryptedStore, EvidenceHashes, PreparedCommit, UncheckedBasis,
+};
 use currents_types::{
     accounting::{AccountingIndex, FrozenNativeOperationV1},
     amount::Amount,
@@ -407,7 +409,7 @@ impl Generator {
             .store
             .writer()
             .commit(
-                &generator.state,
+                UncheckedBasis(&generator.state),
                 PreparedCommit {
                     evidence: vec![],
                     decision_plan: DecisionPlan {
@@ -536,7 +538,7 @@ impl Generator {
         self.store
             .writer()
             .commit(
-                &self.state,
+                UncheckedBasis(&self.state),
                 PreparedCommit {
                     evidence,
                     decision_plan: plan,

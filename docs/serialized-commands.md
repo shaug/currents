@@ -104,17 +104,22 @@ requests rollback and returns Pending until successful rollback is observed.
 COMMIT submission wins atomically against cancellation; a completed commit cannot
 be undone. Commit/rollback uncertainty returns ResultUnknown, blocks further
 mutation and requires closing/reopening the store. It never becomes a negative
-result merely because a result row was not observed.
+result merely because a result row was not observed. A command task that panics
+leaves the same state as an unknown COMMIT outcome: the service withholds its
+prefix and projection, and the command reads `ResultUnknown`. Health then reads
+`ReopenRequired` until close; a reopened service reads `RecoveryInProgress`
+until its recovery completes.
 
 Construction begins unaudited even though encrypted open performs its own
 checks. `recover_into` holds the writer lock, runs the full C06 replay of the
 source into a fresh destination, then checks that the source still holds exactly
 the replayed commits with the same tip and native checkpoint
 ([complete frozen replay](replay.md)). Only that completion can authorize
-absence. Status and cancel read durable history in every health state, so a
-committed command returns its digest-checked result before recovery and after a
-failed check, while a missing command stays `ResultUnknown`. Both report the
-service's current health. A preview before or during recovery, or after an
+absence. Status, cancel and an identical retry read durable history in every
+health state, so a committed command returns its digest-checked result before
+recovery, after a failed check and after an unknown outcome, while a missing
+command stays `ResultUnknown`. Every command answer reports the service's
+current health; history stores none. A preview before or during recovery, or after an
 unknown commit outcome, returns `IncompleteBasis`; after a failed check it returns
 `IntegrityFailure`. close stops admission, revokes host sessions, cancels queued and
 rollback-capable work, drains submitted COMMIT and awaits all encrypted connection
