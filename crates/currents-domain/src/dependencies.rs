@@ -126,11 +126,15 @@ impl<'a> ClaimScope<'a> {
         leg.account_id == self.account && self.day(leg).is_none()
     }
 
-    /// The anchor decides the claim. A Balance claim always compares with
-    /// it. An Activity interval that starts on or before its cutoff reaches
-    /// into history the journal does not hold.
+    /// The anchor decides the claim. A Balance claim compares with it when
+    /// its cutoff is on or before the boundary. An Activity interval that
+    /// starts on or before its cutoff reaches into history the journal does
+    /// not hold.
     fn decided_by(&self, anchor: &Anchor) -> bool {
-        self.start.is_none_or(|start| start <= anchor.cutoff)
+        match self.kind {
+            ReconciliationKindV1::Balance => anchor.cutoff <= self.end,
+            _ => self.start.is_none_or(|start| start <= anchor.cutoff),
+        }
     }
 }
 
@@ -286,21 +290,47 @@ pub(crate) fn live_legs_on(
     Ok(legs)
 }
 
-/// The live legs a claim on `scope` reads, given `on_account`, the live legs
-/// on its account: those that affect it there, and every live leg that
-/// allocates a record it names, in leg order. They are the live legs that
-/// `scope.relevant` accepts.
+/// The live legs an Activity claim on `scope` reads, given `on_account`, the
+/// live legs on its account: those that affect it there, and every live leg
+/// that allocates a record it names, in leg order. They are the live legs
+/// that `scope.relevant` accepts.
 pub(crate) fn relevant_legs<'s>(
     state: &'s DomainState,
     scope: &ClaimScope<'_>,
     on_account: &[&'s FinancialLegV1],
 ) -> Result<Vec<&'s FinancialLegV1>, EngineError> {
+    let legs = on_account.iter().copied().filter(|leg| scope.relevant(leg));
+    with_allocating(state, scope, legs)
+}
+
+/// The live legs a Balance claim on `scope` reads, given `on_account`, the
+/// live legs on its account, in leg order: with an active anchor whose
+/// cutoff is on or before the boundary, the legs `added_legs` takes for it
+/// by the scope's basis; each leg on the account with no civil date by that
+/// basis; and every live leg that allocates a record it names.
+pub(crate) fn balance_legs<'s>(
+    state: &'s DomainState,
+    scope: &ClaimScope<'_>,
+    on_account: &[&'s FinancialLegV1],
+) -> Result<Vec<&'s FinancialLegV1>, EngineError> {
+    let anchor = Anchor::active(state, scope.account)?.filter(|a| scope.decided_by(a));
+    let added = match &anchor {
+        Some(anchor) => added_legs(on_account, Some(anchor), scope.basis, scope.end),
+        None => Vec::new(),
+    };
+    let unmapped = on_account.iter().copied().filter(|leg| scope.unmapped(leg));
+    with_allocating(state, scope, added.into_iter().chain(unmapped))
+}
+
+/// `legs` and every live leg that allocates a record `scope` names, in leg
+/// order.
+fn with_allocating<'s>(
+    state: &'s DomainState,
+    scope: &ClaimScope<'_>,
+    legs: impl Iterator<Item = &'s FinancialLegV1>,
+) -> Result<Vec<&'s FinancialLegV1>, EngineError> {
     let reversed = &current_index(state)?.reversed;
-    let mut legs: BTreeMap<LegId, &FinancialLegV1> = on_account
-        .iter()
-        .filter(|leg| scope.relevant(leg))
-        .map(|leg| (leg.id, *leg))
-        .collect();
+    let mut legs: BTreeMap<LegId, &FinancialLegV1> = legs.map(|leg| (leg.id, leg)).collect();
     for named in scope.evidence {
         for leg in state.records().allocating(*named) {
             if live(state, reversed, leg) {

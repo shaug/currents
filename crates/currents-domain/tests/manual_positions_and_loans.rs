@@ -71,6 +71,7 @@ use fixture::*;
 #[path = "support/admission.rs"]
 #[allow(dead_code)]
 mod admission;
+use admission::refusal::{self, Refusal};
 use admission::refused;
 #[path = "support/investments.rs"]
 #[allow(dead_code)]
@@ -253,17 +254,15 @@ fn policy() -> AuthoritativeRecordV1 {
     AuthoritativeRecordV1::DatasetPolicy(policy)
 }
 
-/// `observe` refuses `request` with no plan, and `state` keeps its head.
-fn refuses(state: &DomainState, request: &ManualPositionV1) {
+/// `observe` refuses `request` with no plan for `field`, and `state` keeps
+/// its head.
+fn refuses(state: &DomainState, request: &ManualPositionV1, field: &'static str) {
     let before = (
         state.through(),
         state.domain_digest(),
         state.records().clone(),
     );
-    assert!(
-        ManualEngine::observe(state, request).is_err(),
-        "accepted {request:?}"
-    );
+    refusal::refuses(ManualEngine::observe(state, request), field);
     assert_eq!(
         (
             state.through(),
@@ -516,7 +515,24 @@ fn cur_024_manual_observation_refusals() {
             r.ownership_share = share(1, 1);
         })
     };
-    for bad in [
+    let fields = [
+        "component",
+        "component",
+        "component",
+        "component",
+        "amount.unit_id",
+        "amount.scale",
+        "as_of",
+        "method",
+        "evidence",
+        "evidence",
+        "ownership_share",
+        "ownership_share",
+        "ownership_share",
+        "id",
+        "id",
+    ];
+    let cases = [
         // A component that is not declared, an income component, a closed
         // component and a component in a security unit.
         mutated(&|r| r.component = id(999)),
@@ -539,8 +555,9 @@ fn cur_024_manual_observation_refusals() {
         // A reused ID.
         mutated(&|r| r.id = ManualObservationId::new(component(H).uuid()).unwrap()),
         mutated(&|r| r.id = id(SOURCE)),
-    ] {
-        refuses(&state, &bad);
+    ];
+    for (bad, field) in cases.iter().zip(fields) {
+        refuses(&state, bad, field);
     }
     // Source evidence is accepted.
     ManualEngine::observe(&state, &mutated(&|r| r.evidence = vec![id(SOURCE)])).unwrap();
@@ -550,10 +567,11 @@ fn cur_024_manual_observation_refusals() {
     let mut perimeter_state = state.clone();
     let plan = PolicyEngine::set(&state, &perimeter(&state, vec![entry(L, 1, 1)])).unwrap();
     perimeter_state = admission::admitted(&perimeter_state, &plan);
-    refuses(&perimeter_state, &valid);
+    refuses(&perimeter_state, &valid, "ownership_share");
     refuses(
         &perimeter_state,
         &mutated(&|r| r.ownership_share = share(1, 1)),
+        "ownership_share",
     );
     ManualEngine::observe(
         &perimeter_state,
@@ -571,22 +589,24 @@ fn cur_024_manual_observation_refusals() {
     let plan = PolicyEngine::set(&state, &request).unwrap();
     unknown = admission::admitted(&unknown, &plan);
     ManualEngine::observe(&unknown, &mutated(&|r| r.ownership_share = share(1, 1))).unwrap();
-    refuses(&unknown, &mutated(&|r| r.ownership_share = share(3, 2)));
-    refuses(&unknown, &mutated(&|r| r.ownership_share = share(-1, 2)));
+    let over = mutated(&|r| r.ownership_share = share(3, 2));
+    refuses(&unknown, &over, "ownership_share");
+    let under = mutated(&|r| r.ownership_share = share(-1, 2));
+    refuses(&unknown, &under, "ownership_share");
 
     // A perimeter that lists H governs its share in place of the catalog's.
     let mut listed = state.clone();
     let plan = PolicyEngine::set(&state, &perimeter(&state, vec![entry(H, 1, 1)])).unwrap();
     listed = admission::admitted(&listed, &plan);
-    refuses(&listed, &valid);
+    refuses(&listed, &valid, "ownership_share");
     ManualEngine::observe(&listed, &mutated(&|r| r.ownership_share = share(1, 1))).unwrap();
 
     // An ID that an earlier observation already uses.
     let mut observed = state.clone();
     observe(&mut observed, &valid);
-    refuses(&observed, &valid);
+    refuses(&observed, &valid, "id");
     let later = mutated(&|r| r.as_of = date("2026-07-31"));
-    refuses(&observed, &later);
+    refuses(&observed, &later, "id");
     // Replay refuses a commit that writes that ID over the earlier
     // observation, or one ID twice, and keeps the prior head.
     let plans = |requests: &[&ManualPositionV1]| -> Vec<AuthoritativeRecordV1> {
@@ -624,7 +644,7 @@ fn cur_024_manual_revision_replaces_prior() {
     // A third observation that also names the first would fork the chain.
     let mut third = house(903);
     third.prior_observation = Some(first.id);
-    refuses(&state, &third);
+    refuses(&state, &third, "prior_observation");
     refused(
         &state,
         ManualEngine::observe(&before_second, &third)
@@ -634,9 +654,9 @@ fn cur_024_manual_revision_replaces_prior() {
     );
     // One that names an observation of L, and one that names no observation.
     third.prior_observation = Some(owed.id);
-    refuses(&state, &third);
+    refuses(&state, &third, "prior_observation");
     third.prior_observation = Some(ManualObservationId::new(component(H).uuid()).unwrap());
-    refuses(&state, &third);
+    refuses(&state, &third, "prior_observation");
     // The current observation of H takes a revision.
     third.prior_observation = Some(revised.id);
     observe(&mut state, &third);
@@ -680,6 +700,15 @@ fn listing(request: &ManualPositionV1) -> ManualAssertionV1 {
         method: request.method.clone(),
         ownership_share: request.ownership_share.clone(),
     }
+}
+
+/// Each component's unlisted balances and manual observations.
+fn unlisted(response: &PositionResponseV1) -> Vec<(ComponentId, u32, u32)> {
+    response
+        .unlisted
+        .iter()
+        .map(|u| (u.component, u.assertions, u.manual_assertions))
+        .collect()
 }
 
 fn codes(response: &PositionResponseV1) -> &[MissingInputV1] {
@@ -993,6 +1022,7 @@ fn cur_024_manual_selection_order() {
     // selected, and the anchored balance is still reported.
     let response = position(&state, &[C]);
     assert_eq!(response.manual_assertions, vec![listing(&estimate)]);
+    assert_eq!(unlisted(&response), vec![(component(C), 0, 0)]);
     assert_eq!(response.selected_basis, vec![RecordId::from(estimate.id)]);
     let [anchored] = response.anchored_balance.as_slice() else {
         panic!("one anchored balance")
@@ -1001,11 +1031,24 @@ fn cur_024_manual_selection_order() {
     assert_eq!(response.aggregate, exact("9800.00"));
 
     // A posted S1 balance is selected over the later observation, which is
-    // only listed.
+    // counted and not listed. So is the revision of an earlier observation;
+    // the observation it revises and one dated after the requested date are
+    // not counted.
     publish(&mut state, report(2000, S1, "10250.00", "2026-11-10"));
+    let mut earlier = selected(3001, "checking_estimate");
+    earlier.as_of = date("2026-11-15");
+    record(&mut state, &earlier);
+    let mut revised = selected(3002, "checking_estimate");
+    revised.prior_observation = Some(earlier.id);
+    revised.as_of = date("2026-11-16");
+    record(&mut state, &revised);
+    let mut after = selected(3003, "checking_estimate");
+    after.as_of = date("2026-12-01");
+    record(&mut state, &after);
     let response = position(&state, &[C]);
     assert_eq!(response.selected_basis, vec![id(2000)]);
-    assert_eq!(response.manual_assertions, vec![listing(&estimate)]);
+    assert!(response.manual_assertions.is_empty());
+    assert_eq!(unlisted(&response), vec![(component(C), 0, 2)]);
     assert_eq!(response.aggregate, exact("10250.00"));
     assert!(!codes(&response).contains(&MissingInputV1::ManualConflict));
 
@@ -1014,7 +1057,8 @@ fn cur_024_manual_selection_order() {
     publish(&mut state, report(2010, S2, "10300.00", "2026-11-10"));
     let response = position(&state, &[C]);
     assert!(response.selected_basis.is_empty());
-    assert_eq!(response.manual_assertions, vec![listing(&estimate)]);
+    assert!(response.manual_assertions.is_empty());
+    assert_eq!(unlisted(&response), vec![(component(C), 0, 2)]);
     assert!(codes(&response).contains(&MissingInputV1::Conflict));
     assert!(!codes(&response).contains(&MissingInputV1::ManualConflict));
     assert_eq!(
@@ -1032,6 +1076,7 @@ fn cur_024_manual_selection_order() {
     record(&mut state, &revision);
     let response = position(&state, &[H]);
     assert_eq!(response.manual_assertions, vec![listing(&revision)]);
+    assert_eq!(unlisted(&response), vec![(component(H), 0, 0)]);
     assert_eq!(response.selected_basis, vec![RecordId::from(revision.id)]);
     assert_eq!(response.aggregate, exact("410000.00"));
 
@@ -1062,6 +1107,22 @@ fn cur_024_manual_selection_order() {
         obstructions(&response.aggregate),
         vec![AggregateObstructionV1::ManualConflict]
     );
+
+    // Of 300 current observations of H on distinct dates, only the latest is
+    // listed, and it is selected.
+    let mut state = checking_world();
+    let mut latest = None;
+    for i in 0..300 {
+        let mut appraisal = selected(4000 + i, "house_appraisal");
+        appraisal.as_of = date(&format!("2026-{:02}-{:02}", 1 + i / 28, 1 + i % 28));
+        record(&mut state, &appraisal);
+        latest = Some(appraisal);
+    }
+    let latest = latest.unwrap();
+    let response = position(&state, &[H]);
+    assert_eq!(response.manual_assertions, vec![listing(&latest)]);
+    assert_eq!(response.selected_basis, vec![RecordId::from(latest.id)]);
+    assert_eq!(unlisted(&response), vec![(component(H), 0, 299)]);
 }
 
 #[test]
@@ -1088,10 +1149,7 @@ fn cur_024_4_manual_liability_sign() {
     let november = selected(3021, "loan_owed_november");
     record(&mut state, &november);
     let response = position(&state, &[C, L]);
-    assert_eq!(
-        response.manual_assertions,
-        vec![listing(&october), listing(&november)]
-    );
+    assert_eq!(response.manual_assertions, vec![listing(&november)]);
     assert_eq!(response.selected_basis, vec![RecordId::from(november.id)]);
     assert_eq!(response.aggregate, exact("7000.00"));
 
@@ -1133,7 +1191,10 @@ fn cur_024_manual_threshold_policy() {
     }
     // It refuses an income component and an ID no record declares.
     for refused in [component(INCOME), id(999)] {
-        assert!(PolicyEngine::set(&state, &threshold(&state, refused, seconds)).is_err());
+        refusal::refuses(
+            PolicyEngine::set(&state, &threshold(&state, refused, seconds)),
+            "freshness_thresholds.value",
+        );
     }
 }
 
@@ -1166,11 +1227,21 @@ fn lender() -> SourceIdentityV1 {
     }
 }
 
-/// S1's report `n` of M's balance of `kind`: observation `n`, its product
-/// `n + 1`, its balance facet `n + 2` and its receipt `n + 3`.
+/// S1's report `n` of M's balance of `kind` on the loan day.
 fn lender_report(n: u32, value: &str, kind: BalanceKindV1) -> Vec<AuthoritativeRecordV1> {
+    lender_report_on(n, value, kind, LOAN_DAY)
+}
+
+/// S1's report `n` of M's balance of `kind` as of `day`: observation `n`,
+/// its product `n + 1`, its balance facet `n + 2` and its receipt `n + 3`.
+fn lender_report_on(
+    n: u32,
+    value: &str,
+    kind: BalanceKindV1,
+    day: &str,
+) -> Vec<AuthoritativeRecordV1> {
     let facet = id(n + 2);
-    let as_of = date(LOAN_DAY);
+    let as_of = date(day);
     let receipt = serde_json::from_value(json!({
         "id": id::<RecordId>(n + 3),
         "source": lender(),
@@ -1346,7 +1417,7 @@ fn cur_024_loan_balance_kinds_kept_apart() {
     let [discrepancy] = response.discrepancies.as_slice() else {
         panic!("one discrepancy")
     };
-    assert_eq!(discrepancy.evidence_dependencies, vec![id(POSTED)]);
+    assert_eq!(discrepancy.observation, id(POSTED));
     // M counts 9,300.00 owed.
     assert_eq!(response.aggregate, AggregateV1::Exact(dollars(-9300)));
 
@@ -1366,6 +1437,29 @@ fn cur_024_loan_balance_kinds_kept_apart() {
     };
     assert_eq!(anchored.amount, SourceValue::Known(amount(-9450)));
     assert_eq!(response.aggregate, AggregateV1::Exact(dollars(-9450)));
+}
+
+#[test]
+fn cur_024_latest_lender_balance_of_each_kind_listed() {
+    // S1's balance of each kind on the loan day is listed, and the posted one
+    // is selected.
+    let mut state = loan_world(&LENDER_REPORTS);
+    let response = loan_position(&state);
+    assert_eq!(listed(&response), reported(&LENDER_REPORTS));
+    assert_eq!(response.selected_basis, vec![id(POSTED)]);
+    assert_eq!(unlisted(&response), vec![(component(M), 0, 0)]);
+
+    // An older balance of each kind is counted and not listed.
+    for (n, value, kind) in LENDER_REPORTS {
+        publish(
+            &mut state,
+            lender_report_on(n + 100, value, kind, "2026-11-15"),
+        );
+    }
+    let response = loan_position(&state);
+    assert_eq!(listed(&response), reported(&LENDER_REPORTS));
+    assert_eq!(response.selected_basis, vec![id(POSTED)]);
+    assert_eq!(unlisted(&response), vec![(component(M), 4, 0)]);
 }
 
 #[test]
@@ -2322,16 +2416,13 @@ fn cur_024_loan_payment_refusals() {
     let state = opened();
     let valid = fixture_payment(&state);
     LoanEngine::recognize(&state, &valid).unwrap();
-    let refuses = |state: &DomainState, request: &LoanPaymentV1| {
+    let refuses = |state: &DomainState, request: &LoanPaymentV1, expected: Refusal| {
         let before = (
             state.through(),
             state.domain_digest(),
             state.records().clone(),
         );
-        assert!(
-            LoanEngine::recognize(state, request).is_err(),
-            "accepted {request:?}"
-        );
+        refusal::refuses(LoanEngine::recognize(state, request), expected);
         assert_eq!(
             (
                 state.through(),
@@ -2373,7 +2464,25 @@ fn cur_024_loan_payment_refusals() {
         r.portions.fees[0].amount = usd_money(amount);
         r.terms.postings[3].amount = usd(amount);
     };
-    for bad in [
+    let expected: [Refusal; 16] = [
+        "unresolved_account".into(),
+        "portions.fees".into(),
+        "portions.interest".into(),
+        "portions.interest".into(),
+        "terms.postings".into(),
+        "terms.postings".into(),
+        "loan".into(),
+        "loan".into(),
+        ErrorClass::IncompleteBasis.into(),
+        "unresolved_account".into(),
+        ErrorClass::PrecisionOrOverflow.into(),
+        ErrorClass::PrecisionOrOverflow.into(),
+        "principal_leg".into(),
+        "principal_leg".into(),
+        "loan".into(),
+        "id".into(),
+    ];
+    let cases = [
         // Portions of 700.00, 250.00 and 40.00 leave 10.00 of the payment
         // unexplained. A negative fee offsets a larger principal.
         mutated(&|r| fee(r, "40.00")),
@@ -2450,21 +2559,23 @@ fn cur_024_loan_payment_refusals() {
         }),
         // A reused ID.
         mutated(&|r| r.id = LoanPaymentId::new(component(MORTGAGE).uuid()).unwrap()),
-    ] {
-        refuses(&state, &bad);
+    ];
+    for (bad, refusal) in cases.iter().zip(expected) {
+        refuses(&state, bad, refusal);
     }
 
     // A cash leg on M itself, on internal account I, in EUR, and one that
     // is not an outflow.
     let mut rows = state.clone();
-    for (n, on, value) in [
-        (1220, MORTGAGE, usd("-1000.00")),
-        (1230, I, usd("-1000.00")),
-        (1240, EURO, decimal("-1000.00", EUR)),
-        (1250, C, usd("1000.00")),
+    for (n, on, value, field) in [
+        (1220, MORTGAGE, usd("-1000.00"), "cash.leg.account_id"),
+        (1230, I, usd("-1000.00"), "account_id"),
+        (1240, EURO, decimal("-1000.00", EUR), "cash.leg.movement"),
+        (1250, C, usd("1000.00"), "unresolved_account"),
     ] {
         row(&mut rows, n, ObservationKind::Movement, value, "2026-11-15");
-        refuses(&rows, &loan_payment(&rows, PAYMENT, n, on, None));
+        let payment = loan_payment(&rows, PAYMENT, n, on, None);
+        refuses(&rows, &payment, field.into());
     }
 
     // A cash row that an ordinary adoption already binds.
@@ -2483,7 +2594,7 @@ fn cur_024_loan_payment_refusals() {
         &state,
         &RecognitionEngine::adopt(&state, &adoption).unwrap(),
     );
-    refuses(&adopted, &fixture_payment(&adopted));
+    refuses(&adopted, &fixture_payment(&adopted), "sources".into());
 }
 
 #[test]
@@ -2874,7 +2985,7 @@ fn cur_024_1_unknown_payment_never_reduces_principal() {
         state.domain_digest(),
         state.records().clone(),
     );
-    assert!(LoanEngine::recognize(&state, &whole).is_err());
+    refusal::refuses(LoanEngine::recognize(&state, &whole), "unresolved_account");
     assert_eq!(
         (
             state.through(),
@@ -2998,7 +3109,15 @@ fn cur_024_unresolved_account_refusals() {
         r
     };
     let known = fixture_payment(&state);
-    for bad in [
+    let fields = [
+        "unresolved_account",
+        "unresolved_account",
+        "unresolved_account",
+        "terms.postings",
+        "terms.postings",
+        "principal_leg",
+    ];
+    let cases = [
         // An `ExpenseFlow` account named as the unresolved account.
         mutated(&valid, &|r| {
             r.unresolved_account = Some(account(OTHER_EXPENSE));
@@ -3025,16 +3144,14 @@ fn cur_024_unresolved_account_refusals() {
             r.terms.postings.remove(1);
             r.terms.postings[1].amount = usd("1000.00");
         }),
-    ] {
+    ];
+    for (bad, field) in cases.iter().zip(fields) {
         let before = (
             state.through(),
             state.domain_digest(),
             state.records().clone(),
         );
-        assert!(
-            LoanEngine::recognize(&state, &bad).is_err(),
-            "accepted {bad:?}"
-        );
+        refusal::refuses(LoanEngine::recognize(&state, bad), field);
         assert_eq!(
             (
                 state.through(),
@@ -3077,10 +3194,7 @@ fn cur_024_unresolved_account_refusals() {
         euros.domain_digest(),
         euros.records().clone(),
     );
-    assert!(
-        LoanEngine::recognize(&euros, &bad).is_err(),
-        "accepted {bad:?}"
-    );
+    refusal::refuses(LoanEngine::recognize(&euros, &bad), "cash.leg.movement");
     assert_eq!(
         (
             euros.through(),
@@ -3285,17 +3399,13 @@ fn cur_024_loan_payment_resolution_refusals() {
     let valid = resolution(&state, &stated, fresh());
     resolve(&state, RESOLUTION, &valid).unwrap();
 
-    let refused = |correction: &(CorrectionV1, LoanPaymentV1)| {
+    let refused = |correction: &(CorrectionV1, LoanPaymentV1), expected: Refusal| {
         let before = (
             state.through(),
             state.domain_digest(),
             state.records().clone(),
         );
-        assert!(
-            resolve(&state, RESOLUTION, correction).is_err(),
-            "accepted {:?}",
-            correction.1
-        );
+        refusal::refuses(resolve(&state, RESOLUTION, correction), expected);
         assert_eq!(
             (
                 state.through(),
@@ -3307,7 +3417,7 @@ fn cur_024_loan_payment_resolution_refusals() {
     };
     // New amounts that sum to 290.00 rather than the unresolved 300.00.
     let short = split(fresh(), "700.00", (I, "240.00"), &[(F, "50.00")]);
-    refused(&(valid.0.clone(), short));
+    refused(&(valid.0.clone(), short), "unresolved_account".into());
     let later = {
         let mut later = fresh();
         let day = date("2026-11-16");
@@ -3322,17 +3432,23 @@ fn cur_024_loan_payment_resolution_refusals() {
         }
         later
     };
-    for bad in [
+    for (bad, field) in [
         // The stated principal changes.
-        split(fresh(), "650.00", (I, "300.00"), &[(F, "50.00")]),
+        (
+            split(fresh(), "650.00", (I, "300.00"), &[(F, "50.00")]),
+            "portions",
+        ),
         // The interest moves to another expense account.
-        split(fresh(), "700.00", (OTHER_EXPENSE, "300.00"), &[]),
+        (
+            split(fresh(), "700.00", (OTHER_EXPENSE, "300.00"), &[]),
+            "portions",
+        ),
         // The interest stays unknown.
-        unknown_split(fresh(), Some("700.00")),
+        (unknown_split(fresh(), Some("700.00")), "portions"),
         // The cash leg moves to another day.
-        later,
+        (later, "cash.leg.effective"),
     ] {
-        refused(&resolution(&state, &stated, bad));
+        refused(&resolution(&state, &stated, bad), field.into());
     }
     // An answer for an organization record, when no leg carries one.
     let mut remapped = valid.clone();
@@ -3340,7 +3456,7 @@ fn cur_024_loan_payment_resolution_refusals() {
         supersedes: id(1490),
         values: vec![],
     })];
-    refused(&remapped);
+    refused(&remapped, ErrorClass::UnsupportedVersion.into());
 
     // Every other correction route still refuses the payment.
     let unsupported = |error: EngineError| assert_eq!(error.class, ErrorClass::UnsupportedVersion);
@@ -3365,7 +3481,7 @@ fn cur_024_loan_payment_resolution_refusals() {
     }
     unsupported(resolve(&resolved, 1470, &again).unwrap_err());
     again.0.active_recognition = stated.terms.recognition_id;
-    assert!(resolve(&resolved, 1470, &again).is_err());
+    refusal::refuses(resolve(&resolved, 1470, &again), "active_recognition");
 }
 
 #[test]
