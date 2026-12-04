@@ -2,7 +2,11 @@
 //! position, trade, disposal basis, lot transfer, corporate action and split
 //! correction commands, CUR-023 currency exchanges, and CUR-024 manual
 //! observations and loan payments.
+#[path = "../../currents-domain/tests/support/refusal.rs"]
+mod refusal;
 use currents_protocol::{CommandBodyV1, canonical_bytes, command_digest, decode};
+use currents_types::errors::ErrorClass;
+use refusal::refuses;
 use serde_json::Value;
 
 /// A vector's fixture file, operation kind and recorded command digest.
@@ -180,7 +184,10 @@ fn round_trip(vectors: &[Vector]) {
         let mut nil = case.clone();
         nil["dataset_id"] = serde_json::json!("00000000-0000-0000-0000-000000000000");
         assert!(!accepts(command, &nil), "the schema refuses a nil ID");
-        assert!(decode::<CommandBodyV1>(&serde_json::to_vec(&nil).unwrap()).is_err());
+        refuses(
+            decode::<CommandBodyV1>(&serde_json::to_vec(&nil).unwrap()),
+            ErrorClass::InvalidReference,
+        );
     }
 }
 

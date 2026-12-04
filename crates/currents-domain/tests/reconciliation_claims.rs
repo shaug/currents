@@ -53,6 +53,7 @@ use fixture::{KindMut, TermsMut, amount, date, id};
 #[path = "support/admission.rs"]
 #[allow(dead_code)]
 mod admission;
+use admission::refusal::{Refusal, refuses};
 #[path = "support/associations.rs"]
 #[allow(dead_code)]
 mod association_fixtures;
@@ -107,15 +108,19 @@ fn cur_017_claim_record_round_trip() {
     }
 
     // An unknown kind or status fails.
-    for (field, value) in [
-        ("kind", "Cash"),
-        ("status", "Matched"),
-        ("status", "Invalidated"),
-        ("reasons", "UnknownOpening"),
+    for (field, value, message) in [
+        ("kind", "Cash", "unknown variant `Cash`"),
+        ("status", "Matched", "unknown variant `Matched`"),
+        ("status", "Invalidated", "unknown variant `Invalidated`"),
+        ("reasons", "UnknownOpening", "expected a sequence"),
     ] {
         let mut record = golden();
         record["value"][field] = json!(value);
-        assert!(decode(&record).is_err(), "{field} {value}");
+        let error = decode(&record).unwrap_err();
+        assert!(
+            error.to_string().contains(message),
+            "{field} {value}: {error}"
+        );
     }
 }
 
@@ -556,7 +561,10 @@ fn cur_017_activity_explicit_exclusion() {
 
     // An exclusion must name a source line or a recognized leg.
     request.exclusions = vec![id(9999)];
-    assert!(ReconciliationEngine::evaluate(&world.state, &request).is_err());
+    refuses(
+        ReconciliationEngine::evaluate(&world.state, &request),
+        "exclusions",
+    );
 
     // A recognized leg on A in November that allocates no source line, as
     // an association's transfer leg does, keeps the claim partial until it
@@ -956,9 +964,13 @@ fn cur_017_confirm_rechecks_digest() {
         bytes(&at_claim, k.id.into())
     );
     // A confirmed claim is not confirmed or disputed again.
-    assert!(ReconciliationEngine::confirm(&world.state, k.id, k.dependency_digest).is_err());
-    assert!(
-        ReconciliationEngine::dispute(&world.state, k.id, k.dependency_digest, "Wrong").is_err()
+    refuses(
+        ReconciliationEngine::confirm(&world.state, k.id, k.dependency_digest),
+        "claim",
+    );
+    refuses(
+        ReconciliationEngine::dispute(&world.state, k.id, k.dependency_digest, "Wrong"),
+        "claim",
     );
 
     // After a backdated November line on A is recognized, K's digest no
@@ -978,13 +990,20 @@ fn cur_017_partial_claim_cannot_be_confirmed() {
     assert_eq!(claim.status, ReconciliationStatus::PartiallySupported);
     let at_claim = world.state.clone();
     let digest = claim.dependency_digest;
-    assert!(ReconciliationEngine::confirm(&world.state, claim.id, digest).is_err());
+    refuses(
+        ReconciliationEngine::confirm(&world.state, claim.id, digest),
+        "claim",
+    );
 
     let reason = "The deposit and its reversal are on the statement";
-    assert!(
-        ReconciliationEngine::dispute(&world.state, claim.id, Digest([7; 32]), reason).is_err()
+    refuses(
+        ReconciliationEngine::dispute(&world.state, claim.id, Digest([7; 32]), reason),
+        ErrorClass::StaleBasis,
     );
-    assert!(ReconciliationEngine::dispute(&world.state, claim.id, digest, " ").is_err());
+    refuses(
+        ReconciliationEngine::dispute(&world.state, claim.id, digest, " "),
+        "reason",
+    );
     let plan = ReconciliationEngine::dispute(&world.state, claim.id, digest, reason).unwrap();
     let dispute = only_disposition(&plan);
     assert_eq!(dispute.disposition, ClaimDispositionV1::Disputed);
@@ -1003,7 +1022,10 @@ fn cur_017_partial_claim_cannot_be_confirmed() {
         bytes(&world.state, claim.id.into()),
         bytes(&at_claim, claim.id.into())
     );
-    assert!(ReconciliationEngine::dispute(&world.state, claim.id, digest, reason).is_err());
+    refuses(
+        ReconciliationEngine::dispute(&world.state, claim.id, digest, reason),
+        "claim",
+    );
 }
 
 #[test]
@@ -1039,9 +1061,13 @@ fn cur_017_supersession() {
     assert_eq!(lifecycle(&world.state, other.id), other.status);
     assert_eq!(bytes(&world.state, k.id.into()), original);
     // A superseded claim is not confirmed or disputed.
-    assert!(ReconciliationEngine::confirm(&world.state, k.id, k.dependency_digest).is_err());
-    assert!(
-        ReconciliationEngine::dispute(&world.state, k.id, k.dependency_digest, "Stale").is_err()
+    refuses(
+        ReconciliationEngine::confirm(&world.state, k.id, k.dependency_digest),
+        "claim",
+    );
+    refuses(
+        ReconciliationEngine::dispute(&world.state, k.id, k.dependency_digest, "Stale"),
+        "claim",
     );
 }
 
@@ -1919,17 +1945,26 @@ fn cur_017_balance_needs_anchor() {
     world.fixture_balance(S2, "S2", POSTED);
     let good = world.balance_request("2026-11-30", &[S2]);
     assert!(ReconciliationEngine::evaluate(&world.state, &good).is_ok());
-    let rejects = |change: &dyn Fn(&mut ReconciliationRequestV1)| {
+    let rejects = |change: &dyn Fn(&mut ReconciliationRequestV1), refusal: Refusal| {
         let mut request = good.clone();
         change(&mut request);
-        assert!(ReconciliationEngine::evaluate(&world.state, &request).is_err());
+        refuses(
+            ReconciliationEngine::evaluate(&world.state, &request),
+            refusal,
+        );
     };
-    rejects(&|r| r.cutoffs.start = Some(civil("2026-11-01")));
-    rejects(&|r| r.cutoffs.end = None);
-    rejects(&|r| r.scope.accounts.push(account(ACCOUNT_B)));
-    rejects(&|r| r.evidence.push(id(S1)));
-    rejects(&|r| r.evidence.push(id(DEBIT)));
-    rejects(&|r| r.exclusions.push(id(S2)));
+    rejects(
+        &|r| r.cutoffs.start = Some(civil("2026-11-01")),
+        "cutoffs".into(),
+    );
+    rejects(&|r| r.cutoffs.end = None, "cutoffs".into());
+    rejects(
+        &|r| r.scope.accounts.push(account(ACCOUNT_B)),
+        ErrorClass::UnsupportedVersion.into(),
+    );
+    rejects(&|r| r.evidence.push(id(S1)), "evidence".into());
+    rejects(&|r| r.evidence.push(id(DEBIT)), "evidence".into());
+    rejects(&|r| r.exclusions.push(id(S2)), "exclusions".into());
 }
 
 #[test]
@@ -1987,9 +2022,9 @@ fn cur_017_balance_kind_product() {
         .state
         .records_mut()
         .insert(AuthoritativeRecordV1::AddressedParseProduct(reparsed));
-    assert!(
-        ReconciliationEngine::evaluate(&world.state, &world.balance_request("2026-11-30", &[S2]))
-            .is_err()
+    refuses(
+        ReconciliationEngine::evaluate(&world.state, &world.balance_request("2026-11-30", &[S2])),
+        "evidence",
     );
 }
 

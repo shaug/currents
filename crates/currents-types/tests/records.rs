@@ -1,5 +1,7 @@
 //! Every typed read of a record set gives what a scan of every record
 //! gives, through any sequence of writes.
+#[path = "../../currents-domain/tests/support/refusal.rs"]
+mod refusal;
 use currents_types::{
     accounting::{AccountingIndex, IndexStep},
     errors::EngineError,
@@ -19,6 +21,7 @@ use currents_types::{
     time::{SourceValue, TemporalValue},
 };
 use proptest::prelude::*;
+use refusal::refuses;
 use std::collections::BTreeSet;
 
 fn uuid(n: u128) -> uuid::Uuid {
@@ -659,7 +662,7 @@ fn a_commit_whose_check_fails_leaves_the_state_as_it_was() {
         assert_eq!(transition.prior().records(), before.records());
         Err::<(), _>(EngineError::refused("synthetic"))
     });
-    assert!(refused.is_err());
+    refuses(refused, "synthetic");
     assert_eq!(
         (state.through(), state.domain_digest()),
         (before.through(), before.domain_digest())
