@@ -798,7 +798,7 @@ fn generated() -> Result<Value> {
     for name in [
         "reviewed_inventory_matches_opened_schema",
         "history_commit_queries_search_by_commit",
-        "history_effect_records_search_by_id",
+        "history_record_ids_search_by_id",
     ] {
         if !schema_verification.contains(&format!("test schema::tests::{name} ... ok")) {
             return Err(format!("schema evidence assertion did not execute: {name}"));

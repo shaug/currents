@@ -129,12 +129,12 @@ async fn history_commit_queries_search_by_commit() {
 }
 
 #[tokio::test]
-async fn history_effect_records_search_by_id() {
+async fn history_record_ids_search_by_id() {
     let (_directory, pool) = initialized_pool().await;
-    // A record or invalidation effect names a record by ID alone. Each ID is
-    // one search of the definitions' primary key, which leads with the ID; the
-    // permitted kinds only filter that ID's rows, so they add no searches.
-    let explain = format!("EXPLAIN QUERY PLAN {}", history::DEFINITION_KIND_COUNTS);
+    // A reference or effect that names a record by ID alone is one search of
+    // the definitions' primary key, which leads with the ID; the permitted
+    // kinds only filter that ID's rows, so they add no searches.
+    let explain = format!("EXPLAIN QUERY PLAN {}", history::RECORD_DEFINITIONS);
     let plan = sqlx::query(sqlx::AssertSqlSafe(explain.as_str()))
         .bind(r#"["00000000-0000-0000-0000-000000000001"]"#)
         .bind(serde_json::to_string(&*crate::references::RECORDS).unwrap())
@@ -148,18 +148,18 @@ async fn history_effect_records_search_by_id() {
         details,
         [
             "SCAN p VIRTUAL TABLE INDEX 1:",
-            "CORRELATED SCALAR SUBQUERY 2",
-            "SEARCH d USING INDEX sqlite_autoindex_currents_definitions_1 (id=?)",
+            "SEARCH d USING INDEX sqlite_autoindex_currents_definitions_1 (id=?) LEFT-JOIN",
             "LIST SUBQUERY 1",
             "SCAN json_each VIRTUAL TABLE INDEX 1:",
             "CREATE BLOOM FILTER",
-            "USE TEMP B-TREE FOR ORDER BY",
+            "USE TEMP B-TREE FOR GROUP BY",
+            "USE TEMP B-TREE FOR count(DISTINCT)",
         ],
-        "effect record lookup"
+        "record ID lookup"
     );
     // The writer runs the same statement inside its authority transaction.
     assert!(
         include_str!("../../../../vendor/doubleentry/src/store/sql/write/authority.rs")
-            .contains(history::DEFINITION_KIND_COUNTS)
+            .contains(history::RECORD_DEFINITIONS)
     );
 }
