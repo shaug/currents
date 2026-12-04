@@ -328,7 +328,24 @@ pub fn clears(state: &DomainState, c: &Candidate) -> bool {
             | R::RuleGrant(_)
             | R::ReconciliationClaim(_)
             | R::ReconciliationDisposition(_) => true,
-            _ => false,
+            // A correction, an association revision and a segment
+            // re-emission can retire or supersede earlier adoptions. #322
+            // clears them.
+            R::RecognitionCorrectionRevision(_)
+            | R::AssociationRevision(_)
+            | R::SegmentReemission(_) => false,
+            // A split correction reverses recognitions, disposal bases and
+            // lot transfers the trail does not record.
+            R::SplitCorrection(_) => false,
+            // Only genesis declares the dataset, its policy and its date
+            // conversion policies, and the audits read them.
+            R::Dataset(_) | R::DatasetPolicy(_) | R::DateConversionPolicy(_) => false,
+            // The domain planner writes no alias record and no review.
+            R::AccountAlias(_) | R::Review(_) => false,
+            // A commit carries its decisions beside its records.
+            R::Decision(_) => false,
+            // Replay refuses these kinds.
+            R::OccurrenceMatch(_) | R::Scenario(_) | R::ForecastRun(_) => false,
         })
 }
 
