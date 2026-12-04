@@ -236,9 +236,6 @@ fn validate(
         return Err(EngineError::refused("legs"));
     }
     owner_interpretation(state, &request.interpretation, "interpretation")?;
-    if request.event.interpretation != SourceValue::Known(request.interpretation.clone()) {
-        return Err(EngineError::refused("event.interpretation"));
-    }
     let mut ids = BTreeSet::new();
     for id in [request.adoption_id.into(), request.event.id.into()] {
         if !ids.insert(id) {
@@ -257,12 +254,6 @@ fn validate(
         }
         if leg.event_id != request.event.id {
             return Err(EngineError::refused("legs.leg.event_id").naming(leg.id));
-        }
-        if !matches!(leg.unresolved_residual, SourceValue::Absent) {
-            return Err(EngineError::refused("legs.leg.unresolved_residual").naming(leg.id));
-        }
-        if leg.interpretation != SourceValue::Known(request.interpretation.clone()) {
-            return Err(EngineError::refused("legs.leg.interpretation").naming(leg.id));
         }
         if item.sources.is_empty() || item.sources.len() > 256 {
             return Err(EngineError::refused("legs.sources").naming(leg.id));

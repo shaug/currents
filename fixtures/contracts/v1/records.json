@@ -210,9 +210,6 @@
     "kind": "FinancialEvent",
     "value": {
       "id": "00000000-0000-0000-0000-000000000001",
-      "interpretation": {
-        "state": "Missing"
-      },
       "legs": []
     }
   },
@@ -228,9 +225,6 @@
       },
       "event_id": "00000000-0000-0000-0000-000000000001",
       "id": "00000000-0000-0000-0000-000000000001",
-      "interpretation": {
-        "state": "Missing"
-      },
       "movement": {
         "coefficient": "1",
         "scale": 1,
@@ -240,9 +234,6 @@
         "civil": "2026-11-09",
         "kind": "Date",
         "original_text": "synthetic"
-      },
-      "unresolved_residual": {
-        "state": "Missing"
       }
     }
   },
@@ -314,10 +305,7 @@
       "included_activity": [],
       "opening": "00000000-0000-0000-0000-000000000001",
       "prior_segment": null,
-      "replacement_closure": [],
-      "residual_disposition": {
-        "state": "Missing"
-      }
+      "replacement_closure": []
     }
   },
   {

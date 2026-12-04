@@ -28,7 +28,7 @@ use currents_types::{
     records::{AuthoritativeRecordV1, RevisionV1},
     results::EffectsV1,
     state::{KINDS, RecordKind},
-    time::{ReadBasis, SourceValue},
+    time::ReadBasis,
     walk::{Walk, Walker},
 };
 use std::{collections::BTreeMap, fmt::Display, sync::LazyLock};
@@ -252,11 +252,6 @@ impl Metadata {
     }
     fn interpretation(&mut self, interpretation: &InterpretationV1) {
         self.many(EVIDENCE, &interpretation.evidence);
-    }
-    fn stated_interpretation(&mut self, interpretation: &SourceValue<InterpretationV1>) {
-        if let SourceValue::Known(interpretation) = interpretation {
-            self.interpretation(interpretation);
-        }
     }
     fn selection(&mut self, selection: &LotSelectionV1) {
         if let LotSelectionV1::Explicit {
@@ -538,13 +533,7 @@ pub(crate) fn describe(record: &AuthoritativeRecordV1) -> Result<Metadata, Engin
                 m.define("Facet", scoped(source, facet.lineage_key), 0, true);
             }
         }
-        AuthoritativeRecordV1::FinancialEvent(event) => {
-            m.stated_interpretation(&event.interpretation);
-        }
-        AuthoritativeRecordV1::FinancialLeg(leg) => {
-            m.allocations(&leg.allocations);
-            m.stated_interpretation(&leg.interpretation);
-        }
+        AuthoritativeRecordV1::FinancialLeg(leg) => m.allocations(&leg.allocations),
         AuthoritativeRecordV1::Decision(decision) => m.policy(&decision.policy),
         AuthoritativeRecordV1::Recognition(recognition) => {
             m.allocations(&recognition.evidence_allocations);
@@ -760,6 +749,7 @@ pub(crate) fn describe(record: &AuthoritativeRecordV1) -> Result<Metadata, Engin
         }
         // The walk finds every reference these kinds hold.
         AuthoritativeRecordV1::Dataset(_)
+        | AuthoritativeRecordV1::FinancialEvent(_)
         | AuthoritativeRecordV1::DatasetPolicyRevision(_)
         | AuthoritativeRecordV1::AccountAlias(_)
         | AuthoritativeRecordV1::OwnershipPerimeter(_)

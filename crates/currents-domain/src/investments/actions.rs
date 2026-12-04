@@ -32,7 +32,7 @@ use currents_types::{
     results::{AccountingIntent, DecisionPlan, NoEffectV1},
     rounding::truncate,
     state::{DomainState, Transition},
-    time::{Date, SourceValue, TemporalValue},
+    time::{Date, TemporalValue},
 };
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -457,20 +457,13 @@ impl InvestmentEngine {
                 let leg = &paid.cash.leg;
                 let event = &paid.event;
                 if paid.fraction.amount() != fraction
-                    || event.interpretation != SourceValue::Known(interpretation.clone())
                     || event.legs != [leg.id]
                     || leg.movement.unit_id() != carrying.unit_id
                     || leg.movement.coefficient() <= 0
                 {
                     return Err(EngineError::refused("terms.cash_in_lieu").naming(position.id));
                 }
-                let fact = known_leg(
-                    state,
-                    event.id,
-                    interpretation,
-                    &paid.cash,
-                    UnitKind::Currency,
-                )?;
+                let fact = known_leg(state, event.id, &paid.cash, UnitKind::Currency)?;
                 if !facts.insert(fact) {
                     return Err(EngineError::refused("terms.cash_in_lieu").naming(position.id));
                 }

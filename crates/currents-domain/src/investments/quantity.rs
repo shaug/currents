@@ -18,8 +18,8 @@ use currents_types::{
         TradeSideV1, TradeV1,
     },
     ledger::{
-        AccountComponentV1, InterpretationV1, Lifecycle, PostingV1, RecognitionKind, RecognitionV1,
-        UnitCatalogV1, UnitDefinition, UnitKind,
+        AccountComponentV1, Lifecycle, PostingV1, RecognitionKind, RecognitionV1, UnitCatalogV1,
+        UnitDefinition, UnitKind,
     },
     measure::{Money, Quantity},
     recognition::{
@@ -541,13 +541,12 @@ fn binds(
     Ok(false)
 }
 
-/// Check one known leg: it belongs to `event`, carries `interpretation`,
-/// moves an open external account in a unit of `kind` by exactly its one
-/// movement source, and binds a fact nothing else binds. Returns that fact.
+/// Check one known leg: it belongs to `event`, moves an open external
+/// account in a unit of `kind` by exactly its one movement source, and binds
+/// a fact nothing else binds. Returns that fact.
 pub(crate) fn known_leg(
     state: &DomainState,
     event: EventId,
-    interpretation: &InterpretationV1,
     item: &AdoptedLegV1,
     kind: UnitKind,
 ) -> Result<(ObservationId, FacetId), EngineError> {
@@ -562,12 +561,6 @@ pub(crate) fn known_leg(
     };
     if leg.event_id != event {
         return Err(EngineError::refused("event_id").naming(leg.id));
-    }
-    if leg.unresolved_residual != SourceValue::Absent {
-        return Err(EngineError::refused("unresolved_residual").naming(leg.id));
-    }
-    if leg.interpretation != SourceValue::Known(interpretation.clone()) {
-        return Err(EngineError::refused("interpretation").naming(leg.id));
     }
     if leg.allocations != [allocation] {
         return Err(EngineError::refused("allocations").naming(leg.id));
@@ -838,9 +831,6 @@ impl InvestmentEngine {
         governing_policy(state, &request.governing_policy).ok_or_else(incomplete)?;
         let interpretation = &request.interpretation;
         owner_interpretation(state, interpretation, "interpretation")?;
-        if request.event.interpretation != SourceValue::Known(interpretation.clone()) {
-            return Err(EngineError::refused("event.interpretation"));
-        }
 
         let (cash, quantity) = (request.cash.as_ref(), request.quantity.as_ref());
         let known: Vec<&AdoptedLegV1> = cash.iter().chain(&quantity).copied().collect();
@@ -853,13 +843,13 @@ impl InvestmentEngine {
         let event = request.event.id;
         let mut facts = BTreeSet::new();
         if let Some(cash) = cash {
-            let fact = known_leg(state, event, interpretation, cash, UnitKind::Currency)?;
+            let fact = known_leg(state, event, cash, UnitKind::Currency)?;
             if cash.leg.movement.unit_id() != carrying.unit_id || !facts.insert(fact) {
                 return Err(EngineError::refused("cash"));
             }
         }
         if let Some(quantity) = quantity {
-            let fact = known_leg(state, event, interpretation, quantity, UnitKind::Security)?;
+            let fact = known_leg(state, event, quantity, UnitKind::Security)?;
             if quantity.leg.account_id != position.quantity_account
                 || quantity.leg.movement.unit_id() != security.unit_id
                 || !facts.insert(fact)

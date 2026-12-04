@@ -69,6 +69,7 @@ use fixture::*;
 #[path = "support/admission.rs"]
 #[allow(dead_code)]
 mod admission;
+use admission::refusal::{Refusal, refuses};
 #[path = "support/investments.rs"]
 #[allow(dead_code)]
 mod investments;
@@ -120,13 +121,13 @@ fn exchanged(state: &DomainState, request: &FxRequestV1) -> DomainState {
 }
 
 /// The engine refuses `request` with no plan, and `state` is unchanged.
-fn refused(state: &DomainState, request: &FxRequestV1) {
+fn refused(state: &DomainState, request: &FxRequestV1, refusal: impl Into<Refusal>) {
     let before = (
         state.through(),
         state.domain_digest(),
         state.records().clone(),
     );
-    assert!(FxEngine::recognize(state, request).is_err());
+    refuses(FxEngine::recognize(state, request), refusal);
     assert_eq!(
         (
             state.through(),
@@ -202,7 +203,10 @@ fn cur_023_1_currencies_balance_separately() {
         entry_postings(&mixed),
         amounts(&[(A, usd_cents(-10000)), (E, eur_cents(10000))])
     );
-    assert!(AccountingAdapter::validate_limits(&rebound(mixed)).is_err());
+    refuses(
+        AccountingAdapter::validate_limits(&rebound(mixed)),
+        ErrorClass::PrecisionOrOverflow,
+    );
 }
 
 /// Component of account `n`.
@@ -380,12 +384,12 @@ fn cur_023_2_reciprocal_quote_refused() {
         per: unit_id(EUR),
         price: money_in(money(1_111_111, 6, 1)),
     };
-    refused(&state, &reciprocal);
+    refused(&state, &reciprocal, "basis.quote.rate.per");
     // 0.9 EUR per USD with a destination of 111.11 EUR, the source divided
     // by the quote.
     let divided = exchange(&state, 7300, &rows.usd["exchange"], &rows.eur["reciprocal"]);
     assert_eq!(divided.destination.leg.movement, eur_cents(11111));
-    refused(&state, &divided);
+    refused(&state, &divided, "destination.leg.movement");
 }
 
 #[test]
@@ -399,7 +403,7 @@ fn cur_023_2_inconsistent_amount_refused() {
     );
     assert_eq!(rate(&mut request).increment, money_in(eur_cents(1)));
     assert_eq!(request.destination.leg.movement, eur_cents(9001));
-    refused(&state, &request);
+    refused(&state, &request, "destination.leg.movement");
 }
 
 #[test]
@@ -423,6 +427,7 @@ fn cur_023_2_quantization_within_increment() {
     refused(
         &state,
         &exchange(&state, 7300, paid, &rows.eur["half-cent-up"]),
+        "destination.leg.movement",
     );
 
     // 100.00 USD at 0.9123 is 91.23 EUR; a 0.05 EUR increment gives 91.25.
@@ -441,7 +446,7 @@ fn cur_023_2_quantization_within_increment() {
     // An increment finer than the cent is refused.
     let mut fine = usd_for_eur(&state, &rows);
     rate(&mut fine).increment = money_in(money(1, 3, EUR));
-    refused(&state, &fine);
+    refused(&state, &fine, ErrorClass::PrecisionOrOverflow);
 }
 
 /// An ordinary posted adoption of `binding` on A against expense account
@@ -483,13 +488,13 @@ fn cur_023_exchange_role_rules() {
     let role = control(ControlRoleV1::ExchangeControl);
     for unit in [unit_id(investments::SECA_UNIT), unit_id(7050)] {
         let request = account(7040, unit, role.clone());
-        assert!(CatalogEngine::set(&state, &request).is_err());
+        refuses(CatalogEngine::set(&state, &request), "catalog.unit_id");
     }
     // It is an equity-class account.
     let mut asset = account(7040, unit_id(1), role.clone());
     asset.catalog.account_class = AccountClass::Asset;
     asset.catalog.normal_sign = NormalSign::Debit;
-    assert!(CatalogEngine::set(&state, &asset).is_err());
+    refuses(CatalogEngine::set(&state, &asset), "catalog.account_class");
     assert!(CatalogEngine::set(&state, &account(7040, unit_id(1), role)).is_ok());
 
     // Activity adoption refuses a posting to XU, and takes the same row
@@ -497,7 +502,10 @@ fn cur_023_exchange_role_rules() {
     let row = &rows.usd["refund"];
     let mut to_xu = ordinary(&state, row, 7500);
     to_xu.terms_mut().postings[1].account_id = account_id(XU);
-    assert!(RecognitionEngine::adopt(&state, &to_xu).is_err());
+    refuses(
+        RecognitionEngine::adopt(&state, &to_xu),
+        ErrorClass::UnsupportedVersion,
+    );
     assert!(RecognitionEngine::adopt(&state, &ordinary(&state, row, 7500)).is_ok());
 
     // The exchange itself is ready.
@@ -507,36 +515,38 @@ fn cur_023_exchange_role_rules() {
     // Two legs in one currency.
     let mut one_currency = exchange(&state, 7300, &rows.usd["exchange"], &rows.usd["refund"]);
     one_currency.destination.leg.account_id = account_id(A);
-    refused(&state, &one_currency);
+    refused(&state, &one_currency, "destination.leg.movement");
     // A positive source, or a negative destination.
     refused(
         &state,
         &exchange(&state, 7300, &rows.usd["refund"], &rows.eur["exchange"]),
+        "source.leg.movement",
     );
     refused(
         &state,
         &exchange(&state, 7300, &rows.usd["exchange"], &rows.eur["refund"]),
+        "destination.leg.movement",
     );
     // A leg on an internal account.
     let mut internal = request.clone();
     internal.source.leg.account_id = account_id(XU);
-    refused(&state, &internal);
+    refused(&state, &internal, "account_id");
     // An exchange-control account in the wrong currency, or an account that
     // is not exchange control.
     let mut swapped = request.clone();
     swapped.source_control = account_id(XE);
     swapped.destination_control = account_id(XU);
-    refused(&state, &swapped);
+    refused(&state, &swapped, "source_control");
     let mut equity = request.clone();
     equity.source_control = account_id(50);
     equity.terms.postings[1].account_id = account_id(50);
-    refused(&state, &equity);
+    refused(&state, &equity, "source_control");
 
     // A fact another adoption already binds.
     let adoption =
         RecognitionEngine::adopt(&state, &ordinary(&state, &rows.usd["exchange"], 7500)).unwrap();
     let adopted = admit(&state, &planned(&state, &adoption)).unwrap();
-    refused(&adopted, &usd_for_eur(&adopted, &rows));
+    refused(&adopted, &usd_for_eur(&adopted, &rows), "sources");
 
     // An exchange ID that the event already uses: the event ID is checked
     // second, so the refusal names it.
@@ -568,6 +578,7 @@ fn cur_023_exchange_role_rules() {
     refused(
         &opened,
         &exchange(&opened, 7300, &rows.usd["early"], &rows.eur["early"]),
+        ErrorClass::IncompleteBasis,
     );
 }
 
@@ -855,7 +866,7 @@ fn cur_023_rates_publish_and_replay() {
         "rates.rate",
     );
     // The same receipt cannot publish again.
-    assert!(rates_plan(&next, RATES.as_bytes(), 8000, &[]).is_err());
+    refuses(rates_plan(&next, RATES.as_bytes(), 8000, &[]), "receipt.id");
 }
 
 #[test]
@@ -1086,7 +1097,7 @@ fn cur_023_3_no_rounding_plug() {
     // 90.01: one cent off, so it is not a validated exchange.
     let off = with_fees(&state, &rows, "source-fee", "fee-plug", (true, true));
     assert_eq!(off.destination.leg.movement, eur_cents(8901));
-    refused(&state, &off);
+    refused(&state, &off, "destination.leg.movement");
     // No plug posting rescues it, on the fee account or the control account.
     for account in [FE, XE] {
         let mut plugged = off.clone();
@@ -1103,32 +1114,32 @@ fn cur_023_3_no_rounding_plug() {
             ..xe.clone()
         };
         postings.push(plug);
-        refused(&state, &plugged);
+        refused(&state, &plugged, "destination.leg.movement");
     }
 
     // A source-side fee in EUR.
     let destination_only = with_fees(&state, &rows, "exchange", "destination-fee", (false, true));
     let mut euro_source = destination_only.clone();
     euro_source.fees.source = euro_source.fees.destination.take();
-    refused(&state, &euro_source);
+    refused(&state, &euro_source, "fees");
     // A zero fee, and a fee at least as large as its row.
     let source_only = with_fees(&state, &rows, "source-fee", "exchange", (true, false));
     for cents in [0, 10200, 10300] {
         let mut wrong = source_only.clone();
         wrong.fees.source.as_mut().unwrap().amount = money_in(usd_cents(cents));
-        refused(&state, &wrong);
+        refused(&state, &wrong, "fees");
     }
     for cents in [8900, 9000] {
         let mut large = destination_only.clone();
         large.fees.destination.as_mut().unwrap().amount = money_in(eur_cents(cents));
-        refused(&state, &large);
+        refused(&state, &large, "fees");
     }
     // A fee account that is not an expense account, or is one in the other
     // currency.
     for account in [XU, A, FE] {
         let mut elsewhere = source_only.clone();
         elsewhere.fees.source.as_mut().unwrap().account = account_id(account);
-        refused(&state, &elsewhere);
+        refused(&state, &elsewhere, "fees");
     }
 }
 
@@ -1200,6 +1211,7 @@ fn cur_023_unresolved_needs_owner_choice() {
     refused(
         &state,
         &exchange(&state, 7300, &rows.usd["exchange"], &rows.eur["mismatch"]),
+        "destination.leg.movement",
     );
     // An unresolved request with a blank or overlong explanation, or with a
     // stated quote in the reciprocal direction.
@@ -1209,14 +1221,18 @@ fn cur_023_unresolved_needs_owner_choice() {
             panic!("unresolved")
         };
         terms.explanation = explanation;
-        refused(&state, &request);
+        refused(&state, &request, "basis.explanation");
     }
     let mut reciprocal = quote();
     reciprocal.rate = Rate {
         per: unit_id(EUR),
         price: money_in(money(1_111_111, 6, 1)),
     };
-    refused(&state, &mismatch(&state, &rows, Some(reciprocal)));
+    refused(
+        &state,
+        &mismatch(&state, &rows, Some(reciprocal)),
+        "basis.quote.rate.per",
+    );
 
     // Replay derives the status again and refuses a record whose status,
     // implied amount, difference or fees changed.
@@ -1417,7 +1433,10 @@ fn cur_023_valuation_converts_other_currency_cash() {
     for internal in [XU, K] {
         let accounts = [account_id(U), account_id(internal)];
         let on = civil("2026-11-30");
-        assert!(ValuationEngine::value(&state, &accounts, unit_id(1), on).is_err());
+        refuses(
+            ValuationEngine::value(&state, &accounts, unit_id(1), on),
+            "accounts",
+        );
     }
 }
 
@@ -1779,12 +1798,15 @@ fn cur_023_oracle_fixtures_match_engine() {
         // whose amount a tool would infer.
         let line = "Assets:Cash:E                         90.00 EUR";
         assert!(text.contains(line));
-        for altered in [
-            format!("{line} @ 1.111111 USD"),
-            format!("{line} @@ 100.00 USD"),
-            "Assets:Cash:E".to_string(),
+        for (altered, refusal) in [
+            (format!("{line} @ 1.111111 USD"), "a priced posting"),
+            (format!("{line} @@ 100.00 USD"), "a priced posting"),
+            ("Assets:Cash:E".to_string(), "not account, amount and unit"),
         ] {
-            assert!(journal(&text.replacen(line, &altered, 1)).is_err());
+            let Err(error) = journal(&text.replacen(line, &altered, 1)) else {
+                panic!("accepted {altered}")
+            };
+            assert!(error.starts_with(refusal), "{error}");
         }
     }
 }
@@ -2228,8 +2250,6 @@ fn cur_023_transfer_in_other_currency_stays_unknown() {
             allocations: vec![],
             effective: date("2026-11-12"),
             posting: date("2026-11-12"),
-            unresolved_residual: SourceValue::Absent,
-            interpretation: SourceValue::Known(interpretation()),
         })
     };
     let transfer = AssociationRevisionV1 {

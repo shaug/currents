@@ -249,15 +249,12 @@ pub fn pending(binding: SourceFacetBindingV1, n: u32) -> ActivityRequestV1 {
         }],
         effective: date("2026-11-01"),
         posting: date("2026-11-01"),
-        unresolved_residual: SourceValue::Absent,
-        interpretation: SourceValue::Known(adopted_interpretation.clone()),
     };
     ActivityRequestV1 {
         adoption_id: id(n),
         event: FinancialEventV1 {
             id: id(n + 2),
             legs: vec![leg.id],
-            interpretation: SourceValue::Known(adopted_interpretation.clone()),
         },
         legs: vec![AdoptedLegV1 {
             leg,
