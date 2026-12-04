@@ -2042,8 +2042,9 @@ fn median_ms(times: &mut [Duration]) -> String {
 /// an owner's client. Each round imports one card purchase into checking 0
 /// and adopts it, each through `Service::preview` and `Service::submit`,
 /// then queries the position of checking 0 and of checking 2, which no
-/// history touches, then revises the freshness thresholds of the house's and
-/// the car's estimates through `Service::preview` and `Service::submit`.
+/// history touches, and checking 0's position again at the commit before
+/// the round's import, then revises the freshness thresholds of the house's
+/// and the car's estimates through `Service::preview` and `Service::submit`.
 /// Even rounds adopt the purchase as a pending hold, and odd rounds post it
 /// against a spending category and settle the hold.
 async fn commands(source: &Path, rounds: usize) -> Fallible<()> {
@@ -2092,9 +2093,13 @@ async fn commands(source: &Path, rounds: usize) -> Fallible<()> {
     // IDs no generated history uses.
     let mut ids = Ids(0xc0de << 64);
     let connection: ConnectionId = ids.next();
-    let mut times: [Vec<Duration>; 8] = Default::default();
+    let mut times: [Vec<Duration>; 9] = Default::default();
     let mut hold = None;
     for round in 0..rounds {
+        let before = service
+            .verified_projection()
+            .map_err(fail("head"))?
+            .through();
         let csv = format!(
             "original_id,amount,unit,effective,description\nbench-{round},-12.34,USD,{},synthetic benchmark row\n",
             day.text()
@@ -2139,11 +2144,15 @@ async fn commands(source: &Path, rounds: usize) -> Fallible<()> {
             .verified_projection()
             .map_err(fail("head"))?
             .through();
-        for (slot, queried) in [(4, component), (5, idle)] {
+        for (slot, queried, at) in [
+            (4, component, through),
+            (5, idle, through),
+            (8, component, before),
+        ] {
             let query = QueryV1::QueryPosition(PositionQueryV1 {
                 basis: ReadBasis {
                     dataset_id: dataset(),
-                    through_commit: through,
+                    through_commit: at,
                     effective_scope: DateScope {
                         start: None,
                         end: Some(day.date),
@@ -2188,17 +2197,19 @@ async fn commands(source: &Path, rounds: usize) -> Fallible<()> {
         idle_query,
         policy_preview,
         policy_submit,
+        earlier_query,
     ] = &mut times;
     println!(
         "commands commits={commits} rounds={rounds} import_preview_ms={} import_submit_ms={} \
          adopt_preview_ms={} adopt_submit_ms={} query_ms={} idle_query_ms={} \
-         policy_preview_ms={} policy_submit_ms={}",
+         earlier_query_ms={} policy_preview_ms={} policy_submit_ms={}",
         median_ms(import_preview),
         median_ms(import_submit),
         median_ms(adopt_preview),
         median_ms(adopt_submit),
         median_ms(query),
         median_ms(idle_query),
+        median_ms(earlier_query),
         median_ms(policy_preview),
         median_ms(policy_submit)
     );
