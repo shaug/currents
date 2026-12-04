@@ -201,7 +201,7 @@ fn overlaps(
         if current.catalog.lifecycle == Lifecycle::Closed
             || !root.overlapping_components.is_empty()
             || listed
-            || !root.ownership.share.same_value(request.ownership.share)
+            || root.ownership.share != request.ownership.share
         {
             return Err(EngineError::refused("overlaps").naming(*part));
         }

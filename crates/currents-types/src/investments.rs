@@ -366,8 +366,8 @@ dto!(CashValueV1 { account:AccountId, balance:Money, converted:Option<ConvertedV
 // latest source total for exactly this scope as a separate assertion.
 dto!(AccountValuationV1 { on:CivilDateV1, currency:UnitId, cash:Vec<CashValueV1>, positions:Vec<PositionValueV1>, known:Money, unknown:Vec<PositionId>, unconverted:Vec<AccountId>, source_total:Option<ReportedValueV1> });
 // One security's computed value in the valuation currency and its share of
-// the known subtotal: hundredths of a percent, rounded half to even, over
-// 10,000.
+// the known subtotal: the fraction equal to N/10,000 in lowest terms, where N
+// counts hundredths of a percent rounded half to even.
 dto!(ShareV1 {
     security: SecurityId,
     value: Money,
