@@ -464,7 +464,6 @@
         "calendar_data": {
           "timezone": "Etc/UTC",
           "timezone_data_version": "synthetic-2026",
-          "holidays": [],
           "timezone_data": {
             "digest": "a4d26868017c0ccffe2efe50944ef4211834660cca834c6e9f86dec6a88246fa",
             "byte_count": "6",
@@ -602,7 +601,6 @@
               "calendar_data": {
                 "timezone": "Etc/UTC",
                 "timezone_data_version": "synthetic-2026",
-                "holidays": [],
                 "timezone_data": {
                   "digest": "a4d26868017c0ccffe2efe50944ef4211834660cca834c6e9f86dec6a88246fa",
                   "byte_count": "6",
@@ -674,8 +672,7 @@
             "digest": "0000000000000000000000000000000000000000000000000000000000000000",
             "byte_count": "1",
             "media_type": "application/octet-stream"
-          },
-          "holidays": []
+          }
         },
         "algorithm_version": 1,
         "outputs": [

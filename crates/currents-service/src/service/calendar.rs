@@ -16,7 +16,7 @@ impl Service {
     /// history retains through the service's current prefix. A snapshot
     /// whose bytes the history does not retain is the caller's error, not
     /// damage. A snapshot that does not describe its bytes, such as one with
-    /// another size or holidays the bytes do not rebuild, fails too.
+    /// another size, fails too.
     pub async fn retained_calendar(
         &self,
         data: &ForecastCalendarDataV1,

@@ -30,8 +30,8 @@ explicitly supplied bookkeeping. Source TemporalValue bytes, precision, zone and
 original text remain untouched. Native value date is the effective date or the
 documented mechanical booking placeholder.
 Reversal uses the frozen original native dates and entry key, never current policy.
-DatasetPolicy and HolidayCalendar are different roles and are not executable date
-conversion policies. Storage checks only exact declared role references.
+DatasetPolicy is a different role and is not an executable date conversion
+policy. Storage checks only exact declared role references.
 
 Native floor/end are 0001-01-01/9999-12-31. Account paths derive from complete
 opaque account IDs, never names; supplied permanent unit codes are validated,

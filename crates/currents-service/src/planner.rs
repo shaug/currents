@@ -156,7 +156,7 @@ impl CommandPlanner for DomainPlanner {
                         accounts.extend(
                             c.legs
                                 .iter()
-                                .chain(c.exceptions.iter().flat_map(|e| &e.legs))
+                                .chain(c.exceptions.iter().flat_map(|e| e.action.legs()))
                                 .map(|leg| leg.account_id),
                         );
                     }
