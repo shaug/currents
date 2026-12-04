@@ -46,16 +46,16 @@ pub async fn synthetic_commit_verified_segment(
     prepared: currents_storage::PreparedCommit,
 ) -> Result<currents_storage::CommitReceipt, currents_storage::CommitFailure> {
     use currents_storage::CommitFailure::DefinitelyRolledBack;
-    let (trusted_tip, prior) = crate::verified_prefix::trusted_prior(writer, &prepared)
+    let (trusted_tip, mut prior) = crate::verified_prefix::trusted_prior(writer, &prepared)
         .await
         .map_err(DefinitelyRolledBack)?;
     verify_segment_preflight(
-        &prior,
+        &prior.state,
         &trusted_tip,
         request,
         &prepared.decision_plan,
         &prepared.frozen_batch,
     )
     .map_err(DefinitelyRolledBack)?;
-    writer.commit(&prior, prepared).await
+    crate::verified_prefix::commit_checked(writer, &trusted_tip, &mut prior, prepared).await
 }

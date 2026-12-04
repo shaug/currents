@@ -70,11 +70,12 @@ async fn cur_010_1() {
     );
     let mut changed = body.clone();
     changed.expected_head = CommitSeq(1);
-    assert!(
+    assert_eq!(
         reopened
             .submit(f.ctx(), changed, f.auth(None))
             .await
-            .is_err()
+            .unwrap_err(),
+        EngineError::refused("command_id")
     );
     f.host
         .unrelated
@@ -159,7 +160,10 @@ async fn cur_010_2() {
     );
     test_fixtures::release_control(&held);
     assert_eq!(a.await.unwrap().unwrap().state, CommandState::ResultUnknown);
-    assert!(b.await.unwrap().is_err());
+    assert_eq!(
+        b.await.unwrap().unwrap_err().class,
+        ErrorClass::ResultUnknown
+    );
     f.service.close().await.unwrap();
     let reopened = f.reopen().await;
     assert_eq!(
@@ -266,11 +270,17 @@ async fn cur_010_3() {
                 a = f.auth(a.approval);
             }
         }
-        assert!(f.service.submit(f.ctx(), b, a).await.is_err());
+        assert_eq!(
+            f.service.submit(f.ctx(), b, a).await.unwrap_err().class,
+            ErrorClass::Unauthorized
+        );
         f.service.close().await.unwrap();
     }
     let f = Fixture::new().await;
-    assert!(f.production().await.is_err());
+    assert_eq!(
+        f.production().await.err().map(|e| e.class),
+        Some(ErrorClass::Unauthorized)
+    );
     let query = f.query();
     let response = f.service.query(f.ctx(), query.clone()).await.unwrap();
     assert_eq!(response.basis, *query.basis());
@@ -758,4 +768,146 @@ async fn a_plan_replay_refuses_is_refused_before_commit() {
     assert_eq!(result.commit, Some(CommitSeq(2)));
     assert_eq!(result.health, vec![Health::Healthy]);
     f.service.close().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_retry_after_a_lost_acknowledgment_reads_history() {
+    let f = Fixture::new().await;
+    let body = f.body(120);
+    let digest = command_digest(&body).unwrap();
+    let control = Arc::new(test_fixtures::fault_control(
+        ClosureFault::LostCommitAcknowledgment,
+    ));
+    f.service
+        .set_test_control(body.command_id, control.clone())
+        .unwrap();
+    let auth = f.approve(&body).await;
+    let task = f.spawn_approved(&body, f.auth(auth.approval.clone()));
+    wait_paused(&control).await;
+    test_fixtures::release_control(&control);
+    let unknown = task.await.unwrap().unwrap();
+    assert_eq!(unknown.state, CommandState::ResultUnknown);
+    assert_eq!(unknown.health, vec![Health::ReopenRequired]);
+    assert_eq!(f.service.replay_health().unwrap(), Health::ReopenRequired);
+    // The same service answers the retry from history, with no reopen.
+    let retry = f.service.submit(f.ctx(), body.clone(), auth).await.unwrap();
+    assert_eq!(retry.state, CommandState::Committed);
+    assert_eq!(retry.commit, Some(CommitSeq(1)));
+    assert_eq!(retry.health, vec![Health::ReopenRequired]);
+    assert_eq!(
+        retry,
+        f.service
+            .command_result(f.ctx(), body.command_id, digest)
+            .await
+            .unwrap()
+    );
+    f.service.close().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_panicked_command_task_leaves_an_unknown_outcome() {
+    let f = Fixture::new().await;
+    let body = f.body(110);
+    let digest = command_digest(&body).unwrap();
+    f.host.panic_at_execution(body.command_id);
+    let auth = f.approve(&body).await;
+    let unknown = f
+        .service
+        .submit(f.ctx(), body.clone(), f.auth(auth.approval.clone()))
+        .await
+        .unwrap();
+    assert_eq!(unknown.state, CommandState::ResultUnknown);
+    // The service reports what a lost COMMIT acknowledgment reports.
+    assert_eq!(f.service.replay_health().unwrap(), Health::ReopenRequired);
+    assert_eq!(unknown.health, vec![Health::ReopenRequired]);
+    assert_eq!(
+        f.service
+            .command_result(f.ctx(), body.command_id, digest)
+            .await
+            .unwrap(),
+        unknown
+    );
+    assert_eq!(
+        f.service
+            .preview(f.ctx(), f.body(111))
+            .await
+            .unwrap_err()
+            .class,
+        ErrorClass::IncompleteBasis
+    );
+    assert_eq!(
+        f.service.query(f.ctx(), f.query()).await.unwrap_err().class,
+        ErrorClass::ResultUnknown
+    );
+    // An identical retry answers; a reused ID with other content is refused.
+    let retry = f.service.submit(f.ctx(), body.clone(), auth).await.unwrap();
+    assert_eq!(retry, unknown);
+    let mut changed = body.clone();
+    changed.expected_head = CommitSeq(1);
+    assert_eq!(
+        f.service
+            .submit(f.ctx(), changed.clone(), f.approval(&body))
+            .await
+            .unwrap_err(),
+        EngineError::refused("command_id")
+    );
+    f.service.close().await.unwrap();
+    let reopened = f.reopen().await;
+    recover_service(&reopened).await;
+    assert_eq!(
+        reopened
+            .command_result(f.ctx(), body.command_id, digest)
+            .await
+            .unwrap()
+            .state,
+        CommandState::DefinitelyNotCommitted
+    );
+    reopened.close().await.unwrap();
+}
+
+/// Answers as `Planner` does, except that each query response claims an
+/// integrity failure.
+struct Alarmed;
+impl CommandPlanner for Alarmed {
+    fn prepare(
+        &self,
+        body: &CommandBodyV1,
+        state: &DomainState,
+        trail: &AuditTrail,
+        import: Option<&ImportEvidence>,
+        calendar: Option<CalendarEngine>,
+    ) -> Result<CommandPlan, EngineError> {
+        Planner.prepare(body, state, trail, import, calendar)
+    }
+    fn query(
+        &self,
+        query: &QueryV1,
+        state: &DomainState,
+        trail: &AuditTrail,
+    ) -> Result<QueryResponseV1, EngineError> {
+        let mut response = Planner.query(query, state, trail)?;
+        response.health = vec![Health::IntegrityFailed];
+        Ok(response)
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn answers_report_the_services_health_and_history_stores_none() {
+    let f = Fixture::with_planner(Arc::new(Alarmed)).await;
+    let body = f.body(130);
+    let result = f
+        .service
+        .submit(f.ctx(), body.clone(), f.approve(&body).await)
+        .await
+        .unwrap();
+    let health = vec![f.service.replay_health().unwrap()];
+    assert_eq!(result.health, health);
+    let response = f
+        .service
+        .query(f.ctx(), f.review_query(CommitSeq(1), vec![id(700)]))
+        .await
+        .unwrap();
+    assert_eq!(response.health, health);
+    f.service.close().await.unwrap();
+    f.assert_durable(1, &result).await;
 }

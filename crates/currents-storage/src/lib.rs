@@ -1,5 +1,8 @@
 //! Private storage boundary. Financial behavior is implemented by its owning tickets.
 mod writer;
+#[cfg(feature = "synthetic-test-fixtures")]
+#[doc(hidden)]
+pub use writer::UncheckedBasis;
 pub use writer::{
     CommitBasis, CommitControl, CommitFailure, CommitReceipt, PreparedCommit, Writer,
 };

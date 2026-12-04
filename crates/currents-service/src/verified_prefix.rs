@@ -2,12 +2,13 @@
 //! without a replay destination.
 use crate::admission::error;
 use currents_domain::audit_trail::AuditTrail;
-use currents_storage::Writer;
+use currents_storage::{CommitBasis, FrozenCommit, Writer};
 use currents_types::{
     accounting::{AccountingIndex, AccountingPrefixV1},
     errors::{EngineError, ErrorClass},
     ids::{CommitSeq, Digest},
     records::AuthoritativeRecordV1,
+    results::DomainCommitV1,
     state::DomainState,
 };
 
@@ -17,6 +18,35 @@ use currents_types::{
 pub(crate) struct Verified {
     pub(crate) state: DomainState,
     pub(crate) trail: AuditTrail,
+}
+
+/// A verified projection as a commit's basis. Its check runs replay's checks
+/// of the commit, which move the projection over it in place.
+pub(crate) struct Basis<'a> {
+    pub(crate) verified: &'a mut Verified,
+    pub(crate) retained: crate::replay::Retained,
+    /// The check ran, so the projection may have moved.
+    pub(crate) checked: bool,
+}
+impl CommitBasis for Basis<'_> {
+    fn prior(&self) -> &DomainState {
+        &self.verified.state
+    }
+    fn check(&mut self, commit: &DomainCommitV1, frozen: &FrozenCommit) -> Result<(), EngineError> {
+        self.checked = true;
+        let Verified { state, trail } = &mut *self.verified;
+        crate::replay::apply(state, trail, commit, Ok(frozen), &self.retained).map_err(refused)
+    }
+}
+
+/// A plan replay refuses is the planner's error, never the caller's input.
+/// A busy store refuses nothing.
+pub(crate) fn refused(e: EngineError) -> EngineError {
+    if e == EngineError::unavailable() {
+        e
+    } else {
+        error(ErrorClass::IntegrityFailure)
+    }
 }
 
 /// The verified empty projection the history of `wanted` starts from. An
@@ -67,7 +97,7 @@ async fn rehydrate(
     writer: &Writer,
     current: &AccountingPrefixV1,
     wanted: &AccountingPrefixV1,
-) -> Result<DomainState, EngineError> {
+) -> Result<Verified, EngineError> {
     // The trusted tip and the history it is read from must agree.
     if wanted.through == CommitSeq(0)
         || wanted.through.0 > current.through.0
@@ -77,18 +107,19 @@ async fn rehydrate(
     }
     let mut verified = genesis(writer, wanted).await?;
     advance(writer, &mut verified, wanted).await?;
-    Ok(verified.state)
+    Ok(verified)
 }
 
 /// The trusted prior for a synthetic host commit, rebuilt from this writer's
 /// audited history. A new command uses the live tip. A settled retry uses the
 /// prior its commit was admitted at, not the new tip, so the same plan can be
 /// derived again. C04 still requires exact persisted records and manifest.
+/// Returns the prior with its audit trail, so a commit's check can move it.
 #[cfg(feature = "synthetic-test-fixtures")]
 pub(crate) async fn trusted_prior(
     writer: &Writer,
     prepared: &currents_storage::PreparedCommit,
-) -> Result<(AccountingPrefixV1, DomainState), EngineError> {
+) -> Result<(AccountingPrefixV1, Verified), EngineError> {
     if !prepared.evidence.is_empty() {
         return Err(EngineError::refused("evidence"));
     }
@@ -159,4 +190,31 @@ fn exact(state: &DomainState, wanted: &AccountingPrefixV1) -> Result<(), EngineE
         return Err(error(ErrorClass::IntegrityFailure));
     }
     Ok(())
+}
+
+/// Synthetic tests only: commits `prepared` on `prior`, the verified state at
+/// `tip`, through replay's before-COMMIT check, as `Service::execute` does.
+/// The check reads relationship and commitment content from the writer's
+/// history through `tip`, since a synthetic host commit stages no evidence.
+#[cfg(feature = "synthetic-test-fixtures")]
+pub(crate) async fn commit_checked(
+    writer: &Writer,
+    tip: &AccountingPrefixV1,
+    prior: &mut Verified,
+    prepared: currents_storage::PreparedCommit,
+) -> Result<currents_storage::CommitReceipt, currents_storage::CommitFailure> {
+    let retained = crate::replay::Retained::read(
+        &writer.retained_history(),
+        tip.through,
+        &[],
+        &prepared.decision_plan.records,
+    )
+    .await
+    .map_err(|e| currents_storage::CommitFailure::DefinitelyRolledBack(refused(e)))?;
+    let basis = Basis {
+        verified: prior,
+        retained,
+        checked: false,
+    };
+    writer.commit(basis, prepared).await
 }

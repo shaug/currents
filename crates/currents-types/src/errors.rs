@@ -158,6 +158,7 @@ pub enum Health {
     IntegrityFailed,
     MigrationRequired,
     RecoveryInProgress,
+    ReopenRequired,
 }
 
 impl crate::schema::Schema for ErrorClass {
@@ -199,6 +200,6 @@ impl crate::schema::Schema for EngineError {
 }
 impl Schema for Health {
     fn schema() -> serde_json::Value {
-        serde_json::json!({"type":"string","enum":["healthy","source_partial","source_stale","locked","projection_lagging","integrity_failed","migration_required","recovery_in_progress"]})
+        serde_json::json!({"type":"string","enum":["healthy","source_partial","source_stale","locked","projection_lagging","integrity_failed","migration_required","recovery_in_progress","reopen_required"]})
     }
 }

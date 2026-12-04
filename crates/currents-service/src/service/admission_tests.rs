@@ -112,3 +112,47 @@ async fn a_canceled_command_waiting_for_the_writer_keeps_its_entry() {
     assert_eq!(settled.state, CommandState::DefinitelyNotCommitted);
     f.service.close().await.unwrap();
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_dropped_submit_leaves_its_task_tracked() {
+    let f = Fixture::new().await;
+    let body = f.body(90);
+    let auth = f.approve(&body).await;
+    // The task cannot finish while the test holds the writer.
+    let serial = f.service.inner.serial.lock().await;
+    {
+        let submit = f.service.submit(f.ctx(), body.clone(), auth);
+        let mut submit = std::pin::pin!(submit);
+        tokio::time::timeout(std::time::Duration::from_secs(20), async {
+            loop {
+                let waker = std::task::Waker::noop();
+                let poll = submit
+                    .as_mut()
+                    .poll(&mut std::task::Context::from_waker(waker));
+                assert!(poll.is_pending());
+                if f.service
+                    .inner
+                    .admissions
+                    .try_lock()
+                    .is_ok_and(|admissions| admissions.contains_key(&body.command_id))
+                {
+                    return;
+                }
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .expect("the command was not admitted");
+    }
+    assert_eq!(f.service.inner.tasks.lock().unwrap().len(), 1);
+    drop(serial);
+    f.service.drain().await.unwrap();
+    assert!(f.service.inner.tasks.lock().unwrap().is_empty());
+    let found = f
+        .service
+        .command_result(f.ctx(), body.command_id, command_digest(&body).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(found.state, CommandState::Committed);
+    f.service.close().await.unwrap();
+}

@@ -113,7 +113,8 @@ async fn status_and_command_cancel_answer_while_recovery_runs() {
     .unwrap();
     assert_eq!(missing.state, CommandState::ResultUnknown);
     assert_eq!(missing.health, vec![Health::RecoveryInProgress]);
-    let refused = ready_now(f.service.submit(f.ctx(), late, late_auth));
+    // A new command reads history before it needs the prefix.
+    let refused = answers(f.service.submit(f.ctx(), late, late_auth)).await;
     assert_eq!(refused.unwrap_err().class, ErrorClass::ResultUnknown);
 
     f.service.hold_recovery(false);

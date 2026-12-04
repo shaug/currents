@@ -14,7 +14,6 @@
   "crates/currents-protocol/tests/association_commands.rs": 2,
   "crates/currents-protocol/tests/recognition_commands.rs": 2,
   "crates/currents-service/src/service/lookup_tests.rs": 1,
-  "crates/currents-service/tests/command_lifecycle.rs": 4,
   "crates/currents-service/tests/correction_chain.rs": 12,
   "crates/currents-service/tests/durable_corrections.rs": 9,
   "crates/currents-service/tests/recognition.rs": 18,

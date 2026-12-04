@@ -14,7 +14,7 @@ use currents_protocol::{
 use currents_storage::Writer;
 use currents_types::{
     accounting::FrozenNativeOperationV1,
-    errors::{EngineError, ErrorClass, Health},
+    errors::{EngineError, ErrorClass},
     ids::{CommandId, Id},
     ledger::DecisionKind,
     policy::{DatasetPolicyV1, PolicyReferenceV1, SetDatasetPolicyV1},
@@ -248,7 +248,8 @@ impl CommandPlanner for DomainPlanner {
         Ok(QueryResponseV1 {
             processed_head: state.through(),
             basis: query.basis().clone(),
-            health: vec![Health::Healthy],
+            // The service reports its own health on every response.
+            health: vec![],
             output,
         })
     }

@@ -72,6 +72,9 @@ pub struct Host {
     pub on_missing: Mutex<Option<Box<dyn FnOnce() + Send>>>,
     session: AtomicU64,
     challenges: Mutex<BTreeMap<CommandId, ApprovalChallenge>>,
+    /// The command whose approval check panics on its second call, which
+    /// its task makes, and the calls made for it so far.
+    panicking: Mutex<Option<(CommandId, u32)>>,
 }
 impl Host {
     fn new() -> Self {
@@ -84,7 +87,13 @@ impl Host {
             on_missing: Mutex::new(None),
             session: AtomicU64::new(1),
             challenges: Mutex::new(BTreeMap::new()),
+            panicking: Mutex::new(None),
         }
+    }
+    /// Makes the approval check panic when `command`'s task runs it, after
+    /// admission ran it once.
+    pub fn panic_at_execution(&self, command: CommandId) {
+        *self.panicking.lock().unwrap() = Some((command, 0));
     }
     pub fn corrupt_approval_effects(&self, command: CommandId) {
         self.challenges
@@ -165,6 +174,16 @@ impl HostGrants for Host {
         c: &ApprovalChallenge,
         _: OffsetDateTime,
     ) -> Result<(), EngineError> {
+        let calls = match &mut *self.panicking.lock().unwrap() {
+            Some((command, calls)) if *command == c.command_id => {
+                *calls += 1;
+                *calls
+            }
+            _ => 0,
+        };
+        if calls == 2 {
+            panic!("synthetic panic in the command's task");
+        }
         let saved = self.challenges.lock().unwrap();
         let Some(s) = saved.get(&c.command_id) else {
             return Err(unauthorized());
@@ -619,13 +638,21 @@ impl Fixture {
         store.close().await.unwrap();
         result
     }
+    /// Checks that history holds `n` commits, the last with `result`. History
+    /// stores no health, so every other field of `result` must match.
     pub async fn assert_durable(&self, n: u64, result: &CommandResultV1) {
         let store = EncryptedStore::open(&self.path, DatasetKey::new([0x10; 32]), CipherProfileV1)
             .await
             .unwrap();
         let commits = store.history().read_prefix(CommitSeq(n)).await.unwrap();
         assert_eq!(commits.len(), n as usize);
-        assert_eq!(&commits.last().unwrap().command_result, result);
+        let stored = &commits.last().unwrap().command_result;
+        assert!(stored.health.is_empty());
+        let answered = CommandResultV1 {
+            health: vec![],
+            ..result.clone()
+        };
+        assert_eq!(stored, &answered);
         let bytes = serde_json::to_string(&commits).unwrap();
         assert!(!bytes.contains("synthetic-capability"));
         assert!(!bytes.contains("approval"));
