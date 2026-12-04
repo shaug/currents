@@ -104,7 +104,6 @@ pub const MAX_COMMIT_ITEMS: usize = 20_000;
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AccountingBatchV1 {
-    pub native_semantics: u32,
     pub operations: Vec<FrozenNativeOperationV1>,
     pub preconditions: AccountingPrefixV1,
     pub decision_digest: Digest,
@@ -112,12 +111,11 @@ pub struct AccountingBatchV1 {
 }
 impl schema::Schema for AccountingBatchV1 {
     fn schema() -> serde_json::Value {
-        serde_json::json!({"type":"object","additionalProperties":false,"required":["native_semantics","operations","preconditions","decision_digest","result_expectations"],"properties":{"native_semantics":{"const":1},"operations":{"type":"array","maxItems":20000,"items":FrozenNativeOperationV1::schema()},"preconditions":AccountingPrefixV1::schema(),"decision_digest":Digest::schema(),"result_expectations":AccountingExpectationsV1::schema()}})
+        serde_json::json!({"type":"object","additionalProperties":false,"required":["operations","preconditions","decision_digest","result_expectations"],"properties":{"operations":{"type":"array","maxItems":20000,"items":FrozenNativeOperationV1::schema()},"preconditions":AccountingPrefixV1::schema(),"decision_digest":Digest::schema(),"result_expectations":AccountingExpectationsV1::schema()}})
     }
 }
 dto!(FrozenAccountingManifestV1 {
     id: ManifestId,
-    native_semantics: u32,
     instructions: ContentReferenceV1,
     preconditions: AccountingPrefixV1,
     decision_digest: Digest,

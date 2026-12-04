@@ -133,7 +133,6 @@ proptest! {
     #[test]
     fn posting_views_match_a_walk_of_every_entry(writes in prop::collection::vec(write(), 0..40)) {
         let mut index = AccountingIndex::empty(NativeHead {
-            semantics_version: 1,
             checkpoint: Digest([0; 32]),
         });
         for write in writes {

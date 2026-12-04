@@ -92,10 +92,10 @@ pub(super) fn recorded(
         references: vec![],
         recorded_time: serde_json::from_str("\"2026-12-01T00:00:00Z\"").unwrap(),
         adopted_result: vec![claim.id.into()],
-        policy: PolicyReferenceV1 {
+        policy: Some(PolicyReferenceV1 {
             identity: policy.revision.identity,
             version: policy.revision.version,
-        },
+        }),
         corrections: vec![],
         supersedes: vec![],
     };

@@ -598,10 +598,10 @@ fn adopting(
         references: vec![],
         recorded_time: serde_json::from_str("\"2026-01-01T00:00:00Z\"").unwrap(),
         adopted_result: adopted.to_vec(),
-        policy: PolicyReferenceV1 {
+        policy: Some(PolicyReferenceV1 {
             identity: id(500),
             version: 1,
-        },
+        }),
         corrections: vec![],
         supersedes: vec![],
     });

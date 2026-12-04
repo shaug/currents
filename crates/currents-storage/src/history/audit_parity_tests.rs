@@ -105,10 +105,10 @@ fn decision(n: u128, position: u32, prior: u64) -> DecisionEnvelopeV1 {
         references: vec![],
         recorded_time: serde_json::from_str("\"2026-01-01T00:00:00Z\"").unwrap(),
         adopted_result: vec![],
-        policy: PolicyReferenceV1 {
+        policy: Some(PolicyReferenceV1 {
             identity: id(1),
             version: 1,
-        },
+        }),
         corrections: vec![],
         supersedes: vec![],
     }
@@ -509,7 +509,7 @@ async fn item_boundary(form: ItemForm) {
     }
     match &mut item {
         AuthoritativeRecordV1::Review(review) => review.reason.push('a'),
-        AuthoritativeRecordV1::Decision(d) => d.policy.version *= 10,
+        AuthoritativeRecordV1::Decision(d) => d.policy.as_mut().unwrap().version *= 10,
         _ => unreachable!(),
     }
     assert_eq!(canonical(&item).unwrap().len(), staging::CHUNK + 1);

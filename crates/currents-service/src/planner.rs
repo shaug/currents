@@ -17,7 +17,7 @@ use currents_types::{
     errors::{EngineError, ErrorClass},
     ids::{CommandId, Id},
     ledger::DecisionKind,
-    policy::{DatasetPolicyV1, PolicyReferenceV1, SetDatasetPolicyV1},
+    policy::SetDatasetPolicyV1,
     records::AuthoritativeRecordV1,
     results::EffectsV1,
     state::DomainState,
@@ -37,26 +37,41 @@ impl CommandPlanner for DomainPlanner {
         import: Option<&ImportEvidence>,
         calendar: Option<CalendarEngine>,
     ) -> Result<CommandPlan, EngineError> {
+        use DecisionKind::{Catalog, Correction, Interpretation, Planning, Policy, Recognition};
         let mut accounts = Vec::new();
-        let decision_plan = match &body.operation {
+        // Each route names its decision's kind and the policy its request
+        // names, if any.
+        let (decision_plan, kind, policy) = match &body.operation {
             // The service pairs the command with the evidence it names.
-            OperationV1::PublishImport(_) => import
-                .ok_or_else(|| EngineError::refused("staged_batch_digest"))?
-                .plan(state)?,
-            OperationV1::SetAccountCatalog(request) => CatalogEngine::set(state, request)?,
-            OperationV1::AssociateLegs(request) => {
-                currents_domain::associations::IdentityEngine::associate(state, request)?
+            OperationV1::PublishImport(_) => (
+                import
+                    .ok_or_else(|| EngineError::refused("staged_batch_digest"))?
+                    .plan(state)?,
+                Interpretation,
+                None,
+            ),
+            OperationV1::SetAccountCatalog(request) => {
+                (CatalogEngine::set(state, request)?, Catalog, None)
             }
-            OperationV1::AdoptActivity(request) => {
+            OperationV1::AssociateLegs(request) => (
+                currents_domain::associations::IdentityEngine::associate(state, request)?,
+                Interpretation,
+                Some(request.revision.governing_policy.clone()),
+            ),
+            OperationV1::AdoptActivity(request) => (
                 currents_domain::recognition::RecognitionEngine::adopt_traced(
                     state,
                     request,
                     Some(trail),
-                )?
-            }
-            OperationV1::ExpirePending(request) => {
-                currents_domain::expiry::PendingExpiryEngine::expire_traced(state, request, trail)?
-            }
+                )?,
+                Recognition,
+                Some(request.governing_policy.clone()),
+            ),
+            OperationV1::ExpirePending(request) => (
+                currents_domain::expiry::PendingExpiryEngine::expire_traced(state, request, trail)?,
+                Interpretation,
+                Some(request.governing_policy.clone()),
+            ),
             // An observation posts nothing, so the preview names the observed
             // component's account.
             OperationV1::RecordManualPosition(request) => {
@@ -66,30 +81,56 @@ impl CommandPlanner for DomainPlanner {
                         .catalog
                         .account_id,
                 );
-                plan
+                (plan, Interpretation, None)
             }
-            OperationV1::RecordLoanPayment(request) => {
-                currents_domain::loans::LoanEngine::recognize(state, request)?
+            OperationV1::RecordLoanPayment(request) => (
+                currents_domain::loans::LoanEngine::recognize(state, request)?,
+                Recognition,
+                Some(request.governing_policy.clone()),
+            ),
+            OperationV1::RecordFxExchange(request) => (
+                currents_domain::fx::FxEngine::recognize(state, request)?,
+                Recognition,
+                Some(request.governing_policy.clone()),
+            ),
+            OperationV1::DeclareSecurity(request) => (
+                InvestmentEngine::declare_security(state, request)?,
+                Catalog,
+                None,
+            ),
+            OperationV1::DeclarePosition(position) => (
+                InvestmentEngine::declare_position(state, position)?,
+                Catalog,
+                None,
+            ),
+            OperationV1::RecordTrade(request) => (
+                InvestmentEngine::recognize(state, request)?,
+                Recognition,
+                Some(request.governing_policy.clone()),
+            ),
+            OperationV1::AdoptDisposalBasis(request) => {
+                (BasisEngine::adopt(state, request)?, Recognition, None)
             }
-            OperationV1::RecordFxExchange(request) => {
-                currents_domain::fx::FxEngine::recognize(state, request)?
+            OperationV1::TransferLots(request) => {
+                (BasisEngine::transfer(state, request)?, Recognition, None)
             }
-            OperationV1::DeclareSecurity(request) => {
-                InvestmentEngine::declare_security(state, request)?
+            OperationV1::RecordCorporateAction(request) => {
+                (InvestmentEngine::act(state, request)?, Recognition, None)
             }
-            OperationV1::DeclarePosition(position) => {
-                InvestmentEngine::declare_position(state, position)?
-            }
-            OperationV1::RecordTrade(request) => InvestmentEngine::recognize(state, request)?,
-            OperationV1::AdoptDisposalBasis(request) => BasisEngine::adopt(state, request)?,
-            OperationV1::TransferLots(request) => BasisEngine::transfer(state, request)?,
-            OperationV1::RecordCorporateAction(request) => InvestmentEngine::act(state, request)?,
-            OperationV1::CorrectSplit(request) => InvestmentEngine::correct_split(state, request)?,
+            OperationV1::CorrectSplit(request) => (
+                InvestmentEngine::correct_split(state, request)?,
+                Correction,
+                None,
+            ),
             OperationV1::SetCommitment(commitment) => {
                 // The service restores the calendar `calendar_data` names.
                 let calendar = calendar
                     .ok_or_else(|| crate::admission::error(ErrorClass::IntegrityFailure))?;
-                CommitmentEngine::new(calendar).set(state, commitment)?
+                (
+                    CommitmentEngine::new(calendar).set(state, commitment)?,
+                    Planning,
+                    None,
+                )
             }
             // A policy revision changes no accounting. The preview names the
             // account of each component whose position changes at a basis
@@ -106,9 +147,14 @@ impl CommandPlanner for DomainPlanner {
                         accounts.push(CatalogEngine::current(state, component)?.catalog.account_id);
                     }
                 }
-                plan
+                (plan, Policy, None)
             }
-            _ => return Err(EngineError::version()),
+            OperationV1::AdoptInterpretation(_)
+            | OperationV1::SetReviewDisposition(_)
+            | OperationV1::EvaluateReconciliation(_)
+            | OperationV1::ConfirmReconciliation(_)
+            | OperationV1::SetOccurrenceMatch(_)
+            | OperationV1::SaveForecast(_) => return Err(EngineError::version()),
         };
         let frozen_batch = Writer::freeze(&decision_plan.accounting, state)?;
         let records = decision_plan
@@ -178,12 +224,6 @@ impl CommandPlanner for DomainPlanner {
         }
         accounts.sort();
         accounts.dedup();
-        // The first version of the policy whose identity comes first.
-        let policy = state
-            .records()
-            .of::<DatasetPolicyV1>()
-            .find(|policy| policy.revision.prior.is_none())
-            .ok_or_else(|| crate::admission::error(ErrorClass::IncompleteBasis))?;
         let invalidations = decision_plan.invalidations.clone();
         Ok(CommandPlan {
             decision_plan,
@@ -197,29 +237,11 @@ impl CommandPlanner for DomainPlanner {
             warnings: vec![],
             approval_scope: ApprovalScopeV1 {
                 accounts,
-                operation: match &body.operation {
-                    OperationV1::SetAccountCatalog(_)
-                    | OperationV1::DeclareSecurity(_)
-                    | OperationV1::DeclarePosition(_) => DecisionKind::Catalog,
-                    OperationV1::AdoptActivity(_)
-                    | OperationV1::RecordLoanPayment(_)
-                    | OperationV1::RecordFxExchange(_)
-                    | OperationV1::RecordTrade(_)
-                    | OperationV1::AdoptDisposalBasis(_)
-                    | OperationV1::TransferLots(_)
-                    | OperationV1::RecordCorporateAction(_) => DecisionKind::Recognition,
-                    OperationV1::CorrectSplit(_) => DecisionKind::Correction,
-                    OperationV1::SetDatasetPolicy(_) => DecisionKind::Policy,
-                    OperationV1::SetCommitment(_) => DecisionKind::Planning,
-                    _ => DecisionKind::Interpretation,
-                },
+                operation: kind,
             },
             decision_id: derived_id(body.command_id, 200_000)?,
             manifest_id: derived_id(body.command_id, 300_000)?,
-            policy: PolicyReferenceV1 {
-                identity: policy.revision.identity,
-                version: policy.revision.version,
-            },
+            policy,
         })
     }
 

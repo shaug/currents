@@ -490,10 +490,10 @@ async fn persisted_reparse() {
             references: vec![id(20100)],
             recorded_time: context(0, 100).captured_at,
             adopted_result: vec![id(20100)],
-            policy: PolicyReferenceV1 {
+            policy: Some(PolicyReferenceV1 {
                 identity: id(700),
                 version: 1,
-            },
+            }),
             corrections: vec![],
             supersedes: vec![],
         };

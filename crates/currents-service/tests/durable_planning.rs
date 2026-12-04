@@ -776,7 +776,6 @@ async fn cur_025_replay_derives_each_commitment_again() {
 #[test]
 fn cur_025_replay_refuses_occurrence_matches_scenarios_and_forecast_runs() {
     let state = DomainState::new(AccountingIndex::empty(NativeHead {
-        semantics_version: 1,
         checkpoint: Digest([0; 32]),
     }));
     let commit = |records| DomainCommitV1 {
@@ -967,6 +966,7 @@ async fn cur_025_set_commitment_route() {
             .unwrap();
         assert_eq!(result.state, CommandState::Committed);
         assert_eq!(result.commit, Some(CommitSeq(head + 1)));
+        f.assert_decided(body.command_id, DecisionKind::Planning, None);
         // The service replayed the stored commitment before answering.
         assert_eq!(result.health, vec![Health::Healthy]);
     }

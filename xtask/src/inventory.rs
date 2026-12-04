@@ -465,6 +465,7 @@ pub(crate) const SUITES: &[Suite] = &[
             "catalog_authority_and_ownership_negatives_leave_exact_prefix_unchanged",
             "historical_adoption_keeps_exact_policy_versions_after_later_policy_records",
             "coherent_catalog_corruption_cannot_activate_replay_projection",
+            "decisions_record_the_policy_their_requests_name",
         ],
     ),
     Suite::subset(

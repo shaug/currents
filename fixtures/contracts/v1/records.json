@@ -24,12 +24,10 @@
         "digest": "0000000000000000000000000000000000000000000000000000000000000000",
         "media_type": "synthetic"
       },
-      "native_semantics": 1,
       "preconditions": {
         "domain_digest": "0000000000000000000000000000000000000000000000000000000000000000",
         "native_head": {
-          "checkpoint": "0000000000000000000000000000000000000000000000000000000000000000",
-          "semantics_version": 1
+          "checkpoint": "0000000000000000000000000000000000000000000000000000000000000000"
         },
         "through": "1"
       },
@@ -42,11 +40,6 @@
   {
     "kind": "Dataset",
     "value": {
-      "format_versions": {
-        "canonical": 1,
-        "protocol": 1,
-        "records": 1
-      },
       "household_timezone": {
         "state": "Missing"
       },
@@ -224,10 +217,7 @@
       "grant_id": null,
       "id": "00000000-0000-0000-0000-000000000001",
       "item_position": 1,
-      "policy": {
-        "identity": "00000000-0000-0000-0000-000000000001",
-        "version": 1
-      },
+      "policy": null,
       "recorded_time": "2026-11-09T12:00:00Z",
       "references": [],
       "schema_version": 1,

@@ -15,13 +15,9 @@ use sha2::{Digest as _, Sha256};
 
 /// Checkpoint codec v1 binds the pinned native unsigned checkpoint text exactly.
 pub fn verify_native_checkpoint(head: &NativeHead, text: &str) -> Result<(), EngineError> {
-    if head.semantics_version != 1 {
-        return Err(EngineError::version());
-    }
     let checkpoint = Checkpoint::parse_text(text).map_err(|_| EngineError::invalid())?;
     let id = LedgerId::new("currents/dataset-v1").map_err(|_| EngineError::invalid())?;
-    if head.semantics_version != 1
-        || checkpoint.origin() != &KeyName::from(&id)
+    if checkpoint.origin() != &KeyName::from(&id)
         || !checkpoint.extensions().is_empty()
         || checkpoint.text() != text
         || head.checkpoint.0 != <[u8; 32]>::from(Sha256::digest(text.as_bytes()))
@@ -178,7 +174,6 @@ impl AuthorityTransaction<'_> {
     }
     pub fn native_head(&self) -> NativeHead {
         NativeHead {
-            semantics_version: 1,
             checkpoint: Digest(Sha256::digest(self.inner.checkpoint().as_bytes()).into()),
         }
     }
@@ -451,9 +446,6 @@ mod tests {
                 .unwrap();
         assert_eq!(saved, text);
         verify_native_checkpoint(&head, &saved).unwrap();
-        let mut unsupported = head.clone();
-        unsupported.semantics_version = 2;
-        assert!(verify_native_checkpoint(&unsupported, &saved).is_err());
         let golden = serde_json::json!({"empty":empty,"monetary":text,"digest":head.checkpoint});
         assert_eq!(
             golden,

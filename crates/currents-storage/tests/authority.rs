@@ -146,10 +146,10 @@ async fn append_with_native(
         references: vec![id(n), id(n + 1000)],
         recorded_time: serde_json::from_str("\"2026-01-01T00:00:00Z\"").unwrap(),
         adopted_result: vec![id(n + 1000)],
-        policy: PolicyReferenceV1 {
+        policy: Some(PolicyReferenceV1 {
             identity: id(500),
             version: n as u32,
-        },
+        }),
         corrections: vec![],
         supersedes: vec![],
     };
@@ -304,7 +304,7 @@ async fn prefix_visibility() {
     decision.item_position = 0;
     decision.command_id = command(6).command_id;
     decision.command_digest = command(6).digest;
-    decision.policy.version = 99;
+    decision.policy.as_mut().unwrap().version = 99;
     refuses(
         rolled_back(
             store

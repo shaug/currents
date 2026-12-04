@@ -17,7 +17,9 @@ use currents_types::{
     ledger::DecisionKind,
     policy::{DatasetPolicyV1, PolicyReferenceV1, SetDatasetPolicyV1},
     queries::ReviewFilterV1,
-    records::{AuthoritativeRecordV1, ReviewDisposition, ReviewRecordV1, RevisionV1},
+    records::{
+        AuthoritativeRecordV1, DecisionEnvelopeV1, ReviewDisposition, ReviewRecordV1, RevisionV1,
+    },
     results::{
         AccountingIntent, CommandResultV1, CommandState, DecisionPlan, EffectsV1,
         MetadataDeclarationV1, NoEffectV1,
@@ -297,10 +299,7 @@ impl CommandPlanner for Planner {
                 },
                 decision_id: DecisionId::new(body.command_id.uuid()).unwrap(),
                 manifest_id: id(body.command_id.uuid().as_u128() + 200_000),
-                policy: PolicyReferenceV1 {
-                    identity: id(700),
-                    version: 1,
-                },
+                policy: None,
             });
         }
         if !matches!(body.operation, OperationV1::SetDatasetPolicy(_))
@@ -360,10 +359,7 @@ impl CommandPlanner for Planner {
             },
             decision_id: DecisionId::new(body.command_id.uuid()).unwrap(),
             manifest_id: id(600),
-            policy: PolicyReferenceV1 {
-                identity: id(700),
-                version: 1,
-            },
+            policy: None,
         })
     }
     fn query(
@@ -508,6 +504,30 @@ impl Fixture {
     /// The service's verified state at its current prefix.
     pub fn state(&self) -> DomainState {
         self.service.verified_projection().unwrap()
+    }
+    /// Checks that `command`'s last preview and the one decision it
+    /// committed both state `kind`, and that the decision names `policy`,
+    /// which its JSON form holds as `null` when it is `None`.
+    pub fn assert_decided(
+        &self,
+        command: CommandId,
+        kind: DecisionKind,
+        policy: Option<PolicyReferenceV1>,
+    ) {
+        let preview = self.host.challenges.lock().unwrap()[&command]
+            .preview
+            .clone();
+        assert_eq!(preview.approval_scope.operation, kind);
+        let state = self.state();
+        let mut written = state
+            .records()
+            .of::<DecisionEnvelopeV1>()
+            .filter(|decision| decision.command_id == command);
+        let decision = written.next().expect("a decision");
+        assert_eq!(written.next(), None);
+        assert_eq!((decision.decision_type, &decision.policy), (kind, &policy));
+        let json = serde_json::to_value(decision).unwrap();
+        assert_eq!(json.get("policy"), Some(&serde_json::json!(policy)));
     }
     pub fn body(&self, n: u128) -> CommandBodyV1 {
         CommandBodyV1 {

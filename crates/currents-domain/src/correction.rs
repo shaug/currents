@@ -685,7 +685,6 @@ fn live<'a>(
     };
     if index.prefix.through != state.through()
         || index.prefix.domain_digest != state.domain_digest()
-        || index.prefix.native_head.semantics_version != 1
         || index.reversed.contains(&original.id)
         || index
             .recognitions
@@ -1232,7 +1231,6 @@ pub(crate) fn correction_chains(state: &DomainState) -> Result<CorrectionChains,
         .ok_or_else(|| EngineError::refused("prior_recognition"))?;
     if index.prefix.through != state.through()
         || index.prefix.domain_digest != state.domain_digest()
-        || index.prefix.native_head.semantics_version != 1
     {
         return Err(EngineError::refused("prior_recognition"));
     }

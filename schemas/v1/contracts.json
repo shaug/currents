@@ -1025,9 +1025,6 @@
           "pattern": "^[0-9a-f]{64}$",
           "type": "string"
         },
-        "native_semantics": {
-          "const": 1
-        },
         "operations": {
           "items": {
             "oneOf": [
@@ -1748,15 +1745,9 @@
                 "checkpoint": {
                   "pattern": "^[0-9a-f]{64}$",
                   "type": "string"
-                },
-                "semantics_version": {
-                  "maximum": 4294967295,
-                  "minimum": 0,
-                  "type": "integer"
                 }
               },
               "required": [
-                "semantics_version",
                 "checkpoint"
               ],
               "type": "object"
@@ -1796,7 +1787,6 @@
         }
       },
       "required": [
-        "native_semantics",
         "operations",
         "preconditions",
         "decision_digest",
@@ -6863,11 +6853,6 @@
                   ],
                   "type": "object"
                 },
-                "native_semantics": {
-                  "maximum": 4294967295,
-                  "minimum": 0,
-                  "type": "integer"
-                },
                 "preconditions": {
                   "additionalProperties": false,
                   "properties": {
@@ -6881,15 +6866,9 @@
                         "checkpoint": {
                           "pattern": "^[0-9a-f]{64}$",
                           "type": "string"
-                        },
-                        "semantics_version": {
-                          "maximum": 4294967295,
-                          "minimum": 0,
-                          "type": "integer"
                         }
                       },
                       "required": [
-                        "semantics_version",
                         "checkpoint"
                       ],
                       "type": "object"
@@ -6930,7 +6909,6 @@
               },
               "required": [
                 "id",
-                "native_semantics",
                 "instructions",
                 "preconditions",
                 "decision_digest",
@@ -6954,32 +6932,6 @@
             "value": {
               "additionalProperties": false,
               "properties": {
-                "format_versions": {
-                  "additionalProperties": false,
-                  "properties": {
-                    "canonical": {
-                      "maximum": 4294967295,
-                      "minimum": 0,
-                      "type": "integer"
-                    },
-                    "protocol": {
-                      "maximum": 4294967295,
-                      "minimum": 0,
-                      "type": "integer"
-                    },
-                    "records": {
-                      "maximum": 4294967295,
-                      "minimum": 0,
-                      "type": "integer"
-                    }
-                  },
-                  "required": [
-                    "records",
-                    "protocol",
-                    "canonical"
-                  ],
-                  "type": "object"
-                },
                 "household_timezone": {
                   "oneOf": [
                     {
@@ -7085,7 +7037,6 @@
               },
               "required": [
                 "id",
-                "format_versions",
                 "household_timezone",
                 "reporting_currency",
                 "unit_catalog"
@@ -9233,26 +9184,33 @@
                   "type": "integer"
                 },
                 "policy": {
-                  "additionalProperties": false,
-                  "properties": {
-                    "identity": {
-                      "format": "uuid",
-                      "not": {
-                        "const": "00000000-0000-0000-0000-000000000000"
+                  "anyOf": [
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "identity": {
+                          "format": "uuid",
+                          "not": {
+                            "const": "00000000-0000-0000-0000-000000000000"
+                          },
+                          "type": "string"
+                        },
+                        "version": {
+                          "maximum": 4294967295,
+                          "minimum": 0,
+                          "type": "integer"
+                        }
                       },
-                      "type": "string"
+                      "required": [
+                        "identity",
+                        "version"
+                      ],
+                      "type": "object"
                     },
-                    "version": {
-                      "maximum": 4294967295,
-                      "minimum": 0,
-                      "type": "integer"
+                    {
+                      "type": "null"
                     }
-                  },
-                  "required": [
-                    "identity",
-                    "version"
-                  ],
-                  "type": "object"
+                  ]
                 },
                 "recorded_time": {
                   "format": "date-time",
@@ -47688,11 +47646,6 @@
                         ],
                         "type": "object"
                       },
-                      "native_semantics": {
-                        "maximum": 4294967295,
-                        "minimum": 0,
-                        "type": "integer"
-                      },
                       "preconditions": {
                         "additionalProperties": false,
                         "properties": {
@@ -47706,15 +47659,9 @@
                               "checkpoint": {
                                 "pattern": "^[0-9a-f]{64}$",
                                 "type": "string"
-                              },
-                              "semantics_version": {
-                                "maximum": 4294967295,
-                                "minimum": 0,
-                                "type": "integer"
                               }
                             },
                             "required": [
-                              "semantics_version",
                               "checkpoint"
                             ],
                             "type": "object"
@@ -47755,7 +47702,6 @@
                     },
                     "required": [
                       "id",
-                      "native_semantics",
                       "instructions",
                       "preconditions",
                       "decision_digest",
@@ -47779,32 +47725,6 @@
                   "value": {
                     "additionalProperties": false,
                     "properties": {
-                      "format_versions": {
-                        "additionalProperties": false,
-                        "properties": {
-                          "canonical": {
-                            "maximum": 4294967295,
-                            "minimum": 0,
-                            "type": "integer"
-                          },
-                          "protocol": {
-                            "maximum": 4294967295,
-                            "minimum": 0,
-                            "type": "integer"
-                          },
-                          "records": {
-                            "maximum": 4294967295,
-                            "minimum": 0,
-                            "type": "integer"
-                          }
-                        },
-                        "required": [
-                          "records",
-                          "protocol",
-                          "canonical"
-                        ],
-                        "type": "object"
-                      },
                       "household_timezone": {
                         "oneOf": [
                           {
@@ -47910,7 +47830,6 @@
                     },
                     "required": [
                       "id",
-                      "format_versions",
                       "household_timezone",
                       "reporting_currency",
                       "unit_catalog"
@@ -50058,26 +49977,33 @@
                         "type": "integer"
                       },
                       "policy": {
-                        "additionalProperties": false,
-                        "properties": {
-                          "identity": {
-                            "format": "uuid",
-                            "not": {
-                              "const": "00000000-0000-0000-0000-000000000000"
+                        "anyOf": [
+                          {
+                            "additionalProperties": false,
+                            "properties": {
+                              "identity": {
+                                "format": "uuid",
+                                "not": {
+                                  "const": "00000000-0000-0000-0000-000000000000"
+                                },
+                                "type": "string"
+                              },
+                              "version": {
+                                "maximum": 4294967295,
+                                "minimum": 0,
+                                "type": "integer"
+                              }
                             },
-                            "type": "string"
+                            "required": [
+                              "identity",
+                              "version"
+                            ],
+                            "type": "object"
                           },
-                          "version": {
-                            "maximum": 4294967295,
-                            "minimum": 0,
-                            "type": "integer"
+                          {
+                            "type": "null"
                           }
-                        },
-                        "required": [
-                          "identity",
-                          "version"
-                        ],
-                        "type": "object"
+                        ]
                       },
                       "recorded_time": {
                         "format": "date-time",
@@ -65864,26 +65790,33 @@
                 "type": "integer"
               },
               "policy": {
-                "additionalProperties": false,
-                "properties": {
-                  "identity": {
-                    "format": "uuid",
-                    "not": {
-                      "const": "00000000-0000-0000-0000-000000000000"
+                "anyOf": [
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "identity": {
+                        "format": "uuid",
+                        "not": {
+                          "const": "00000000-0000-0000-0000-000000000000"
+                        },
+                        "type": "string"
+                      },
+                      "version": {
+                        "maximum": 4294967295,
+                        "minimum": 0,
+                        "type": "integer"
+                      }
                     },
-                    "type": "string"
+                    "required": [
+                      "identity",
+                      "version"
+                    ],
+                    "type": "object"
                   },
-                  "version": {
-                    "maximum": 4294967295,
-                    "minimum": 0,
-                    "type": "integer"
+                  {
+                    "type": "null"
                   }
-                },
-                "required": [
-                  "identity",
-                  "version"
-                ],
-                "type": "object"
+                ]
               },
               "recorded_time": {
                 "format": "date-time",
@@ -65950,15 +65883,9 @@
             "checkpoint": {
               "pattern": "^[0-9a-f]{64}$",
               "type": "string"
-            },
-            "semantics_version": {
-              "maximum": 4294967295,
-              "minimum": 0,
-              "type": "integer"
             }
           },
           "required": [
-            "semantics_version",
             "checkpoint"
           ],
           "type": "object"
@@ -66195,11 +66122,6 @@
                         ],
                         "type": "object"
                       },
-                      "native_semantics": {
-                        "maximum": 4294967295,
-                        "minimum": 0,
-                        "type": "integer"
-                      },
                       "preconditions": {
                         "additionalProperties": false,
                         "properties": {
@@ -66213,15 +66135,9 @@
                               "checkpoint": {
                                 "pattern": "^[0-9a-f]{64}$",
                                 "type": "string"
-                              },
-                              "semantics_version": {
-                                "maximum": 4294967295,
-                                "minimum": 0,
-                                "type": "integer"
                               }
                             },
                             "required": [
-                              "semantics_version",
                               "checkpoint"
                             ],
                             "type": "object"
@@ -66262,7 +66178,6 @@
                     },
                     "required": [
                       "id",
-                      "native_semantics",
                       "instructions",
                       "preconditions",
                       "decision_digest",
@@ -66286,32 +66201,6 @@
                   "value": {
                     "additionalProperties": false,
                     "properties": {
-                      "format_versions": {
-                        "additionalProperties": false,
-                        "properties": {
-                          "canonical": {
-                            "maximum": 4294967295,
-                            "minimum": 0,
-                            "type": "integer"
-                          },
-                          "protocol": {
-                            "maximum": 4294967295,
-                            "minimum": 0,
-                            "type": "integer"
-                          },
-                          "records": {
-                            "maximum": 4294967295,
-                            "minimum": 0,
-                            "type": "integer"
-                          }
-                        },
-                        "required": [
-                          "records",
-                          "protocol",
-                          "canonical"
-                        ],
-                        "type": "object"
-                      },
                       "household_timezone": {
                         "oneOf": [
                           {
@@ -66417,7 +66306,6 @@
                     },
                     "required": [
                       "id",
-                      "format_versions",
                       "household_timezone",
                       "reporting_currency",
                       "unit_catalog"
@@ -68565,26 +68453,33 @@
                         "type": "integer"
                       },
                       "policy": {
-                        "additionalProperties": false,
-                        "properties": {
-                          "identity": {
-                            "format": "uuid",
-                            "not": {
-                              "const": "00000000-0000-0000-0000-000000000000"
+                        "anyOf": [
+                          {
+                            "additionalProperties": false,
+                            "properties": {
+                              "identity": {
+                                "format": "uuid",
+                                "not": {
+                                  "const": "00000000-0000-0000-0000-000000000000"
+                                },
+                                "type": "string"
+                              },
+                              "version": {
+                                "maximum": 4294967295,
+                                "minimum": 0,
+                                "type": "integer"
+                              }
                             },
-                            "type": "string"
+                            "required": [
+                              "identity",
+                              "version"
+                            ],
+                            "type": "object"
                           },
-                          "version": {
-                            "maximum": 4294967295,
-                            "minimum": 0,
-                            "type": "integer"
+                          {
+                            "type": "null"
                           }
-                        },
-                        "required": [
-                          "identity",
-                          "version"
-                        ],
-                        "type": "object"
+                        ]
                       },
                       "recorded_time": {
                         "format": "date-time",
@@ -84419,11 +84314,6 @@
           ],
           "type": "object"
         },
-        "native_semantics": {
-          "maximum": 4294967295,
-          "minimum": 0,
-          "type": "integer"
-        },
         "preconditions": {
           "additionalProperties": false,
           "properties": {
@@ -84437,15 +84327,9 @@
                 "checkpoint": {
                   "pattern": "^[0-9a-f]{64}$",
                   "type": "string"
-                },
-                "semantics_version": {
-                  "maximum": 4294967295,
-                  "minimum": 0,
-                  "type": "integer"
                 }
               },
               "required": [
-                "semantics_version",
                 "checkpoint"
               ],
               "type": "object"
@@ -84486,7 +84370,6 @@
       },
       "required": [
         "id",
-        "native_semantics",
         "instructions",
         "preconditions",
         "decision_digest",

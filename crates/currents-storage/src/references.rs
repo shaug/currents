@@ -489,8 +489,7 @@ pub(crate) fn describe(record: &AuthoritativeRecordV1) -> Result<Metadata, Engin
             m.revision(DateConversionPolicyV1::KIND, p.id, &p.revision)?;
         }
         AuthoritativeRecordV1::FrozenAccountingManifest(manifest) => {
-            if manifest.native_semantics != 1
-                || manifest.instructions.byte_count.0 > 67_108_864
+            if manifest.instructions.byte_count.0 > 67_108_864
                 || manifest.result_expectations.native_operation_count.0 > 20_000
             {
                 return Err(EngineError::invalid());
@@ -534,7 +533,11 @@ pub(crate) fn describe(record: &AuthoritativeRecordV1) -> Result<Metadata, Engin
             }
         }
         AuthoritativeRecordV1::FinancialLeg(leg) => m.allocations(&leg.allocations),
-        AuthoritativeRecordV1::Decision(decision) => m.policy(&decision.policy),
+        AuthoritativeRecordV1::Decision(decision) => {
+            if let Some(policy) = &decision.policy {
+                m.policy(policy);
+            }
+        }
         AuthoritativeRecordV1::Recognition(recognition) => {
             m.allocations(&recognition.evidence_allocations);
             m.reference(
