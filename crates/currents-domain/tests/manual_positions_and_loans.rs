@@ -249,8 +249,6 @@ fn policy() -> AuthoritativeRecordV1 {
     .unwrap();
     policy.id = id(P);
     policy.revision = RevisionV1::first(policy.id);
-    policy.opening_policy = id(P);
-    policy.withholding_policy = id(P);
     AuthoritativeRecordV1::DatasetPolicy(policy)
 }
 
@@ -413,7 +411,6 @@ fn perimeter(state: &DomainState, entries: Vec<OwnershipV1>) -> SetDatasetPolicy
         }),
         source_priority: None,
         freshness_thresholds: None,
-        timezone: None,
         reporting_currency: None,
     }
 }

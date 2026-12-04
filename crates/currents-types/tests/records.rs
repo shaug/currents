@@ -14,6 +14,7 @@ use currents_types::{
         ObservationId, RecordId, ReviewId, UnitCatalogId,
     },
     ledger::{AccountingSegmentV1, FinancialEventV1, FinancialLegV1, RecognitionV1, UnitCatalogV1},
+    policy::{DatasetDefinitionV1, DatasetPolicyV1, GoverningPolicyV1, SetDatasetPolicyV1},
     recognition::ActivityAdoptionV1,
     records::{AuthoritativeRecordV1, ReviewDisposition, ReviewRecordV1, RevisionV1},
     results::{CommandResultV1, CommandState, DomainCommitV1, EffectsV1, NativeHead},
@@ -249,6 +250,85 @@ fn a_segment_holds_no_residual_disposition() {
     });
     let disposition = serde_json::json!({"state": "Absent"});
     holds_only::<AccountingSegmentV1>(segment, &[("residual_disposition", disposition)]);
+}
+
+#[test]
+fn a_dataset_holds_no_perimeter_commit_head_or_policy_versions() {
+    let dataset = serde_json::json!({
+        "id": one(),
+        "format_versions": {"records": 1, "protocol": 1, "canonical": 1},
+        "household_timezone": {"state": "Known", "value": "Etc/UTC"},
+        "reporting_currency": one(),
+        "unit_catalog": one(),
+    });
+    holds_only::<DatasetDefinitionV1>(
+        dataset,
+        &[
+            ("ownership_perimeter", serde_json::json!([])),
+            ("commit_head", serde_json::json!("1")),
+            ("policy_versions", serde_json::json!({})),
+        ],
+    );
+}
+
+#[test]
+fn a_dataset_policy_holds_only_its_id_and_revision() {
+    let policy = serde_json::json!({
+        "id": one(),
+        "revision": {"identity": one(), "version": 1, "prior": null},
+    });
+    holds_only::<DatasetPolicyV1>(
+        policy,
+        &[
+            ("policies", serde_json::json!({})),
+            ("source_precedence", serde_json::json!([])),
+            ("freshness_seconds", serde_json::json!("1")),
+            ("opening_policy", one()),
+            ("withholding_policy", one()),
+        ],
+    );
+}
+
+#[test]
+fn a_policy_request_and_the_governing_policy_hold_no_timezone() {
+    let request = serde_json::json!({
+        "policy_id": one(),
+        "prior_version": null,
+        "effective_scope": {"start": null, "end": null, "basis": "Effective"},
+        "ownership_perimeter": null,
+        "source_priority": null,
+        "freshness_thresholds": null,
+        "reporting_currency": null,
+    });
+    holds_only::<SetDatasetPolicyV1>(request, &[("timezone", serde_json::Value::Null)]);
+    let not_set = serde_json::json!({"state": "NotSet"});
+    let governing = serde_json::json!({
+        "ownership_perimeter": not_set,
+        "source_priority": not_set,
+        "freshness_thresholds": not_set,
+        "reporting_currency": not_set,
+    });
+    holds_only::<GoverningPolicyV1>(governing, &[("timezone", not_set)]);
+}
+
+#[test]
+fn no_record_has_the_ownership_perimeter_kind() {
+    let perimeter = serde_json::json!({
+        "kind": "OwnershipPerimeter",
+        "value": {"id": one(), "ownership": []},
+    });
+    let error = serde_json::from_value::<AuthoritativeRecordV1>(perimeter).unwrap_err();
+    assert!(error.to_string().contains("OwnershipPerimeter"), "{error}");
+    let schema: serde_json::Value =
+        serde_json::from_str(include_str!("../../../schemas/v1/contracts.json")).unwrap();
+    let kinds: Vec<_> = schema["$defs"]["AuthoritativeRecordV1"]["oneOf"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|variant| variant["properties"]["kind"]["const"].as_str().unwrap())
+        .collect();
+    assert!(kinds.contains(&"Dataset"), "{kinds:?}");
+    assert!(!kinds.contains(&"OwnershipPerimeter"), "{kinds:?}");
 }
 
 /// An import receipt under `n` from source `version`.

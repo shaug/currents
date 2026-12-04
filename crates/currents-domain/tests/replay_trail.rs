@@ -395,7 +395,6 @@ fn perimeter(state: &DomainState, ownership: Vec<OwnershipV1>) -> SetDatasetPoli
         }),
         source_priority: None,
         freshness_thresholds: None,
-        timezone: None,
         reporting_currency: None,
     }
 }

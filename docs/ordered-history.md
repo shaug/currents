@@ -141,10 +141,7 @@ identities to their commitment family; a matching UUID in another context is not
 sufficient. These checks are structural; they check no parser or
 occurrence-generation semantics.
 
-DatasetPolicy opening_policy and withholding_policy are DatasetPolicy family
-links. A self-link permits
-structural bootstrap only; it does not prove usable adopted rules. Recognition
-`date_policy` resolves only an exact DateConversionPolicy identity and version.
+Recognition `date_policy` resolves only an exact DateConversionPolicy identity and version.
 A governance DatasetPolicy is the wrong role and fails the reference check.
 Structural storage resolution does
 not execute conversion, adoption or calendar semantics. C05 frozen manifests

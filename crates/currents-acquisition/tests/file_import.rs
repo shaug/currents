@@ -9,9 +9,9 @@ use currents_types::{
         ImportCaptureMetadataV1, ImportContext, ImportFormat, ImportResult, ImportRowIds,
         ParserProfile, SourceIdentityV1,
     },
-    ids::{CommitSeq, Count, Digest, Id, ParseProductId, Seconds},
+    ids::{CommitSeq, Count, Digest, Id, ParseProductId},
     ledger::{AuthorityKind, DecisionKind, UnitCatalogV1, UnitDefinition, UnitKind},
-    policy::{DatasetPolicyV1, PolicyReferenceV1, PolicyVersionsV1},
+    policy::{DatasetPolicyV1, PolicyReferenceV1},
     records::{AuthoritativeRecordV1, DecisionEnvelopeV1, RevisionV1},
     results::{AccountingIntent, CommandResultV1, CommandState, EffectsV1},
     state::DomainState,
@@ -419,17 +419,6 @@ async fn persisted_reparse() {
     let policy = DatasetPolicyV1 {
         id: id(700),
         revision: RevisionV1::first(id(700)),
-        policies: PolicyVersionsV1 {
-            selection: 1,
-            recognition: 1,
-            query: 1,
-            calendar: 1,
-            timezone_data: "synthetic".into(),
-        },
-        source_precedence: vec![],
-        freshness_seconds: Seconds(1),
-        opening_policy: id(700),
-        withholding_policy: id(700),
     };
     let result = |n| CommandResultV1 {
         command_id: id(n),

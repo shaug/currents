@@ -116,7 +116,6 @@ fn apply_with(
             | AuthoritativeRecordV1::UnitCatalog(_)
             | AuthoritativeRecordV1::AccountComponent(_)
             | AuthoritativeRecordV1::AccountAlias(_)
-            | AuthoritativeRecordV1::OwnershipPerimeter(_)
             | AuthoritativeRecordV1::ImportReceipt(_)
             | AuthoritativeRecordV1::ObservationVersion(_)
             | AuthoritativeRecordV1::FinancialEvent(_)

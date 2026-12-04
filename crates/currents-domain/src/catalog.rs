@@ -8,7 +8,6 @@ use currents_types::{
         AccountAliasV1, AccountClass, AccountComponentV1, Lifecycle, NormalSign, UnitCatalogV1,
         UnitDefinition, UnitKind,
     },
-    policy::{DatasetDefinitionV1, OwnershipPerimeterV1},
     recognition::{AccountCatalogRevisionV1, AccountOriginV1, CatalogRequestV1, ControlRoleV1},
     records::{AuthoritativeRecordV1, RevisionV1},
     requests::SetAccountCatalogV1,
@@ -325,32 +324,6 @@ impl CatalogEngine {
                 .any(|a| a.account_id == c.account_id)
             {
                 return Err(EngineError::refused("catalog.account_id"));
-            }
-            if request.origin == AccountOriginV1::External {
-                let datasets: Vec<_> = state.records().of::<DatasetDefinitionV1>().collect();
-                if datasets.len() != 1 {
-                    return Err(incomplete());
-                }
-                // The owner-approved complete creation request is itself an
-                // explicit new assertion. Prior account FKs cannot predeclare a
-                // nonexistent account. Every applicable accepted assertion must
-                // still agree; no default share or latest-perimeter selection.
-                let assertions = datasets
-                    .iter()
-                    .map(|d| &d.ownership_perimeter)
-                    .chain(
-                        state
-                            .records()
-                            .of::<OwnershipPerimeterV1>()
-                            .map(|p| &p.ownership),
-                    )
-                    .flatten()
-                    .filter(|o| o.account_id == c.account_id);
-                for assertion in assertions {
-                    if assertion != &request.ownership {
-                        return Err(incomplete());
-                    }
-                }
             }
             let account = AccountComponentV1 {
                 id: c.component_id,

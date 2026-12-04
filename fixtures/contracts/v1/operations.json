@@ -16,8 +16,7 @@
         "policy_id": "00000000-0000-0000-0000-000000000001",
         "prior_version": null,
         "reporting_currency": null,
-        "source_priority": null,
-        "timezone": null
+        "source_priority": null
       }
     },
     "protocol_version": 1

@@ -9,9 +9,9 @@ use currents_types::{
         ContentReferenceV1, ImportReceiptV1, ImportResult, ObservationKind, ObservationVersionV1,
         SourceIdentityV1,
     },
-    ids::{CommandId, CommitSeq, Count, DatasetPolicyId, Digest, Id, Seconds},
+    ids::{CommandId, CommitSeq, Count, DatasetPolicyId, Digest, Id},
     ledger::{AuthorityKind, DecisionKind},
-    policy::{DatasetPolicyV1, DatePolicyReferenceV1, PolicyReferenceV1, PolicyVersionsV1},
+    policy::{DatasetPolicyV1, DatePolicyReferenceV1, PolicyReferenceV1},
     records::{
         AuthoritativeRecordV1, DecisionEnvelopeV1, ReviewDisposition, ReviewRecordV1, RevisionV1,
     },
@@ -108,17 +108,6 @@ async fn append_with_native(
             version: n as u32,
             prior: (n > 1).then(|| policy_version(n - 1)),
         },
-        policies: PolicyVersionsV1 {
-            selection: 1,
-            recognition: 1,
-            query: 1,
-            calendar: 1,
-            timezone_data: "synthetic".into(),
-        },
-        source_precedence: vec![],
-        freshness_seconds: Seconds(1),
-        opening_policy: id(500),
-        withholding_policy: id(500),
     });
     // Each commit revises the observation the commit before it holds.
     let observation = AuthoritativeRecordV1::ObservationVersion(ObservationVersionV1 {

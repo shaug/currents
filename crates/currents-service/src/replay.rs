@@ -447,7 +447,8 @@ mod independence {
     use currents_protocol::{CommandBodyV1, QueryResponseV1, QueryV1, TrustedClock};
     use currents_types::{
         errors::Health,
-        ids::{DatasetId, InstanceId, Seconds},
+        ids::{DatasetId, InstanceId},
+        records::RevisionV1,
         time::OffsetDateTime,
     };
     use std::sync::Arc;
@@ -532,8 +533,7 @@ mod independence {
         else {
             panic!("advanced projection must contain accepted policy content");
         };
-        assert_eq!(policy.freshness_seconds, Seconds(300));
-        assert_eq!(policy.policies.timezone_data, "synthetic");
+        assert_eq!(policy.revision, RevisionV1::first(id(700)));
         let query = fixture.review_query(CommitSeq(1), vec![id(700)]);
         fixture.service.query(fixture.ctx(), query).await.unwrap();
         // A full replay into a fresh destination produces the same state.

@@ -752,7 +752,6 @@ pub(crate) fn describe(record: &AuthoritativeRecordV1) -> Result<Metadata, Engin
         | AuthoritativeRecordV1::FinancialEvent(_)
         | AuthoritativeRecordV1::DatasetPolicyRevision(_)
         | AuthoritativeRecordV1::AccountAlias(_)
-        | AuthoritativeRecordV1::OwnershipPerimeter(_)
         | AuthoritativeRecordV1::AccountingSegment(_)
         | AuthoritativeRecordV1::Position(_)
         | AuthoritativeRecordV1::FxRates(_)
@@ -841,7 +840,6 @@ mod tests {
             "ownership_perimeter": null,
             "source_priority": null,
             "freshness_thresholds": null,
-            "timezone": null,
             "reporting_currency": null
         }))
         .unwrap();
