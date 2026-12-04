@@ -50,6 +50,8 @@ Core and MSRV run the same tests as `cargo test --workspace`, except the
 vendored doubleentry suite in `crates/currents-storage/tests/doubleentry_suite.rs`. Each
 test runs in its own process on a pool sized to the machine's cores. Set
 `CURRENTS_TEST_JOBS` to change the pool size; `1` runs one test at a time.
+The pool fails a test that does not run exactly once and pass, including a
+test marked `#[ignore]`, which `cargo test` reports without running.
 `cargo test --doc` runs alone before the pool starts, because cargo holds the
 target directory's build lock until the last doctest finishes and every test
 that starts cargo would wait behind it. `CURRENTS_TEST_SHARD=K/N` runs part K
@@ -74,6 +76,14 @@ other functions or methods in the same file, unless
 it rejects entries whose function no longer starts cargo. Each CI job's timeout
 leaves room above that job's slowest recent run, so a job that slows down
 sharply fails instead of running for an hour.
+
+The quality gate's bare-refusal check (`cargo xtask qualify bare-refusals`)
+parses every `.rs` file under `crates/` and counts the `assert!` calls whose
+first argument ends in `.is_err()`. Such a check passes on a refusal from the
+wrong rule. `docs/bare-refusals.json` maps each file that still holds them to
+its count, and a file it omits counts as zero. The check fails when a file's
+count differs from its entry, and when an entry lists zero or a missing file.
+New refusal tests use `refuses` instead, as AGENTS.md describes.
 
 The quality gate's dependency check (`cargo xtask qualify dependencies`) runs
 cargo-deny and rejects a dependency with no use. A normal or build dependency
