@@ -244,16 +244,17 @@ impl AuthorityTransaction<'_> {
     ) -> Result<Vec<Option<i64>>, EngineError> {
         self.inner.definitions(probes).await.map_err(sorted)
     }
-    /// For each ID, how many of `kinds` define it at or before commit
-    /// `through`, in one statement.
-    pub async fn definition_kind_counts(
+    /// For each ID: how many of `kinds` define it at or before commit
+    /// `through`, the least of those kinds and the lowest version among
+    /// them, in one statement.
+    pub async fn record_definitions(
         &mut self,
         ids: &[&str],
         kinds: &[&str],
         through: i64,
-    ) -> Result<Vec<i64>, EngineError> {
+    ) -> Result<Vec<(i64, Option<String>, Option<i64>)>, EngineError> {
         self.inner
-            .definition_kind_counts(ids, kinds, through)
+            .record_definitions(ids, kinds, through)
             .await
             .map_err(sorted)
     }

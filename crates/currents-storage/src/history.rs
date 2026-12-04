@@ -14,7 +14,7 @@ use currents_types::{
     errors::{EngineError, ErrorClass},
     ids::{CommandId, CommitSeq, Digest, UnitCatalogId},
     records::{AuthoritativeRecordV1, DecisionEnvelopeV1},
-    results::{CommandResultV1, CommandState, DomainCommitV1, EffectsV1},
+    results::{CommandResultV1, CommandState, DomainCommitV1},
 };
 use sha2::{Digest as _, Sha256};
 use sqlx::{Row, Sqlite, SqlitePool, Transaction};
@@ -459,6 +459,7 @@ impl Writer {
             }
             commit.digest = hash(&bytes);
             let stored = canonical(&commit)?;
+
             tx.insert_commit(
                 number,
                 &commit.previous_digest.0,
@@ -542,29 +543,29 @@ impl Writer {
                 }
                 references.push(probed);
             }
-            let mut answers = Vec::with_capacity(probes.len());
+            let mut answers = Answers {
+                versions: Vec::new(),
+                records: Vec::new(),
+            };
             for chunk in probes.chunks() {
                 let chunk: Vec<(&str, &str, Option<i64>)> = chunk
                     .iter()
                     .map(|(kind, id, version)| (kind.as_str(), id.as_str(), *version))
                     .collect();
-                answers.extend(tx.definitions(&chunk).await?);
+                answers.versions.extend(tx.definitions(&chunk).await?);
             }
-            if answers.len() != probes.len() {
+            for chunk in probes.record_chunks() {
+                let ids: Vec<&str> = chunk.iter().map(String::as_str).collect();
+                answers.records.extend(
+                    tx.record_definitions(&ids, &crate::references::RECORDS, number)
+                        .await?,
+                );
+            }
+            if !probes.answered(&answers) {
                 return Err(EngineError::invalid());
             }
             for probed in &effects {
                 if probed.single(&answers).is_none() {
-                    return Err(EngineError::invalid());
-                }
-            }
-            let records = crate::references::effect_records(&commit.command_result.effects);
-            for chunk in records.chunks(PROBES_PER_QUERY) {
-                let ids: Vec<&str> = chunk.iter().map(String::as_str).collect();
-                let counts = tx
-                    .definition_kind_counts(&ids, &crate::references::RECORDS, number)
-                    .await?;
-                if !one_kind_each(ids.len(), &counts) {
                     return Err(EngineError::invalid());
                 }
             }
@@ -871,7 +872,7 @@ impl HistoryStream {
             .collect();
         // A failed lookup surfaces where the first answer is needed, as before.
         let looked_up = definition_versions(&mut self.tx, &probes, self.next).await;
-        let answers = || looked_up.as_deref().map_err(Clone::clone);
+        let answers = || looked_up.as_ref().map_err(Clone::clone);
         for (position, (item, row)) in items.iter().zip(&rows.items).enumerate() {
             let bytes = canonical(item)?;
             if bytes.len() > staging::CHUNK {
@@ -959,9 +960,6 @@ impl HistoryStream {
             if probed.single(answers()?).is_none() {
                 return Err(schema::failure());
             }
-        }
-        if !record_effects_resolve(&mut self.tx, &c.command_result.effects, self.next).await? {
-            return Err(schema::failure());
         }
         self.previous = stored;
         self.next = self.next.checked_add(1).ok_or_else(schema::failure)?;
@@ -1132,13 +1130,17 @@ async fn describe(
     }
     described
 }
-/// Answer every probe at the commit's own prefix, one statement per chunk.
+/// Answer every probe and record ID at the commit's own prefix, one statement
+/// per chunk.
 async fn definition_versions(
     tx: &mut Transaction<'static, Sqlite>,
     probes: &Probes,
     through: i64,
-) -> Result<Vec<Option<i64>>, EngineError> {
-    let mut answers = Vec::with_capacity(probes.len());
+) -> Result<Answers, EngineError> {
+    let mut answers = Answers {
+        versions: Vec::new(),
+        records: Vec::new(),
+    };
     for chunk in probes.chunks() {
         let json = serde_json::to_string(chunk).map_err(|_| schema::failure())?;
         let found: Vec<Option<i64>> = sqlx::query_scalar(DEFINITION_VERSIONS)
@@ -1150,33 +1152,25 @@ async fn definition_versions(
         if found.len() != chunk.len() {
             return Err(schema::failure());
         }
-        answers.extend(found);
+        answers.versions.extend(found);
     }
-    Ok(answers)
-}
-/// Whether exactly one permitted record kind defines each record and
-/// invalidation effect at the commit's own prefix, one statement per chunk.
-async fn record_effects_resolve(
-    tx: &mut Transaction<'static, Sqlite>,
-    effects: &EffectsV1,
-    through: i64,
-) -> Result<bool, EngineError> {
     let kinds =
         serde_json::to_string(&*crate::references::RECORDS).map_err(|_| schema::failure())?;
-    for chunk in crate::references::effect_records(effects).chunks(PROBES_PER_QUERY) {
+    for chunk in probes.record_chunks() {
         let ids = serde_json::to_string(chunk).map_err(|_| schema::failure())?;
-        let counts: Vec<i64> = sqlx::query_scalar(DEFINITION_KIND_COUNTS)
+        let found: Vec<RecordDefinition> = sqlx::query_as(RECORD_DEFINITIONS)
             .bind(ids)
             .bind(&kinds)
             .bind(through)
             .fetch_all(&mut **tx)
             .await
             .map_err(schema::sql_failure)?;
-        if !one_kind_each(chunk.len(), &counts) {
-            return Ok(false);
+        if found.len() != chunk.len() {
+            return Err(schema::failure());
         }
+        answers.records.extend(found);
     }
-    Ok(true)
+    Ok(answers)
 }
 async fn verify_blob(
     tx: &mut Transaction<'static, Sqlite>,
@@ -1290,8 +1284,8 @@ fn catalog_reference(
 }
 
 mod definitions;
-pub(crate) use definitions::DEFINITION_KIND_COUNTS;
-use definitions::{DEFINITION_VERSIONS, PROBES_PER_QUERY, Probed, Probes, one_kind_each};
+pub(crate) use definitions::RECORD_DEFINITIONS;
+use definitions::{Answers, DEFINITION_VERSIONS, Probed, Probes, RecordDefinition};
 
 #[cfg(test)]
 mod audit_parity_tests;

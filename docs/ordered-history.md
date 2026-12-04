@@ -112,9 +112,10 @@ of that set. `accounts` resolves to Account families defined by
 AccountComponent.account_id, and each `amounts[].unit_id` to Unit families defined
 by catalog units. Exactly one permitted kind must exist in this dataset at the
 same or an earlier commit; multiple versions of that kind are not ambiguous and
-no latest-version meaning is introduced. Each `records` and `invalidations` ID
-is one search of the definitions' ID-led primary key, which counts the permitted
-kinds that define it. These result references remain in the canonical commit
+no latest-version meaning is introduced. Each `records` and `invalidations` ID,
+like each bare record ID an item refers to, is one search of the definitions'
+ID-led primary key, which finds the permitted kinds that define it and the
+lowest version. These result references remain in the canonical commit
 rather than synthetic item/index rows. Validation runs after
 same-commit definitions are available and before publication, so a bad result
 rolls back any native operation. Amounts are validated by the existing amount rules. This does

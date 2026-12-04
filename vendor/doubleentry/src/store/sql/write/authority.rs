@@ -272,21 +272,23 @@ impl CurrentsAuthorityTransaction<'_> {
         }
         Ok(found)
     }
-    /// For each ID in order, how many of `kinds` define it at or before
-    /// commit `through`. The definitions' primary key leads with the ID, so
-    /// each ID is one search. Both lists are bound as JSON values; no caller
-    /// text reaches the SQL.
+    /// For each ID in order: how many of `kinds` define it at or before
+    /// commit `through`, the least of those kinds and the lowest version
+    /// among them. The definitions' primary key leads with the ID, so each ID
+    /// is one search; the unary `+` keeps the kinds a filter rather than one
+    /// search each. Both lists are bound as JSON values; no caller text
+    /// reaches the SQL.
     ///
     /// # Errors
     /// Returns the underlying transaction failure without exposing arbitrary SQL.
-    pub async fn definition_kind_counts(
+    pub async fn record_definitions(
         &mut self,
         ids: &[&str],
         kinds: &[&str],
         through: i64,
-    ) -> Result<Vec<i64>, StoreError> {
-        let found: Vec<i64> = sqlx::query_scalar(
-            "SELECT (SELECT count(DISTINCT d.kind) FILTER (WHERE d.kind IN (SELECT value FROM json_each(?2))) FROM currents_definitions AS d WHERE d.id=p.value AND d.seq<=?3) FROM json_each(?1) AS p ORDER BY p.key",
+    ) -> Result<Vec<(i64, Option<String>, Option<i64>)>, StoreError> {
+        let found: Vec<(i64, Option<String>, Option<i64>)> = sqlx::query_as(
+            "SELECT count(DISTINCT d.kind), min(d.kind), min(d.version) FROM json_each(?1) AS p LEFT JOIN currents_definitions AS d ON d.id=p.value AND d.seq<=?3 AND +d.kind IN (SELECT value FROM json_each(?2)) GROUP BY p.key ORDER BY p.key",
         )
         .bind(json_strings(ids))
         .bind(json_strings(kinds))
@@ -295,7 +297,7 @@ impl CurrentsAuthorityTransaction<'_> {
         .await
         .map_err(|e| self.session.fail(e))?;
         if found.len() != ids.len() {
-            return Err(integrity("definition kind count", None));
+            return Err(integrity("record definition lookup count", None));
         }
         Ok(found)
     }
