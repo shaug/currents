@@ -3,7 +3,7 @@
 //! `crate::holdings`.
 use crate::activity_predicate::ActivityPredicateV1;
 use crate::catalog::{incomplete, journal_sign, unit};
-use crate::dependencies::{self, ClaimInputs, ClaimScope};
+use crate::dependencies::{self, Anchor, ClaimInputs, ClaimScope};
 use crate::holdings::{HoldingDifferenceV1, HoldingPositionV1, compare_holdings};
 use crate::investments::{actions, quantity::security_of};
 use currents_types::{
@@ -320,6 +320,10 @@ impl ReconciliationEngine {
             )?;
             let legs = match recorded.kind {
                 ReconciliationKindV1::Holdings => Vec::new(),
+                ReconciliationKindV1::Balance => {
+                    let on_account = dependencies::live_legs_on(state, scope.account)?;
+                    dependencies::balance_legs(state, &scope, &on_account)?
+                }
                 _ => {
                     let on_account = dependencies::live_legs_on(state, scope.account)?;
                     dependencies::relevant_legs(state, &scope, &on_account)?
@@ -746,7 +750,7 @@ pub(crate) fn balance<'s>(
             &read
         }
     };
-    let legs = dependencies::relevant_legs(state, &scope, on_account)?;
+    let legs = dependencies::balance_legs(state, &scope, on_account)?;
     let inputs = ClaimInputs::read(state, &scope, &legs)?;
 
     let mut reasons = Vec::new();
@@ -755,13 +759,14 @@ pub(crate) fn balance<'s>(
             reasons.push(reason);
         }
     };
-    // The journal holds no balance before its anchor.
-    let anchor = inputs.anchor.as_ref().filter(|a| a.cutoff <= scope.end);
+    // The journal holds no balance before its anchor, so only an anchor
+    // whose cutoff is on or before the boundary decides the claim.
+    let anchor = inputs.anchor.as_ref();
     if anchor.is_none() {
         reason(ClaimReasonV1::UnknownOpening);
     }
-    if let Some(anchor) = &inputs.anchor
-        && anchor.adopted(state, source.line)?
+    if let Some(active) = Anchor::active(state, scope.account)?
+        && active.adopted(state, source.line)?
     {
         reason(ClaimReasonV1::CircularAnchor);
     }
@@ -782,7 +787,9 @@ pub(crate) fn balance<'s>(
         reason(ClaimReasonV1::IncompatibleUnits);
     }
 
-    // The claim names the anchor's segment and every leg it read.
+    // The claim names the anchor's segment and every leg it read: those the
+    // journal adds, those with no civil date, and those that allocate the
+    // named balance.
     let mut accounting: BTreeSet<RecordId> =
         inputs.anchor.iter().map(|a| a.segment.into()).collect();
     for leg in legs {

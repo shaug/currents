@@ -6,11 +6,11 @@ use crate::{
     choices, codes, dto,
     evidence::{BalanceKindV1, CoverageV1, SourceIdentityV1},
     ids::{
-        AccountId, AssociationId, ComponentId, Fraction, LegId, ManualObservationId, ObservationId,
-        OrganizationId, PositionId, RecognitionId, RecordId, Seconds,
+        AccountId, AssociationId, ClaimId, ComponentId, Fraction, LegId, ManualObservationId,
+        ObservationId, OrganizationId, PositionId, ReceiptId, RecognitionId, RecordId, Seconds,
     },
     measure::{Money, Quantity, Rate},
-    reconciliation::ReconciliationClaimV1,
+    reconciliation::ClaimReasonV1,
     records::ReviewDisposition,
     time::{DateScope, ReadBasis, SourceValue, TemporalValue},
 };
@@ -29,8 +29,7 @@ dto!(PositionAssertionV1 {
     amount: Amount,
     kind: BalanceKindV1,
     as_of: TemporalValue,
-    source: SourceIdentityV1,
-    coverage: CoverageV1
+    source: SourceIdentityV1
 });
 // One current manual observation (C11) the position query lists for a
 // component: its amount in the source's convention, its as-of date, its
@@ -149,7 +148,21 @@ codes!(MissingInputV1 {
     MissingDateMapping = "missing_date_mapping",
     UnresolvedLoanPayment = "unresolved_loan_payment",
 });
-dto!(PositionResponseV1 { basis:ReadBasis, scope:AccountScope, assertions:Vec<PositionAssertionV1>, manual_assertions:Vec<ManualAssertionV1>, movements:Vec<MovementSummaryV1>, anchored_balance:Vec<AnchoredBalanceV1>, selected_basis:Vec<RecordId>, pending:Vec<AccountMovementV1>, freshness:Vec<FreshnessV1>, coverage:Vec<CoverageV1>, discrepancies:Vec<ReconciliationClaimV1>, missing_inputs:Vec<MissingInputV1>, aggregate:AggregateV1, conversions:Vec<ConversionV1>, ownership_effects:Vec<OwnershipEffectV1>, valuations:Vec<HoldingValuationV1> });
+// How many of a component's balances and current manual observations on or
+// before the requested date the position response does not list (C09).
+dto!(UnlistedEvidenceV1 {
+    component: ComponentId,
+    assertions: u32,
+    manual_assertions: u32
+});
+// The coverage entries of one receipt that contain a selected balance's
+// as-of (C09).
+dto!(BalanceCoverageV1 { observation:ObservationId, receipt:ReceiptId, entries:Vec<CoverageV1> });
+// A Balance claim on a selected balance that reports a difference (C09):
+// the claim's ID, differences and reasons. `ReconciliationEngine::evaluate`
+// gives the whole claim.
+dto!(PositionDiscrepancyV1 { component:ComponentId, observation:ObservationId, claim:ClaimId, differences:Vec<Amount>, reasons:Vec<ClaimReasonV1> });
+dto!(PositionResponseV1 { basis:ReadBasis, scope:AccountScope, assertions:Vec<PositionAssertionV1>, manual_assertions:Vec<ManualAssertionV1>, unlisted:Vec<UnlistedEvidenceV1>, movements:Vec<MovementSummaryV1>, anchored_balance:Vec<AnchoredBalanceV1>, selected_basis:Vec<RecordId>, pending:Vec<AccountMovementV1>, freshness:Vec<FreshnessV1>, coverage:Vec<BalanceCoverageV1>, discrepancies:Vec<PositionDiscrepancyV1>, missing_inputs:Vec<MissingInputV1>, aggregate:AggregateV1, conversions:Vec<ConversionV1>, ownership_effects:Vec<OwnershipEffectV1>, valuations:Vec<HoldingValuationV1> });
 dto!(HistoryFilterV1 { accounts:Vec<AccountId>, parties:Vec<OrganizationId>, categories:Vec<OrganizationId>, tags:Vec<OrganizationId>, dates:DateScope, page_cursor:Option<String> });
 // The review records a review query selects: those naming one of `targets`
 // with one of `dispositions`. An empty list leaves its field open.

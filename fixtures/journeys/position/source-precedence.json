@@ -10,7 +10,7 @@
         {"name": "older", "source": "S1", "as_of": "2026-11-03", "amount": 1000}
       ],
       "queries": [
-        {"date": "2026-11-06", "listed": ["newer", "older"], "selected": ["newer"], "conflict": false}
+        {"date": "2026-11-06", "listed": ["newer"], "selected": ["newer"], "conflict": false}
       ]
     },
     {
@@ -52,7 +52,7 @@
       ],
       "queries": [
         {"date": "2026-11-06", "listed": ["s1", "s2"], "selected": [], "conflict": true},
-        {"date": "2026-11-06", "priority": {"order": ["S2", "S1"], "from": "2026-11-01"}, "listed": ["s1", "s2"], "selected": ["s2"], "conflict": false}
+        {"date": "2026-11-06", "priority": {"order": ["S2", "S1"], "from": "2026-11-01"}, "listed": ["s2"], "selected": ["s2"], "conflict": false}
       ]
     }
   ]
