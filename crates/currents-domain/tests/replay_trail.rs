@@ -484,7 +484,10 @@ fn a_position_query_and_an_expiry_read_pending_adoptions_from_the_trail() {
     };
     let expected = PositionEngine::query(&state, &basis, &scope).unwrap();
     assert_eq!(expected.pending.len(), 1);
-    refuses(PositionEngine::query(&forged, &basis, &scope), "interpretation");
+    refuses(
+        PositionEngine::query(&forged, &basis, &scope),
+        "interpretation",
+    );
     assert_eq!(
         PositionEngine::query_traced(&forged, &basis, &scope, Some(&trail)).unwrap(),
         expected
@@ -493,7 +496,10 @@ fn a_position_query_and_an_expiry_read_pending_adoptions_from_the_trail() {
         PositionEngine::explain_traced(&forged, &basis, id(11), Some(&trail)).unwrap(),
         PositionEngine::explain(&state, &basis, id(11)).unwrap()
     );
-    refuses(PendingExpiryEngine::expire(&forged, &expiry()), "interpretation");
+    refuses(
+        PendingExpiryEngine::expire(&forged, &expiry()),
+        "interpretation",
+    );
     assert_eq!(
         PendingExpiryEngine::expire_traced(&forged, &expiry(), &trail).unwrap(),
         PendingExpiryEngine::expire(&state, &expiry()).unwrap()
@@ -526,7 +532,10 @@ fn a_policy_preview_reads_pending_adoptions_from_the_trail() {
         accounts: vec![],
         components: vec![id(11)],
     };
-    refuses(PositionEngine::query(&forged, &basis, &scope), "interpretation");
+    refuses(
+        PositionEngine::query(&forged, &basis, &scope),
+        "interpretation",
+    );
 }
 
 /// The contract fixture's commitment, as the first revision of commitment
