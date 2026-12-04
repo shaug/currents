@@ -43,9 +43,6 @@ impl CalendarEngine {
     /// is deliberately irrelevant to reproducing its saved rules.
     pub fn from_saved(data: &ForecastCalendarDataV1, bytes: &[u8]) -> Result<Self, EngineError> {
         let engine = Self::parse(&data.timezone, &data.timezone_data_version, bytes)?;
-        if data.holidays != engine.data.holidays {
-            return Err(EngineError::refused("holidays"));
-        }
         if engine.data != *data {
             return Err(EngineError::refused("timezone_data"));
         }
@@ -69,7 +66,6 @@ impl CalendarEngine {
             data: ForecastCalendarDataV1 {
                 timezone: zone.into(),
                 timezone_data_version: version.into(),
-                holidays: vec![],
                 timezone_data: ContentReferenceV1 {
                     digest: Digest(Sha256::digest(bytes).into()),
                     byte_count: Count(
@@ -167,16 +163,14 @@ impl CalendarEngine {
             };
             let mut legs = c.legs.clone();
             if let Some(e) = c.exceptions.iter().find(|e| e.ordinal.0 == n) {
-                match e.action {
-                    PlanningExceptionActionV1::Skip | PlanningExceptionActionV1::Cancel => continue,
-                    PlanningExceptionActionV1::Replace => {
-                        if let Some(d) = e.due_date {
-                            due = d.0;
-                        }
-                        if !e.legs.is_empty() {
-                            legs = e.legs.clone();
-                        }
-                    }
+                let PlanningExceptionActionV1::Replace(r) = &e.action else {
+                    continue;
+                };
+                if let Some(d) = r.due_date {
+                    due = d.0;
+                }
+                if !r.legs.is_empty() {
+                    legs = r.legs.clone();
                 }
             }
             if due < lower || due > upper {
@@ -329,7 +323,6 @@ fn settlement(
                 latest: shifted(r.latest.0)?,
             });
         }
-        SettlementRuleV1::HolidayCalendar(_) => return Err(EngineError::version()),
     }
     let date = CivilDateV1(from_civil(d)?);
     Ok(SettlementRangeV1 {
@@ -366,7 +359,6 @@ pub(crate) fn validate(c: &CommitmentV1) -> Result<(), EngineError> {
             data.timezone_data.media_type != "application/tzif",
             "calendar_data.timezone_data.media_type",
         ),
-        (!data.holidays.is_empty(), "calendar_data.holidays"),
         (
             c.provenance.authority != AuthorityKind::Owner,
             "provenance.authority",
@@ -404,18 +396,24 @@ pub(crate) fn validate(c: &CommitmentV1) -> Result<(), EngineError> {
     }
     let mut ordinals = BTreeSet::new();
     for e in &c.exceptions {
-        let mut replacement_ids = BTreeSet::new();
-        for leg in &e.legs {
-            if !replacement_ids.insert(leg.id) {
-                return Err(EngineError::refused("exceptions.legs.id"));
+        if let PlanningExceptionActionV1::Replace(r) = &e.action {
+            // A replacement must change the date, the legs or both.
+            if r.due_date.is_none() && r.legs.is_empty() {
+                return Err(EngineError::refused("exceptions.action"));
             }
-            validate_amounts(&leg.amounts, "exceptions.legs.amounts")?;
-            settlement(
-                e.due_date.unwrap_or(c.due_date).0,
-                &leg.settlement,
-                c.due_date.0,
-                "exceptions.legs.settlement",
-            )?;
+            let mut replacement_ids = BTreeSet::new();
+            for leg in &r.legs {
+                if !replacement_ids.insert(leg.id) {
+                    return Err(EngineError::refused("exceptions.action.legs.id"));
+                }
+                validate_amounts(&leg.amounts, "exceptions.action.legs.amounts")?;
+                settlement(
+                    r.due_date.unwrap_or(c.due_date).0,
+                    &leg.settlement,
+                    c.due_date.0,
+                    "exceptions.action.legs.settlement",
+                )?;
+            }
         }
         if !ordinals.insert(e.ordinal) || nominal(c, e.ordinal.0)?.is_none() {
             return Err(EngineError::refused("exceptions.ordinal"));

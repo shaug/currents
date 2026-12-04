@@ -1,4 +1,7 @@
 //! CUR025 synthetic durable C03 planning qualification.
+#[path = "../../currents-domain/tests/support/refusal.rs"]
+mod refusal;
+use refusal::refuses;
 #[path = "support/lifecycle.rs"]
 #[allow(dead_code)]
 mod support;
@@ -23,8 +26,8 @@ use currents_types::{
     planning::{
         CivilDateV1, CommitmentSupersessionV1, CommitmentV1, ForecastCalendarDataV1,
         OccurrenceKeyV1, OccurrenceRemapV1, PlannedLegV1, PlanningAmountsV1, PlanningEmptyV1,
-        PlanningExceptionActionV1, PlanningExceptionV1, RecurrenceIntervalV1, RecurrenceV1,
-        SettlementRuleV1,
+        PlanningExceptionActionV1, PlanningExceptionV1, PlanningReplacementV1,
+        RecurrenceIntervalV1, RecurrenceV1, SettlementRuleV1,
     },
     records::{AuthoritativeRecordV1, RevisionV1},
     results::{CommandResultV1, CommandState, DomainCommitV1, EffectsV1, NativeHead},
@@ -35,6 +38,18 @@ use service_api::*;
 use std::{path::Path, sync::Arc};
 use support::{Fixture, id};
 
+/// An exception at `ordinal` that replaces its occurrence's date with `due`,
+/// when one is given, and changes nothing else.
+fn replace(ordinal: u64, due: Option<CivilDateV1>, reason: &str) -> PlanningExceptionV1 {
+    PlanningExceptionV1 {
+        ordinal: Ordinal(ordinal),
+        action: PlanningExceptionActionV1::Replace(PlanningReplacementV1 {
+            due_date: due,
+            legs: vec![],
+        }),
+        reason: reason.into(),
+    }
+}
 fn daily(interval: u32) -> RecurrenceV1 {
     RecurrenceV1::Daily(RecurrenceIntervalV1 { interval })
 }
@@ -336,14 +351,9 @@ async fn cur_025_service_durable_revisions_and_no_recognition() {
     c = revise(&c);
     c.exceptions.push(PlanningExceptionV1 {
         ordinal: Ordinal(0),
-        action: PlanningExceptionActionV1::Cancel,
-        due_date: None,
-        legs: vec![],
-        reason: "Synthetic owner canceled the mapped expectation".into(),
+        action: PlanningExceptionActionV1::Skip(PlanningEmptyV1 {}),
+        reason: "Synthetic owner skipped the mapped expectation".into(),
     });
-    expected.push(c.clone());
-    c = revise(&c);
-    c.exceptions[0].action = PlanningExceptionActionV1::Skip;
     expected.push(c.clone());
     c = revise(&c);
     c.exceptions.clear();
@@ -445,8 +455,9 @@ async fn cur_025_service_durable_revisions_and_no_recognition() {
     assert_eq!(store.writer().audited_prefix().await.unwrap(), tip);
     let retained = content(&store, tip.through, calendar_data.timezone_data.digest).await;
     // A different available tzdb version cannot silently substitute for saved data.
-    assert!(
-        CalendarEngine::new(zone, "synthetic-upgrade-not-the-pinned-version", &retained).is_err()
+    refuses(
+        CalendarEngine::new(zone, "synthetic-upgrade-not-the-pinned-version", &retained).map(drop),
+        ErrorClass::UnsupportedVersion,
     );
     let restored = CalendarEngine::new(zone, version, &retained).unwrap();
     serve(&mut f, store).await;
@@ -503,13 +514,11 @@ async fn durable_boundary_regressions(
         first.due_date = first.start;
         first.end = None;
         first.recurrence = daily(1);
-        first.exceptions = vec![PlanningExceptionV1 {
-            ordinal: Ordinal(0),
-            action: PlanningExceptionActionV1::Replace,
-            due_date: Some(date(shifted)),
-            legs: vec![],
-            reason: "Synthetic retained pre-cutoff shift".into(),
-        }];
+        first.exceptions = vec![replace(
+            0,
+            Some(date(shifted)),
+            "Synthetic retained pre-cutoff shift",
+        )];
         let mut second = revise(&first);
         second.series_generation = 2;
         second.recurrence = weekly(1);
@@ -601,12 +610,14 @@ async fn durable_boundary_regressions(
                 assert_eq!(f.prefix().await.through, tip.through);
                 let mut invalid_history = history.clone();
                 invalid_history.push(unsafe_edit);
-                assert!(
-                    engine
-                        .expand_history(&invalid_history, first.start.0, 1)
-                        .is_err()
+                refuses(
+                    engine.expand_history(&invalid_history, first.start.0, 1),
+                    "start",
                 );
-                assert!(resolve_occurrence(&invalid_history, &key(&first, 1, 0)).is_err());
+                refuses(
+                    resolve_occurrence(&invalid_history, &key(&first, 1, 0)),
+                    "start",
+                );
             }
             if let Some(revision) = expected.get(i) {
                 let mut body = f.body(100_000 + case * 100 + i as u128);
@@ -851,12 +862,6 @@ async fn cur_025_service_restores_calendars_from_retained_bytes() {
         refusal.field.as_ref().map(|f| f.as_str()),
         Some("timezone_data")
     );
-    // The retained bytes, with holidays they do not rebuild.
-    let mut unrebuilt = retained.clone();
-    unrebuilt.holidays = vec![date("2024-01-01")];
-    let refusal = service.retained_calendar(&unrebuilt).await.err().unwrap();
-    assert_eq!(refusal.class, ErrorClass::InvalidReference);
-
     // Refusals leave the service healthy and the retained calendar readable.
     assert_eq!(service.replay_health().unwrap(), Health::Healthy);
     assert!(service.retained_calendar(&retained).await.is_ok());
@@ -913,6 +918,20 @@ async fn cur_025_set_commitment_route() {
     assert_eq!(
         refusal.field.as_ref().map(|f| f.as_str()),
         Some("timezone_data")
+    );
+
+    // A replacement that changes neither the date nor the legs gets no
+    // preview.
+    let mut unchanged = first.clone();
+    unchanged.exceptions = vec![replace(0, None, "Synthetic replacement of nothing")];
+    let mut body = f.body(60_999);
+    body.expected_head = CommitSeq(2);
+    body.operation = OperationV1::SetCommitment(unchanged);
+    let refusal = f.service.preview(f.ctx(), body).await.unwrap_err();
+    assert_eq!(refusal.class, ErrorClass::InvalidReference);
+    assert_eq!(
+        refusal.field.as_ref().map(|f| f.as_str()),
+        Some("exceptions.action")
     );
 
     let replaced = RecordId::from(first.id);
