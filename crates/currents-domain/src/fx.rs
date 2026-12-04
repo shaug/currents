@@ -28,7 +28,7 @@ use currents_types::{
     records::AuthoritativeRecordV1,
     results::{AccountingIntent, DecisionPlan, NoEffectV1},
     state::{DomainState, Transition},
-    time::{Date, SourceValue, TemporalValue},
+    time::{Date, TemporalValue},
 };
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -240,20 +240,11 @@ impl FxEngine {
         owner_interpretation(state, interpretation, "interpretation")?;
         let (source, destination) = (&request.source, &request.destination);
         let event = &request.event;
-        if event.interpretation != SourceValue::Known(interpretation.clone()) {
-            return Err(EngineError::refused("event.interpretation").naming(event.id));
-        }
         if event.legs != [source.leg.id, destination.leg.id] {
             return Err(EngineError::refused("event.legs").naming(event.id));
         }
-        let from = known_leg(state, event.id, interpretation, source, UnitKind::Currency)?;
-        let to = known_leg(
-            state,
-            event.id,
-            interpretation,
-            destination,
-            UnitKind::Currency,
-        )?;
+        let from = known_leg(state, event.id, source, UnitKind::Currency)?;
+        let to = known_leg(state, event.id, destination, UnitKind::Currency)?;
         // Both legs move currency accounts.
         let (paid, received) = (source.leg.movement, destination.leg.movement);
         let paid = Money::of(paid, &unit(state, paid.unit_id())?, "source.leg.movement")?;

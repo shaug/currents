@@ -27,7 +27,6 @@ use currents_types::{
     },
     records::{AuthoritativeRecordV1, RevisionV1},
     state::DomainState,
-    time::SourceValue,
 };
 use std::collections::BTreeMap;
 
@@ -205,8 +204,6 @@ pub fn charged(
             }],
             effective: row_date(state, binding),
             posting: row_date(state, binding),
-            unresolved_residual: SourceValue::Absent,
-            interpretation: SourceValue::Known(adopted.clone()),
         },
         sources: vec![binding.clone()],
     };
@@ -251,7 +248,6 @@ pub fn charged(
         event: FinancialEventV1 {
             id: id(n + 1),
             legs: vec![source.leg.id, destination.leg.id],
-            interpretation: SourceValue::Known(adopted.clone()),
         },
         terms: RecognitionTermsV1 {
             recognition_id: id::<RecognitionId>(n + 4),

@@ -1,5 +1,7 @@
 //! Every typed read of a record set gives what a scan of every record
 //! gives, through any sequence of writes.
+#[path = "../../currents-domain/tests/support/refusal.rs"]
+mod refusal;
 use currents_types::{
     accounting::{AccountingIndex, IndexStep},
     errors::EngineError,
@@ -11,7 +13,7 @@ use currents_types::{
         AccountId, AssociationId, CommitSeq, CommitmentId, Digest, FacetId, Id, LegId,
         ObservationId, RecordId, ReviewId, UnitCatalogId,
     },
-    ledger::{FinancialLegV1, RecognitionV1, UnitCatalogV1},
+    ledger::{AccountingSegmentV1, FinancialEventV1, FinancialLegV1, RecognitionV1, UnitCatalogV1},
     recognition::ActivityAdoptionV1,
     records::{AuthoritativeRecordV1, ReviewDisposition, ReviewRecordV1, RevisionV1},
     results::{CommandResultV1, CommandState, DomainCommitV1, EffectsV1, NativeHead},
@@ -19,6 +21,7 @@ use currents_types::{
     time::{SourceValue, TemporalValue},
 };
 use proptest::prelude::*;
+use refusal::refuses;
 use std::collections::BTreeSet;
 
 fn uuid(n: u128) -> uuid::Uuid {
@@ -166,11 +169,11 @@ fn observation(n: u128, version: u128) -> AuthoritativeRecordV1 {
     })
 }
 
-/// A leg under `n` on account `3000 + version` that allocates observation
-/// `1 + version`.
-fn leg(n: u128, version: u128) -> AuthoritativeRecordV1 {
+/// The fields of a leg under `n` on account `3000 + version` that allocates
+/// observation `1 + version`.
+fn leg_fields(n: u128, version: u128) -> serde_json::Value {
     let day = serde_json::json!({"kind": "Unknown", "original_text": "synthetic"});
-    serde_json::from_value(serde_json::json!({"kind": "FinancialLeg", "value": {
+    serde_json::json!({
         "id": uuid(n),
         "event_id": one(),
         "account_id": uuid(3000 + version),
@@ -178,10 +181,74 @@ fn leg(n: u128, version: u128) -> AuthoritativeRecordV1 {
         "allocations": [{"observation": uuid(1 + version), "facet": one(), "amount": amount()}],
         "effective": day,
         "posting": day,
-        "unresolved_residual": {"state": "Absent"},
-        "interpretation": {"state": "Absent"},
-    }}))
+    })
+}
+
+/// A leg under `n` on account `3000 + version` that allocates observation
+/// `1 + version`.
+fn leg(n: u128, version: u128) -> AuthoritativeRecordV1 {
+    serde_json::from_value(
+        serde_json::json!({"kind": "FinancialLeg", "value": leg_fields(n, version)}),
+    )
     .unwrap()
+}
+
+/// A `T` decodes from `fields` and serializes back to exactly those fields,
+/// and decoding fails when `fields` also holds any of `foreign`.
+fn holds_only<T>(fields: serde_json::Value, foreign: &[(&str, serde_json::Value)])
+where
+    T: serde::Serialize + serde::de::DeserializeOwned + std::fmt::Debug,
+{
+    let record: T = serde_json::from_value(fields.clone()).unwrap();
+    assert_eq!(serde_json::to_value(&record).unwrap(), fields);
+    for (name, value) in foreign {
+        let mut with = fields.clone();
+        with.as_object_mut()
+            .unwrap()
+            .insert((*name).into(), value.clone());
+        let error = serde_json::from_value::<T>(with).unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .contains(&format!("unknown field `{name}`")),
+            "{name}: {error}"
+        );
+    }
+}
+
+#[test]
+fn an_event_holds_only_its_id_and_legs() {
+    let event = serde_json::json!({"id": one(), "legs": [one()]});
+    let interpretation = serde_json::json!({"state": "Known", "value": interpretation()});
+    holds_only::<FinancialEventV1>(event, &[("interpretation", interpretation)]);
+}
+
+#[test]
+fn a_leg_holds_no_interpretation_or_residual() {
+    let interpretation = serde_json::json!({"state": "Known", "value": interpretation()});
+    let residual = serde_json::json!({"state": "Absent"});
+    holds_only::<FinancialLegV1>(
+        leg_fields(1, 0),
+        &[
+            ("interpretation", interpretation),
+            ("unresolved_residual", residual),
+        ],
+    );
+}
+
+#[test]
+fn a_segment_holds_no_residual_disposition() {
+    let segment = serde_json::json!({
+        "id": one(),
+        "component": one(),
+        "prior_segment": null,
+        "opening": one(),
+        "included_activity": [],
+        "replacement_closure": [],
+        "approved_accounts": [],
+    });
+    let disposition = serde_json::json!({"state": "Absent"});
+    holds_only::<AccountingSegmentV1>(segment, &[("residual_disposition", disposition)]);
 }
 
 /// An import receipt under `n` from source `version`.
@@ -595,7 +662,7 @@ fn a_commit_whose_check_fails_leaves_the_state_as_it_was() {
         assert_eq!(transition.prior().records(), before.records());
         Err::<(), _>(EngineError::refused("synthetic"))
     });
-    assert!(refused.is_err());
+    refuses(refused, "synthetic");
     assert_eq!(
         (state.through(), state.domain_digest()),
         (before.through(), before.domain_digest())

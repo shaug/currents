@@ -782,7 +782,6 @@ pub(crate) const SUITES: &[Suite] = &[
             "cur_018_2_both_included_removes_overlap_once",
             "cur_018_2_balance_receipt_before_feed",
             "cur_018_2_partial_receipts",
-            "cur_018_2_unknown_amount_is_indeterminate",
             "cur_018_journal_balance_membership",
             "cur_018_transfer_beside_an_omission",
             "cur_018_transfer_into_a_represented_part",

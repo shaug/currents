@@ -2,7 +2,11 @@
 //! position, trade, disposal basis, lot transfer, corporate action and split
 //! correction commands, CUR-023 currency exchanges, and CUR-024 manual
 //! observations and loan payments.
+#[path = "../../currents-domain/tests/support/refusal.rs"]
+mod refusal;
 use currents_protocol::{CommandBodyV1, canonical_bytes, command_digest, decode};
+use currents_types::errors::ErrorClass;
+use refusal::refuses;
 use serde_json::Value;
 
 /// A vector's fixture file, operation kind and recorded command digest.
@@ -22,12 +26,12 @@ const CUR_021: [Vector; 8] = [
     (
         "specified-commands.json",
         "RecordTrade",
-        "ef43c6763043c9e9bd023fd0983aac7218f60ffa0871d2f4b4ceeae173a873d0",
+        "e3d83801234fd4ebf7506bea86cbcb2bf60767f808463d2e44cae6314b62367c",
     ),
     (
         "specified-commands.json",
         "RecordCorporateAction",
-        "c126ef6ac9da2d8bf92602aca019da863482b5fdb6310d9bf352f5daaa32cab6",
+        "44e6e30e48d98886d7a309ebc7a1d5869a882bad23b8c92f6a85da511f63d04e",
     ),
     (
         "operations.json",
@@ -42,12 +46,12 @@ const CUR_021: [Vector; 8] = [
     (
         "operations.json",
         "RecordTrade",
-        "528b1d17bb243cbbc6b848cb3aed4b531f41eea7fa7a464366ccf2a3c323a3fe",
+        "1bd16f0ed5176616d8af7aae2afbf46bf410888c1705df51490a5dd7587d7bf4",
     ),
     (
         "operations.json",
         "RecordCorporateAction",
-        "00ccf6a0a2e6769a785036fe983ded7aa85a5cfc23a679aae369854c58ad5ef7",
+        "7e0dccc96cc8bbd4b577e1fecd2230d21a05c43057853697a96893e32d4edb49",
     ),
 ];
 
@@ -88,12 +92,12 @@ const CUR_023: [Vector; 2] = [
     (
         "specified-commands.json",
         "RecordFxExchange",
-        "5331f0adef7ffbf3580570ca25ea6c4b4bc7e0dc9e941e9bf10cb6592b15691a",
+        "4a776839a324e4eb424b7a571f99efb942258e4bcf6f4d49300f8cc80ea76c60",
     ),
     (
         "operations.json",
         "RecordFxExchange",
-        "e131a48c3bd890a5ed90b1fc5c455080a93d9abceba6ca26e5b85a5b9e14d9c1",
+        "66f57d34f9ac7372a375cb5a87f17c6ce414b549e574bb9c22a59b54f409ebe5",
     ),
 ];
 
@@ -106,7 +110,7 @@ const CUR_024: [Vector; 4] = [
     (
         "specified-commands.json",
         "RecordLoanPayment",
-        "570676fbb8358fbdb2d440e6d24eff81208f3e624f7dd994753d49836157ad54",
+        "557a2fa76e486122981d5fbe2a7b197646aed65c92a74d10903f1ff2f5d6f3fe",
     ),
     (
         "operations.json",
@@ -116,7 +120,7 @@ const CUR_024: [Vector; 4] = [
     (
         "operations.json",
         "RecordLoanPayment",
-        "26fd0c6a5673fcb0fd589c32297958b7b0c0381ab89ba7155ab99dafdeaa9146",
+        "967f1263ca26c3b1be82f3cc568193d5ef20d966564eba4a5365d58e5869b6cd",
     ),
 ];
 
@@ -180,7 +184,10 @@ fn round_trip(vectors: &[Vector]) {
         let mut nil = case.clone();
         nil["dataset_id"] = serde_json::json!("00000000-0000-0000-0000-000000000000");
         assert!(!accepts(command, &nil), "the schema refuses a nil ID");
-        assert!(decode::<CommandBodyV1>(&serde_json::to_vec(&nil).unwrap()).is_err());
+        refuses(
+            decode::<CommandBodyV1>(&serde_json::to_vec(&nil).unwrap()),
+            ErrorClass::InvalidReference,
+        );
     }
 }
 
