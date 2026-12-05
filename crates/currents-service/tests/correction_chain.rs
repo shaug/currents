@@ -1,4 +1,6 @@
 //! Separate CUR-016_2 acceptance of append-only compensation and new refunds.
+#[path = "../../currents-domain/tests/support/refusal.rs"]
+mod refusal;
 use currents_accounting::AccountingAdapter;
 use currents_domain::correction::{CorrectionEngine, CorrectionPreviewV1};
 use currents_protocol::OperationV1;
@@ -6,7 +8,7 @@ use currents_service as service_api;
 use currents_service::synthetic_commit_verified_correction;
 use currents_storage::{CommitControl, PreparedCommit, ReplayReport, UncheckedBasis};
 use currents_types::{
-    errors::EngineError,
+    errors::{EngineError, ErrorClass},
     evidence::{ImportContext, ImportFormat, ImportRowIds, ParserProfile, SourceIdentityV1},
     ids::{
         AccountId, AdoptionId, CommandId, CommitSeq, CorrectionRevisionId, Digest, RecognitionId,
@@ -24,6 +26,7 @@ use currents_types::{
     },
     state::DomainState,
 };
+use refusal::refuses;
 use std::sync::Arc;
 
 #[path = "../../currents-domain/tests/support/recognition.rs"]
@@ -223,11 +226,17 @@ async fn cur_016_2_reinterpreted_tip_chain() {
     // The retired original cannot be corrected again, and a replacement that
     // reuses its ID would close a cycle.
     let retired = reinterpretation(&once, root, 9450, EXPENSE);
-    assert!(reinterpret(&once, &retired, 55_020, None).is_err());
-    assert!(prepare(&once, &fresh_correction(&once, root, 9450), 55_020).is_err());
+    refuses(
+        reinterpret(&once, &retired, 55_020, None),
+        "active_recognition",
+    );
+    refuses(
+        prepare(&once, &fresh_correction(&once, root, 9450), 55_020).map(drop),
+        "active_recognition",
+    );
     let mut cycle = reinterpretation(&once, middle, 9500, EXPENSE);
     cycle.replacement[0].id = root;
-    assert!(reinterpret(&once, &cycle, 55_020, None).is_err());
+    refuses(reinterpret(&once, &cycle, 55_020, None), "replacement");
 
     // The live tip is reinterpreted again, back to the expense account.
     let second = reinterpretation(&once, middle, 9500, EXPENSE);
@@ -257,7 +266,10 @@ async fn cur_016_2_reinterpreted_tip_chain() {
     }
     for retired in [root, middle] {
         let again = reinterpretation(&current, retired, 9600, EXPENSE);
-        assert!(reinterpret(&current, &again, 55_040, None).is_err());
+        refuses(
+            reinterpret(&current, &again, 55_040, None),
+            "active_recognition",
+        );
     }
     use currents_domain::recognition::RecognitionEngine;
     RecognitionEngine::audit(&current).unwrap();
@@ -287,7 +299,7 @@ async fn cur_016_2_reinterpreted_tip_chain() {
                 ..last.clone()
             },
         ));
-    assert!(RecognitionEngine::audit(&forged).is_err());
+    refuses(RecognitionEngine::audit(&forged), "prior_recognition");
 }
 
 #[tokio::test]
@@ -519,7 +531,7 @@ async fn cur_016_2_live_tip_can_be_corrected_again_without_a_supersession_cycle(
     // Cycling back to a retained recognition ID must not create an old owner.
     let mut cycle = fresh_correction(&once, middle, 9500);
     cycle.replacement[0].id = root;
-    assert!(prepare(&once, &cycle, 53_020).is_err());
+    refuses(prepare(&once, &cycle, 53_020).map(drop), "replacement");
 
     let second = fresh_correction(&once, middle, 9500);
     let tip = second.replacement[0].id;
@@ -570,7 +582,7 @@ async fn cur_016_2_live_tip_can_be_corrected_again_without_a_supersession_cycle(
     }
     let mut cycle = fresh_correction(&current, tip, 9600);
     cycle.replacement[0].id = root;
-    assert!(prepare(&current, &cycle, 53_040).is_err());
+    refuses(prepare(&current, &cycle, 53_040).map(drop), "replacement");
     use currents_domain::recognition::RecognitionEngine;
     RecognitionEngine::audit(&current).unwrap();
 
@@ -590,11 +602,14 @@ async fn cur_016_2_live_tip_can_be_corrected_again_without_a_supersession_cycle(
                     remap_disposition: RecognitionCorrectionRemapV1::UnchangedStableLegs,
                 },
             ));
-        assert!(RecognitionEngine::audit(&forged).is_err());
+        refuses(RecognitionEngine::audit(&forged), "prior_recognition");
     }
     let mut orphaned = current.clone();
     orphaned.records_mut().remove(&RecordId::from(adoption));
-    assert!(RecognitionEngine::audit(&orphaned).is_err());
+    refuses(
+        RecognitionEngine::audit(&orphaned),
+        ErrorClass::UnsupportedVersion,
+    );
 
     let mut altered = current.clone();
     let Some(AuthoritativeRecordV1::Recognition(revision)) =
@@ -612,11 +627,14 @@ async fn cur_016_2_live_tip_can_be_corrected_again_without_a_supersession_cycle(
         posting.native_coefficient = typed.amount.coefficient_at(18).unwrap().to_string();
     }
     assert!(index.recognitions.record(frozen));
-    assert!(RecognitionEngine::audit(&altered).is_err());
+    refuses(
+        RecognitionEngine::audit(&altered),
+        "replacement_recognition",
+    );
 
     let mut no_live_tip = current.clone();
     no_live_tip.accounting_mut().unwrap().reversed.insert(tip);
-    assert!(RecognitionEngine::audit(&no_live_tip).is_err());
+    refuses(RecognitionEngine::audit(&no_live_tip), "prior_recognition");
 
     let mut historical_dependency = current.clone();
     historical_dependency
@@ -628,7 +646,10 @@ async fn cur_016_2_live_tip_can_be_corrected_again_without_a_supersession_cycle(
             reason: "archived dependency cannot be silently remapped".into(),
         }));
     let late = fresh_correction(&historical_dependency, tip, 9700);
-    assert!(prepare(&historical_dependency, &late, 53_070).is_err());
+    refuses(
+        prepare(&historical_dependency, &late, 53_070).map(drop),
+        ErrorClass::UnsupportedVersion,
+    );
 }
 
 #[tokio::test]

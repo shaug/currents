@@ -23,6 +23,9 @@ use fixture::*;
 #[allow(dead_code)]
 mod admission;
 use admission::{admit, invalidating, planned, refused_commit};
+#[path = "support/refusal.rs"]
+mod refusal;
+use refusal::{Refusal, refuses};
 
 #[path = "support/corrections.rs"]
 #[allow(dead_code)]
@@ -270,10 +273,16 @@ fn cur_016_reinterpret_refuses_leg_changes() {
     for (name, change) in &changes {
         let mut changed = request.clone();
         change(&mut changed.replacement[0]);
-        assert!(
-            reinterpret(&state, 8400, &changed, None).is_err(),
-            "{name} must be refused"
-        );
+        let refusal: Refusal = match *name {
+            "card amount" | "card account" => "legs".into(),
+            "effective date" | "posting date" => "replacement".into(),
+            "unbalanced" => "status.terms.postings".into(),
+            "opening equity" => "status.terms.postings.account_id".into(),
+            "clearing" => ErrorClass::UnsupportedVersion.into(),
+            "unnamed unresolved equity" => ErrorClass::IncompleteBasis.into(),
+            other => panic!("no refusal for {other}"),
+        };
+        refuses(reinterpret(&state, 8400, &changed, None), refusal);
     }
     // Naming the unresolved account it posts to is a valid interpretation.
     let mut unresolved = request.clone();
@@ -285,15 +294,15 @@ fn cur_016_reinterpret_refuses_leg_changes() {
             identity: id(104),
             version,
         };
-        assert!(
+        refuses(
             currents_domain::correction::CorrectionEngine::reinterpret(
                 &state,
                 id(8400),
                 &request,
                 &policy,
-                None
-            )
-            .is_err()
+                None,
+            ),
+            ErrorClass::IncompleteBasis,
         );
     }
     assert_eq!(snapshot(&state), before);
