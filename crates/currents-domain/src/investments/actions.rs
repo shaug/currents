@@ -705,7 +705,7 @@ impl InvestmentEngine {
         )?;
         let Dependents { claims, questions } = dependents::assess(state, &change)?;
         if !questions.is_empty() {
-            return Err(dependents::organized(&questions));
+            return Err(dependents::organized(&questions, "remapping"));
         }
         let mut invalidations = Vec::new();
         for id in &retired {

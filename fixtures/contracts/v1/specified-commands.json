@@ -2093,5 +2093,420 @@
         ]
       }
     }
+  },
+  {
+    "protocol_version": 1,
+    "dataset_id": "00000000-0000-0000-0000-000000000001",
+    "command_id": "00000000-0000-0000-0000-000000000001",
+    "expected_head": "3",
+    "operation": {
+      "kind": "CorrectRecognition",
+      "value": {
+        "revision": "00000000-0000-0000-0000-000000009310",
+        "correction": {
+          "active_recognition": "00000000-0000-0000-0000-000000003113",
+          "replacement": [
+            {
+              "id": "00000000-0000-0000-0000-000000009300",
+              "lineage": "00000000-0000-0000-0000-000000003114",
+              "postings": [
+                {
+                  "id": "00000000-0000-0000-0000-000000009301",
+                  "account_id": "00000000-0000-0000-0000-000000000010",
+                  "amount": {
+                    "coefficient": "1200",
+                    "scale": 0,
+                    "unit_id": "00000000-0000-0000-0000-000000000001"
+                  },
+                  "effective": {
+                    "kind": "Date",
+                    "civil": "2026-11-03",
+                    "original_text": "2026-11-03"
+                  },
+                  "posting": {
+                    "kind": "Date",
+                    "civil": "2026-11-03",
+                    "original_text": "2026-11-03"
+                  }
+                },
+                {
+                  "id": "00000000-0000-0000-0000-000000009302",
+                  "account_id": "00000000-0000-0000-0000-000000000045",
+                  "amount": {
+                    "coefficient": "-1200",
+                    "scale": 0,
+                    "unit_id": "00000000-0000-0000-0000-000000000001"
+                  },
+                  "effective": {
+                    "kind": "Date",
+                    "civil": "2026-11-03",
+                    "original_text": "2026-11-03"
+                  },
+                  "posting": {
+                    "kind": "Date",
+                    "civil": "2026-11-03",
+                    "original_text": "2026-11-03"
+                  }
+                }
+              ],
+              "kind": "Activity",
+              "evidence_allocations": [
+                {
+                  "observation": "00000000-0000-0000-0000-000000003100",
+                  "facet": "00000000-0000-0000-0000-000000000900",
+                  "amount": {
+                    "coefficient": "1200",
+                    "scale": 0,
+                    "unit_id": "00000000-0000-0000-0000-000000000001"
+                  }
+                }
+              ],
+              "leg_ids": [
+                "00000000-0000-0000-0000-000000003111"
+              ],
+              "scope": {
+                "start": "2026-11-03",
+                "end": "2026-11-03",
+                "basis": "Effective"
+              },
+              "bookkeeping_date": {
+                "kind": "Date",
+                "civil": "2026-11-03",
+                "original_text": "2026-11-03"
+              },
+              "date_policy": {
+                "identity": "00000000-0000-0000-0000-000000000103",
+                "version": 1
+              }
+            }
+          ],
+          "remapping": [],
+          "reason": "The unexplained deposit is wages"
+        },
+        "change": {
+          "kind": "Reinterpretation",
+          "value": {
+            "governing_policy": {
+              "identity": "00000000-0000-0000-0000-000000000104",
+              "version": 1
+            },
+            "unresolved_account": null
+          }
+        }
+      }
+    }
+  },
+  {
+    "protocol_version": 1,
+    "dataset_id": "00000000-0000-0000-0000-000000000001",
+    "command_id": "00000000-0000-0000-0000-000000000001",
+    "expected_head": "3",
+    "operation": {
+      "kind": "ReplaceAccountingSegment",
+      "value": {
+        "prior_segment": "00000000-0000-0000-0000-000000000707",
+        "opening": {
+          "adoption_id": "00000000-0000-0000-0000-000000003010",
+          "event": {
+            "id": "00000000-0000-0000-0000-000000003012",
+            "legs": [
+              "00000000-0000-0000-0000-000000003011"
+            ]
+          },
+          "legs": [
+            {
+              "leg": {
+                "id": "00000000-0000-0000-0000-000000003011",
+                "event_id": "00000000-0000-0000-0000-000000003012",
+                "account_id": "00000000-0000-0000-0000-000000000010",
+                "movement": {
+                  "coefficient": "3400",
+                  "scale": 0,
+                  "unit_id": "00000000-0000-0000-0000-000000000001"
+                },
+                "allocations": [
+                  {
+                    "observation": "00000000-0000-0000-0000-000000003000",
+                    "facet": "00000000-0000-0000-0000-000000000900",
+                    "amount": {
+                      "coefficient": "3400",
+                      "scale": 0,
+                      "unit_id": "00000000-0000-0000-0000-000000000001"
+                    }
+                  }
+                ],
+                "effective": {
+                  "kind": "Date",
+                  "civil": "2026-10-30",
+                  "original_text": "2026-10-30"
+                },
+                "posting": {
+                  "kind": "Date",
+                  "civil": "2026-10-30",
+                  "original_text": "2026-10-30"
+                }
+              },
+              "sources": [
+                {
+                  "observation": "00000000-0000-0000-0000-000000003000",
+                  "parse_product": "00000000-0000-0000-0000-000000003001",
+                  "facet": "00000000-0000-0000-0000-000000000900",
+                  "amount": {
+                    "coefficient": "3400",
+                    "scale": 0,
+                    "unit_id": "00000000-0000-0000-0000-000000000001"
+                  }
+                }
+              ]
+            }
+          ],
+          "status": {
+            "kind": "Posted",
+            "value": {
+              "terms": {
+                "recognition_id": "00000000-0000-0000-0000-000000003013",
+                "lineage": "00000000-0000-0000-0000-000000003014",
+                "postings": [
+                  {
+                    "id": "00000000-0000-0000-0000-000000003015",
+                    "account_id": "00000000-0000-0000-0000-000000000010",
+                    "amount": {
+                      "coefficient": "3400",
+                      "scale": 0,
+                      "unit_id": "00000000-0000-0000-0000-000000000001"
+                    },
+                    "effective": {
+                      "kind": "Date",
+                      "civil": "2026-10-30",
+                      "original_text": "2026-10-30"
+                    },
+                    "posting": {
+                      "kind": "Date",
+                      "civil": "2026-10-30",
+                      "original_text": "2026-10-30"
+                    }
+                  },
+                  {
+                    "id": "00000000-0000-0000-0000-000000003016",
+                    "account_id": "00000000-0000-0000-0000-000000000050",
+                    "amount": {
+                      "coefficient": "-3400",
+                      "scale": 0,
+                      "unit_id": "00000000-0000-0000-0000-000000000001"
+                    },
+                    "effective": {
+                      "kind": "Date",
+                      "civil": "2026-10-30",
+                      "original_text": "2026-10-30"
+                    },
+                    "posting": {
+                      "kind": "Date",
+                      "civil": "2026-10-30",
+                      "original_text": "2026-10-30"
+                    }
+                  }
+                ],
+                "bookkeeping_date": {
+                  "kind": "Date",
+                  "civil": "2026-10-30",
+                  "original_text": "2026-10-30"
+                },
+                "date_policy": {
+                  "identity": "00000000-0000-0000-0000-000000000103",
+                  "version": 1
+                }
+              },
+              "kind": {
+                "kind": "Opening",
+                "value": {
+                  "segment_id": "00000000-0000-0000-0000-000000003017",
+                  "component_id": "00000000-0000-0000-0000-000000000011",
+                  "amount": {
+                    "coefficient": "3400",
+                    "scale": 0,
+                    "unit_id": "00000000-0000-0000-0000-000000000001"
+                  },
+                  "cutoff": {
+                    "kind": "Date",
+                    "civil": "2026-10-30",
+                    "original_text": "2026-10-30"
+                  },
+                  "evidence": {
+                    "observation": "00000000-0000-0000-0000-000000003000",
+                    "parse_product": "00000000-0000-0000-0000-000000003001",
+                    "facet": "00000000-0000-0000-0000-000000000900",
+                    "amount": {
+                      "coefficient": "3400",
+                      "scale": 0,
+                      "unit_id": "00000000-0000-0000-0000-000000000001"
+                    }
+                  },
+                  "included_activity": []
+                }
+              }
+            }
+          },
+          "interpretation": {
+            "kind": "Interpretation",
+            "authority": "Owner",
+            "evidence": [
+              "00000000-0000-0000-0000-000000003000"
+            ],
+            "reason": "Explicit synthetic adoption"
+          },
+          "governing_policy": {
+            "identity": "00000000-0000-0000-0000-000000000104",
+            "version": 1
+          }
+        },
+        "approved_accounts": [
+          "00000000-0000-0000-0000-000000000010",
+          "00000000-0000-0000-0000-000000000050",
+          "00000000-0000-0000-0000-000000000030"
+        ],
+        "backfill": {
+          "kind": "Movements",
+          "value": {
+            "movements": [
+              {
+                "adoption_id": "00000000-0000-0000-0000-000000003110",
+                "event": {
+                  "id": "00000000-0000-0000-0000-000000003112",
+                  "legs": [
+                    "00000000-0000-0000-0000-000000003111"
+                  ]
+                },
+                "legs": [
+                  {
+                    "leg": {
+                      "id": "00000000-0000-0000-0000-000000003111",
+                      "event_id": "00000000-0000-0000-0000-000000003112",
+                      "account_id": "00000000-0000-0000-0000-000000000010",
+                      "movement": {
+                        "coefficient": "-100",
+                        "scale": 0,
+                        "unit_id": "00000000-0000-0000-0000-000000000001"
+                      },
+                      "allocations": [
+                        {
+                          "observation": "00000000-0000-0000-0000-000000003100",
+                          "facet": "00000000-0000-0000-0000-000000000900",
+                          "amount": {
+                            "coefficient": "-100",
+                            "scale": 0,
+                            "unit_id": "00000000-0000-0000-0000-000000000001"
+                          }
+                        }
+                      ],
+                      "effective": {
+                        "kind": "Date",
+                        "civil": "2026-10-31",
+                        "original_text": "2026-10-31"
+                      },
+                      "posting": {
+                        "kind": "Date",
+                        "civil": "2026-10-31",
+                        "original_text": "2026-10-31"
+                      }
+                    },
+                    "sources": [
+                      {
+                        "observation": "00000000-0000-0000-0000-000000003100",
+                        "parse_product": "00000000-0000-0000-0000-000000003101",
+                        "facet": "00000000-0000-0000-0000-000000000900",
+                        "amount": {
+                          "coefficient": "-100",
+                          "scale": 0,
+                          "unit_id": "00000000-0000-0000-0000-000000000001"
+                        }
+                      }
+                    ]
+                  }
+                ],
+                "status": {
+                  "kind": "Posted",
+                  "value": {
+                    "terms": {
+                      "recognition_id": "00000000-0000-0000-0000-000000003113",
+                      "lineage": "00000000-0000-0000-0000-000000003114",
+                      "postings": [
+                        {
+                          "id": "00000000-0000-0000-0000-000000003115",
+                          "account_id": "00000000-0000-0000-0000-000000000010",
+                          "amount": {
+                            "coefficient": "-100",
+                            "scale": 0,
+                            "unit_id": "00000000-0000-0000-0000-000000000001"
+                          },
+                          "effective": {
+                            "kind": "Date",
+                            "civil": "2026-10-31",
+                            "original_text": "2026-10-31"
+                          },
+                          "posting": {
+                            "kind": "Date",
+                            "civil": "2026-10-31",
+                            "original_text": "2026-10-31"
+                          }
+                        },
+                        {
+                          "id": "00000000-0000-0000-0000-000000003116",
+                          "account_id": "00000000-0000-0000-0000-000000000030",
+                          "amount": {
+                            "coefficient": "100",
+                            "scale": 0,
+                            "unit_id": "00000000-0000-0000-0000-000000000001"
+                          },
+                          "effective": {
+                            "kind": "Date",
+                            "civil": "2026-10-31",
+                            "original_text": "2026-10-31"
+                          },
+                          "posting": {
+                            "kind": "Date",
+                            "civil": "2026-10-31",
+                            "original_text": "2026-10-31"
+                          }
+                        }
+                      ],
+                      "bookkeeping_date": {
+                        "kind": "Date",
+                        "civil": "2026-10-31",
+                        "original_text": "2026-10-31"
+                      },
+                      "date_policy": {
+                        "identity": "00000000-0000-0000-0000-000000000103",
+                        "version": 1
+                      }
+                    },
+                    "kind": {
+                      "kind": "Movement",
+                      "value": {
+                        "prior_pending": null,
+                        "unresolved_account": null
+                      }
+                    }
+                  }
+                },
+                "interpretation": {
+                  "kind": "Interpretation",
+                  "authority": "Owner",
+                  "evidence": [
+                    "00000000-0000-0000-0000-000000003100"
+                  ],
+                  "reason": "Explicit synthetic adoption"
+                },
+                "governing_policy": {
+                  "identity": "00000000-0000-0000-0000-000000000104",
+                  "version": 1
+                }
+              }
+            ],
+            "transfers": [],
+            "reemissions": []
+          }
+        }
+      }
+    }
   }
 ]

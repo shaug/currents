@@ -1726,6 +1726,7 @@ impl CommandPlanner for RefusesAdoption {
                 affected_scope: vec![],
                 field: None,
                 next_action: SafeNextAction::Recover,
+                detail: None,
             });
         }
         DomainPlanner.prepare(body, state, trail, import, calendar)

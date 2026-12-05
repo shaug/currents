@@ -12,7 +12,7 @@ use crate::{
         RecordId, Seconds, SessionId, UnitId,
     },
     investments::{DisposalV1, LotSelectionV1, UnknownValueV1},
-    ledger::{RecognitionCorrectionRemapV1, UnitDefinition},
+    ledger::{CorrectionChangeV1, RecognitionCorrectionRemapV1, UnitDefinition},
     loans::LoanAmountV1,
     organization::{OrganizationKindV1, OrganizationSourceV1, RuleScopeV1, ValueChangeV1},
     planning::{CivilDateV1, ForecastMonthsV1},
@@ -139,6 +139,15 @@ inert!(
     Health,
 );
 
+impl Walk for CorrectionChangeV1 {
+    fn walk(&self, walker: &mut dyn Walker) {
+        match self {
+            Self::Identity => {}
+            Self::Reinterpretation(new) => new.walk(walker),
+            Self::Legs(adoption) => adoption.walk(walker),
+        }
+    }
+}
 impl Walk for QuantityMismatchV1 {
     fn walk(&self, walker: &mut dyn Walker) {
         let Self { source, journal } = self;

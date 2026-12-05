@@ -4,12 +4,14 @@
 use crate::{CommandPlan, CommandPlanner, ImportEvidence};
 use currents_domain::audit_trail::AuditTrail;
 use currents_domain::catalog::CatalogEngine;
+use currents_domain::correction::CorrectionEngine;
 use currents_domain::investments::{BasisEngine, InvestmentEngine};
 use currents_domain::organization::OrganizationEngine;
 use currents_domain::policy::PolicyEngine;
 use currents_domain::position::PositionEngine;
 use currents_domain::reconciliation::ReconciliationEngine;
 use currents_domain::rules::{HeldLegV1, RuleEvaluator};
+use currents_domain::segments::SegmentEngine;
 use currents_planning::{
     calendar::CalendarEngine,
     commitments::CommitmentEngine,
@@ -23,7 +25,7 @@ use currents_types::{
     accounting::FrozenNativeOperationV1,
     errors::{EngineError, ErrorClass},
     ids::{AccountId, CommandId, Id, LegId},
-    ledger::{AuthorityKind, DecisionKind},
+    ledger::{AuthorityKind, CorrectionChangeV1, DecisionKind},
     organization::RuleScopeV1,
     planning::CommitmentV1,
     policy::SetDatasetPolicyV1,
@@ -137,6 +139,40 @@ impl CommandPlanner for DomainPlanner {
             }
             OperationV1::CorrectSplit(request) => (
                 InvestmentEngine::correct_split(state, request)?,
+                Correction,
+                None,
+            ),
+            // A correction names the policy its new interpretation or
+            // adoption governs under.
+            OperationV1::CorrectRecognition(request) => {
+                let (revision, correction) = (request.revision, &request.correction);
+                match &request.change {
+                    CorrectionChangeV1::Identity => (
+                        CorrectionEngine::correct_durable(state, revision, correction)?,
+                        Correction,
+                        None,
+                    ),
+                    CorrectionChangeV1::Reinterpretation(new) => (
+                        CorrectionEngine::reinterpret(
+                            state,
+                            revision,
+                            correction,
+                            &new.governing_policy,
+                            new.unresolved_account,
+                        )?,
+                        Correction,
+                        Some(new.governing_policy.clone()),
+                    ),
+                    CorrectionChangeV1::Legs(adoption) => (
+                        CorrectionEngine::replace_legs(state, revision, correction, adoption)?
+                            .into_plan()?,
+                        Correction,
+                        Some(adoption.governing_policy.clone()),
+                    ),
+                }
+            }
+            OperationV1::ReplaceAccountingSegment(request) => (
+                SegmentEngine::replace(state, request)?.into_plan()?,
                 Correction,
                 None,
             ),

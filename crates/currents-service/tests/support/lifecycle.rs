@@ -47,6 +47,7 @@ fn unauthorized() -> EngineError {
         affected_scope: vec![],
         field: None,
         next_action: SafeNextAction::Authenticate,
+        detail: None,
     }
 }
 pub struct Clock(AtomicI64);

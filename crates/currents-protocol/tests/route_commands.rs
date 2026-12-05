@@ -2,7 +2,8 @@
 //! confirmations and disputes, CUR-021 and CUR-022 security, position, trade,
 //! disposal basis, lot transfer, corporate action and split correction
 //! commands, CUR-023 currency exchanges, CUR-024 manual observations and loan
-//! payments, and CUR-019 organization changes, rules and rule grants.
+//! payments, CUR-019 organization changes, rules and rule grants, and CUR-016
+//! recognition corrections and segment replacements.
 #[path = "../../currents-domain/tests/support/refusal.rs"]
 mod refusal;
 use currents_protocol::{CommandBodyV1, canonical_bytes, command_digest, decode};
@@ -191,6 +192,29 @@ const CUR_019: [Vector; 6] = [
     ),
 ];
 
+const CUR_016: [Vector; 4] = [
+    (
+        "specified-commands.json",
+        "CorrectRecognition",
+        "b3a115a0b37ca63f8690a6286c887d2bba5cc1a5b95cb6147ad38d9ed51e67a9",
+    ),
+    (
+        "specified-commands.json",
+        "ReplaceAccountingSegment",
+        "1fcb2061ce4aac370e6d980128b78b0d8012b653a85107bc436ac814e2bb25e1",
+    ),
+    (
+        "operations.json",
+        "CorrectRecognition",
+        "99af44ae832922c05a107edda6ed13741eb188af3d80a6a22766dd90b28353a3",
+    ),
+    (
+        "operations.json",
+        "ReplaceAccountingSegment",
+        "fbe91412497a4bc434b3185072345cf42a5073d75c25d1983e518aec98a282fe",
+    ),
+];
+
 fn fixture(name: &str) -> Value {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/contracts/v1");
     serde_json::from_slice(&std::fs::read(path.join(name)).unwrap()).unwrap()
@@ -235,6 +259,11 @@ fn cur_024_wire_vectors_round_trip() {
 #[test]
 fn cur_019_wire_vectors_round_trip() {
     round_trip(&CUR_019);
+}
+
+#[test]
+fn cur_016_route_wire_vectors() {
+    round_trip(&CUR_016);
 }
 
 /// Each vector decodes, re-encodes to its canonical bytes, has its recorded

@@ -1,5 +1,11 @@
 //! Safe typed errors: no arbitrary diagnostic string crosses this boundary.
-use crate::{ids::RecordId, schema::Schema};
+use crate::{
+    amount::Amount,
+    dto,
+    ids::{Count, RecordId},
+    schema::Schema,
+    tagged,
+};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use std::borrow::Cow;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -69,6 +75,20 @@ impl<'de> Deserialize<'de> for FieldPath {
         }
     }
 }
+// How far a closure passes the native operations one atomic C05 closure may
+// hold, and how far a plan passes the records one C04 commit may hold.
+dto!(ClosureSizeV1 {
+    operations: Count,
+    limit: Count
+});
+dto!(CommitSizeV1 {
+    records: Count,
+    limit: Count
+});
+// What a refused preview found, when a refusal states more than its record
+// scope: the residual a segment replacement leaves at its old boundary, or
+// the closure or commit size that passes its limit.
+tagged!(ErrorDetailV1 { Residual(Amount), TooLarge(ClosureSizeV1), TooManyRecords(CommitSizeV1) });
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
 #[error("{class:?}; {next_action:?}")]
 #[serde(deny_unknown_fields)]
@@ -79,6 +99,9 @@ pub struct EngineError {
     #[serde(deserialize_with = "crate::schema::required")]
     pub field: Option<FieldPath>,
     pub next_action: SafeNextAction,
+    /// What the refusal found, when it states more than its scope.
+    #[serde(deserialize_with = "crate::schema::required")]
+    pub detail: Option<Box<ErrorDetailV1>>,
 }
 impl EngineError {
     /// An error of `class` that the caller fixes by correcting its input.
@@ -88,6 +111,7 @@ impl EngineError {
             affected_scope: vec![],
             field: None,
             next_action: SafeNextAction::CorrectInput,
+            detail: None,
         }
     }
     pub fn invalid() -> Self {
@@ -111,6 +135,12 @@ impl EngineError {
         self.field = Some(FieldPath(Cow::Borrowed(field)));
         self
     }
+    /// This error, stating `detail`.
+    #[must_use]
+    pub fn with_detail(mut self, detail: ErrorDetailV1) -> Self {
+        self.detail = Some(Box::new(detail));
+        self
+    }
     /// This error, with `record` added to its scope.
     #[must_use]
     pub fn naming(mut self, record: impl Into<RecordId>) -> Self {
@@ -127,6 +157,7 @@ impl EngineError {
             affected_scope: vec![],
             field: None,
             next_action: SafeNextAction::RetrySameCommand,
+            detail: None,
         }
     }
     /// A query's answer would pass the message limits: 1 MiB, or 16,384
@@ -144,6 +175,7 @@ impl EngineError {
             next_action: SafeNextAction::Upgrade,
             affected_scope: vec![],
             field: None,
+            detail: None,
         }
     }
 }
@@ -188,12 +220,13 @@ impl crate::schema::Schema for EngineError {
         serde_json::json!({
             "type":"object",
             "additionalProperties":false,
-            "required":["class","affected_scope","field","next_action"],
+            "required":["class","affected_scope","field","next_action","detail"],
             "properties":{
                 "class":ErrorClass::schema(),
                 "affected_scope":Vec::<RecordId>::schema(),
                 "field":Option::<FieldPath>::schema(),
-                "next_action":SafeNextAction::schema()
+                "next_action":SafeNextAction::schema(),
+                "detail":Option::<Box<ErrorDetailV1>>::schema()
             }
         })
     }
