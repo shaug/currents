@@ -289,7 +289,7 @@ Validation order: authenticate and authorize; check protocol and dataset; return
 | `AdoptActivity` | Exact previewed consequences; enforce recognition ownership and opening/correction rules. |
 | `AssociateLegs` | Quantified lifecycle/transfer/payroll/duplicate association; reject overlap or include required corrections atomically. |
 | `EvaluateReconciliation`, `ConfirmReconciliation` | Evaluate pinned predicate; confirmation rechecks dependency digest and records exact scope. |
-| `SetCommitment`, `SetOccurrenceMatch`, `SaveForecast` | Planning-only durable changes; cannot append accounting postings. |
+| `SetCommitment`, `SetScenario`, `SetForecastAssumption`, `SetOccurrenceMatch`, `SaveForecast` | Planning-only durable changes; cannot append accounting postings. |
 | `Export`, `Backup`, `Verify`, `Rebuild`, `Migrate` | Privileged maintenance operations with explicit destination, coherent basis, and recovery state. |
 | `QueryPosition`, `QueryHistory`, `Explain`, `QueryReview`, `RunForecast` | Read-only outputs with basis/coverage/freshness; running a forecast is transient until explicitly saved. |
 

@@ -367,9 +367,9 @@ fn strict_bounds() {
         "decode has no mutation authority"
     );
     let records: Vec<AuthoritativeRecordV1> = decode(fixture("records.json").as_bytes()).unwrap();
-    assert_eq!(records.len(), 49);
+    assert_eq!(records.len(), 50);
     let operations: Vec<CommandBodyV1> = decode(fixture("operations.json").as_bytes()).unwrap();
-    assert_eq!(operations.len(), 23);
+    assert_eq!(operations.len(), 25);
     for record in records {
         let bytes = canonical_bytes(&record).unwrap();
         assert_eq!(decode::<AuthoritativeRecordV1>(&bytes).unwrap(), record);

@@ -95,6 +95,7 @@ ids!(
     ReviewId,
     OccurrenceMatchId,
     ScenarioId,
+    AssumptionId,
     ForecastRunId,
     CatalogRevisionId,
     AdoptionId,
@@ -126,7 +127,6 @@ ids!(
     /// The lineage a recognition and its replacements share.
     LineageId,
     PlannedLegId,
-    AssumptionId,
     /// A source connection.
     ConnectionId,
     /// A source device.
@@ -427,6 +427,7 @@ records!(
     ReviewId,
     OccurrenceMatchId,
     ScenarioId,
+    AssumptionId,
     ForecastRunId,
     CatalogRevisionId,
     AdoptionId,

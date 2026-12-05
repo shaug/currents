@@ -4,6 +4,7 @@ use currents_domain::audit_trail::AuditTrail;
 use currents_planning::{
     calendar::{CalendarEngine, MAX_TIMEZONE_BYTES},
     commitments::CommitmentEngine,
+    scenarios::{AssumptionEngine, ScenarioEngine},
 };
 use currents_storage::{
     EncryptedStore, EvidenceHashes, FrozenCommit, HistoryReader, ReplayEvidence, ReplayReport,
@@ -238,8 +239,8 @@ pub(crate) async fn replay_step(
 }
 
 /// Replay's checks of `commit`, which move `state` and `trail` over it in
-/// place: its relationship sources and commitment against `retained`, then
-/// its domain records, the accounting index `frozen` moves, and the audits.
+/// place: its relationship sources and commitment against `retained`, its
+/// scenario or forecast assumption, then its domain records, the accounting index `frozen` moves, and the audits.
 /// `frozen` may hold the error reading the instructions gave; a domain error
 /// comes first. After an error a caller discards the pair.
 pub(crate) fn apply(
@@ -251,6 +252,7 @@ pub(crate) fn apply(
 ) -> Result<(), EngineError> {
     verify_relationships(commit, retained)?;
     verify_commitment(state, commit, retained)?;
+    verify_scenario_inputs(state, commit)?;
     currents_domain::ReplayEngine::apply_traced(state, commit, trail)?;
     frozen.map_err(Clone::clone)?.advance(state, commit)?;
     trail.audit(state, commit)
@@ -390,6 +392,20 @@ fn verify_commitment(
     )?;
     let engine = CommitmentEngine::new(calendar);
     currents_domain::ReplayEngine::check_plan(commit, &engine.set(prior, commitment)?)
+}
+
+/// Check a stored scenario or forecast assumption again with its planning
+/// engine against the prior projection `prior`. Each owns its whole commit.
+fn verify_scenario_inputs(prior: &DomainState, commit: &DomainCommitV1) -> Result<(), EngineError> {
+    for record in &commit.records {
+        let plan = match record {
+            AuthoritativeRecordV1::Scenario(s) => ScenarioEngine::set(prior, s)?,
+            AuthoritativeRecordV1::ForecastAssumption(a) => AssumptionEngine::set(prior, a)?,
+            _ => continue,
+        };
+        return currents_domain::ReplayEngine::check_plan(commit, &plan);
+    }
+    Ok(())
 }
 
 /// The commit's import receipt `id`.
