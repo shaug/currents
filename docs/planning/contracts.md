@@ -51,6 +51,7 @@ state:
 | `Policy` | `SetDatasetPolicy` |
 | `Planning` | `SetCommitment`, `SetScenario`, `SetForecastAssumption` |
 | `Interpretation` | `PublishImport`, `AssociateLegs`, `ExpirePending`, `RecordManualPosition` |
+| `Reconciliation` | `EvaluateReconciliation`, `ConfirmReconciliation`, `DisputeReconciliation` |
 
 A decision's `policy` is its request's governing policy when the request names
 one: `governing_policy` on `AdoptActivity`, `ExpirePending`, `RecordTrade`,
@@ -71,7 +72,7 @@ offered with any command other than the import it describes. For a
 `calendar_data` with its retained-calendar source and passes it to the planner
 (C12, CUR-025 command route). Every other command gets no calendar.
 
-`CommandBodyV1 { protocol_version, dataset_id, command_id, expected_head, operation:OperationV1 }`; `AuthorizationEnvelope { session, capability, approval }` is nonserializable into history. Operation variants are the command families in design section 10, except the maintenance operations C13 defines as host requests, plus the setup and intake variants `SetDatasetPolicy(SetDatasetPolicyV1)`, `SetAccountCatalog(CatalogRequestV1)` and `ExpirePending(PendingExpiryV1)`; their payloads use the typed contract below. CUR-021 and CUR-022 add `DeclareSecurity(SecurityDeclarationV1)`, `DeclarePosition(PositionV1)`, `RecordTrade(TradeRequestV1)`, `AdoptDisposalBasis(DisposalBasisRequestV1)`, `TransferLots(LotTransferRequestV1)`, `RecordCorporateAction(CorporateActionRequestV1)` and `CorrectSplit(SplitCorrectionRequestV1)` (C11, CUR-021 and CUR-022 command routes), CUR-023 adds `RecordFxExchange(FxRequestV1)` (C11, CUR-023 command route), and CUR-024 adds `RecordManualPosition(ManualPositionV1)` and `RecordLoanPayment(LoanPaymentV1)` (C11, CUR-024 command routes). `RequestV1 = Preview(CommandBodyV1) | Submit { body, authorization } | Query(QueryV1) | GetCommandResult { dataset_id, command_id, digest } | Cancel { command_id } | StageEvidence(EvidenceChunkV1)`. `QueryV1` is a tagged union with one payload per kind, and each payload holds the query's `ReadBasis`: `QueryPosition(PositionQueryV1 { basis, scope:AccountScope })`, `QueryHistory(HistoryQueryV1 { basis, filter:HistoryFilterV1 })`, `Explain(ExplainQueryV1 { basis, component:ComponentId })`, `QueryReview(ReviewQueryV1 { basis, filter:ReviewFilterV1 })` and `RunForecast(ForecastRequestV1)` (C09, C12). `ReviewFilterV1 { targets, dispositions }` selects the review records that name one of `targets` with one of `dispositions`; an empty list does not narrow its field. `ResponseV1 = Preview(PreviewV1) | Result(CommandResultV1) | Query(QueryResponseV1) | Staged(StagedEvidenceV1) | Error(EngineError)` answers every request: `Result` answers a submit, result lookup or cancel, `Staged` an evidence chunk, and `Error` any request the owner refuses. `CommandResultV1 { command_id, digest, state:Committed|Pending|ResultUnknown|DefinitelyNotCommitted, commit:Option<CommitSeq>, effects, health }`. `PreviewV1 { digest, expected_head, effects, warnings, approval_scope, closure_digest }`. `RequestContext { authenticated_client, session, grant_id, instance_id }` is supplied by the trusted host, not caller DTOs. `TrustedClock::now()->OffsetDateTime` is a host adapter sampled freshly for authorization at admission and queued execution. Bind-time timestamps and saved ReadBasis evaluation_instant cannot establish current capability/preview expiry. Test clock injection is private synthetic-only.
+`CommandBodyV1 { protocol_version, dataset_id, command_id, expected_head, operation:OperationV1 }`; `AuthorizationEnvelope { session, capability, approval }` is nonserializable into history. Operation variants are the command families in design section 10, except the maintenance operations C13 defines as host requests, plus the setup and intake variants `SetDatasetPolicy(SetDatasetPolicyV1)`, `SetAccountCatalog(CatalogRequestV1)` and `ExpirePending(PendingExpiryV1)`; their payloads use the typed contract below. CUR-017 adds `DisputeReconciliation(DisputeReconciliationV1)` (C09, CUR-017 command routes). CUR-021 and CUR-022 add `DeclareSecurity(SecurityDeclarationV1)`, `DeclarePosition(PositionV1)`, `RecordTrade(TradeRequestV1)`, `AdoptDisposalBasis(DisposalBasisRequestV1)`, `TransferLots(LotTransferRequestV1)`, `RecordCorporateAction(CorporateActionRequestV1)` and `CorrectSplit(SplitCorrectionRequestV1)` (C11, CUR-021 and CUR-022 command routes), CUR-023 adds `RecordFxExchange(FxRequestV1)` (C11, CUR-023 command route), and CUR-024 adds `RecordManualPosition(ManualPositionV1)` and `RecordLoanPayment(LoanPaymentV1)` (C11, CUR-024 command routes). `RequestV1 = Preview(CommandBodyV1) | Submit { body, authorization } | Query(QueryV1) | GetCommandResult { dataset_id, command_id, digest } | Cancel { command_id } | StageEvidence(EvidenceChunkV1)`. `QueryV1` is a tagged union with one payload per kind, and each payload holds the query's `ReadBasis`: `QueryPosition(PositionQueryV1 { basis, scope:AccountScope })`, `QueryHistory(HistoryQueryV1 { basis, filter:HistoryFilterV1 })`, `Explain(ExplainQueryV1 { basis, component:ComponentId })`, `QueryReview(ReviewQueryV1 { basis, filter:ReviewFilterV1 })` and `RunForecast(ForecastRequestV1)` (C09, C12). `ReviewFilterV1 { targets, dispositions }` selects the review records that name one of `targets` with one of `dispositions`; an empty list does not narrow its field. `ResponseV1 = Preview(PreviewV1) | Result(CommandResultV1) | Query(QueryResponseV1) | Staged(StagedEvidenceV1) | Error(EngineError)` answers every request: `Result` answers a submit, result lookup or cancel, `Staged` an evidence chunk, and `Error` any request the owner refuses. `CommandResultV1 { command_id, digest, state:Committed|Pending|ResultUnknown|DefinitelyNotCommitted, commit:Option<CommitSeq>, effects, health }`. `PreviewV1 { digest, expected_head, effects, warnings, approval_scope, closure_digest }`. `RequestContext { authenticated_client, session, grant_id, instance_id }` is supplied by the trusted host, not caller DTOs. `TrustedClock::now()->OffsetDateTime` is a host adapter sampled freshly for authorization at admission and queued execution. Bind-time timestamps and saved ReadBasis evaluation_instant cannot establish current capability/preview expiry. Test clock injection is private synthetic-only.
 
 `async Service::preview(ctx:RequestContext,body:CommandBodyV1)->Result<PreviewV1,EngineError>`; `async Service::preview_import(ctx,body,evidence:ImportEvidence)->Result<PreviewV1,EngineError>`; `async Service::submit(ctx,body,authorization)->Result<CommandResultV1,EngineError>`; `async Service::command_result(ctx,id:CommandId,digest:Digest)->Result<CommandResultV1,EngineError>`; `async Service::cancel(ctx,id)->Result<CommandResultV1,EngineError>`; `async Service::query(ctx,query:QueryV1)->Result<QueryResponseV1,EngineError>`. `QueryResponseV1` is a tagged union of the typed outputs below with processed head, basis and health. A response whose basis names a commit before its processed head is historical. Admission records distinguish queued/running/commit-submitted/settled. Missing result is not definite noncommit until admitted work settles and restart audit completes. Identical-ID retry precedes stale-head check after authorization; changed digest errors. All DTOs have canonical golden vectors, depth/size limits and no lossy JSON numeric sequences.
 
@@ -722,8 +723,12 @@ one reported date is its facet's temporal value, and the comparison uses it
 under either date basis. The recognized legs are the legs of every Activity
 recognition that the accounting index has not reversed. Exclusions remove the
 named lines, their allocations and the named legs from the comparison. The
-engine compares the lines with every live leg's allocations through
-`compare_activity_allocations`, so offsetting omissions never net out.
+engine reads the live legs on the account and those that allocate a named
+observation, never the whole ledger. It compares the lines with the
+allocations of those legs and of every live leg that allocates the same
+observation as one of them, through `compare_activity_allocations`. A line
+allocated twice, on any account, reports `RepeatedIdentity`, and offsetting
+omissions never net out.
 
 The claim is `Proposed` only when it has no reasons. Otherwise it is
 `PartiallySupported`. `ClaimReasonV1` reasons are:
@@ -1009,6 +1014,37 @@ display name change leave the claim `Current`. Neither the claim record nor
 its disposition changes, and the history through an earlier commit reports
 the claim's applicability at that commit. `applicability` refuses an Activity
 or Balance claim whose accounting index lags the state with `StaleBasis`.
+
+### CUR-017 command routes
+
+```text
+OperationV1::EvaluateReconciliation(ReconciliationRequestV1)
+OperationV1::ConfirmReconciliation(ConfirmReconciliationV1 { claim:ClaimId, digest:Digest })
+OperationV1::DisputeReconciliation(DisputeReconciliationV1 { claim:ClaimId, digest:Digest, reason:String })
+```
+
+An owner records, confirms and disputes a reconciliation claim through the C03
+service with these three tags. Each tag keeps the service's authorization,
+preview, approval, retry and stale-head rules. The service's `DomainPlanner`
+plans at the verified prefix:
+
+- `EvaluateReconciliation(request)` with `ReconciliationEngine::record(state,request)`;
+- `ConfirmReconciliation(c)` with `ReconciliationEngine::confirm(state,c.claim,c.digest)`;
+- `DisputeReconciliation(d)` with `ReconciliationEngine::dispute(state,d.claim,d.digest,&d.reason)`.
+
+Each commits one `Reconciliation` decision with a null policy, under the C06
+rule for claim commits. An engine refusal returns no preview.
+
+A claim, confirmation or dispute posts nothing, so its approval scope names
+accounts instead of postings. A claim names each account in its `scope`. A
+Relationship claim's scope is empty, so it names the account of each leg of
+the association revision its `accounting_dependencies` list. A confirmation
+or dispute names the accounts of the claim it decides.
+
+Golden vectors for the three tags are in
+`fixtures/contracts/v1/specified-commands.json` and `operations.json`, with
+their command digests recorded in the CUR-017 contract test. The native and
+CLI clients (#47, #48) send these bytes; this route adds no transport.
 
 ### CUR-018 dataset policy revisions
 

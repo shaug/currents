@@ -1,7 +1,8 @@
-//! Wire vectors for the owner command routes: CUR-021 and CUR-022 security,
-//! position, trade, disposal basis, lot transfer, corporate action and split
-//! correction commands, CUR-023 currency exchanges, and CUR-024 manual
-//! observations and loan payments.
+//! Wire vectors for the owner command routes: CUR-017 reconciliation claims,
+//! confirmations and disputes, CUR-021 and CUR-022 security, position, trade,
+//! disposal basis, lot transfer, corporate action and split correction
+//! commands, CUR-023 currency exchanges, and CUR-024 manual observations and
+//! loan payments.
 #[path = "../../currents-domain/tests/support/refusal.rs"]
 mod refusal;
 use currents_protocol::{CommandBodyV1, canonical_bytes, command_digest, decode};
@@ -11,6 +12,39 @@ use serde_json::Value;
 
 /// A vector's fixture file, operation kind and recorded command digest.
 type Vector = (&'static str, &'static str, &'static str);
+
+const CUR_017: [Vector; 6] = [
+    (
+        "specified-commands.json",
+        "EvaluateReconciliation",
+        "1514cba0531afad411bfe5b44a8d3a284f368b68a87be324dfc170570ac41273",
+    ),
+    (
+        "specified-commands.json",
+        "ConfirmReconciliation",
+        "ec7fa9e538756a34e95b6ccf57111aeed313c97fd3317018e8326b6bfa7f8e11",
+    ),
+    (
+        "specified-commands.json",
+        "DisputeReconciliation",
+        "f1decdabdb19f44c3dbed63fa240290b0a5ff5715c7f0928a1c467c6c6af9bde",
+    ),
+    (
+        "operations.json",
+        "EvaluateReconciliation",
+        "c7ff2bbf74abce067f20c7a984b02e16aca9a1b596d9b4be2fd1ff9c2ffb0fe4",
+    ),
+    (
+        "operations.json",
+        "ConfirmReconciliation",
+        "1aae98f4521f915d6a285d1913819711c4fa23655ce0d652253637b49d3434ca",
+    ),
+    (
+        "operations.json",
+        "DisputeReconciliation",
+        "9d587a9ddd567a9c4185f9c84aced8bbc0ee92038e198b95711a024eec68fc76",
+    ),
+];
 
 const CUR_021: [Vector; 8] = [
     (
@@ -138,6 +172,11 @@ fn vector(file: &str, kind: &str) -> Value {
         .find(|case| case["operation"]["kind"] == kind)
         .unwrap_or_else(|| panic!("{file} has no {kind} vector"))
         .clone()
+}
+
+#[test]
+fn cur_017_wire_vectors_round_trip() {
+    round_trip(&CUR_017);
 }
 
 #[test]

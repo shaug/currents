@@ -27289,6 +27289,45 @@
               "additionalProperties": false,
               "properties": {
                 "kind": {
+                  "const": "DisputeReconciliation"
+                },
+                "value": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "claim": {
+                      "format": "uuid",
+                      "not": {
+                        "const": "00000000-0000-0000-0000-000000000000"
+                      },
+                      "type": "string"
+                    },
+                    "digest": {
+                      "pattern": "^[0-9a-f]{64}$",
+                      "type": "string"
+                    },
+                    "reason": {
+                      "maxLength": 1048576,
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "claim",
+                    "digest",
+                    "reason"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "kind",
+                "value"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "kind": {
                   "const": "SetCommitment"
                 },
                 "value": {
@@ -100539,6 +100578,45 @@
                       "additionalProperties": false,
                       "properties": {
                         "kind": {
+                          "const": "DisputeReconciliation"
+                        },
+                        "value": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "claim": {
+                              "format": "uuid",
+                              "not": {
+                                "const": "00000000-0000-0000-0000-000000000000"
+                              },
+                              "type": "string"
+                            },
+                            "digest": {
+                              "pattern": "^[0-9a-f]{64}$",
+                              "type": "string"
+                            },
+                            "reason": {
+                              "maxLength": 1048576,
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "claim",
+                            "digest",
+                            "reason"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "kind",
+                        "value"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "kind": {
                           "const": "SetCommitment"
                         },
                         "value": {
@@ -120628,6 +120706,45 @@
                               "required": [
                                 "claim",
                                 "digest"
+                              ],
+                              "type": "object"
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "value"
+                          ],
+                          "type": "object"
+                        },
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "kind": {
+                              "const": "DisputeReconciliation"
+                            },
+                            "value": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "claim": {
+                                  "format": "uuid",
+                                  "not": {
+                                    "const": "00000000-0000-0000-0000-000000000000"
+                                  },
+                                  "type": "string"
+                                },
+                                "digest": {
+                                  "pattern": "^[0-9a-f]{64}$",
+                                  "type": "string"
+                                },
+                                "reason": {
+                                  "maxLength": 1048576,
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "claim",
+                                "digest",
+                                "reason"
                               ],
                               "type": "object"
                             }

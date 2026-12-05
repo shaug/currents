@@ -592,6 +592,45 @@ fn cur_017_activity_explicit_exclusion() {
 }
 
 #[test]
+fn cur_017_activity_exclusion_reads_live_legs() {
+    // A live leg on B, which no line of A's statement names.
+    let mut world = World::complete();
+    let line = world.observe(3500, ObservationKind::Movement, -30, date("2026-11-20"));
+    let (leg, recognition) = world.recognize(line, ACCOUNT_B, -30, "2026-11-20", "2026-11-20");
+    let mut request = world.request();
+    request.exclusions = vec![RecordId::from(leg)];
+    let claim = world.evaluate(&request);
+    assert_eq!(claim.status, ReconciliationStatus::Proposed);
+    assert_eq!(claim.exclusions, vec![RecordId::from(leg)]);
+
+    // Once its recognition is reversed, the leg is not live.
+    world
+        .state
+        .accounting_mut()
+        .unwrap()
+        .reversed
+        .insert(recognition);
+    let refused = refuses(
+        ReconciliationEngine::evaluate(&world.state, &request),
+        "exclusions",
+    );
+    assert_eq!(refused.affected_scope, vec![RecordId::from(leg)]);
+}
+
+#[test]
+fn cur_017_activity_counts_sibling_allocations() {
+    // A leg on A inside the interval allocates a line the claim does not
+    // name, and a leg on B allocates the same line.
+    let mut world = World::complete();
+    let line = world.observe(3600, ObservationKind::Movement, -20, date("2026-11-20"));
+    world.recognize(line, ACCOUNT_A, -20, "2026-11-20", "2026-11-20");
+    world.recognize(line, ACCOUNT_B, -20, "2026-11-20", "2026-11-20");
+    let claim = world.evaluate(&world.request());
+    assert_eq!(claim.status, ReconciliationStatus::PartiallySupported);
+    assert_eq!(claim.reasons, vec![ClaimReasonV1::RepeatedIdentity(line)]);
+}
+
+#[test]
 fn cur_017_activity_needs_complete_interval() {
     let world = World::complete();
 

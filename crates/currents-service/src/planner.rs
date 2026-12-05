@@ -7,6 +7,7 @@ use currents_domain::catalog::CatalogEngine;
 use currents_domain::investments::{BasisEngine, InvestmentEngine};
 use currents_domain::policy::PolicyEngine;
 use currents_domain::position::PositionEngine;
+use currents_domain::reconciliation::ReconciliationEngine;
 use currents_planning::{
     calendar::CalendarEngine,
     commitments::CommitmentEngine,
@@ -23,6 +24,7 @@ use currents_types::{
     ledger::DecisionKind,
     planning::CommitmentV1,
     policy::SetDatasetPolicyV1,
+    reconciliation::ReconciliationClaimV1,
     records::AuthoritativeRecordV1,
     results::EffectsV1,
     state::DomainState,
@@ -42,7 +44,9 @@ impl CommandPlanner for DomainPlanner {
         import: Option<&ImportEvidence>,
         calendar: Option<CalendarEngine>,
     ) -> Result<CommandPlan, EngineError> {
-        use DecisionKind::{Catalog, Correction, Interpretation, Planning, Policy, Recognition};
+        use DecisionKind::{
+            Catalog, Correction, Interpretation, Planning, Policy, Recognition, Reconciliation,
+        };
         let mut accounts = Vec::new();
         // Each route names its decision's kind and the policy its request
         // names, if any.
@@ -160,10 +164,23 @@ impl CommandPlanner for DomainPlanner {
                 }
                 (plan, Policy, None)
             }
+            OperationV1::EvaluateReconciliation(request) => (
+                ReconciliationEngine::record(state, request)?,
+                Reconciliation,
+                None,
+            ),
+            OperationV1::ConfirmReconciliation(c) => (
+                ReconciliationEngine::confirm(state, c.claim, c.digest)?,
+                Reconciliation,
+                None,
+            ),
+            OperationV1::DisputeReconciliation(d) => (
+                ReconciliationEngine::dispute(state, d.claim, d.digest, &d.reason)?,
+                Reconciliation,
+                None,
+            ),
             OperationV1::AdoptInterpretation(_)
             | OperationV1::SetReviewDisposition(_)
-            | OperationV1::EvaluateReconciliation(_)
-            | OperationV1::ConfirmReconciliation(_)
             | OperationV1::SetOccurrenceMatch(_)
             | OperationV1::SaveForecast(_) => return Err(EngineError::version()),
         };
@@ -214,6 +231,17 @@ impl CommandPlanner for DomainPlanner {
                     }
                 }
                 AuthoritativeRecordV1::ForecastAssumption(a) => accounts.push(a.account),
+                // A claim posts nothing, so it names the accounts it
+                // compares, and a confirmation or dispute those of its claim.
+                AuthoritativeRecordV1::ReconciliationClaim(claim) => {
+                    accounts.extend(claim_accounts(state, claim)?);
+                }
+                AuthoritativeRecordV1::ReconciliationDisposition(d) => {
+                    let Some(claim) = state.records().find(d.claim) else {
+                        return Err(EngineError::refused("claim").naming(d.claim));
+                    };
+                    accounts.extend(claim_accounts(state, claim)?);
+                }
                 // A scenario names the accounts of the current revisions of
                 // its commitments and assumptions.
                 AuthoritativeRecordV1::Scenario(scenario) => {
@@ -325,6 +353,29 @@ fn adopted_bases(request: &SetDatasetPolicyV1) -> Vec<&ReadBasis> {
         }
     }
     bases
+}
+
+/// The accounts a reconciliation claim compares: its scope, or for a
+/// Relationship claim, whose scope is empty, the account of each leg of the
+/// association revision its accounting dependencies list.
+fn claim_accounts(
+    state: &DomainState,
+    claim: &ReconciliationClaimV1,
+) -> Result<Vec<AccountId>, EngineError> {
+    let mut accounts = claim.scope.clone();
+    for id in &claim.accounting_dependencies {
+        let Some(AuthoritativeRecordV1::AssociationRevision(revision)) = state.records().get(id)
+        else {
+            continue;
+        };
+        for leg in &revision.legs {
+            let Some(leg) = state.records().find(*leg) else {
+                return Err(EngineError::refused("legs").naming(*leg));
+            };
+            accounts.push(leg.account_id);
+        }
+    }
+    Ok(accounts)
 }
 
 /// The account of each leg and exception leg of `commitment`.

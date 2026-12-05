@@ -522,8 +522,8 @@ fn activity(
     let start = scope
         .start
         .ok_or_else(|| EngineError::refused("cutoffs.start"))?;
-    let legs = dependencies::live_legs(state)?;
-    let relevant: Vec<_> = legs.iter().copied().filter(|l| scope.relevant(l)).collect();
+    let on_account = dependencies::live_legs_on(state, scope.account)?;
+    let relevant = dependencies::relevant_legs(state, &scope, &on_account)?;
     let inputs = ClaimInputs::read(state, &scope, &relevant)?;
     let catalog = dependencies::catalog(state, scope.account)?;
     let unit = catalog.unit_id;
@@ -533,8 +533,7 @@ fn activity(
             .lines
             .iter()
             .any(|(l, ..)| RecordId::from(l.observation) == *id);
-        let names_leg = legs.iter().any(|leg| RecordId::from(leg.id) == *id);
-        if !names_line && !names_leg {
+        if !names_line && dependencies::live_leg(state, *id)?.is_none() {
             return Err(EngineError::refused("exclusions").naming(*id));
         }
     }
@@ -562,8 +561,10 @@ fn activity(
             });
         }
     }
-    // Every allocation of a live recognized leg. The comparison selects the
-    // ones in scope; it needs the others to find repeated identities.
+    // Every allocation of a relevant leg, and of each live leg that
+    // allocates the same observation. The comparison selects the ones in
+    // scope; it needs the others to find repeated identities.
+    let legs = dependencies::with_siblings(state, &relevant)?;
     let mut allocations = Vec::new();
     // The claim names legs, not recognitions: an identity-only correction
     // replaces a recognition and keeps its legs, so the claim still applies.
