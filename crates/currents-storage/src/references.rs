@@ -18,10 +18,7 @@ use currents_types::{
         RecognitionV1, ReplacedLegsV1, UnitCatalogV1,
     },
     manual::ManualObservationV1,
-    organization::{
-        OrganizationAssignmentV1, OrganizationRecordV1, OrganizationSourceV1, RuleDefinitionV1,
-        RuleGrantV1,
-    },
+    organization::{OrganizationAssignmentV1, OrganizationRecordV1, RuleDefinitionV1, RuleGrantV1},
     planning::{CommitmentV1, ForecastAssumptionV1, OccurrenceMatchV1, PlannedLegV1, ScenarioV1},
     policy::{DatasetDefinitionV1, DatasetPolicyV1, PolicyReferenceV1},
     recognition::{AccountCatalogRevisionV1, ActivityStatusV1, SourceFacetBindingV1},
@@ -205,11 +202,6 @@ impl Metadata {
         match refined {
             Some(at) => references[at] = reference,
             None => references.push(reference),
-        }
-    }
-    fn optional(&mut self, kinds: &[&str], id: Option<impl Display>) {
-        if let Some(id) = id {
-            self.reference(kinds, id, None);
         }
     }
     fn many(&mut self, kinds: &[&str], ids: &[impl Display]) {
@@ -679,11 +671,6 @@ pub(crate) fn describe(record: &AuthoritativeRecordV1) -> Result<Metadata, Engin
             m.revision(OrganizationRecordV1::KIND, o.id, &o.revision)?;
         }
         AuthoritativeRecordV1::OrganizationAssignment(a) => {
-            // A rule source names its grant by the grant's identity, an ID
-            // the walk does not treat as a record.
-            if let OrganizationSourceV1::Rule(rule) = &a.source {
-                m.optional(&[RuleGrantV1::KIND], rule.grant);
-            }
             m.revision(OrganizationAssignmentV1::KIND, a.id, &a.revision)?;
         }
         AuthoritativeRecordV1::RuleDefinition(r) => {
@@ -890,6 +877,29 @@ mod tests {
         m.definitions
             .iter()
             .any(|d| d.kind == kind && d.id == id && d.version == version)
+    }
+
+    #[test]
+    fn rule_source_names_its_grant_once_as_a_rule_grant() {
+        let id = |n: u32| format!("00000000-0000-0000-0000-{n:012}");
+        let assignment: OrganizationAssignmentV1 = serde_json::from_value(serde_json::json!({
+            "id": id(9700),
+            "revision": {"identity": id(9700), "version": 1, "prior": null},
+            "field": "Category",
+            "legs": [id(9710)],
+            "change": {"kind": "Set", "value": {"action": "Preserve", "value": {"kind": "Definition", "value": id(9720)}}},
+            "source": {"kind": "Rule", "value": {"rule": id(9730), "version": 1, "grant": id(9740)}}
+        }))
+        .unwrap();
+        let m = describe(&AuthoritativeRecordV1::OrganizationAssignment(assignment)).unwrap();
+        let grants: Vec<_> = m.references.iter().filter(|r| r.id == id(9740)).collect();
+        let [grant] = grants.as_slice() else {
+            panic!("one reference to the grant, not {}", grants.len())
+        };
+        assert_eq!(
+            (grant.kinds.as_slice(), grant.version),
+            ([RuleGrantV1::KIND.to_string()].as_slice(), None)
+        );
     }
 
     #[test]

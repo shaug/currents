@@ -386,12 +386,6 @@ impl Schema for Fraction {
         }})
     }
 }
-/// A rule grant's first version names the grant.
-impl From<RuleGrantId> for GrantId {
-    fn from(id: RuleGrantId) -> Self {
-        Self(id.0)
-    }
-}
 // Each record kind's identifier names a record, so a reference that may
 // name any kind holds it as a `RecordId`.
 macro_rules! records { ($($name:ident),+ $(,)?) => { $(

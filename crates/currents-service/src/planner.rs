@@ -5,9 +5,11 @@ use crate::{CommandPlan, CommandPlanner, ImportEvidence};
 use currents_domain::audit_trail::AuditTrail;
 use currents_domain::catalog::CatalogEngine;
 use currents_domain::investments::{BasisEngine, InvestmentEngine};
+use currents_domain::organization::OrganizationEngine;
 use currents_domain::policy::PolicyEngine;
 use currents_domain::position::PositionEngine;
 use currents_domain::reconciliation::ReconciliationEngine;
+use currents_domain::rules::{HeldLegV1, RuleEvaluator};
 use currents_planning::{
     calendar::CalendarEngine,
     commitments::CommitmentEngine,
@@ -20,8 +22,9 @@ use currents_storage::Writer;
 use currents_types::{
     accounting::FrozenNativeOperationV1,
     errors::{EngineError, ErrorClass},
-    ids::{AccountId, CommandId, Id},
-    ledger::DecisionKind,
+    ids::{AccountId, CommandId, Id, LegId},
+    ledger::{AuthorityKind, DecisionKind},
+    organization::RuleScopeV1,
     planning::CommitmentV1,
     policy::SetDatasetPolicyV1,
     reconciliation::ReconciliationClaimV1,
@@ -45,9 +48,13 @@ impl CommandPlanner for DomainPlanner {
         calendar: Option<CalendarEngine>,
     ) -> Result<CommandPlan, EngineError> {
         use DecisionKind::{
-            Catalog, Correction, Interpretation, Planning, Policy, Recognition, Reconciliation,
+            Catalog, Correction, Interpretation, Organization, Planning, Policy, Recognition,
+            Reconciliation,
         };
         let mut accounts = Vec::new();
+        // The legs an organization or rule preview skips, gives a new party
+        // or leaves in conflict.
+        let (mut skipped, mut party_changes, mut conflicts) = (vec![], vec![], vec![]);
         // Each route names its decision's kind and the policy its request
         // names, if any.
         let (decision_plan, kind, policy) = match &body.operation {
@@ -179,6 +186,28 @@ impl CommandPlanner for DomainPlanner {
                 Reconciliation,
                 None,
             ),
+            // The service commits every command under owner authority, and
+            // the owner's own change names no grant.
+            OperationV1::SetOrganization(change) => {
+                let preview = OrganizationEngine::set(state, change, AuthorityKind::Owner, None)?;
+                skipped = preview.skipped;
+                party_changes = preview.party_changes;
+                for leg in &party_changes {
+                    let planned = &preview.plan.records;
+                    accounts.push(leg_account(state, planned, *leg, "values.legs")?);
+                }
+                (preview.plan, Organization, None)
+            }
+            OperationV1::SetRule(rule) => {
+                let preview = RuleEvaluator::propose(state, rule)?;
+                let legs = |held: &[HeldLegV1]| held.iter().map(|h| h.leg).collect();
+                skipped = legs(&preview.skipped);
+                conflicts = legs(&preview.conflicts);
+                (preview.plan, Organization, None)
+            }
+            OperationV1::SetRuleGrant(grant) => {
+                (RuleEvaluator::grant(state, grant)?, Organization, None)
+            }
             OperationV1::AdoptInterpretation(_)
             | OperationV1::SetReviewDisposition(_)
             | OperationV1::SetOccurrenceMatch(_)
@@ -256,6 +285,27 @@ impl CommandPlanner for DomainPlanner {
                     let assumptions = scenario.assumptions.iter();
                     accounts.extend(assumptions.filter_map(|a| Some(records.current(*a)?.account)));
                 }
+                // Organization records post nothing, so they name the
+                // accounts of the legs they are on, a rule's account and a
+                // grant's accounts.
+                AuthoritativeRecordV1::OrganizationAssignment(a) => {
+                    for leg in &a.legs {
+                        let planned = &decision_plan.records;
+                        accounts.push(leg_account(state, planned, *leg, "legs")?);
+                    }
+                }
+                AuthoritativeRecordV1::Organization(o) => {
+                    for leg in o.kind.targets() {
+                        let planned = &decision_plan.records;
+                        accounts.push(leg_account(state, planned, *leg, "kind.targets")?);
+                    }
+                }
+                AuthoritativeRecordV1::RuleDefinition(rule) => {
+                    if let RuleScopeV1::Account(account) = rule.scope {
+                        accounts.push(account);
+                    }
+                }
+                AuthoritativeRecordV1::RuleGrant(grant) => accounts.extend(&grant.accounts),
                 AuthoritativeRecordV1::PendingExpiry(expiry) => {
                     let Some(pending) = state.records().find(expiry.pending_adoption) else {
                         return Err(EngineError::refused("pending_adoption")
@@ -274,6 +324,10 @@ impl CommandPlanner for DomainPlanner {
         accounts.sort();
         accounts.dedup();
         let invalidations = decision_plan.invalidations.clone();
+        for legs in [&mut skipped, &mut party_changes, &mut conflicts] {
+            legs.sort();
+            legs.dedup();
+        }
         Ok(CommandPlan {
             decision_plan,
             frozen_batch,
@@ -288,6 +342,9 @@ impl CommandPlanner for DomainPlanner {
                 accounts,
                 operation: kind,
             },
+            skipped,
+            party_changes,
+            conflicts,
             decision_id: derived_id(body.command_id, 200_000)?,
             manifest_id: derived_id(body.command_id, 300_000)?,
             policy,
@@ -334,6 +391,24 @@ fn derived_id<T: Id>(command: CommandId, offset: u128) -> Result<T, EngineError>
         command.uuid().as_u128().wrapping_add(offset),
     ))
     .ok_or_else(|| EngineError::refused("command_id"))
+}
+
+/// The account of leg `leg`, which `field` names: a leg the plan's
+/// `planned` records write, such as a remap's replacement leg, or one
+/// `state` holds.
+fn leg_account(
+    state: &DomainState,
+    planned: &[AuthoritativeRecordV1],
+    leg: LegId,
+    field: &'static str,
+) -> Result<AccountId, EngineError> {
+    let written = planned.iter().find_map(|record| match record {
+        AuthoritativeRecordV1::FinancialLeg(l) if l.id == leg => Some(l.account_id),
+        _ => None,
+    });
+    written
+        .or_else(|| Some(state.records().find(leg)?.account_id))
+        .ok_or_else(|| EngineError::refused(field).naming(leg))
 }
 
 /// Each distinct basis a policy request's changes adopt.

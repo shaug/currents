@@ -1983,5 +1983,115 @@
         "reason": "Synthetic owner correction of the split ratio"
       }
     }
+  },
+  {
+    "protocol_version": 1,
+    "dataset_id": "00000000-0000-0000-0000-000000000001",
+    "command_id": "00000000-0000-0000-0000-000000000001",
+    "expected_head": "3",
+    "operation": {
+      "kind": "SetOrganization",
+      "value": {
+        "records": [
+          {
+            "id": "00000000-0000-0000-0000-000000000600",
+            "revision": {
+              "identity": "00000000-0000-0000-0000-000000000600",
+              "version": 1,
+              "prior": null
+            },
+            "kind": {
+              "kind": "Party"
+            },
+            "text": "Synthetic cafe"
+          },
+          {
+            "id": "00000000-0000-0000-0000-000000000610",
+            "revision": {
+              "identity": "00000000-0000-0000-0000-000000000610",
+              "version": 1,
+              "prior": null
+            },
+            "kind": {
+              "kind": "Category",
+              "value": {
+                "parent": null
+              }
+            },
+            "text": "Synthetic dining"
+          }
+        ],
+        "values": [
+          {
+            "field": "Category",
+            "legs": [
+              "00000000-0000-0000-0000-000000008051"
+            ],
+            "change": {
+              "kind": "Set",
+              "value": {
+                "value": {
+                  "kind": "Definition",
+                  "value": "00000000-0000-0000-0000-000000000610"
+                },
+                "action": "Replace"
+              }
+            },
+            "adopts": null
+          }
+        ]
+      }
+    }
+  },
+  {
+    "protocol_version": 1,
+    "dataset_id": "00000000-0000-0000-0000-000000000001",
+    "command_id": "00000000-0000-0000-0000-000000000001",
+    "expected_head": "3",
+    "operation": {
+      "kind": "SetRule",
+      "value": {
+        "id": "00000000-0000-0000-0000-000000000660",
+        "revision": {
+          "identity": "00000000-0000-0000-0000-000000000660",
+          "version": 1,
+          "prior": null
+        },
+        "scope": {
+          "kind": "Account",
+          "value": "00000000-0000-0000-0000-000000000010"
+        },
+        "priority": 1,
+        "predicate": [],
+        "field": "Category",
+        "adopted_value": "00000000-0000-0000-0000-000000000610"
+      }
+    }
+  },
+  {
+    "protocol_version": 1,
+    "dataset_id": "00000000-0000-0000-0000-000000000001",
+    "command_id": "00000000-0000-0000-0000-000000000001",
+    "expected_head": "3",
+    "operation": {
+      "kind": "SetRuleGrant",
+      "value": {
+        "id": "00000000-0000-0000-0000-000000000670",
+        "revision": {
+          "identity": "00000000-0000-0000-0000-000000000670",
+          "version": 1,
+          "prior": null
+        },
+        "rule_id": "00000000-0000-0000-0000-000000000660",
+        "rule_version": 1,
+        "accounts": [
+          "00000000-0000-0000-0000-000000000010"
+        ],
+        "conditions": [],
+        "operation_kinds": [
+          "Category"
+        ]
+      }
+    }
   }
 ]

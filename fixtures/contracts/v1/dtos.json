@@ -54,6 +54,7 @@
       "operation": "Interpretation"
     },
     "closure_digest": "0000000000000000000000000000000000000000000000000000000000000000",
+    "conflicts": [],
     "digest": "0000000000000000000000000000000000000000000000000000000000000000",
     "effects": {
       "accounts": [],
@@ -62,6 +63,8 @@
       "records": []
     },
     "expected_head": "1",
+    "party_changes": [],
+    "skipped": [],
     "warnings": []
   },
   "QueryV1": {

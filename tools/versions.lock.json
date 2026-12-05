@@ -1072,9 +1072,16 @@
       "commit": "55cc8345863c7cc4c66a329aec7e433d2d1c52a9",
       "uses": "actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9",
       "source": "https://github.com/actions/cache/releases/tag/v6.1.0"
+    },
+    {
+      "repository": "actions/upload-artifact",
+      "tag": "v7.0.2",
+      "commit": "cf430e030ddbb5b0abf93d22962f4752f3646cd9",
+      "uses": "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9",
+      "source": "https://github.com/actions/upload-artifact/releases/tag/v7.0.2"
     }
   ],
-  "actions_scope": "CUR-003: checkout, plus actions/cache restore and save for the CUR-005 result cache only; immutable upstream release commits verified on 2026-11-09 (checkout) and 2026-11-26 (cache).",
+  "actions_scope": "CUR-003: checkout, plus actions/cache restore and save for the CUR-005 result cache only, plus actions/upload-artifact for native-supplemental.yml only; immutable upstream release commits verified on 2026-11-09 (checkout), 2026-11-26 (cache) and 2026-12-04 (upload-artifact).",
   "test_oracles": [
     {
       "name": "ledger",

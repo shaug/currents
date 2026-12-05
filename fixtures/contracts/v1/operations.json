@@ -1761,5 +1761,65 @@
       }
     },
     "protocol_version": 1
+  },
+  {
+    "command_id": "00000000-0000-0000-0000-000000000001",
+    "dataset_id": "00000000-0000-0000-0000-000000000001",
+    "expected_head": "1",
+    "operation": {
+      "kind": "SetOrganization",
+      "value": {
+        "records": [],
+        "values": []
+      }
+    },
+    "protocol_version": 1
+  },
+  {
+    "command_id": "00000000-0000-0000-0000-000000000001",
+    "dataset_id": "00000000-0000-0000-0000-000000000001",
+    "expected_head": "1",
+    "operation": {
+      "kind": "SetRule",
+      "value": {
+        "adopted_value": "00000000-0000-0000-0000-000000000001",
+        "field": "Party",
+        "id": "00000000-0000-0000-0000-000000000001",
+        "predicate": [],
+        "priority": 1,
+        "revision": {
+          "identity": "00000000-0000-0000-0000-000000000001",
+          "prior": null,
+          "version": 1
+        },
+        "scope": {
+          "kind": "Account",
+          "value": "00000000-0000-0000-0000-000000000001"
+        }
+      }
+    },
+    "protocol_version": 1
+  },
+  {
+    "command_id": "00000000-0000-0000-0000-000000000001",
+    "dataset_id": "00000000-0000-0000-0000-000000000001",
+    "expected_head": "1",
+    "operation": {
+      "kind": "SetRuleGrant",
+      "value": {
+        "accounts": [],
+        "conditions": [],
+        "id": "00000000-0000-0000-0000-000000000001",
+        "operation_kinds": [],
+        "revision": {
+          "identity": "00000000-0000-0000-0000-000000000001",
+          "prior": null,
+          "version": 1
+        },
+        "rule_id": "00000000-0000-0000-0000-000000000001",
+        "rule_version": 1
+      }
+    },
+    "protocol_version": 1
   }
 ]

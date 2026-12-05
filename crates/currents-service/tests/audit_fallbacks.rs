@@ -24,6 +24,10 @@ use currents_types::{
     },
     ids::{AccountId, CommitSeq, DatasetId, Fraction, RecordId, Seconds},
     ledger::{AccountClass, NormalSign, UnitDefinition, UnitKind},
+    organization::{
+        LegValueRequestV1, LegValueV1, OrganizationChangeV1, OrganizationFieldV1,
+        OrganizationKindV1, OrganizationRecordV1, OverrideActionV1, ValueChangeV1,
+    },
     planning::{ForecastAssumptionV1, ScenarioV1},
     policy::{
         FreshnessSourceV1, FreshnessThresholdV1, OwnershipV1, PolicyChangeV1, SetDatasetPolicyV1,
@@ -371,6 +375,31 @@ fn duplicate(first: &ActivityRequestV1, second: &ActivityRequestV1) -> Operation
         legs: vec![],
         recognitions: vec![],
         remapping: vec![],
+    })
+}
+
+/// The category the organization samples define.
+const CATEGORY: u32 = 9800;
+
+/// An owner change that defines `CATEGORY` and sets it on `posted`'s leg.
+fn categorized(posted: &ActivityRequestV1) -> OperationV1 {
+    let category = fixture::id(CATEGORY);
+    OperationV1::SetOrganization(OrganizationChangeV1 {
+        records: vec![OrganizationRecordV1 {
+            id: category,
+            revision: RevisionV1::first(category),
+            kind: OrganizationKindV1::Category { parent: None },
+            text: "Synthetic dining".into(),
+        }],
+        values: vec![LegValueRequestV1 {
+            field: OrganizationFieldV1::Category,
+            legs: vec![posted.event.legs[0]],
+            change: ValueChangeV1::Set {
+                value: LegValueV1::Definition(category),
+                action: OverrideActionV1::Replace,
+            },
+            adopts: None,
+        }],
     })
 }
 
@@ -722,6 +751,18 @@ async fn only_named_cases_run_the_full_audit() {
     w.sample("AssociateLegs@head/duplicate", duplicate(first, second))
         .await;
     w.sample("SetCommitment@head", commitment()).await;
+
+    // A category the owner sets on the first posted leg, the golden rule on
+    // C, which sets it too, and the rule's grant.
+    w.sample_commit("SetOrganization@head", categorized(&duplicates[0]))
+        .await;
+    let OperationV1::SetRule(mut rule) = golden("SetRule") else {
+        panic!("a rule")
+    };
+    rule.adopted_value = fixture::id(CATEGORY);
+    w.sample_commit("SetRule@head", OperationV1::SetRule(rule))
+        .await;
+    w.sample("SetRuleGrant@head", golden("SetRuleGrant")).await;
     let head = w.f.state().through();
     w.sample("SetDatasetPolicy@head", freshness(head)).await;
     w.sample("SetForecastAssumption@head", assumption()).await;
