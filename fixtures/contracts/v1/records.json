@@ -449,6 +449,39 @@
     }
   },
   {
+    "kind": "ForecastAssumption",
+    "value": {
+      "account": "00000000-0000-0000-0000-000000000001",
+      "amounts": {
+        "kind": "Nominal",
+        "value": {
+          "coefficient": "1",
+          "scale": 1,
+          "unit_id": "00000000-0000-0000-0000-000000000001"
+        }
+      },
+      "category": null,
+      "dates": {
+        "basis": "Effective",
+        "end": "2026-11-09",
+        "start": "2026-11-09"
+      },
+      "exclusions": [],
+      "id": "00000000-0000-0000-0000-000000000001",
+      "provenance": {
+        "authority": "Owner",
+        "evidence": [],
+        "kind": "Interpretation",
+        "reason": "synthetic"
+      },
+      "revision": {
+        "identity": "00000000-0000-0000-0000-000000000001",
+        "prior": null,
+        "version": 1
+      }
+    }
+  },
+  {
     "kind": "ForecastRun",
     "value": {
       "algorithm_version": 1,

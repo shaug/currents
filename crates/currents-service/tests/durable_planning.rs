@@ -10,7 +10,7 @@ use currents_planning::{
     calendar::CalendarEngine,
     commitments::{CommitmentEngine, resolve_occurrence},
 };
-use currents_protocol::{ApprovalScopeV1, OperationV1, command_digest};
+use currents_protocol::{ApprovalScopeV1, OperationV1, PreviewV1, command_digest};
 use currents_service as service_api;
 use currents_storage::{CommitFailure, EncryptedStore, HistoryAppend};
 use currents_types::{
@@ -18,21 +18,21 @@ use currents_types::{
     errors::{EngineError, ErrorClass, Health},
     evidence::ImportResult,
     ids::{
-        AccountId, CommandId, CommitSeq, CommitmentId, DatasetId, Digest, InstanceId, Ordinal,
-        RecordId, UnitId,
+        AccountId, AssumptionId, CommandId, CommitSeq, CommitmentId, DatasetId, Digest, InstanceId,
+        Ordinal, RecordId, ScenarioId, UnitId,
     },
     ledger::{AccountComponentV1, AuthorityKind, DecisionKind, InterpretationV1, UnitCatalogV1},
     measure::Money,
     planning::{
-        CivilDateV1, CommitmentSupersessionV1, CommitmentV1, ForecastCalendarDataV1,
-        OccurrenceKeyV1, OccurrenceRemapV1, PlannedLegV1, PlanningAmountsV1, PlanningEmptyV1,
-        PlanningExceptionActionV1, PlanningExceptionV1, PlanningReplacementV1,
-        RecurrenceIntervalV1, RecurrenceV1, SettlementRuleV1,
+        CivilDateV1, CommitmentSupersessionV1, CommitmentV1, ForecastAssumptionV1,
+        ForecastCalendarDataV1, OccurrenceKeyV1, OccurrenceRemapV1, PlannedLegV1,
+        PlanningAmountsV1, PlanningEmptyV1, PlanningExceptionActionV1, PlanningExceptionV1,
+        PlanningReplacementV1, RecurrenceIntervalV1, RecurrenceV1, ScenarioV1, SettlementRuleV1,
     },
     records::{AuthoritativeRecordV1, RevisionV1},
     results::{CommandResultV1, CommandState, DomainCommitV1, EffectsV1, NativeHead},
     state::DomainState,
-    time::SourceValue,
+    time::{DateBasis, DateScope, SourceValue},
 };
 use service_api::*;
 use std::{path::Path, sync::Arc};
@@ -774,7 +774,7 @@ async fn cur_025_replay_derives_each_commitment_again() {
 
 // Replay refuses records that no engine checks yet.
 #[test]
-fn cur_025_replay_refuses_occurrence_matches_scenarios_and_forecast_runs() {
+fn cur_025_replay_refuses_occurrence_matches_and_forecast_runs() {
     let state = DomainState::new(AccountingIndex::empty(NativeHead {
         checkpoint: Digest([0; 32]),
     }));
@@ -803,9 +803,7 @@ fn cur_025_replay_refuses_occurrence_matches_scenarios_and_forecast_runs() {
     let unchecked = fixtures().into_iter().filter(|record| {
         matches!(
             record,
-            AuthoritativeRecordV1::OccurrenceMatch(_)
-                | AuthoritativeRecordV1::Scenario(_)
-                | AuthoritativeRecordV1::ForecastRun(_)
+            AuthoritativeRecordV1::OccurrenceMatch(_) | AuthoritativeRecordV1::ForecastRun(_)
         )
     });
     let mut refused = 0;
@@ -815,7 +813,7 @@ fn cur_025_replay_refuses_occurrence_matches_scenarios_and_forecast_runs() {
         assert_eq!(refusal.unwrap_err().class, ErrorClass::UnsupportedVersion);
         refused += 1;
     }
-    assert_eq!(refused, 3);
+    assert_eq!(refused, 2);
 }
 
 // The service restores a calendar from the timezone bytes its history
@@ -974,4 +972,282 @@ async fn cur_025_set_commitment_route() {
     rebuild(&path, &dir.path().join("rebuilt.db"))
         .await
         .unwrap();
+}
+
+/// `seeded`, with a service that plans with the production planner.
+async fn routed(path: &Path) -> Seeded {
+    let mut seeded = seeded(path).await;
+    seeded.f.planner = Arc::new(DomainPlanner);
+    seeded.f.service = seeded.f.reopen().await;
+    support::recover_service(&seeded.f.service).await;
+    seeded
+}
+/// The first revision of forecast assumption `n`: 50.00 `unit` a month on
+/// `account` from `start` through `end`, with no category or exclusions.
+fn assumption(
+    n: u128,
+    unit: UnitId,
+    account: AccountId,
+    start: Option<&str>,
+    end: Option<&str>,
+) -> ForecastAssumptionV1 {
+    let id = id::<AssumptionId>(n);
+    ForecastAssumptionV1 {
+        id,
+        revision: RevisionV1::first(id),
+        account,
+        category: None,
+        dates: DateScope {
+            start: start.map(|d| date(d).0),
+            end: end.map(|d| date(d).0),
+            basis: DateBasis::Effective,
+        },
+        exclusions: vec![],
+        amounts: PlanningAmountsV1::Nominal(Money::new(5000, 2, unit).unwrap()),
+        provenance: InterpretationV1 {
+            kind: DecisionKind::Planning,
+            authority: AuthorityKind::Owner,
+            evidence: vec![],
+            reason: "Synthetic owner accepted variable spending".into(),
+        },
+    }
+}
+/// The revision after `prior`, under an ID of its own.
+fn revise_assumption(prior: &ForecastAssumptionV1) -> ForecastAssumptionV1 {
+    let mut a = prior.clone();
+    a.revision.version += 1;
+    a.revision.prior = Some(prior.id);
+    a.id = id(a.revision.identity.uuid().as_u128() + (u128::from(a.revision.version) << 64));
+    a
+}
+/// The first revision of scenario `n` at `f`'s head, naming `commitments`
+/// and `assumptions`.
+fn scenario(
+    f: &Fixture,
+    n: u128,
+    commitments: Vec<CommitmentId>,
+    assumptions: Vec<AssumptionId>,
+) -> ScenarioV1 {
+    let id = id::<ScenarioId>(n);
+    ScenarioV1 {
+        id,
+        revision: RevisionV1::first(id),
+        basis: f.basis(f.state().through()),
+        commitments,
+        assumptions,
+    }
+}
+/// Previews `operation` as command `n` at the head of `f`'s service.
+async fn preview(f: &Fixture, n: u128, operation: OperationV1) -> Result<PreviewV1, EngineError> {
+    let mut body = f.body(n);
+    body.expected_head = f.state().through();
+    body.operation = operation;
+    f.service.preview(f.ctx(), body).await
+}
+/// Previews `operation` as command `n`, checks that its approval names
+/// `accounts` for a planning decision, and commits it.
+async fn commit(f: &Fixture, n: u128, operation: OperationV1, accounts: Vec<AccountId>) {
+    let mut body = f.body(n);
+    body.expected_head = f.state().through();
+    body.operation = operation;
+    let preview = f.service.preview(f.ctx(), body.clone()).await.unwrap();
+    assert_eq!(
+        preview.approval_scope,
+        ApprovalScopeV1 {
+            accounts,
+            operation: DecisionKind::Planning,
+        }
+    );
+    let result = (f.service)
+        .submit(f.ctx(), body.clone(), f.approval(&body))
+        .await
+        .unwrap();
+    assert_eq!(result.state, CommandState::Committed);
+    f.assert_decided(body.command_id, DecisionKind::Planning, None);
+}
+
+// An owner saves and revises a forecast assumption and saves a scenario
+// that names it and a commitment. Each command previews the accounts it
+// touches, and every revision survives a reopen.
+#[tokio::test]
+async fn cur_025_set_scenario_and_assumption_routes() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("scenarios.db");
+    let Seeded {
+        mut f,
+        calendar,
+        unit,
+        account,
+        ..
+    } = routed(&path).await;
+    let other = (f.state().records().of::<AccountComponentV1>())
+        .map(|a| a.account_id)
+        .find(|a| *a != account)
+        .unwrap();
+    let first = assumption(53_000, unit, account, Some("2024-01-01"), None);
+    let identity = first.revision.identity;
+    commit(
+        &f,
+        62_001,
+        OperationV1::SetForecastAssumption(first.clone()),
+        vec![account],
+    )
+    .await;
+    assert_eq!(f.state().records().current(identity), Some(&first));
+    // The next version moves the assumption to the other account.
+    let mut second = revise_assumption(&first);
+    second.account = other;
+    commit(
+        &f,
+        62_002,
+        OperationV1::SetForecastAssumption(second.clone()),
+        vec![other],
+    )
+    .await;
+    let assumptions = vec![first, second.clone()];
+    let revisions = |f: &Fixture| -> Vec<ForecastAssumptionV1> {
+        f.state().records().revisions(identity).cloned().collect()
+    };
+    assert_eq!(revisions(&f), assumptions);
+
+    let c = commitment(&calendar.calendar_data(), unit, account);
+    commit(
+        &f,
+        62_003,
+        OperationV1::SetCommitment(c.clone()),
+        vec![account],
+    )
+    .await;
+    // A scenario names the accounts of the current revisions it names.
+    let saved = scenario(&f, 54_000, vec![c.revision.identity], vec![identity]);
+    let mut both = vec![account, other];
+    both.sort();
+    commit(&f, 62_004, OperationV1::SetScenario(saved.clone()), both).await;
+    assert_eq!(f.state().records().current(saved.id), Some(&saved));
+
+    // The reopened service replays every revision.
+    f.service.close().await.unwrap();
+    f.service = f.reopen().await;
+    support::recover_service(&f.service).await;
+    assert_eq!(f.service.replay_health().unwrap(), Health::Healthy);
+    assert_eq!(revisions(&f), assumptions);
+    assert_eq!(f.state().records().current(saved.id), Some(&saved));
+    f.service.close().await.unwrap();
+}
+
+// Each refusal returns no preview and names the field it refuses.
+#[tokio::test]
+async fn cur_025_scenario_and_assumption_refusals() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("refusals.db");
+    let Seeded {
+        f, unit, account, ..
+    } = routed(&path).await;
+    let saved = assumption(
+        55_000,
+        unit,
+        account,
+        Some("2024-01-01"),
+        Some("2024-06-30"),
+    );
+    commit(
+        &f,
+        63_000,
+        OperationV1::SetForecastAssumption(saved.clone()),
+        vec![account],
+    )
+    .await;
+    let absent = id::<AssumptionId>(55_999);
+    let next = revise_assumption(&saved);
+    let mut cases: Vec<(OperationV1, &str)> = Vec::new();
+    let mut add = |edit: &dyn Fn(&mut ForecastAssumptionV1), field: &'static str| {
+        let mut a = next.clone();
+        edit(&mut a);
+        cases.push((OperationV1::SetForecastAssumption(a), field));
+    };
+    // The revision chain.
+    add(&|a| a.id = saved.id, "id");
+    add(&|a| a.revision.identity = absent, "revision.identity");
+    add(&|a| a.revision.prior = Some(absent), "revision.prior");
+    add(&|a| a.revision.version = 3, "revision.version");
+    add(&|a| a.revision.prior = None, "revision.prior");
+    // What the assumption names.
+    add(&|a| a.account = id(55_998), "account");
+    add(&|a| a.category = Some(id(55_997)), "category");
+    add(&|a| a.exclusions = vec![id(55_996)], "exclusions");
+    // A second identity on the same account and category may not share a
+    // day with the first, and both ends of a date scope count.
+    let overlapping = assumption(56_000, unit, account, Some("2024-06-30"), None);
+    cases.push((OperationV1::SetForecastAssumption(overlapping), "dates"));
+    let open = assumption(56_001, unit, account, None, Some("2024-01-01"));
+    cases.push((OperationV1::SetForecastAssumption(open), "dates"));
+    // A scenario names only current revisions, on the same revision chain.
+    let mut unrevised = scenario(&f, 57_000, vec![], vec![]);
+    unrevised.revision.version = 2;
+    cases.extend([
+        (OperationV1::SetScenario(unrevised), "revision.version"),
+        (
+            OperationV1::SetScenario(scenario(&f, 57_001, vec![], vec![absent])),
+            "assumptions",
+        ),
+        (
+            OperationV1::SetScenario(scenario(&f, 57_002, vec![id(57_999)], vec![])),
+            "commitments",
+        ),
+    ]);
+    for (n, (operation, field)) in (64_000..).zip(cases) {
+        refuses(preview(&f, n, operation).await, field);
+    }
+    // A revision replaces its prior, and a second identity may start the
+    // day after the first ends.
+    let mut wider = revise_assumption(&saved);
+    wider.dates.end = None;
+    let after = assumption(56_002, unit, account, Some("2024-07-01"), None);
+    for (n, a) in (65_000..).zip([wider, after]) {
+        let operation = OperationV1::SetForecastAssumption(a);
+        assert!(preview(&f, n, operation).await.is_ok());
+    }
+    f.service.close().await.unwrap();
+}
+
+// A stored scenario that names a revision's own ID instead of an assumption
+// identity fails replay on the field the command refuses.
+#[tokio::test]
+async fn cur_025_replay_checks_each_scenario_and_assumption_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("base.db");
+    let Seeded {
+        f, unit, account, ..
+    } = seeded(&path).await;
+    let first = assumption(58_000, unit, account, None, None);
+    let second = revise_assumption(&first);
+    let store = open(&path).await;
+    append(
+        &store,
+        vec![AuthoritativeRecordV1::ForecastAssumption(first.clone())],
+        vec![],
+    )
+    .await;
+    append(
+        &store,
+        vec![AuthoritativeRecordV1::ForecastAssumption(second.clone())],
+        vec![first.id.into()],
+    )
+    .await;
+    let scenario = ScenarioV1 {
+        id: id(59_000),
+        revision: RevisionV1::first(id(59_000)),
+        basis: f.basis(CommitSeq(4)),
+        commitments: vec![],
+        assumptions: vec![second.id],
+    };
+    append(
+        &store,
+        vec![AuthoritativeRecordV1::Scenario(scenario)],
+        vec![],
+    )
+    .await;
+    store.close().await.unwrap();
+    let refusal = rebuild(&path, &dir.path().join("rebuilt.db")).await;
+    refuses(refusal, "assumptions");
 }

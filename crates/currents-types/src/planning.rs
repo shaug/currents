@@ -169,12 +169,16 @@ dto!(CommitmentVersionV1 {
     identity: CommitmentId,
     version: u32
 });
+// One revision of a forecast assumption, by the assumption's identity and
+// the revision's version.
 dto!(AssumptionVersionV1 {
-    id: AssumptionId,
+    identity: AssumptionId,
     version: u32
 });
 dto!(ForecastRequestV1 { basis:ReadBasis, start:CivilDateV1, months:ForecastMonthsV1, commitment_versions:Vec<CommitmentVersionV1>, assumption_versions:Vec<AssumptionVersionV1>, scenario:ScenarioId });
-dto!(ForecastAssumptionV1 { id:AssumptionId, version:u32, account:AccountId, category:Option<OrganizationId>, dates:DateScope, exclusions:Vec<LegId>, amounts:PlanningAmountsV1, provenance:InterpretationV1 });
+// Each revision has its own ID and keeps the C02 revision chain, as a
+// commitment's does.
+dto!(ForecastAssumptionV1 { id:AssumptionId, revision:RevisionV1<AssumptionId>, account:AccountId, category:Option<OrganizationId>, dates:DateScope, exclusions:Vec<LegId>, amounts:PlanningAmountsV1, provenance:InterpretationV1 });
 dto!(ForecastStartingPositionV1 { account:AccountId, as_of:CivilDateV1, amount:SourceValue<Money>, selected_basis:Vec<RecordId>, inclusion_map:Vec<OccurrenceMatchV1> });
 dto!(ExpandedForecastInputsV1 { commitments:Vec<CommitmentV1>, occurrences:Vec<OccurrenceV1>, assumptions:Vec<ForecastAssumptionV1>, starting_positions:Vec<ForecastStartingPositionV1>, matches:Vec<OccurrenceMatchV1> });
 // Referenced timezone bytes are retained evidence, not an ambient host timezone database.
@@ -194,5 +198,5 @@ choices!(ForecastVariantV1 {
 dto!(ForecastOutputV1 { variant:ForecastVariantV1, daily_balances:Vec<ForecastDailyBalanceV1>, minimum_balances:Vec<ForecastMinimumV1>, coverage:Vec<CoverageV1>, unknown_accounts:Vec<AccountId>, omitted_accounts:Vec<AccountId>, starting_position_uncertainty:Vec<String>, inclusion_maps:Vec<OccurrenceMatchV1>, assumptions:Vec<String>, matching_conflicts:Vec<RecordId> });
 dto!(ForecastRunV1 { id:ForecastRunId, request:ForecastRequestV1, expanded_inputs:ExpandedForecastInputsV1, calendar_data:ForecastCalendarDataV1, algorithm_version:u32, outputs:Vec<ForecastOutputV1> });
 // Each version has its own ID, as a commitment's does. `commitments` names
-// commitment identities.
-dto!(ScenarioV1 { id:ScenarioId, revision:RevisionV1<ScenarioId>, basis:ReadBasis, commitments:Vec<CommitmentId>, assumptions:Vec<String> });
+// commitment identities and `assumptions` names assumption identities.
+dto!(ScenarioV1 { id:ScenarioId, revision:RevisionV1<ScenarioId>, basis:ReadBasis, commitments:Vec<CommitmentId>, assumptions:Vec<AssumptionId> });
