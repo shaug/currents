@@ -32,7 +32,7 @@ use currents_types::{
         OrganizationKindV1, OrganizationRecordV1, OverrideActionV1, RuleAdoptionRequestV1,
         ValueChangeV1,
     },
-    planning::{ForecastAssumptionV1, ScenarioV1},
+    planning::{ForecastAssumptionV1, PlanningAmountsV1, ScenarioV1, StartingInclusionV1},
     policy::{
         FreshnessSourceV1, FreshnessThresholdV1, OwnershipV1, PolicyChangeV1, SetDatasetPolicyV1,
     },
@@ -95,7 +95,6 @@ const FULL_AUDIT: &[(&str, &str)] = &[
 const UNROUTED: &[&str] = &[
     "AdoptInterpretation",
     "SetReviewDisposition",
-    "SetOccurrenceMatch",
     "SaveForecast",
     "QueryHistory",
     "QueryReview",
@@ -432,7 +431,8 @@ fn categorized(posted: &ActivityRequestV1) -> OperationV1 {
     })
 }
 
-/// A first commitment of the golden kind on C, in the dataset's zone.
+/// A first commitment of the golden kind on C, in the dataset's zone, that
+/// expects 100 USD out each month.
 fn commitment() -> OperationV1 {
     let OperationV1::SetCommitment(mut c) = golden("SetCommitment") else {
         panic!("a commitment")
@@ -444,8 +444,25 @@ fn commitment() -> OperationV1 {
     c.revision = RevisionV1::first(c.id);
     c.legs[0].id = fixture::id(9701);
     c.legs[0].account_id = account(C);
+    c.amounts = PlanningAmountsV1::Nominal(fixture::dollars(-100));
+    c.legs[0].amounts = c.amounts.clone();
     c.provenance.evidence = vec![];
     OperationV1::SetCommitment(c)
+}
+
+/// The golden match of the pending -96 USD to the commitment's first
+/// planned leg.
+fn occurrence_match(pending: &ActivityRequestV1) -> OperationV1 {
+    let OperationV1::SetOccurrenceMatch(mut m) = golden("SetOccurrenceMatch") else {
+        panic!("a match")
+    };
+    m.id = fixture::id(9730);
+    m.occurrence.commitment_id = fixture::id(9700);
+    m.planned_leg = fixture::id(9701);
+    m.economic_leg = pending.legs[0].leg.id;
+    m.amount = fixture::amount(-96);
+    m.inclusion = StartingInclusionV1::Unknown;
+    OperationV1::SetOccurrenceMatch(m)
 }
 
 /// A first forecast assumption on C, with the golden commitment's amounts
@@ -796,14 +813,16 @@ async fn only_named_cases_run_the_full_audit() {
     )
     .await;
 
-    // The duplicate merge, a commitment, a policy revision, a forecast
-    // assumption and a scenario.
+    // The duplicate merge, a commitment, a match, a policy revision, a
+    // forecast assumption and a scenario.
     let [first, second] = duplicates.as_slice() else {
         panic!("two duplicates")
     };
     w.sample("AssociateLegs@head/duplicate", duplicate(first, second))
         .await;
-    w.sample("SetCommitment@head", commitment()).await;
+    w.sample_commit("SetCommitment@head", commitment()).await;
+    w.sample("SetOccurrenceMatch@head", occurrence_match(&pending))
+        .await;
 
     // A category the owner sets on the first posted leg, the golden rule on
     // C, which sets it too, and the rule's grant.

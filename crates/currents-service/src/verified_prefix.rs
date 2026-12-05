@@ -205,6 +205,7 @@ pub(crate) async fn commit_checked(
         tip.through,
         &[],
         &prepared.decision_plan.records,
+        &prior.state,
     )
     .await
     .map_err(|e| currents_storage::CommitFailure::DefinitelyRolledBack(refused(e)))?;

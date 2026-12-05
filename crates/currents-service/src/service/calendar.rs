@@ -1,6 +1,8 @@
 //! The service's retained-calendar source. A `SetCommitment` preview
-//! restores its commitment's calendar here, from the timezone bytes the
-//! history retains, never from an installed timezone database.
+//! restores its commitment's calendar here, and a `SetOccurrenceMatch`
+//! preview restores the calendar of the commitment its match names, from the
+//! timezone bytes the history retains, never from an installed timezone
+//! database.
 use super::Service;
 use crate::admission::error;
 use currents_planning::calendar::{CalendarEngine, MAX_TIMEZONE_BYTES};

@@ -310,6 +310,14 @@ pub(crate) const GATES: &[Gate] = &[
             "fixtures/contracts/v1/records.json",
         ],
     ),
+    Gate::suites(
+        "CUR-026",
+        &[
+            "crates/currents-domain/src/matches.rs",
+            "crates/currents-domain/tests/forecast_matching.rs",
+            "crates/currents-service/tests/forecast_matching.rs",
+        ],
+    ),
     Gate::suites("CUR-044", &[]),
     Gate::suites(
         "CUR-047",
@@ -1223,13 +1231,36 @@ pub(crate) const SUITES: &[Suite] = &[
         &[
             "cur_025_service_durable_revisions_and_no_recognition",
             "cur_025_replay_derives_each_commitment_again",
-            "cur_025_replay_refuses_occurrence_matches_and_forecast_runs",
+            "cur_025_replay_refuses_forecast_runs",
             "cur_025_service_restores_calendars_from_retained_bytes",
             "cur_025_set_commitment_route",
             "cur_025_set_scenario_and_assumption_routes",
             "cur_025_scenario_and_assumption_refusals",
             "cur_025_replay_checks_each_scenario_and_assumption_again",
         ],
+    ),
+    Suite::exact(
+        "CUR-026",
+        "currents-domain",
+        "forecast_matching",
+        "",
+        &[
+            "cur_026_1",
+            "cur_026_2",
+            "cur_026_3",
+            "cur_026_4",
+            "cur_026_correction_invalidates_match",
+            "cur_026_remapped_and_skipped_occurrences",
+            "cur_026_hold_posted_as_two_legs",
+            "cur_026_matches_never_overallocate",
+        ],
+    ),
+    Suite::exact(
+        "CUR-026",
+        "currents-service",
+        "forecast_matching",
+        "",
+        &["cur_026_route_replay"],
     ),
     Suite::exact(
         "CUR-044",
