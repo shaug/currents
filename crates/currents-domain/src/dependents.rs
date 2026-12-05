@@ -1,7 +1,7 @@
 //! Records that depend on a segment replacement or a correction. A claim in
-//! the changed scope is invalidated in the same commit, organization on a
-//! retired leg needs the owner's decision, and the other dependent families
-//! still refuse the change.
+//! the changed scope and a match of a retired leg are invalidated in the same
+//! commit, organization on a retired leg needs the owner's decision, and the
+//! other dependent families still refuse the change.
 use currents_types::{
     amount::Amount,
     errors::EngineError,
@@ -9,7 +9,7 @@ use currents_types::{
     investments::{DisposalBasisV1, LotTransferV1},
     ledger::{CorrectionV1, PostingV1, RecognitionV1},
     organization::{OrganizationAssignmentV1, OrganizationRecordV1},
-    planning::ForecastRunV1,
+    planning::{ForecastRunV1, OccurrenceMatchV1},
     reconciliation::ReconciliationClaimV1,
     records::{AuthoritativeRecordV1, ReviewRecordV1},
     state::{DomainState, Kind},
@@ -236,7 +236,8 @@ impl Change {
 }
 
 pub(crate) struct Dependents {
-    /// The claims the change invalidates, in record order.
+    /// The claims and occurrence matches the change invalidates, in record
+    /// order.
     pub(crate) claims: Vec<RecordId>,
     /// Each current organization record and owner value on a leg the change
     /// retires, with that leg. The change needs the owner's decision while
@@ -244,9 +245,10 @@ pub(crate) struct Dependents {
     pub(crate) questions: Vec<OrganizationQuestionV1>,
 }
 
-/// Assess every dependent record against one change. Review records,
-/// forecast runs and occurrence matches that name an affected account or a retired identity refuse the change, until their
-/// owners define correction rules. So does an organization record on a
+/// Assess every dependent record against one change. Review records and
+/// forecast runs that name an affected account or a retired identity refuse
+/// the change, until their owners define correction rules. A match of a leg
+/// the change retires is invalidated, which reopens its expectation. So does an organization record on a
 /// retired identity other than a leg, and a live disposal basis or lot
 /// transfer on any retired identity. A disposal basis whose recognition is
 /// reversed, or a lot transfer that is invalidated, is no longer current,
@@ -265,6 +267,7 @@ pub(crate) fn assess(state: &DomainState, change: &Change) -> Result<Dependents,
         Kind::of::<DisposalBasisV1>(),
         Kind::of::<LotTransferV1>(),
         Kind::of::<ReconciliationClaimV1>(),
+        Kind::of::<OccurrenceMatchV1>(),
     ]) {
         let blocks = match record {
             AuthoritativeRecordV1::Review(_) | AuthoritativeRecordV1::ForecastRun(_) => {
@@ -288,6 +291,14 @@ pub(crate) fn assess(state: &DomainState, change: &Change) -> Result<Dependents,
                     && (change.named(claim) || change.in_scope(claim)?)
                 {
                     claims.push(claim.id.into());
+                }
+                false
+            }
+            AuthoritativeRecordV1::OccurrenceMatch(m) => {
+                if !state.invalidated().contains_key(&key)
+                    && change.retired_legs.contains(&m.economic_leg)
+                {
+                    claims.push(key);
                 }
                 false
             }

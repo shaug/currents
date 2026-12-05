@@ -1,0 +1,428 @@
+//! CUR-026: occurrence matches conserve each actual and pending leg across
+//! the planned legs it satisfies, decide starting-balance inclusion, and
+//! leave residuals per planned leg. All input is synthetic.
+use currents_domain::{
+    correction::{CorrectionEngine, CorrectionPreviewV1},
+    expiry::PendingExpiryEngine,
+    matches::{Consumption, MatchEngine, StartingBoundary},
+    recognition::RecognitionEngine,
+};
+use currents_types::{
+    evidence::{BalanceKindV1, ObservationKind},
+    ids::{CommitmentId, Ordinal, RecordId},
+    ledger::CorrectionV1,
+    planning::{
+        CivilDateV1, OccurrenceKeyV1, OccurrenceMatchV1, OccurrenceV1, PlannedLegV1,
+        PlanningAmountsV1, PlanningEmptyV1, PlanningRangeV1, SettlementRangeV1, SettlementRuleV1,
+        StartingInclusionV1,
+    },
+    recognition::PendingExpiryV1,
+    state::DomainState,
+    time::DateBasis,
+};
+#[path = "support/recognition.rs"]
+#[allow(dead_code)]
+mod fixture;
+use fixture::*;
+#[path = "support/admission.rs"]
+#[allow(dead_code)]
+mod admission;
+use admission::{admitted, refusal::refuses};
+#[path = "support/corrections.rs"]
+#[allow(dead_code)]
+mod corrections;
+#[path = "support/transfers.rs"]
+#[allow(dead_code)]
+mod transfers;
+use corrections::*;
+
+const CHECKING: u32 = 10;
+
+/// Occurrence `ordinal` of commitment `commitment`, due on `due`, with one
+/// planned leg per `(id, account, amounts)`.
+fn occurrence(
+    commitment: u32,
+    ordinal: u64,
+    due: &str,
+    legs: &[(u32, u32, PlanningAmountsV1)],
+) -> OccurrenceV1 {
+    let due = CivilDateV1(civil(due));
+    OccurrenceV1 {
+        key: OccurrenceKeyV1 {
+            commitment_id: id::<CommitmentId>(commitment),
+            series_generation: 1,
+            ordinal: Ordinal(ordinal),
+        },
+        version: 1,
+        legs: legs
+            .iter()
+            .map(|(n, on, amounts)| PlannedLegV1 {
+                id: id(*n),
+                account_id: account(*on),
+                amounts: amounts.clone(),
+                settlement: SettlementRuleV1::SameDay(PlanningEmptyV1 {}),
+            })
+            .collect(),
+        due_date: due,
+        settlement_range: SettlementRangeV1 {
+            earliest: due,
+            latest: due,
+        },
+    }
+}
+fn nominal(value: i128) -> PlanningAmountsV1 {
+    PlanningAmountsV1::Nominal(dollars(value))
+}
+/// Match `n`: `value` of leg `leg` to the first planned leg of `o`.
+fn allocation(n: u32, o: &OccurrenceV1, leg: u32, value: i128) -> OccurrenceMatchV1 {
+    OccurrenceMatchV1 {
+        id: id(n),
+        occurrence: o.key.clone(),
+        planned_leg: o.legs[0].id,
+        economic_leg: id(leg),
+        allocation_version: 1,
+        amount: amount(value),
+        inclusion: StartingInclusionV1::Unknown,
+        pending: false,
+    }
+}
+/// The state after the match `m` of `o` commits.
+fn matched(state: &DomainState, m: &OccurrenceMatchV1, o: &OccurrenceV1) -> DomainState {
+    admitted(state, &MatchEngine::set(state, m, o).unwrap())
+}
+/// A posted `value` USD on `on` dated `day` from evidence `n`; its leg is
+/// `n + 11`.
+fn post(state: &DomainState, n: u32, on: u32, value: i128, day: &str) -> DomainState {
+    let mut state = state.clone();
+    let source = dated(&mut state, n, value, day, ObservationKind::Movement);
+    let mut request = posted(source, n + 10, EXPENSE);
+    at(&mut request, day);
+    request.legs[0].leg.account_id = account(on);
+    request.terms_mut().postings[0].account_id = account(on);
+    admitted(&state, &RecognitionEngine::adopt(&state, &request).unwrap())
+}
+/// A pending `value` USD hold on `on` dated `day` from evidence `n`; its
+/// adoption is `n + 10` and its leg `n + 11`.
+fn hold(state: &DomainState, n: u32, on: u32, value: i128, day: &str) -> DomainState {
+    let mut state = state.clone();
+    let source = dated(&mut state, n, value, day, ObservationKind::Movement);
+    let mut request = pending(source, n + 10);
+    request.legs[0].leg.account_id = account(on);
+    request.legs[0].leg.effective = date(day);
+    request.legs[0].leg.posting = date(day);
+    recorded(
+        &state,
+        RecognitionEngine::adopt(&state, &request).unwrap().records,
+    )
+}
+fn boundary(kind: BalanceKindV1, day: &str) -> StartingBoundary {
+    StartingBoundary {
+        kind,
+        as_of: civil(day),
+        basis: DateBasis::Posting,
+    }
+}
+/// What remains of `o`'s planned leg `leg` at `start`.
+fn remains(
+    state: &DomainState,
+    o: &OccurrenceV1,
+    leg: usize,
+    start: &StartingBoundary,
+) -> Consumption {
+    let map = MatchEngine::inclusion_map(state, start).unwrap();
+    MatchEngine::consume(o, o.legs[leg].id, &map, start.as_of).unwrap()
+}
+/// `(included, applied, pending, unknown, residual, variance)` in USD.
+fn parts(c: &Consumption) -> [i128; 6] {
+    [
+        c.included, c.applied, c.pending, c.unknown, c.residual, c.variance,
+    ]
+    .map(|a| a.coefficient())
+}
+
+#[test]
+fn cur_026_1() {
+    // A 100 USD card charge: authorized at 80, then posted at 96.
+    let (state, source) = card_source();
+    let state = hold(&state, 8000, CARD, -80, "2026-11-02");
+    let charge = occurrence(9000, 1, "2026-11-03", &[(9101, CARD, nominal(-100))]);
+    let provisional = OccurrenceMatchV1 {
+        pending: true,
+        ..allocation(9201, &charge, 8011, -80)
+    };
+    let state = matched(&state, &provisional, &charge);
+    // The pending 80 consumes 80 of the expectation; the two never add.
+    let before = boundary(BalanceKindV1::Posted, "2026-11-01");
+    assert_eq!(
+        parts(&remains(&state, &charge, 0, &before)),
+        [0, 0, -80, 0, -20, 0]
+    );
+    let state = bought(&state, source, Some(id(8010)));
+    // Posting releases the pending match until the posted leg replaces it.
+    assert_eq!(
+        parts(&remains(&state, &charge, 0, &before)),
+        [0, 0, 0, 0, -100, 0]
+    );
+    let posted = allocation(9202, &charge, CARD_PURCHASE + 11, -96);
+    let plan = MatchEngine::set(&state, &posted, &charge).unwrap();
+    assert_eq!(plan.invalidations, [id::<RecordId>(9201)]);
+    let state = admitted(&state, &plan);
+    // A starting balance before the charge applies 96 once; one that holds
+    // it applies nothing more. Neither reaches 176.
+    let excluding = boundary(BalanceKindV1::Posted, "2026-11-02");
+    assert_eq!(
+        parts(&remains(&state, &charge, 0, &excluding)),
+        [0, -96, 0, 0, -4, 0]
+    );
+    let including = boundary(BalanceKindV1::Posted, "2026-11-03");
+    assert_eq!(
+        parts(&remains(&state, &charge, 0, &including)),
+        [-96, 0, 0, 0, -4, 0]
+    );
+    // The released pending leg can take no new match.
+    let again = OccurrenceMatchV1 {
+        pending: true,
+        ..allocation(9203, &charge, 8011, -80)
+    };
+    refuses(MatchEngine::set(&state, &again, &charge), "economic_leg");
+}
+
+#[test]
+fn cur_026_2() {
+    // A 1,000 USD transfer from checking to the card, as two planned legs.
+    let state = post(&reinterpretable(), 8100, CHECKING, -1000, "2026-11-05");
+    let sent = 8111;
+    let transfer = occurrence(
+        9000,
+        1,
+        "2026-11-05",
+        &[
+            (9101, CHECKING, nominal(-1000)),
+            (9102, CARD, nominal(1000)),
+        ],
+    );
+    // The sending leg cannot satisfy the receiving expectation.
+    let receiving = OccurrenceMatchV1 {
+        planned_leg: id(9102),
+        ..allocation(9201, &transfer, sent, -1000)
+    };
+    refuses(
+        MatchEngine::set(&state, &receiving, &transfer),
+        "economic_leg",
+    );
+    let first = OccurrenceMatchV1 {
+        amount: amount(-600),
+        ..allocation(9201, &transfer, sent, -1000)
+    };
+    let state = matched(&state, &first, &transfer);
+    // An unrelated commitment cannot take the same 1,000 again; it can take
+    // the 400 the transfer leaves.
+    let rent = occurrence(9001, 1, "2026-11-05", &[(9103, CHECKING, nominal(-1000))]);
+    refuses(
+        MatchEngine::set(&state, &allocation(9202, &rent, sent, -1000), &rent),
+        "amount",
+    );
+    // The allocation's next version takes the whole leg back.
+    let whole = OccurrenceMatchV1 {
+        allocation_version: 2,
+        ..allocation(9203, &transfer, sent, -1000)
+    };
+    refuses(
+        MatchEngine::set(&state, &allocation(9203, &transfer, sent, -1000), &transfer),
+        "allocation_version",
+    );
+    let plan = MatchEngine::set(&state, &whole, &transfer).unwrap();
+    assert_eq!(plan.invalidations, [id::<RecordId>(9201)]);
+    let state = admitted(&state, &plan);
+    refuses(
+        MatchEngine::set(&state, &allocation(9204, &rent, sent, -1), &rent),
+        "amount",
+    );
+    let start = boundary(BalanceKindV1::Posted, "2026-11-01");
+    assert_eq!(
+        parts(&remains(&state, &transfer, 0, &start)),
+        [0, -1000, 0, 0, 0, 0]
+    );
+    // The receiving expectation stays open until its own leg supports it.
+    assert_eq!(
+        parts(&remains(&state, &transfer, 1, &start)),
+        [0, 0, 0, 0, 1000, 0]
+    );
+}
+
+#[test]
+fn cur_026_3() {
+    let state = post(&reinterpretable(), 8100, CHECKING, -40, "2026-11-05");
+    let state = post(&state, 8200, CHECKING, -120, "2026-11-06");
+    let state = post(&state, 8300, CHECKING, -90, "2026-11-07");
+    let state = hold(&state, 8400, CHECKING, -50, "2026-11-08");
+    let bill = |ordinal, due, amounts| occurrence(9000, ordinal, due, &[(9101, CHECKING, amounts)]);
+    let partial = bill(1, "2026-11-05", nominal(-100));
+    let excess = bill(2, "2026-11-06", nominal(-100));
+    let variable = bill(
+        3,
+        "2026-11-07",
+        PlanningAmountsV1::Range(PlanningRangeV1 {
+            low: dollars(-120),
+            base: dollars(-100),
+            high: dollars(-80),
+        }),
+    );
+    let expiring = bill(4, "2026-11-08", nominal(-100));
+    let state = matched(&state, &allocation(9201, &partial, 8111, -40), &partial);
+    let state = matched(&state, &allocation(9202, &excess, 8211, -120), &excess);
+    let state = matched(&state, &allocation(9203, &variable, 8311, -90), &variable);
+    let held = OccurrenceMatchV1 {
+        pending: true,
+        ..allocation(9204, &expiring, 8411, -50)
+    };
+    refuses(
+        MatchEngine::set(
+            &state,
+            &OccurrenceMatchV1 {
+                pending: false,
+                ..held.clone()
+            },
+            &expiring,
+        ),
+        "pending",
+    );
+    let state = matched(&state, &held, &expiring);
+    let start = boundary(BalanceKindV1::Posted, "2026-11-01");
+    // A fixed 100 paid 40 leaves 60; paid 120 leaves nothing and a 20
+    // variance.
+    assert_eq!(
+        parts(&remains(&state, &partial, 0, &start)),
+        [0, -40, 0, 0, -60, 0]
+    );
+    assert_eq!(
+        parts(&remains(&state, &excess, 0, &start)),
+        [0, -120, 0, 0, 0, -20]
+    );
+    // A variable bill paid within its range stays partly open.
+    assert_eq!(
+        parts(&remains(&state, &variable, 0, &start)),
+        [0, -90, 0, 0, -10, 0]
+    );
+    assert_eq!(
+        parts(&remains(&state, &expiring, 0, &start)),
+        [0, 0, -50, 0, -50, 0]
+    );
+    // Expiry releases the hold's match, and the bill is expected in full.
+    let expiry = PendingExpiryV1 {
+        id: id(8490),
+        pending_adoption: id(8410),
+        interpretation: currents_types::ledger::InterpretationV1 {
+            evidence: vec![id(8400)],
+            ..interpretation()
+        },
+        governing_policy: governing(),
+    };
+    let state = admitted(
+        &state,
+        &PendingExpiryEngine::expire(&state, &expiry).unwrap(),
+    );
+    assert_eq!(
+        parts(&remains(&state, &expiring, 0, &start)),
+        [0, 0, 0, 0, -100, 0]
+    );
+}
+
+#[test]
+fn cur_026_4() {
+    let state = hold(&reinterpretable(), 8100, CHECKING, -30, "2026-11-02");
+    let fee = occurrence(9000, 1, "2026-11-02", &[(9101, CHECKING, nominal(-30))]);
+    let held = OccurrenceMatchV1 {
+        pending: true,
+        ..allocation(9201, &fee, 8111, -30)
+    };
+    let included = OccurrenceMatchV1 {
+        inclusion: StartingInclusionV1::IncludedInStartingBalance,
+        ..held.clone()
+    };
+    refuses(MatchEngine::set(&state, &included, &fee), "inclusion");
+    let state = matched(&state, &held, &fee);
+    // An available balance may already hold the hold: both alternatives
+    // remain, and the hold still consumes the fee.
+    let available = boundary(BalanceKindV1::Available, "2026-11-03");
+    let map = MatchEngine::inclusion_map(&state, &available).unwrap();
+    assert_eq!(map[0].inclusion, StartingInclusionV1::Unknown);
+    assert_eq!(
+        parts(&remains(&state, &fee, 0, &available)),
+        [0, 0, 0, -30, 0, 0]
+    );
+    // A posted balance never holds a pending leg.
+    let posted = boundary(BalanceKindV1::Posted, "2026-11-03");
+    assert_eq!(
+        parts(&remains(&state, &fee, 0, &posted)),
+        [0, 0, -30, 0, 0, 0]
+    );
+    let payoff = boundary(BalanceKindV1::Payoff, "2026-11-03");
+    assert_eq!(
+        parts(&remains(&state, &fee, 0, &payoff)),
+        [0, 0, 0, -30, 0, 0]
+    );
+    // A late, unsatisfied bill stays one open expectation however many days
+    // pass; nothing charges it again each day.
+    let late = occurrence(9001, 1, "2026-10-20", &[(9102, CHECKING, nominal(-100))]);
+    for day in ["2026-11-03", "2026-11-30"] {
+        let c = remains(&state, &late, 0, &boundary(BalanceKindV1::Posted, day));
+        assert!(c.overdue);
+        assert_eq!(parts(&c), [0, 0, 0, 0, -100, 0]);
+    }
+    let due = remains(
+        &state,
+        &late,
+        0,
+        &boundary(BalanceKindV1::Posted, "2026-10-20"),
+    );
+    assert!(!due.overdue);
+}
+
+#[test]
+fn cur_026_correction_invalidates_match() {
+    let state = card_purchase();
+    let leg = CARD_PURCHASE + 11;
+    let charge = occurrence(9000, 1, "2026-11-03", &[(9101, CARD, nominal(-96))]);
+    let state = matched(&state, &allocation(9201, &charge, leg, -96), &charge);
+    let start = boundary(BalanceKindV1::Posted, "2026-11-01");
+    assert_eq!(
+        parts(&remains(&state, &charge, 0, &start)),
+        [0, -96, 0, 0, 0, 0]
+    );
+    // An identity-only correction keeps the match.
+    let again = transfers::reemission(&state, CARD_PURCHASE + 13, 4200);
+    let identity = CorrectionV1 {
+        active_recognition: again.original,
+        replacement: vec![again.replacement],
+        remapping: vec![],
+        reason: "Correct the posting identities only".into(),
+    };
+    let plan = CorrectionEngine::correct_durable(&state, id(4300), &identity).unwrap();
+    assert!(!plan.invalidations.contains(&id(9201)));
+    // Correcting the date retires the leg and invalidates its match in the
+    // same commit, which reopens the expectation.
+    let source = binding_of(&state, CARD_PURCHASE);
+    let mut adoption = posted(source, 8710, EXPENSE);
+    adoption.legs[0].leg.account_id = account(CARD);
+    adoption.terms_mut().postings[0].account_id = account(CARD);
+    at(&mut adoption, "2026-11-02");
+    let redated = CorrectionV1 {
+        active_recognition: recognition(CARD_PURCHASE + 13),
+        replacement: vec![recognized(&adoption)],
+        remapping: vec![],
+        reason: "Correct the purchase's date".into(),
+    };
+    let Ok(CorrectionPreviewV1::Ready(plan)) =
+        CorrectionEngine::replace_legs(&state, id(8790), &redated, &adoption)
+    else {
+        panic!("expected a ready plan")
+    };
+    assert!(plan.invalidations.contains(&id(9201)));
+    let state = admitted(&state, &plan);
+    assert!(state.invalidated().contains_key(&id(9201)));
+    assert_eq!(
+        parts(&remains(&state, &charge, 0, &start)),
+        [0, 0, 0, 0, -96, 0]
+    );
+}

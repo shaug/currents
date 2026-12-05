@@ -78,13 +78,14 @@ fn apply_with(
             AuthoritativeRecordV1::Decision(v) => decision(commit, v)?,
             // These owners have not delivered semantic validation yet. Full
             // structural closure alone must never certify financial trust.
-            AuthoritativeRecordV1::OccurrenceMatch(_)
-            | AuthoritativeRecordV1::Scenario(_)
-            | AuthoritativeRecordV1::ForecastRun(_) => return Err(EngineError::version()),
+            AuthoritativeRecordV1::Scenario(_) | AuthoritativeRecordV1::ForecastRun(_) => {
+                return Err(EngineError::version());
+            }
             // Service replay derives a commitment again with
             // `CommitmentEngine` and the calendar bytes history retains,
-            // which the domain cannot read.
-            AuthoritativeRecordV1::Commitment(_) => {}
+            // which the domain cannot read. It checks a match again with the
+            // occurrence it builds from that calendar.
+            AuthoritativeRecordV1::Commitment(_) | AuthoritativeRecordV1::OccurrenceMatch(_) => {}
             AuthoritativeRecordV1::AddressedParseProduct(v) => v.validate()?,
             // `validate` checks organization records, assignments,
             // proposals, rules and grants below.

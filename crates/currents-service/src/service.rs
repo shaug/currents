@@ -522,6 +522,16 @@ impl Service {
             OperationV1::SetCommitment(commitment) => {
                 Some(self.retained_calendar(&commitment.calendar_data).await?)
             }
+            // A match's occurrence expands with its commitment's calendar.
+            OperationV1::SetOccurrenceMatch(m) => {
+                let data = self
+                    .with_verified_projection(|v| {
+                        crate::replay::match_calendar(&v.state, m).cloned()
+                    })
+                    .await?
+                    .ok_or_else(|| EngineError::refused("occurrence"))?;
+                Some(self.retained_calendar(&data).await?)
+            }
             _ => None,
         };
         let plan = self
@@ -888,23 +898,25 @@ impl Service {
             .ok_or_else(|| error(ErrorClass::Locked))?
             .writer();
         self.finish_step(writer).await?;
-        let retained = crate::replay::Retained::read(
-            &writer.retained_history(),
-            prefix.through,
-            &evidence,
-            &plan.decision_plan.records,
-        )
-        .await
-        .map_err(refused)?;
         // The writer freezes the plan again at the projection of `prefix`,
         // and replay's checks move the projection over the commit before
         // COMMIT, so previews wait for the outcome.
         let mut projection = self.write_projection().await;
         self.current(&projection)?;
+        let verified = projection
+            .as_mut()
+            .ok_or_else(|| error(ErrorClass::IncompleteBasis))?;
+        let retained = crate::replay::Retained::read(
+            &writer.retained_history(),
+            prefix.through,
+            &evidence,
+            &plan.decision_plan.records,
+            &verified.state,
+        )
+        .await
+        .map_err(refused)?;
         let mut basis = Basis {
-            verified: projection
-                .as_mut()
-                .ok_or_else(|| error(ErrorClass::IncompleteBasis))?,
+            verified,
             retained,
             checked: false,
         };

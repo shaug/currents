@@ -22,6 +22,7 @@ use currents_types::{
     },
     ids::{AccountId, CommitSeq, DatasetId, Fraction, Seconds},
     ledger::{AccountClass, NormalSign, UnitDefinition, UnitKind},
+    planning::{PlanningAmountsV1, StartingInclusionV1},
     policy::{
         FreshnessSourceV1, FreshnessThresholdV1, OwnershipV1, PolicyChangeV1, SetDatasetPolicyV1,
     },
@@ -73,7 +74,6 @@ const UNROUTED: &[&str] = &[
     "SetReviewDisposition",
     "EvaluateReconciliation",
     "ConfirmReconciliation",
-    "SetOccurrenceMatch",
     "SaveForecast",
     "QueryHistory",
     "QueryReview",
@@ -369,7 +369,8 @@ fn duplicate(first: &ActivityRequestV1, second: &ActivityRequestV1) -> Operation
     })
 }
 
-/// A first commitment of the golden kind on C, in the dataset's zone.
+/// A first commitment of the golden kind on C, in the dataset's zone, that
+/// expects 100 USD out each month.
 fn commitment() -> OperationV1 {
     let OperationV1::SetCommitment(mut c) = golden("SetCommitment") else {
         panic!("a commitment")
@@ -381,8 +382,25 @@ fn commitment() -> OperationV1 {
     c.revision = RevisionV1::first(c.id);
     c.legs[0].id = fixture::id(9701);
     c.legs[0].account_id = account(C);
+    c.amounts = PlanningAmountsV1::Nominal(fixture::dollars(-100));
+    c.legs[0].amounts = c.amounts.clone();
     c.provenance.evidence = vec![];
     OperationV1::SetCommitment(c)
+}
+
+/// The golden match of the pending -96 USD to the commitment's first
+/// planned leg.
+fn occurrence_match(pending: &ActivityRequestV1) -> OperationV1 {
+    let OperationV1::SetOccurrenceMatch(mut m) = golden("SetOccurrenceMatch") else {
+        panic!("a match")
+    };
+    m.id = fixture::id(9710);
+    m.occurrence.commitment_id = fixture::id(9700);
+    m.planned_leg = fixture::id(9701);
+    m.economic_leg = pending.legs[0].leg.id;
+    m.amount = fixture::amount(-96);
+    m.inclusion = StartingInclusionV1::Unknown;
+    OperationV1::SetOccurrenceMatch(m)
 }
 
 /// The basis through `through`, on 15 November 2026.
@@ -595,13 +613,15 @@ async fn only_named_cases_run_the_full_audit() {
     }
     w.sample("CorrectSplit@head", golden("CorrectSplit")).await;
 
-    // The duplicate merge, a commitment and a policy revision.
+    // The duplicate merge, a commitment, a match and a policy revision.
     let [first, second] = duplicates.as_slice() else {
         panic!("two duplicates")
     };
     w.sample("AssociateLegs@head/duplicate", duplicate(first, second))
         .await;
-    w.sample("SetCommitment@head", commitment()).await;
+    w.sample_commit("SetCommitment@head", commitment()).await;
+    w.sample("SetOccurrenceMatch@head", occurrence_match(&pending))
+        .await;
     let head = w.f.state().through();
     w.sample("SetDatasetPolicy@head", freshness(head)).await;
 

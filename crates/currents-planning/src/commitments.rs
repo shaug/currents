@@ -110,6 +110,33 @@ impl CommitmentEngine {
         out.sort_by_key(|o| (o.due_date.0, o.key.series_generation, o.key.ordinal));
         Ok(out)
     }
+    /// The occurrence `key` resolves to, as `expand_history` gives it, or
+    /// `None` when the key is no longer active. `history` holds one
+    /// commitment's revisions, oldest first, as `Records::revisions` gives
+    /// them.
+    pub fn occurrence<'a>(
+        &self,
+        history: impl IntoIterator<Item = &'a CommitmentV1>,
+        key: &OccurrenceKeyV1,
+    ) -> Result<Option<OccurrenceV1>, EngineError> {
+        let history: Vec<&CommitmentV1> = history.into_iter().collect();
+        validate_history(&history)?;
+        let Some(active) = resolve_validated(&history, key)? else {
+            return Ok(None);
+        };
+        // The latest revision of the active key's generation expands it.
+        let Some(latest) = history.iter().rev().find(|c| {
+            c.revision.identity == active.commitment_id
+                && c.series_generation == active.series_generation
+        }) else {
+            return Ok(None);
+        };
+        let Some(due) = occurrence_date(latest, active.ordinal.0)? else {
+            return Ok(None);
+        };
+        let expanded = self.calendar.expand(latest, due, 1)?;
+        Ok(expanded.into_iter().find(|o| o.key == active))
+    }
 }
 /// Resolve keys and their attached matches through all accepted transitions
 /// of one commitment's revisions, oldest first, as `Records::revisions` gives

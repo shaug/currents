@@ -43,6 +43,7 @@ pub mod fx;
 pub mod manual;
 
 pub mod loans;
+pub mod matches;
 
 pub mod organization;
 pub mod proposals;

@@ -5,6 +5,7 @@ use crate::{CommandPlan, CommandPlanner, ImportEvidence};
 use currents_domain::audit_trail::AuditTrail;
 use currents_domain::catalog::CatalogEngine;
 use currents_domain::investments::{BasisEngine, InvestmentEngine};
+use currents_domain::matches::MatchEngine;
 use currents_domain::policy::PolicyEngine;
 use currents_domain::position::PositionEngine;
 use currents_planning::{calendar::CalendarEngine, commitments::CommitmentEngine};
@@ -132,6 +133,14 @@ impl CommandPlanner for DomainPlanner {
                     None,
                 )
             }
+            // The service restores the calendar of the commitment the match
+            // names, which expands the match's occurrence.
+            OperationV1::SetOccurrenceMatch(m) => {
+                let calendar = calendar
+                    .ok_or_else(|| crate::admission::error(ErrorClass::IntegrityFailure))?;
+                let occurrence = crate::replay::match_occurrence(state, m, calendar)?;
+                (MatchEngine::set(state, m, &occurrence)?, Planning, None)
+            }
             // A policy revision changes no accounting. The preview names the
             // account of each component whose position changes at a basis
             // the request's changes adopt (ruling G8 on #27).
@@ -153,7 +162,6 @@ impl CommandPlanner for DomainPlanner {
             | OperationV1::SetReviewDisposition(_)
             | OperationV1::EvaluateReconciliation(_)
             | OperationV1::ConfirmReconciliation(_)
-            | OperationV1::SetOccurrenceMatch(_)
             | OperationV1::SaveForecast(_) => return Err(EngineError::version()),
         };
         let frozen_batch = Writer::freeze(&decision_plan.accounting, state)?;
@@ -206,6 +214,13 @@ impl CommandPlanner for DomainPlanner {
                                 .map(|leg| leg.account_id),
                         );
                     }
+                }
+                // A match's economic leg is on its planned leg's account.
+                AuthoritativeRecordV1::OccurrenceMatch(m) => {
+                    let Some(leg) = state.records().find(m.economic_leg) else {
+                        return Err(EngineError::refused("economic_leg").naming(m.id));
+                    };
+                    accounts.push(leg.account_id);
                 }
                 AuthoritativeRecordV1::PendingExpiry(expiry) => {
                     let Some(pending) = state.records().find(expiry.pending_adoption) else {
