@@ -52,8 +52,8 @@ support only.
 CommandPlanner. It holds no state. Each preview and query passes it the
 service's verified DomainState, so one planner serves every commit. It routes
 each supported operation to its domain engine and refuses every other
-operation with `UnsupportedVersion`. It answers `QueryPosition` and `Explain`
-from the same state. Holding it grants no host authority: `Service::new`
+operation with `UnsupportedVersion`. It answers `QueryPosition`, `Explain` and
+`QueryReview` from the same state. Holding it grants no host authority: `Service::new`
 rejects the Production profile. Before planning a `SetCommitment`,
 `Service::preview` restores the commitment's calendar from the bytes the
 history retains and passes it to the planner (C12, CUR-025 command route).

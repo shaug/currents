@@ -53,6 +53,7 @@ state:
 | `Interpretation` | `PublishImport`, `AssociateLegs`, `ExpirePending`, `RecordManualPosition` |
 | `Organization` | `SetOrganization`, `SetRule`, `SetRuleGrant`, `AdoptRuleValues` |
 | `Reconciliation` | `EvaluateReconciliation`, `ConfirmReconciliation`, `DisputeReconciliation` |
+| `Review` | `SetReviewDisposition` |
 
 A decision's `policy` is its request's governing policy when the request names
 one: `governing_policy` on `AdoptActivity`, `ExpirePending`, `RecordTrade`,
