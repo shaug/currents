@@ -12,6 +12,7 @@ use crate::{
     },
     organization::OrganizationRemapV1,
     policy::{DatePolicyReferenceV1, OwnershipV1, PolicyReferenceV1},
+    recognition::ActivityRequestV1,
     records::RevisionV1,
     tagged,
     time::{DateScope, SourceValue, TemporalValue},
@@ -248,3 +249,36 @@ dto!(AccountingSegmentV1 { id:SegmentId, component:ComponentId, prior_segment:Op
 // `remapping` holds the owner's answer for each current organization record
 // and assignment on a leg the correction retires.
 dto!(CorrectionV1 { active_recognition:RecognitionId, replacement:Vec<RecognitionV1>, remapping:Vec<OrganizationRemapV1>, reason:String });
+// The owner's correction of one live recognition (C08): the fresh revision
+// ID, the correction and what it changes.
+dto!(CorrectionRequestV1 {
+    revision: CorrectionRevisionId,
+    correction: CorrectionV1,
+    change: CorrectionChangeV1
+});
+// A new interpretation of a recognition whose legs stay: the exact governing
+// policy and the unresolved-equity account it names, if any.
+dto!(ReinterpretationV1 {
+    governing_policy: PolicyReferenceV1,
+    unresolved_account: Option<AccountId>
+});
+/// What a correction changes. `Identity` changes the recognition and posting
+/// identities only; `Reinterpretation` keeps the legs and changes their
+/// interpretation; `Legs` replaces the legs with those of a fresh posted
+/// adoption of the same source facts.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(tag = "kind", content = "value", deny_unknown_fields)]
+pub enum CorrectionChangeV1 {
+    Identity,
+    Reinterpretation(ReinterpretationV1),
+    Legs(Box<ActivityRequestV1>),
+}
+impl Schema for CorrectionChangeV1 {
+    fn schema() -> serde_json::Value {
+        serde_json::json!({"oneOf":[
+            {"type":"object","additionalProperties":false,"required":["kind"],"properties":{"kind":{"const":"Identity"}}},
+            {"type":"object","additionalProperties":false,"required":["kind","value"],"properties":{"kind":{"const":"Reinterpretation"},"value":ReinterpretationV1::schema()}},
+            {"type":"object","additionalProperties":false,"required":["kind","value"],"properties":{"kind":{"const":"Legs"},"value":ActivityRequestV1::schema()}}
+        ]})
+    }
+}

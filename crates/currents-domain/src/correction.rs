@@ -45,11 +45,23 @@ pub enum CorrectionPreviewV1 {
     NeedsOrganizationDecision(Vec<OrganizationQuestionV1>),
 }
 
+impl CorrectionPreviewV1 {
+    /// The ready plan, or the refusal that names each record and leg the
+    /// owner must remap first.
+    pub fn into_plan(self) -> Result<DecisionPlan, EngineError> {
+        match self {
+            Self::Ready(plan) => Ok(*plan),
+            Self::NeedsOrganizationDecision(questions) => {
+                Err(dependents::organized(&questions, "remapping"))
+            }
+        }
+    }
+}
+
 impl CorrectionEngine {
     /// Preview a one-for-one correction that changes recognition/posting identities only.
-    ///
-    /// This slice is not wired to service dispatch or replay admission. Broader replacement
-    /// and remapping must remain unavailable until their ownership and dependency checks exist.
+    /// It writes no revision; segment replacement uses it to check each
+    /// re-emission.
     pub fn correct(
         state: &DomainState,
         request: &CorrectionV1,
@@ -61,8 +73,7 @@ impl CorrectionEngine {
         Ok(plan(original, request))
     }
     /// Produce an append-only revision for the standalone identity correction slice.
-    /// Dispatch remains disabled; dependency-aware remapping is not yet implemented.
-    /// The plan invalidates every claim that sees the change or names the
+    /// The `CorrectRecognition` route's `Identity` change plans with it. The plan invalidates every claim that sees the change or names the
     /// retired recognition or its postings.
     pub fn correct_durable(
         state: &DomainState,
@@ -76,7 +87,8 @@ impl CorrectionEngine {
     /// be the legs exactly, and the recognition rules of a fresh adoption of
     /// those legs must derive it under the exact `governing_policy` and the
     /// named `unresolved_account`. The revision records that interpretation
-    /// and every account whose balance moves. Dispatch remains disabled.
+    /// and every account whose balance moves. The `CorrectRecognition`
+    /// route's `Reinterpretation` change plans with it.
     pub fn reinterpret(
         state: &DomainState,
         revision_id: CorrectionRevisionId,
@@ -98,7 +110,8 @@ impl CorrectionEngine {
     /// binds a later source revision of that facet, which binds its own
     /// amount. The plan holds a `ReplacedLegs` revision, the new adoption's
     /// records and the records that answer each current organization record
-    /// and owner value on a retired leg. Dispatch remains disabled.
+    /// and owner value on a retired leg. The `CorrectRecognition` route's
+    /// `Legs` change plans with it.
     pub fn replace_legs(
         state: &DomainState,
         revision_id: CorrectionRevisionId,
@@ -188,7 +201,7 @@ impl CorrectionEngine {
     /// adopted again (ruling G4 on #31). The planner refuses organization
     /// records or owner values on a retired leg, a reinvested dividend's
     /// buy, a trade whose quantity is dated before the security's latest
-    /// split and any recognition no trade owns. Dispatch remains disabled.
+    /// split and any recognition no trade owns. No route plans with it.
     pub fn replace_trade(
         state: &DomainState,
         revision_id: CorrectionRevisionId,
@@ -320,8 +333,8 @@ impl CorrectionEngine {
     /// one replacement. The plan holds a `ReplacedLegs` revision
     /// that names the retired and the new payment, then the new payment's
     /// records, and it reverses the original at its own dates. Organization
-    /// records or owner values on a retired leg refuse it. Dispatch remains
-    /// disabled.
+    /// records or owner values on a retired leg refuse it. No route plans
+    /// with it.
     pub fn resolve_loan_payment(
         state: &DomainState,
         revision_id: CorrectionRevisionId,
@@ -568,7 +581,7 @@ fn retired_claims(
     let change = Change::new(state, corrections, retired_legs.iter().copied(), retired)?;
     let Dependents { claims, questions } = dependents::assess(state, &change)?;
     if !questions.is_empty() {
-        return Err(dependents::organized(&questions));
+        return Err(dependents::organized(&questions, "remapping"));
     }
     Ok(claims)
 }

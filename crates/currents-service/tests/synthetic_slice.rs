@@ -89,6 +89,7 @@ impl HostGrants for ScopedHost {
                 affected_scope: vec![],
                 field: None,
                 next_action: SafeNextAction::Authenticate,
+                detail: None,
             });
         }
         Ok(())

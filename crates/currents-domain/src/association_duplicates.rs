@@ -177,7 +177,7 @@ pub(crate) fn plan(
         .collect();
     let questions = crate::dependents::organization_on(state, &redundant);
     if !questions.is_empty() {
-        return Err(crate::dependents::organized(&questions));
+        return Err(crate::dependents::organized(&questions, "remapping"));
     }
     Ok(DecisionPlan {
         records: vec![AuthoritativeRecordV1::AssociationRevision(r.clone())],

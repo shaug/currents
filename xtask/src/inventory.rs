@@ -671,6 +671,24 @@ pub(crate) const SUITES: &[Suite] = &[
         ],
     ),
     Suite::exact(
+        "CUR-016",
+        "currents-service",
+        "correction_routes",
+        "",
+        &[
+            "cur_016_route_correction_commits_once",
+            "cur_016_route_segment_commits_once",
+            "cur_016_route_blocked_outcomes",
+        ],
+    ),
+    Suite::exact(
+        "CUR-016",
+        "currents-protocol",
+        "route_commands",
+        "cur_016",
+        &["cur_016_route_wire_vectors"],
+    ),
+    Suite::exact(
         "CUR-017",
         "currents-domain",
         "reconciliation_claims",

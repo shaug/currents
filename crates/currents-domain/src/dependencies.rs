@@ -356,6 +356,7 @@ pub(crate) fn stale() -> EngineError {
         affected_scope: vec![],
         field: None,
         next_action: SafeNextAction::RefreshBasis,
+        detail: None,
     }
 }
 

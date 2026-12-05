@@ -388,7 +388,7 @@ fn strict_bounds() {
     let records: Vec<AuthoritativeRecordV1> = decode(fixture("records.json").as_bytes()).unwrap();
     assert_eq!(records.len(), 50);
     let operations: Vec<CommandBodyV1> = decode(fixture("operations.json").as_bytes()).unwrap();
-    assert_eq!(operations.len(), 29);
+    assert_eq!(operations.len(), 31);
     for record in records {
         let bytes = canonical_bytes(&record).unwrap();
         assert_eq!(decode::<AuthoritativeRecordV1>(&bytes).unwrap(), record);
@@ -908,7 +908,8 @@ fn history_preimage_budget() {
 }
 
 fn error_contracts() {
-    use currents_types::errors::{EngineError, ErrorClass, SafeNextAction};
+    use currents_types::errors::{EngineError, ErrorClass, ErrorDetailV1, SafeNextAction};
+    use currents_types::schema::Schema;
     let vectors: Value = serde_json::from_str(&fixture("errors.json")).unwrap();
     let schema: Value = serde_json::from_str(
         &fs::read_to_string(
@@ -919,19 +920,19 @@ fn error_contracts() {
     .unwrap();
     let expected = json!({
         "type":"object", "additionalProperties":false,
-        "required":["class","affected_scope","field","next_action"],
+        "required":["class","affected_scope","field","next_action","detail"],
         "properties":{
             "class":{"type":"string","enum":vectors["classes"]},
             "affected_scope":{"type":"array","maxItems":16384,"items":{"type":"string","format":"uuid","not":{"const":"00000000-0000-0000-0000-000000000000"}}},
             "field":{"anyOf":[{"type":"string","pattern":"^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)*$","maxLength":128},{"type":"null"}]},
-            "next_action":{"type":"string","enum":vectors["next_actions"]}
+            "next_action":{"type":"string","enum":vectors["next_actions"]},
+            "detail":Option::<ErrorDetailV1>::schema()
         }
     });
     assert_eq!(
         schema["$defs"]["EngineError"], expected,
         "public EngineError schema must exist and match the stable safe error contract"
     );
-    use currents_types::schema::Schema;
     assert_eq!(EngineError::schema(), expected);
     assert_eq!(
         SafeNextAction::schema(),
@@ -952,7 +953,7 @@ fn error_contracts() {
             decode::<EngineError>(&canonical_bytes(&error).unwrap()).unwrap(),
             error
         );
-        for field in ["class", "affected_scope", "field", "next_action"] {
+        for field in ["class", "affected_scope", "field", "next_action", "detail"] {
             let mut missing = value.clone();
             missing.as_object_mut().unwrap().remove(field);
             refuses(

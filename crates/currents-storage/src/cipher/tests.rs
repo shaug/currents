@@ -83,6 +83,7 @@ fn locked_open_is_retryable_and_wrong_key_is_damage() {
             affected_scope: vec![],
             field: None,
             next_action: SafeNextAction::RetrySameCommand,
+            detail: None,
         }
     );
     holder.join().unwrap();
@@ -185,6 +186,7 @@ fn a_timeout_while_creating_asks_for_recovery_not_retry() {
             affected_scope: vec![],
             field: None,
             next_action: SafeNextAction::Recover,
+            detail: None,
         }
     );
 }

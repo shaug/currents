@@ -13,9 +13,9 @@ use currents_types::{
         AssociationRevisionV1, CapturedFacetAllocationV1, FacetAllocationModeV1,
         RelationshipFacetRoleV1, RelationshipSourceStatusV1,
     },
-    errors::EngineError,
+    errors::{ClosureSizeV1, CommitSizeV1, EngineError, ErrorClass, ErrorDetailV1},
     evidence::{ObservationKind, RelationshipKind},
-    ids::{AccountId, CaptureId, ComponentId, RecognitionId, RecordId},
+    ids::{AccountId, CaptureId, ComponentId, Count, RecognitionId, RecordId},
     investments::TradeV1,
     ledger::{
         AccountComponentV1, AccountingSegmentV1, CorrectionV1, FinancialLegV1, RecognitionV1,
@@ -320,6 +320,36 @@ pub enum SegmentPreviewV1 {
         records: usize,
         limit: usize,
     },
+}
+impl SegmentPreviewV1 {
+    /// The ready plan, or the refusal that states why there is none: the
+    /// residual, the records and legs the owner must decide on first, or the
+    /// size that passes its limit.
+    pub fn into_plan(self) -> Result<DecisionPlan, EngineError> {
+        let size = |n: usize| Count(u64::try_from(n).unwrap_or(u64::MAX));
+        Err(match self {
+            Self::Ready(plan) => return Ok(*plan),
+            Self::UnresolvedResidual(amount) => EngineError {
+                class: ErrorClass::Unbalanced,
+                ..EngineError::refused("opening")
+            }
+            .with_detail(ErrorDetailV1::Residual(amount)),
+            Self::NeedsOrganizationDecision(questions) => {
+                dependents::organized(&questions, "prior_segment")
+            }
+            Self::TooLarge { operations, limit } => EngineError::refused("backfill").with_detail(
+                ErrorDetailV1::TooLarge(ClosureSizeV1 {
+                    operations: size(operations),
+                    limit: size(limit),
+                }),
+            ),
+            Self::TooManyRecords { records, limit } => EngineError::refused("backfill")
+                .with_detail(ErrorDetailV1::TooManyRecords(CommitSizeV1 {
+                    records: size(records),
+                    limit: size(limit),
+                })),
+        })
+    }
 }
 fn clearing(state: &DomainState, account: AccountId) -> Result<bool, EngineError> {
     let component = state
