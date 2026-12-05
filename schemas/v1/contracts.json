@@ -6008,7 +6008,8 @@
                 "Transfer",
                 "Payroll",
                 "Duplicate",
-                "Overlap"
+                "Overlap",
+                "Refund"
               ],
               "type": "string"
             },
@@ -6477,7 +6478,8 @@
             "Transfer",
             "Payroll",
             "Duplicate",
-            "Overlap"
+            "Overlap",
+            "Refund"
           ],
           "type": "string"
         },
@@ -17905,7 +17907,8 @@
                     "Transfer",
                     "Payroll",
                     "Duplicate",
-                    "Overlap"
+                    "Overlap",
+                    "Refund"
                   ],
                   "type": "string"
                 },
@@ -36176,7 +36179,8 @@
                             "Transfer",
                             "Payroll",
                             "Duplicate",
-                            "Overlap"
+                            "Overlap",
+                            "Refund"
                           ],
                           "type": "string"
                         },
@@ -60581,7 +60585,8 @@
                           "Transfer",
                           "Payroll",
                           "Duplicate",
-                          "Overlap"
+                          "Overlap",
+                          "Refund"
                         ],
                         "type": "string"
                       },
@@ -79431,7 +79436,8 @@
                           "Transfer",
                           "Payroll",
                           "Duplicate",
-                          "Overlap"
+                          "Overlap",
+                          "Refund"
                         ],
                         "type": "string"
                       },
@@ -110430,7 +110436,8 @@
                                     "Transfer",
                                     "Payroll",
                                     "Duplicate",
-                                    "Overlap"
+                                    "Overlap",
+                                    "Refund"
                                   ],
                                   "type": "string"
                                 },
@@ -131501,7 +131508,8 @@
                                         "Transfer",
                                         "Payroll",
                                         "Duplicate",
-                                        "Overlap"
+                                        "Overlap",
+                                        "Refund"
                                       ],
                                       "type": "string"
                                     },

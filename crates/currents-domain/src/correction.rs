@@ -8,6 +8,7 @@ use currents_types::{
     accounting::AccountingIndex,
     associations::AssociationRevisionV1,
     errors::EngineError,
+    evidence::RelationshipKind,
     ids::{AccountId, AdoptionId, CorrectionRevisionId, LegId, RecognitionId, RecordId},
     investments::{TradeRequestV1, TradeV1},
     ledger::{
@@ -781,13 +782,15 @@ fn refuse_dependents(
     };
     let records = state.records();
     if records.of::<ForecastRunV1>().next().is_some()
+        // A `Refund` family links nothing once a leg retires (C07).
         || records.of::<AssociationRevisionV1>().any(|a| {
-            a.recognitions.iter().any(in_family)
-                || a.retired_recognitions.iter().any(in_family)
-                || a.superseded_adoptions
-                    .iter()
-                    .any(|&a| RecordId::from(a) == owner)
-                || a.legs.iter().any(|leg| legs.contains(leg))
+            a.kind != RelationshipKind::Refund
+                && (a.recognitions.iter().any(in_family)
+                    || a.retired_recognitions.iter().any(in_family)
+                    || a.superseded_adoptions
+                        .iter()
+                        .any(|&a| RecordId::from(a) == owner)
+                    || a.legs.iter().any(|leg| legs.contains(leg)))
         })
         || records.of::<ReviewRecordV1>().any(|review| {
             review.targets.iter().any(target_in_family)

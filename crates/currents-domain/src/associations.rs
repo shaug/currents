@@ -218,10 +218,15 @@ impl IdentityEngine {
         state: &DomainState,
         request: &AssociationRequestV1,
     ) -> Result<DecisionPlan, EngineError> {
-        if request.revision.kind == RelationshipKind::Duplicate {
-            crate::association_duplicates::plan(state, request)
-        } else {
-            crate::association_admission::initial(state, request)
+        // A revision of a current `Refund` family goes to the refund planner
+        // whatever its kind, which refuses any kind change.
+        let family = state.records().current(request.revision.revision.identity);
+        match (request.revision.kind, family.map(|f| f.kind)) {
+            (RelationshipKind::Refund, _) | (_, Some(RelationshipKind::Refund)) => {
+                crate::association_refunds::plan(state, request)
+            }
+            (RelationshipKind::Duplicate, _) => crate::association_duplicates::plan(state, request),
+            _ => crate::association_admission::initial(state, request),
         }
     }
 }
