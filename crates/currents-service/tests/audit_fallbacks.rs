@@ -23,13 +23,16 @@ use currents_types::{
         RelationshipKind, SourceIdentityV1,
     },
     ids::{AccountId, CommitSeq, DatasetId, Fraction, RecordId, Seconds},
-    ledger::{AccountClass, NormalSign, UnitDefinition, UnitKind},
+    ledger::{
+        AccountClass, CorrectionChangeV1, CorrectionRequestV1, CorrectionV1, NormalSign,
+        UnitDefinition, UnitKind,
+    },
     organization::{
         LegValueRequestV1, LegValueV1, OrganizationChangeV1, OrganizationFieldV1,
         OrganizationKindV1, OrganizationRecordV1, OverrideActionV1, RuleAdoptionRequestV1,
         ValueChangeV1,
     },
-    planning::{ForecastAssumptionV1, ScenarioV1},
+    planning::{ForecastAssumptionV1, PlanningAmountsV1, ScenarioV1, StartingInclusionV1},
     policy::{
         FreshnessSourceV1, FreshnessThresholdV1, OwnershipV1, PolicyChangeV1, SetDatasetPolicyV1,
     },
@@ -39,7 +42,7 @@ use currents_types::{
         InternalAccountV1, PendingExpiryV1,
     },
     reconciliation::{
-        ConfirmReconciliationV1, DisputeReconciliationV1, ReconciliationClaimV1,
+        ClaimQueryV1, ConfirmReconciliationV1, DisputeReconciliationV1, ReconciliationClaimV1,
         ReconciliationKindV1, ReconciliationRequestV1,
     },
     records::{ReviewDisposition, RevisionV1},
@@ -57,6 +60,9 @@ use std::{
 mod fixture;
 #[path = "../../currents-domain/tests/support/security_transfers.rs"]
 mod security_transfers;
+#[path = "support/segments.rs"]
+#[allow(dead_code)]
+mod segments;
 #[path = "support/lifecycle.rs"]
 #[allow(dead_code)]
 mod support;
@@ -74,16 +80,21 @@ use traced::Traced;
 
 /// The cases that run the full recognition audit, each with the open ticket
 /// that removes it.
-const FULL_AUDIT: &[(&str, &str)] = &[(
-    "AssociateLegs@head/duplicate",
-    "a duplicate merge audits every adoption; #322 removes it",
-)];
+const FULL_AUDIT: &[(&str, &str)] = &[
+    (
+        "AssociateLegs@head/duplicate",
+        "a duplicate merge audits every adoption; #322 removes it",
+    ),
+    (
+        "ReplaceAccountingSegment@head",
+        "a segment replacement audits every adoption to plan its drafts; it belongs with #322",
+    ),
+];
 
 /// The operation and query kinds the domain planner refuses with
 /// `UnsupportedVersion`.
 const UNROUTED: &[&str] = &[
     "AdoptInterpretation",
-    "SetOccurrenceMatch",
     "SaveForecast",
     "QueryHistory",
     "RunForecast",
@@ -92,6 +103,8 @@ const UNROUTED: &[&str] = &[
 /// Checking C, the fixture's account, with its expense, unresolved and
 /// opening accounts beside it.
 const C: u32 = 10;
+/// Account B, which only a segment sample's opening posts to.
+const B: u32 = 20;
 /// The bank row that pays the loan, and the accounts the loan payment and
 /// the manual observation name: house H, loan M, interest I, fees F and
 /// unresolved payments U, each with its component and catalog revision the
@@ -417,7 +430,8 @@ fn categorized(posted: &ActivityRequestV1) -> OperationV1 {
     })
 }
 
-/// A first commitment of the golden kind on C, in the dataset's zone.
+/// A first commitment of the golden kind on C, in the dataset's zone, that
+/// expects 100 USD out each month.
 fn commitment() -> OperationV1 {
     let OperationV1::SetCommitment(mut c) = golden("SetCommitment") else {
         panic!("a commitment")
@@ -429,8 +443,25 @@ fn commitment() -> OperationV1 {
     c.revision = RevisionV1::first(c.id);
     c.legs[0].id = fixture::id(9701);
     c.legs[0].account_id = account(C);
+    c.amounts = PlanningAmountsV1::Nominal(fixture::dollars(-100));
+    c.legs[0].amounts = c.amounts.clone();
     c.provenance.evidence = vec![];
     OperationV1::SetCommitment(c)
+}
+
+/// The golden match of the pending -96 USD to the commitment's first
+/// planned leg.
+fn occurrence_match(pending: &ActivityRequestV1) -> OperationV1 {
+    let OperationV1::SetOccurrenceMatch(mut m) = golden("SetOccurrenceMatch") else {
+        panic!("a match")
+    };
+    m.id = fixture::id(9730);
+    m.occurrence.commitment_id = fixture::id(9700);
+    m.planned_leg = fixture::id(9701);
+    m.economic_leg = pending.legs[0].leg.id;
+    m.amount = fixture::amount(-96);
+    m.inclusion = StartingInclusionV1::Unknown;
+    OperationV1::SetOccurrenceMatch(m)
 }
 
 /// A first forecast assumption on C, with the golden commitment's amounts
@@ -574,13 +605,37 @@ async fn world() -> (World, Vec<ActivityRequestV1>, ActivityRequestV1) {
     let traced = Arc::new(Traced::default());
     let (mut f, _) = bootstrap_genesis_in(
         &dir.path().join("fallbacks.db"),
-        &[RetainedEvidence {
-            n: PAID,
-            value: -1000,
-            day: "2026-11-15",
-            kind: ObservationKind::Movement,
-            text: "synthetic loan payment from checking",
-        }],
+        &[
+            RetainedEvidence {
+                n: PAID,
+                value: -1000,
+                day: "2026-11-15",
+                kind: ObservationKind::Movement,
+                text: "synthetic loan payment from checking",
+            },
+            // B's opening and the evidence that replaces it.
+            RetainedEvidence {
+                n: 2900,
+                value: 3300,
+                day: "2026-10-15",
+                kind: ObservationKind::Balance,
+                text: "synthetic balance of savings",
+            },
+            RetainedEvidence {
+                n: 3000,
+                value: 3400,
+                day: "2026-10-10",
+                kind: ObservationKind::Balance,
+                text: "synthetic earlier balance of savings",
+            },
+            RetainedEvidence {
+                n: 3100,
+                value: -100,
+                day: "2026-10-12",
+                kind: ObservationKind::Movement,
+                text: "synthetic earlier movement on savings",
+            },
+        ],
         |_, _, _| {},
         traced.clone(),
         &[currency(EUR, "EUR")],
@@ -757,14 +812,16 @@ async fn only_named_cases_run_the_full_audit() {
     )
     .await;
 
-    // The duplicate merge, a commitment, a policy revision, a forecast
-    // assumption and a scenario.
+    // The duplicate merge, a commitment, a match, a policy revision, a
+    // forecast assumption and a scenario.
     let [first, second] = duplicates.as_slice() else {
         panic!("two duplicates")
     };
     w.sample("AssociateLegs@head/duplicate", duplicate(first, second))
         .await;
-    w.sample("SetCommitment@head", commitment()).await;
+    w.sample_commit("SetCommitment@head", commitment()).await;
+    w.sample("SetOccurrenceMatch@head", occurrence_match(&pending))
+        .await;
 
     // A category the owner sets on the first posted leg, the golden rule on
     // C, which sets it too, and the rule's grant.
@@ -785,6 +842,50 @@ async fn only_named_cases_run_the_full_audit() {
         legs: vec![duplicates[1].event.legs[0]],
     });
     w.plan("AdoptRuleValues@head", adoption);
+
+    // An identity correction of the second duplicate's recognition, and an
+    // opening of savings account B with a replacement that backfills one
+    // movement.
+    let state = w.f.state();
+    let original = duplicates[1].terms().unwrap().recognition_id;
+    let mut replacement = state.records().find(original).unwrap().clone();
+    replacement.id = fixture::id(9900);
+    for (posting, n) in replacement.postings.iter_mut().zip(9901..) {
+        posting.id = fixture::id(n);
+    }
+    let correction = CorrectionRequestV1 {
+        revision: fixture::id(9910),
+        correction: CorrectionV1 {
+            active_recognition: original,
+            replacement: vec![replacement],
+            remapping: vec![],
+            reason: "synthetic identity correction".into(),
+        },
+        change: CorrectionChangeV1::Identity,
+    };
+    w.sample(
+        "CorrectRecognition@head",
+        OperationV1::CorrectRecognition(correction),
+    )
+    .await;
+    let opening =
+        segments::opening_draft(segments::retained(2900, 3300), 2950, B, 707, "2026-10-15");
+    let [savings] = declarations(&[(B, 1, AccountClass::Asset, None, 1)])
+        .try_into()
+        .unwrap();
+    w.commit(savings).await;
+    w.commit(OperationV1::AdoptActivity(opening)).await;
+    let replacement = segments::replacement_request(
+        B,
+        3000,
+        (3400, "2026-10-10"),
+        (-100, "2026-10-12", "2026-10-12"),
+    );
+    w.sample(
+        "ReplaceAccountingSegment@head",
+        OperationV1::ReplaceAccountingSegment(replacement),
+    )
+    .await;
     // A flag on the first posted leg.
     let flag = ReviewDispositionV1 {
         targets: vec![duplicates[0].legs[0].leg.id.into()],
@@ -801,7 +902,7 @@ async fn only_named_cases_run_the_full_audit() {
     w.sample("SetForecastAssumption@head", assumption()).await;
     w.sample("SetScenario@head", scenario(head)).await;
 
-    // Position reads at the head and one commit before it. No correction
+    // Position and claim reads at the head and one commit before it. No correction
     // revision lies between them, so the earlier read has a trail too.
     let state = w.f.state();
     let earlier = CommitSeq(head.0 - 1);
@@ -822,6 +923,11 @@ async fn only_named_cases_run_the_full_audit() {
             component,
         });
         w.query(&format!("Explain@{basis}"), explain).await;
+        let claim = QueryV1::QueryClaim(ClaimQueryV1 {
+            basis: read_basis(through),
+            claim: partial.id,
+        });
+        w.query(&format!("QueryClaim@{basis}"), claim).await;
     }
     let review = QueryV1::QueryReview(ReviewQueryV1 {
         basis: read_basis(head),

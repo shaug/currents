@@ -1,15 +1,15 @@
 //! Records that depend on a segment replacement or a correction. A claim in
-//! the changed scope is invalidated in the same commit, organization on a
-//! retired leg needs the owner's decision, and the other dependent families
-//! still refuse the change.
+//! the changed scope and a match of a retired leg are invalidated in the same
+//! commit, organization on a retired leg needs the owner's decision, and the
+//! other dependent families still refuse the change.
 use currents_types::{
     amount::Amount,
     errors::EngineError,
     ids::{AccountId, LegId, RecordId, UnitId},
     investments::{DisposalBasisV1, LotTransferV1},
-    ledger::{CorrectionV1, PostingV1, RecognitionV1},
+    ledger::{CorrectionV1, PostingV1},
     organization::{OrganizationAssignmentV1, OrganizationRecordV1},
-    planning::ForecastRunV1,
+    planning::{ForecastRunV1, OccurrenceMatchV1},
     reconciliation::ReconciliationClaimV1,
     records::{AuthoritativeRecordV1, ReviewRecordV1},
     state::{DomainState, Kind},
@@ -72,34 +72,26 @@ pub(crate) fn organization_on(
     questions
 }
 
-/// The refusal of a change while `questions` remain: it names each record and
+/// The refusal of `field` while `questions` remain: it names each record and
 /// its leg, in order.
-pub(crate) fn organized(questions: &[OrganizationQuestionV1]) -> EngineError {
+pub(crate) fn organized(questions: &[OrganizationQuestionV1], field: &'static str) -> EngineError {
     EngineError {
         affected_scope: questions
             .iter()
             .flat_map(|q| [q.record, RecordId::from(q.leg)])
             .collect(),
-        ..EngineError::refused("remapping")
+        ..EngineError::refused(field)
     }
 }
 
-/// The legs no live recognition holds any more: each leg of a reversed
-/// recognition that no unreversed recognition names.
-pub(crate) fn retired_legs(state: &DomainState) -> BTreeSet<LegId> {
+/// Whether no live recognition holds `leg` any more: a reversed recognition
+/// lists it and no unreversed one does.
+pub(crate) fn retired(state: &DomainState, leg: LegId) -> bool {
     let Some(index) = state.accounting() else {
-        return BTreeSet::new();
+        return false;
     };
-    let (mut reversed, mut live) = (BTreeSet::new(), BTreeSet::new());
-    for r in state.records().of::<RecognitionV1>() {
-        let legs = if index.reversed.contains(&r.id) {
-            &mut reversed
-        } else {
-            &mut live
-        };
-        legs.extend(r.leg_ids.iter().copied());
-    }
-    reversed.difference(&live).copied().collect()
+    let mut listing = state.records().listing(leg).peekable();
+    listing.peek().is_some() && listing.all(|r| index.reversed.contains(&r.id))
 }
 
 /// A posting date: a civil day, or another temporal value kept whole.
@@ -236,7 +228,8 @@ impl Change {
 }
 
 pub(crate) struct Dependents {
-    /// The claims the change invalidates, in record order.
+    /// The claims and occurrence matches the change invalidates, in record
+    /// order.
     pub(crate) claims: Vec<RecordId>,
     /// Each current organization record and owner value on a leg the change
     /// retires, with that leg. The change needs the owner's decision while
@@ -244,9 +237,10 @@ pub(crate) struct Dependents {
     pub(crate) questions: Vec<OrganizationQuestionV1>,
 }
 
-/// Assess every dependent record against one change. Review records,
-/// forecast runs and occurrence matches that name an affected account or a retired identity refuse the change, until their
-/// owners define correction rules. So does an organization record on a
+/// Assess every dependent record against one change. Review records and
+/// forecast runs that name an affected account or a retired identity refuse
+/// the change, until their owners define correction rules. A match of a leg
+/// the change retires is invalidated, which reopens its expectation. So does an organization record on a
 /// retired identity other than a leg, and a live disposal basis or lot
 /// transfer on any retired identity. A disposal basis whose recognition is
 /// reversed, or a lot transfer that is invalidated, is no longer current,
@@ -265,6 +259,7 @@ pub(crate) fn assess(state: &DomainState, change: &Change) -> Result<Dependents,
         Kind::of::<DisposalBasisV1>(),
         Kind::of::<LotTransferV1>(),
         Kind::of::<ReconciliationClaimV1>(),
+        Kind::of::<OccurrenceMatchV1>(),
     ]) {
         let blocks = match record {
             AuthoritativeRecordV1::Review(_) | AuthoritativeRecordV1::ForecastRun(_) => {
@@ -288,6 +283,17 @@ pub(crate) fn assess(state: &DomainState, change: &Change) -> Result<Dependents,
                     && (change.named(claim) || change.in_scope(claim)?)
                 {
                     claims.push(claim.id.into());
+                }
+                false
+            }
+            AuthoritativeRecordV1::OccurrenceMatch(m) => {
+                // A match carried from a hold allocates the posted legs.
+                let legs = crate::matches::matched_legs(state, m)?;
+                if !state.invalidated().contains_key(&key)
+                    && (change.retired_legs.contains(&m.economic_leg)
+                        || legs.iter().any(|leg| change.retired_legs.contains(leg)))
+                {
+                    claims.push(key);
                 }
                 false
             }

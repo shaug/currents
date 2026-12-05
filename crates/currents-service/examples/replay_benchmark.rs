@@ -37,8 +37,9 @@ use currents_cipher::{CipherProfileV1, DatasetKey};
 use currents_domain::{
     ReplayEngine, audit_trail::AuditTrail, catalog::CatalogEngine, evidence::EvidenceEngine,
     evidence::ValidatedEvidenceBatchV1, expiry::PendingExpiryEngine, fx::FxEngine,
-    investments::InvestmentEngine, loans::LoanEngine, manual::ManualEngine, policy::PolicyEngine,
-    recognition::RecognitionEngine,
+    investments::InvestmentEngine, loans::LoanEngine, manual::ManualEngine,
+    organization::OrganizationEngine, policy::PolicyEngine, recognition::RecognitionEngine,
+    rules::RuleEvaluator,
 };
 use currents_protocol::{
     AuthorizationEnvelope, CommandBodyV1, OperationV1, PositionQueryV1, ProtocolVersion, QueryV1,
@@ -57,12 +58,13 @@ use currents_types::{
     errors::{EngineError, Health},
     evidence::{
         CaptureBatch, EvidenceAllocationV1, EvidenceContent, ImportContext, ImportFormat,
-        ImportRowIds, ParserProfile, SourceIdentityV1,
+        ImportRowIds, ParserProfile, ReportedFieldV1, SourceIdentityV1,
     },
     fx::{FxBasisV1, FxFeesV1, FxQuoteV1, FxRateTermsV1, FxRequestV1},
     ids::{
         AccountId, AdoptionId, CommandId, CommitSeq, ComponentId, ConnectionId, DatasetId, Digest,
-        EventId, Fraction, Id, InstanceId, PositionId, Seconds,
+        EventId, Fraction, Id, InstanceId, LegId, OrganizationId, PositionId, RuleGrantId, RuleId,
+        Seconds,
     },
     investments::{
         PositionV1, SecurityDeclarationV1, SecuritySourceIdV1, SecurityV1, TradeRequestV1,
@@ -76,6 +78,11 @@ use currents_types::{
     loans::{LoanAmountV1, LoanInterestV1, LoanPaymentV1, LoanPortionsV1},
     manual::ManualPositionV1,
     measure::{Money, Rate},
+    organization::{
+        LegValueRequestV1, LegValueV1, OrganizationChangeV1, OrganizationFieldV1,
+        OrganizationKindV1, OrganizationRecordV1, OverrideActionV1, RuleDefinitionV1, RuleGrantV1,
+        RuleScopeV1, ValueChangeV1,
+    },
     policy::{
         DatasetPolicyRevisionV1, DatePolicyReferenceV1, FreshnessSourceV1, FreshnessThresholdV1,
         OwnershipV1, PolicyChangeV1, PolicyReferenceV1, SetDatasetPolicyV1,
@@ -360,6 +367,10 @@ struct Generator {
     holds: BTreeMap<usize, AdoptionId>,
     /// The latest dataset policy revision.
     policy: Option<u32>,
+    /// The spending categories the owner assigns, as first versions.
+    categories: Vec<OrganizationId>,
+    /// The legs the latest commit wrote.
+    legs: Vec<LegId>,
 }
 
 fn eur() -> UnitDefinition {
@@ -409,6 +420,8 @@ impl Generator {
             catalog: BTreeMap::new(),
             holds: BTreeMap::new(),
             policy: None,
+            categories: Vec::new(),
+            legs: Vec::new(),
         };
         let mut template = fixture::monetary_state();
         let mut records = Vec::new();
@@ -526,8 +539,12 @@ impl Generator {
         let instructions =
             AccountingAdapter::instruction_bytes(&frozen).map_err(fail("instruction bytes"))?;
         let mut records = Vec::new();
+        self.legs.clear();
         for record in &plan.records {
             records.push(record.id());
+            if let AuthoritativeRecordV1::FinancialLeg(leg) = record {
+                self.legs.push(leg.id);
+            }
         }
         let mut accounts = Vec::new();
         let mut amounts = Vec::new();
@@ -575,7 +592,8 @@ impl Generator {
             references: vec![],
             recorded_time: self.today.instant("20:00:00")?,
             adopted_result: result.effects.records.clone(),
-            policy: Some(governing()),
+            // The service governs no organization decision by a policy.
+            policy: (decision_type != DecisionKind::Organization).then(governing),
             corrections: vec![],
             supersedes: vec![],
         };
@@ -1300,6 +1318,74 @@ impl Generator {
         }
     }
 
+    /// The owner's categories, then one dataset rule that sets the first
+    /// category on every leg a synthetic row reports, and the owner's
+    /// standing grant for it on the cards.
+    async fn organize(&mut self, household: &Household) -> Fallible<()> {
+        let mut records = Vec::new();
+        for name in ["groceries", "dining", "household"] {
+            let id: OrganizationId = self.id();
+            records.push(OrganizationRecordV1 {
+                id,
+                revision: RevisionV1::first(id),
+                kind: OrganizationKindV1::Category { parent: None },
+                text: format!("Synthetic {name}"),
+            });
+            self.categories.push(id);
+        }
+        let change = OrganizationChangeV1 {
+            records,
+            values: vec![],
+        };
+        let preview = OrganizationEngine::set(&self.state, &change, AuthorityKind::Owner, None)
+            .map_err(fail("categories"))?;
+        self.commit(preview.plan, vec![], DecisionKind::Organization)
+            .await?;
+        let rule: RuleId = self.id();
+        let definition = RuleDefinitionV1 {
+            id: rule,
+            revision: RevisionV1::first(rule),
+            scope: RuleScopeV1::Dataset,
+            priority: 1,
+            predicate: vec![ReportedFieldV1 {
+                name: "description".into(),
+                value: SourceValue::Known("synthetic household row".into()),
+            }],
+            field: OrganizationFieldV1::Category,
+            adopted_value: *self.categories.first().ok_or("category")?,
+        };
+        let preview = RuleEvaluator::propose(&self.state, &definition).map_err(fail("rule"))?;
+        self.commit(preview.plan, vec![], DecisionKind::Organization)
+            .await?;
+        let grant: RuleGrantId = self.id();
+        let grant = RuleGrantV1 {
+            id: grant,
+            revision: RevisionV1::first(grant),
+            rule_id: rule,
+            rule_version: 1,
+            accounts: household.cards.clone(),
+            conditions: vec![],
+            operation_kinds: vec![OrganizationFieldV1::Category],
+        };
+        let plan = RuleEvaluator::grant(&self.state, &grant).map_err(fail("grant"))?;
+        self.commit(plan, vec![], DecisionKind::Organization).await
+    }
+
+    /// The owner's category on each leg the latest commit wrote, chosen in
+    /// turn from the categories, which replaces the rule's.
+    async fn categorize(&mut self) -> Fallible<()> {
+        if self.legs.is_empty() {
+            return Ok(());
+        }
+        let n = self.commits % self.categories.len().max(1);
+        let category = *self.categories.get(n).ok_or("category")?;
+        let change = category_change(std::mem::take(&mut self.legs), category);
+        let preview = OrganizationEngine::set(&self.state, &change, AuthorityKind::Owner, None)
+            .map_err(fail("categorize"))?;
+        self.commit(preview.plan, vec![], DecisionKind::Organization)
+            .await
+    }
+
     /// Close, copy and reopen the store, so the copy is a complete prefix.
     async fn snapshot(self, target: &Path) -> Fallible<Self> {
         self.store.close().await.map_err(fail("close"))?;
@@ -1308,6 +1394,23 @@ impl Generator {
             .await
             .map_err(fail("reopen"))?;
         Ok(Self { store, ..self })
+    }
+}
+
+/// The owner's change that puts `category` on `legs`, replacing any value
+/// they hold.
+fn category_change(legs: Vec<LegId>, category: OrganizationId) -> OrganizationChangeV1 {
+    OrganizationChangeV1 {
+        records: vec![],
+        values: vec![LegValueRequestV1 {
+            field: OrganizationFieldV1::Category,
+            legs,
+            change: ValueChangeV1::Set {
+                value: LegValueV1::Definition(category),
+                action: OverrideActionV1::Replace,
+            },
+            adopts: None,
+        }],
     }
 }
 
@@ -1511,6 +1614,7 @@ async fn generate(out: &Path, sizes: &[usize], statement: Option<usize>) -> Fall
     let started = Instant::now();
     let mut generator = Generator::create(&working).await?;
     let household = generator.household().await?;
+    generator.organize(&household).await?;
     println!(
         "household accounts={} commits={} records={}",
         household.accounts, generator.commits, generator.records
@@ -1566,6 +1670,7 @@ async fn generate(out: &Path, sizes: &[usize], statement: Option<usize>) -> Fall
                     .map(|n| bindings.get(n).ok_or("binding"))
                     .collect::<Result<_, _>>()?;
                 generator.act(&household, activity, &bound).await?;
+                generator.categorize().await?;
                 *generator.activities.entry(activity.act.kind()).or_default() += 1;
             }
         }
@@ -2035,9 +2140,9 @@ fn median_ms(times: &mut [Duration]) -> String {
 }
 
 /// Replay a copy of the source into a service, then time `rounds` rounds of
-/// an owner's client. Each round imports one card purchase into checking 0
-/// and adopts it, each through `Service::preview` and `Service::submit`,
-/// then queries the position of checking 0 and of checking 2, which no
+/// an owner's client. Each round imports one card purchase into checking 0,
+/// adopts it and puts a category on its leg, each through
+/// `Service::preview` and `Service::submit`, then queries the position of checking 0 and of checking 2, which no
 /// history touches, and checking 0's position again at the commit before
 /// the round's import, then revises the freshness thresholds of the house's
 /// and the car's estimates through `Service::preview` and `Service::submit`.
@@ -2080,6 +2185,14 @@ async fn commands(source: &Path, rounds: usize) -> Fallible<()> {
     let (_, idle) = named(&state, "checking 2")?;
     let (spending, _) = named(&state, "spending 0")?;
     let estimates = [named(&state, "house")?.1, named(&state, "car")?.1];
+    let category = state
+        .records()
+        .of::<OrganizationRecordV1>()
+        .find(|o| {
+            o.revision.prior.is_none() && o.kind.field() == Some(OrganizationFieldV1::Category)
+        })
+        .map(|o| o.id)
+        .ok_or("no category")?;
     let mut version = state
         .records()
         .of::<DatasetPolicyRevisionV1>()
@@ -2089,7 +2202,7 @@ async fn commands(source: &Path, rounds: usize) -> Fallible<()> {
     // IDs no generated history uses.
     let mut ids = Ids(0xc0de << 64);
     let connection: ConnectionId = ids.next();
-    let mut times: [Vec<Duration>; 9] = Default::default();
+    let mut times: [Vec<Duration>; 11] = Default::default();
     let mut hold = None;
     for round in 0..rounds {
         let before = service
@@ -2130,12 +2243,22 @@ async fn commands(source: &Path, rounds: usize) -> Fallible<()> {
         let [previewed, submitted] = command(
             &service,
             ids.next(),
-            OperationV1::AdoptActivity(request),
+            OperationV1::AdoptActivity(request.clone()),
             None,
         )
         .await?;
         times[2].push(previewed);
         times[3].push(submitted);
+        let leg = request.legs.first().ok_or("no leg")?.leg.id;
+        let [previewed, submitted] = command(
+            &service,
+            ids.next(),
+            OperationV1::SetOrganization(category_change(vec![leg], category)),
+            None,
+        )
+        .await?;
+        times[9].push(previewed);
+        times[10].push(submitted);
         let through = service
             .verified_projection()
             .map_err(fail("head"))?
@@ -2194,15 +2317,20 @@ async fn commands(source: &Path, rounds: usize) -> Fallible<()> {
         policy_preview,
         policy_submit,
         earlier_query,
+        organize_preview,
+        organize_submit,
     ] = &mut times;
     println!(
         "commands commits={commits} rounds={rounds} import_preview_ms={} import_submit_ms={} \
-         adopt_preview_ms={} adopt_submit_ms={} query_ms={} idle_query_ms={} \
-         earlier_query_ms={} policy_preview_ms={} policy_submit_ms={}",
+         adopt_preview_ms={} adopt_submit_ms={} organize_preview_ms={} organize_submit_ms={} \
+         query_ms={} idle_query_ms={} earlier_query_ms={} policy_preview_ms={} \
+         policy_submit_ms={}",
         median_ms(import_preview),
         median_ms(import_submit),
         median_ms(adopt_preview),
         median_ms(adopt_submit),
+        median_ms(organize_preview),
+        median_ms(organize_submit),
         median_ms(query),
         median_ms(idle_query),
         median_ms(earlier_query),

@@ -605,7 +605,7 @@ pub(crate) fn initial(
     let questions = crate::dependents::organization_on(state, &retired);
     let organization =
         crate::correction::remapped(state, &questions, &request.remapping, &revision.legs)?
-            .ok_or_else(|| crate::dependents::organized(&questions))?;
+            .ok_or_else(|| crate::dependents::organized(&questions, "remapping"))?;
     for record in &organization {
         insert(
             "remapping",

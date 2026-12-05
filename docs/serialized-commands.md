@@ -52,8 +52,8 @@ support only.
 CommandPlanner. It holds no state. Each preview and query passes it the
 service's verified DomainState, so one planner serves every commit. It routes
 each supported operation to its domain engine and refuses every other
-operation with `UnsupportedVersion`. It answers `QueryPosition`, `Explain` and
-`QueryReview` from the same state. Holding it grants no host authority: `Service::new`
+operation with `UnsupportedVersion`. It answers `QueryPosition`, `Explain`,
+`QueryReview` and `QueryClaim` from the same state. Holding it grants no host authority: `Service::new`
 rejects the Production profile. Before planning a `SetCommitment`,
 `Service::preview` restores the commitment's calendar from the bytes the
 history retains and passes it to the planner (C12, CUR-025 command route).
@@ -65,7 +65,10 @@ warnings, approval scope and complete frozen-plan digest. Its internal challenge
 also binds random nonce, client, grant, command UUID, dataset, instance, session
 and issue time. It lives only in memory. The host publishes it to its approved
 helper out of band; it is not a bearer field added to history or PreviewV1.
-Verification is read-only so it can repeat at execution. The service consumes the
+A preview the planner refuses returns its error and publishes no challenge.
+The error's `detail` states a segment replacement's residual or the closure or
+commit size that passes its limit (C02, C08). Verification is read-only so it
+can repeat at execution. The service consumes the
 challenge once at admission. It expires exactly 300 seconds after issuance and
 rejects a clock earlier than issuance. A regenerated challenge invalidates the
 old one. Only owner-approved commands are supported here. Standing-rule adoption

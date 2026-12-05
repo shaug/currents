@@ -81,7 +81,7 @@ pub(crate) fn plan(
         if state
             .records()
             .of::<AssociationRevisionV1>()
-            .any(|v| v.legs.contains(leg_id))
+            .any(|v| v.kind != RelationshipKind::Refund && v.legs.contains(leg_id))
         {
             return Err(EngineError::refused("revision.legs").naming(*leg_id));
         }
@@ -177,7 +177,7 @@ pub(crate) fn plan(
         .collect();
     let questions = crate::dependents::organization_on(state, &redundant);
     if !questions.is_empty() {
-        return Err(crate::dependents::organized(&questions));
+        return Err(crate::dependents::organized(&questions, "remapping"));
     }
     Ok(DecisionPlan {
         records: vec![AuthoritativeRecordV1::AssociationRevision(r.clone())],

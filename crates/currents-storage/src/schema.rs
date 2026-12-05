@@ -22,6 +22,7 @@ pub(crate) fn failure() -> EngineError {
         affected_scope: vec![],
         field: None,
         next_action: SafeNextAction::Recover,
+        detail: None,
     }
 }
 /// A statement on a connection the caller already holds cannot time out on

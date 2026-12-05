@@ -1,4 +1,5 @@
-//! Exact-prefix trusted-host verification. No correction route is dispatched.
+//! Exact-prefix trusted-host verification of a standalone correction. The
+//! `CorrectRecognition` route commits through `Service::execute` instead.
 use currents_domain::correction::CorrectionEngine;
 use currents_storage::Writer;
 use currents_types::{

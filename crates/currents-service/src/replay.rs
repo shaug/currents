@@ -3,7 +3,7 @@ use crate::verified_prefix::Verified;
 use currents_domain::audit_trail::AuditTrail;
 use currents_planning::{
     calendar::{CalendarEngine, MAX_TIMEZONE_BYTES},
-    commitments::CommitmentEngine,
+    commitments::{CommitmentEngine, resolve_occurrence},
     scenarios::{AssumptionEngine, ScenarioEngine},
 };
 use currents_storage::{
@@ -15,7 +15,9 @@ use currents_types::{
     errors::{EngineError, ErrorClass, SafeNextAction},
     evidence::{ContentReferenceV1, EvidenceContent, ImportReceiptV1},
     ids::{CommitSeq, Digest, ReceiptId},
-    planning::CommitmentV1,
+    planning::{
+        CommitmentV1, ForecastCalendarDataV1, OccurrenceKeyV1, OccurrenceMatchV1, OccurrenceV1,
+    },
     records::AuthoritativeRecordV1,
     results::{DomainCommitV1, NativeHead},
     state::DomainState,
@@ -70,6 +72,7 @@ impl RecoveryControl {
                 affected_scope: vec![],
                 field: None,
                 next_action: SafeNextAction::Recover,
+                detail: None,
             });
         }
         Ok(())
@@ -204,6 +207,7 @@ impl Replayed {
                 affected_scope: vec![],
                 field: None,
                 next_action: SafeNextAction::Recover,
+                detail: None,
             });
         }
         report.problems = source.problems;
@@ -224,7 +228,7 @@ pub(crate) async fn replay_step(
     trail: &mut AuditTrail,
     commit: &DomainCommitV1,
 ) -> Result<FrozenCommit, EngineError> {
-    let retained = Retained::read(source, commit.seq, &[], &commit.records).await?;
+    let retained = Retained::read(source, commit.seq, &[], &commit.records, state).await?;
     // Domain errors come first, as when the index was checked after them.
     // A busy store checked nothing, so the step stops before it changes
     // anything.
@@ -239,8 +243,9 @@ pub(crate) async fn replay_step(
 }
 
 /// Replay's checks of `commit`, which move `state` and `trail` over it in
-/// place: its relationship sources and commitment against `retained`, its
-/// scenario or forecast assumption, then its domain records, the accounting index `frozen` moves, and the audits.
+/// place: its relationship sources, commitment and match against `retained`,
+/// its scenario or forecast assumption, then its domain records, the
+/// accounting index `frozen` moves, and the audits.
 /// `frozen` may hold the error reading the instructions gave; a domain error
 /// comes first. After an error a caller discards the pair.
 pub(crate) fn apply(
@@ -252,6 +257,7 @@ pub(crate) fn apply(
 ) -> Result<(), EngineError> {
     verify_relationships(commit, retained)?;
     verify_commitment(state, commit, retained)?;
+    verify_match(state, commit, retained)?;
     verify_scenario_inputs(state, commit)?;
     currents_domain::ReplayEngine::apply_traced(state, commit, trail)?;
     frozen.map_err(Clone::clone)?.advance(state, commit)?;
@@ -304,17 +310,20 @@ pub(crate) async fn retained(
 const RELATIONSHIP_BYTES: usize = 1_048_576;
 
 /// The content replay's checks of one commit read, by digest: each
-/// relationship source and the timezone bytes of its commitment.
+/// relationship source and the timezone bytes of its commitment, or of the
+/// commitment its match names.
 pub(crate) struct Retained(BTreeMap<Digest, Vec<u8>>);
 impl Retained {
     /// Reads the content `records` name from `staged`, the content a commit
     /// not yet written carries, or else from what `source` retains through
-    /// `through`.
+    /// `through`. `prior` is the state the commit follows, which holds the
+    /// commitment a match names.
     pub(crate) async fn read(
         source: &HistoryReader,
         through: CommitSeq,
         staged: &[EvidenceContent],
         records: &[AuthoritativeRecordV1],
+        prior: &DomainState,
     ) -> Result<Self, EngineError> {
         let mut wanted: Vec<(&ContentReferenceV1, usize, &'static str)> = records
             .iter()
@@ -328,13 +337,12 @@ impl Retained {
                 _ => None,
             })
             .collect();
-        wanted.extend(commitment(records).map(|c| {
-            (
-                &c.calendar_data.timezone_data,
-                MAX_TIMEZONE_BYTES,
-                "timezone_data",
-            )
-        }));
+        let calendars = (commitment(records).map(|c| c.calendar_data.as_ref()))
+            .into_iter()
+            .chain(occurrence_match(records).and_then(|m| match_calendar(prior, m)));
+        wanted.extend(
+            calendars.map(|data| (&data.timezone_data, MAX_TIMEZONE_BYTES, "timezone_data")),
+        );
         let mut read = BTreeMap::new();
         for (content, limit, field) in wanted {
             if read.contains_key(&content.digest) {
@@ -392,6 +400,64 @@ fn verify_commitment(
     )?;
     let engine = CommitmentEngine::new(calendar);
     currents_domain::ReplayEngine::check_plan(commit, &engine.set(prior, commitment)?)
+}
+
+/// The occurrence match a commit of `records` holds, if it holds one.
+fn occurrence_match(records: &[AuthoritativeRecordV1]) -> Option<&OccurrenceMatchV1> {
+    records.iter().find_map(|record| match record {
+        AuthoritativeRecordV1::OccurrenceMatch(m) => Some(m),
+        _ => None,
+    })
+}
+
+/// The calendar of the current revision of the commitment `m` names.
+pub(crate) fn match_calendar<'s>(
+    state: &'s DomainState,
+    m: &OccurrenceMatchV1,
+) -> Option<&'s ForecastCalendarDataV1> {
+    (state.records().current(m.occurrence.commitment_id)).map(|c| c.calendar_data.as_ref())
+}
+
+/// The occurrence `m` names, which its commitment's revisions in `state`
+/// resolve and `calendar` expands. A key that is no longer active is
+/// refused.
+pub(crate) fn match_occurrence(
+    state: &DomainState,
+    m: &OccurrenceMatchV1,
+    calendar: CalendarEngine,
+) -> Result<OccurrenceV1, EngineError> {
+    let revisions = state.records().revisions(m.occurrence.commitment_id);
+    CommitmentEngine::new(calendar)
+        .occurrence(revisions, &m.occurrence)?
+        .ok_or_else(|| EngineError::refused("occurrence"))
+}
+
+/// The active key of the stored occurrence key `key`, which its commitment's
+/// revisions in `state` resolve, or `None` when a revision skipped or retired
+/// the occurrence.
+pub(crate) fn active_key(
+    state: &DomainState,
+    key: &OccurrenceKeyV1,
+) -> Result<Option<OccurrenceKeyV1>, EngineError> {
+    resolve_occurrence(state.records().revisions(key.commitment_id), key)
+}
+
+/// Plan a match again from the prior projection `prior`, with the occurrence
+/// its commitment's retained calendar gives. A match owns its whole commit.
+fn verify_match(
+    prior: &DomainState,
+    commit: &DomainCommitV1,
+    retained: &Retained,
+) -> Result<(), EngineError> {
+    let Some(m) = occurrence_match(&commit.records) else {
+        return Ok(());
+    };
+    let data = match_calendar(prior, m).ok_or_else(|| EngineError::refused("occurrence"))?;
+    let bytes = retained.bytes(&data.timezone_data, "timezone_data")?;
+    let occurrence = match_occurrence(prior, m, CalendarEngine::from_saved(data, bytes)?)?;
+    let key = |k: &OccurrenceKeyV1| active_key(prior, k);
+    let plan = currents_domain::matches::MatchEngine::set(prior, m, &occurrence, &key)?;
+    currents_domain::ReplayEngine::check_plan(commit, &plan)
 }
 
 /// Check a stored scenario or forecast assumption again with its planning

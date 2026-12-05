@@ -114,6 +114,7 @@
     "value": {
       "affected_scope": [],
       "class": "unauthorized",
+      "detail": null,
       "field": null,
       "next_action": "authenticate"
     }

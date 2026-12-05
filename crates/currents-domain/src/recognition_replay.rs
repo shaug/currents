@@ -217,7 +217,10 @@ pub(crate) fn validate_transition(
                 })
             }
             AuthoritativeRecordV1::AssociationRevision(revision)
-                if revision.kind == RelationshipKind::Duplicate =>
+                if matches!(
+                    revision.kind,
+                    RelationshipKind::Duplicate | RelationshipKind::Refund
+                ) =>
             {
                 Some(crate::associations::IdentityEngine::associate(
                     transition.prior(),

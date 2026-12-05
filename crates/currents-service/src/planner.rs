@@ -4,13 +4,16 @@
 use crate::{CommandPlan, CommandPlanner, ImportEvidence};
 use currents_domain::audit_trail::AuditTrail;
 use currents_domain::catalog::CatalogEngine;
+use currents_domain::correction::CorrectionEngine;
 use currents_domain::investments::{BasisEngine, InvestmentEngine};
+use currents_domain::matches::MatchEngine;
 use currents_domain::organization::OrganizationEngine;
 use currents_domain::policy::PolicyEngine;
 use currents_domain::position::PositionEngine;
 use currents_domain::reconciliation::ReconciliationEngine;
 use currents_domain::review::ReviewEngine;
 use currents_domain::rules::{HeldLegV1, RuleEvaluator};
+use currents_domain::segments::SegmentEngine;
 use currents_planning::{
     calendar::CalendarEngine,
     commitments::CommitmentEngine,
@@ -24,7 +27,7 @@ use currents_types::{
     accounting::FrozenNativeOperationV1,
     errors::{EngineError, ErrorClass},
     ids::{AccountId, CommandId, Id, LegId},
-    ledger::{AuthorityKind, DecisionKind},
+    ledger::{AuthorityKind, CorrectionChangeV1, DecisionKind},
     organization::RuleScopeV1,
     planning::CommitmentV1,
     policy::SetDatasetPolicyV1,
@@ -141,12 +144,59 @@ impl CommandPlanner for DomainPlanner {
                 Correction,
                 None,
             ),
+            // A correction names the policy its new interpretation or
+            // adoption governs under.
+            OperationV1::CorrectRecognition(request) => {
+                let (revision, correction) = (request.revision, &request.correction);
+                match &request.change {
+                    CorrectionChangeV1::Identity => (
+                        CorrectionEngine::correct_durable(state, revision, correction)?,
+                        Correction,
+                        None,
+                    ),
+                    CorrectionChangeV1::Reinterpretation(new) => (
+                        CorrectionEngine::reinterpret(
+                            state,
+                            revision,
+                            correction,
+                            &new.governing_policy,
+                            new.unresolved_account,
+                        )?,
+                        Correction,
+                        Some(new.governing_policy.clone()),
+                    ),
+                    CorrectionChangeV1::Legs(adoption) => (
+                        CorrectionEngine::replace_legs(state, revision, correction, adoption)?
+                            .into_plan()?,
+                        Correction,
+                        Some(adoption.governing_policy.clone()),
+                    ),
+                }
+            }
+            OperationV1::ReplaceAccountingSegment(request) => (
+                SegmentEngine::replace(state, request)?.into_plan()?,
+                Correction,
+                None,
+            ),
             OperationV1::SetCommitment(commitment) => {
                 // The service restores the calendar `calendar_data` names.
                 let calendar = calendar
                     .ok_or_else(|| crate::admission::error(ErrorClass::IntegrityFailure))?;
                 (
                     CommitmentEngine::new(calendar).set(state, commitment)?,
+                    Planning,
+                    None,
+                )
+            }
+            // The service restores the calendar of the commitment the match
+            // names, which expands the match's occurrence.
+            OperationV1::SetOccurrenceMatch(m) => {
+                let calendar = calendar
+                    .ok_or_else(|| crate::admission::error(ErrorClass::IntegrityFailure))?;
+                let occurrence = crate::replay::match_occurrence(state, m, calendar)?;
+                let key = |k: &_| crate::replay::active_key(state, k);
+                (
+                    MatchEngine::set(state, m, &occurrence, &key)?,
                     Planning,
                     None,
                 )
@@ -223,9 +273,9 @@ impl CommandPlanner for DomainPlanner {
                 proposals = adoption.proposals.iter().map(|h| h.leg).collect();
                 (adoption.plan, Organization, None)
             }
-            OperationV1::AdoptInterpretation(_)
-            | OperationV1::SetOccurrenceMatch(_)
-            | OperationV1::SaveForecast(_) => return Err(EngineError::version()),
+            OperationV1::AdoptInterpretation(_) | OperationV1::SaveForecast(_) => {
+                return Err(EngineError::version());
+            }
         };
         let frozen_batch = Writer::freeze(&decision_plan.accounting, state)?;
         let records = decision_plan
@@ -272,6 +322,13 @@ impl CommandPlanner for DomainPlanner {
                     for c in std::iter::once(commitment).chain(prior) {
                         accounts.extend(commitment_accounts(c));
                     }
+                }
+                // A match's economic leg is on its planned leg's account.
+                AuthoritativeRecordV1::OccurrenceMatch(m) => {
+                    let Some(leg) = state.records().find(m.economic_leg) else {
+                        return Err(EngineError::refused("economic_leg").naming(m.id));
+                    };
+                    accounts.push(leg.account_id);
                 }
                 AuthoritativeRecordV1::ForecastAssumption(a) => accounts.push(a.account),
                 // A claim posts nothing, so it names the accounts it
@@ -394,6 +451,9 @@ impl CommandPlanner for DomainPlanner {
             }
             QueryV1::QueryReview(review) => {
                 QueryOutputV1::Review(ReviewEngine::query(state, &review.basis, &review.filter)?)
+            }
+            QueryV1::QueryClaim(read) => {
+                QueryOutputV1::Claim(ReconciliationEngine::read(state, &read.basis, read.claim)?)
             }
             _ => return Err(EngineError::version()),
         };

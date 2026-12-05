@@ -129,6 +129,7 @@ impl ClosureControl {
                 affected_scope: vec![],
                 field: None,
                 next_action: SafeNextAction::RetrySameCommand,
+                detail: None,
             })
         } else {
             Ok(())

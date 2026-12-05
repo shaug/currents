@@ -24,7 +24,7 @@ ID newtypes over UUID: `DatasetId`, `InstanceId`, `CommandId`, `RecordId`, `Acco
 
 `AuthoritativeRecordV1` is a tagged enum for dataset/policy/catalog definitions, account components/aliases, import receipts, observation versions, parse products, economic events/legs, associations/allocations, decisions/recognitions/segments, reconciliation claims, organization records and assignments/rules/review, commitments/matches/scenarios/forecast runs. Every kind has its own ID type, and `AuthoritativeRecordV1::id()` returns any record's ID as a `RecordId`. C10 gives the exact `OrganizationAssignmentV1` schema. CUR-002 creates schemas for every required field in design section 3 and the owning subsystem extends its variant before use. A semantic version change never silently ignores unknown variants. `DomainCommitV1 { seq, previous_digest, records:Vec<AuthoritativeRecordV1>, decisions:Vec<DecisionEnvelopeV1>, native_head_after, command_result, digest }`; decision envelopes hold actor/grant identity, recorded time, the governing policy when the request names one, command/digest and supersession, never bearer authorization. `DomainState` is the replayed typed state indexed by stable IDs; it is not authoritative by itself. Its fields are private. Each record is stored under its own `id()`, so `Records::insert(record)` takes no separate key. `records().of::<K>()` reads every record of one kind through a per-kind index, `records().of_kinds(&[Kind::of::<K>(), …])` reads several kinds in ID order, and `records().find(id)` reads one record by its kind's own ID type. It keeps the commit that first wrote each record (`first_commit(id)`), the commit of each invalidation, and its accounting index's step for each commit: the keys that commit added and the prefix before it. `at(commit)` uses them to give the state as it was at an earlier commit of its prefix. A kind that keeps every revision of a record gives each revision its own ID and a `revision:RevisionV1<Id> { identity, version:u32, prior:Option<Id> }`: the identity is the first revision's ID, the first revision has version 1 and no prior, and each later revision names the revision one version before it. `records().revisions(identity)` reads every revision of one record, oldest first, and `records().current(identity)` reads the latest. Commitments, date conversion policies, dataset policies, unit catalogs, scenarios, forecast assumptions, organization records and assignments, rule definitions, rule grants, securities, association revisions, observation versions, manual observations and account catalog revisions use this shape. Storage checks each chain once: it defines each identity's versions once, so a chain never forks or skips a version, and each later revision refers to its prior among the identity's revisions at the version before its own. `DecisionPlan { records, invalidations:Vec<RecordId>, accounting:AccountingIntent }` is a proposed effect, never writes by itself. `AccountingIntent` is a typed enum of metadata declaration, recognition, correction and no-effect; the frozen native form is C05.
 
-`EngineError` has the stable classes listed in design section 10, affected scope, field and safe next action. A refusal names the field it rejected, as struct field names joined by dots such as `basis.quote`; an enum adds no segment, so a tagged enum's `kind` and `value` keys never appear. Its affected scope names the record when the refusal concerns one; `EngineError::refused(field)` and `.naming(record)` build it. Arithmetic that can refuse its input takes the caller's path and names it on each error it returns. A message refused as a whole, for its size, depth, a repeated key or its shape, names no field; `EngineError::malformed()` builds that refusal. External errors never contain raw SQL, secrets, paths or private excluded fields. `Health = Healthy | SourcePartial | SourceStale | Locked | ProjectionLagging | IntegrityFailed | MigrationRequired | RecoveryInProgress | ReopenRequired`; independent source conditions may coexist. `ReopenRequired` marks a service whose commit outcome is unknown, which only a close, reopen and recovery clear.
+`EngineError` has the stable classes listed in design section 10, affected scope, field, safe next action and detail. A refusal names the field it rejected, as struct field names joined by dots such as `basis.quote`; an enum adds no segment, so a tagged enum's `kind` and `value` keys never appear. Its affected scope names the record when the refusal concerns one; `EngineError::refused(field)` and `.naming(record)` build it. Arithmetic that can refuse its input takes the caller's path and names it on each error it returns. A message refused as a whole, for its size, depth, a repeated key or its shape, names no field; `EngineError::malformed()` builds that refusal. `detail: Option<ErrorDetailV1>` states what a refusal found beyond its scope: `ErrorDetailV1 = Residual(Amount) | TooLarge(ClosureSizeV1 { operations:Count, limit:Count }) | TooManyRecords(CommitSizeV1 { records:Count, limit:Count })` (C08, CUR-016 command routes). Every other refusal has no detail; `.with_detail(detail)` adds one. External errors never contain raw SQL, secrets, paths or private excluded fields. `Health = Healthy | SourcePartial | SourceStale | Locked | ProjectionLagging | IntegrityFailed | MigrationRequired | RecoveryInProgress | ReopenRequired`; independent source conditions may coexist. `ReopenRequired` marks a service whose commit outcome is unknown, which only a close, reopen and recovery clear.
 
 `DecisionEnvelopeV1.policy` names one exact DatasetPolicy version, `PolicyReferenceV1 { identity, version }`, when the request names one, and is null otherwise. C05 adds an exact versioned DateConversionPolicy role for Recognition date-policy references. Forecast assumption versions resolve only inside that saved run's expanded assumption snapshots. No date/calendar/adoption semantics are implied. See [ordered history](../ordered-history.md).
 
@@ -47,7 +47,7 @@ state:
 |---|---|
 | `Catalog` | `SetAccountCatalog`, `DeclareSecurity`, `DeclarePosition` |
 | `Recognition` | `AdoptActivity`, `RecordLoanPayment`, `RecordFxExchange`, `RecordTrade`, `AdoptDisposalBasis`, `TransferLots`, `RecordCorporateAction` |
-| `Correction` | `CorrectSplit` |
+| `Correction` | `CorrectSplit`, `CorrectRecognition`, `ReplaceAccountingSegment` |
 | `Policy` | `SetDatasetPolicy` |
 | `Planning` | `SetCommitment`, `SetScenario`, `SetForecastAssumption` |
 | `Interpretation` | `PublishImport`, `AssociateLegs`, `ExpirePending`, `RecordManualPosition` |
@@ -57,8 +57,9 @@ state:
 
 A decision's `policy` is its request's governing policy when the request names
 one: `governing_policy` on `AdoptActivity`, `ExpirePending`, `RecordTrade`,
-`RecordFxExchange` and `RecordLoanPayment`, and `revision.governing_policy` on
-`AssociateLegs`. It is null for every other operation.
+`RecordFxExchange` and `RecordLoanPayment`, `revision.governing_policy` on
+`AssociateLegs`, and the new interpretation's or new adoption's
+`governing_policy` on a `CorrectRecognition` that changes either. It is null for every other operation.
 
 `CommandPlanner::prepare(body:&CommandBodyV1,state:&DomainState,trail:&AuditTrail,import:Option<&ImportEvidence>,calendar:Option<CalendarEngine>)->Result<CommandPlan,EngineError>`
 and `CommandPlanner::query(query:&QueryV1,state:&DomainState,trail:&AuditTrail)->Result<QueryResponseV1,EngineError>`
@@ -74,7 +75,7 @@ offered with any command other than the import it describes. For a
 `calendar_data` with its retained-calendar source and passes it to the planner
 (C12, CUR-025 command route). Every other command gets no calendar.
 
-`CommandBodyV1 { protocol_version, dataset_id, command_id, expected_head, operation:OperationV1 }`; `AuthorizationEnvelope { session, capability, approval }` is nonserializable into history. Operation variants are the command families in design section 10, except the maintenance operations C13 defines as host requests, plus the setup and intake variants `SetDatasetPolicy(SetDatasetPolicyV1)`, `SetAccountCatalog(CatalogRequestV1)` and `ExpirePending(PendingExpiryV1)`; their payloads use the typed contract below. CUR-017 adds `DisputeReconciliation(DisputeReconciliationV1)` (C09, CUR-017 command routes). CUR-021 and CUR-022 add `DeclareSecurity(SecurityDeclarationV1)`, `DeclarePosition(PositionV1)`, `RecordTrade(TradeRequestV1)`, `AdoptDisposalBasis(DisposalBasisRequestV1)`, `TransferLots(LotTransferRequestV1)`, `RecordCorporateAction(CorporateActionRequestV1)` and `CorrectSplit(SplitCorrectionRequestV1)` (C11, CUR-021 and CUR-022 command routes), CUR-023 adds `RecordFxExchange(FxRequestV1)` (C11, CUR-023 command route), CUR-024 adds `RecordManualPosition(ManualPositionV1)` and `RecordLoanPayment(LoanPaymentV1)` (C11, CUR-024 command routes), CUR-019 adds `SetOrganization(OrganizationChangeV1)`, `SetRule(RuleDefinitionV1)` and `SetRuleGrant(RuleGrantV1)` (C10, CUR-019 command routes), and the service sends `AdoptRuleValues(RuleAdoptionRequestV1)` for its own rule commits (C10, CUR-019 rule run). Clients cannot send `AdoptRuleValues`: preview and submit refuse it with `Unauthorized`. `RequestV1 = Preview(CommandBodyV1) | Submit { body, authorization } | Query(QueryV1) | GetCommandResult { dataset_id, command_id, digest } | Cancel { command_id } | StageEvidence(EvidenceChunkV1)`. `QueryV1` is a tagged union with one payload per kind, and each payload holds the query's `ReadBasis`: `QueryPosition(PositionQueryV1 { basis, scope:AccountScope })`, `QueryHistory(HistoryQueryV1 { basis, filter:HistoryFilterV1 })`, `Explain(ExplainQueryV1 { basis, component:ComponentId })`, `QueryReview(ReviewQueryV1 { basis, filter:ReviewFilterV1 })` and `RunForecast(ForecastRequestV1)` (C09, C12). `ReviewFilterV1 { targets, dispositions, page_cursor }` selects the review records that govern one of `targets` with one of `dispositions`; an empty list does not narrow its field, and `page_cursor` asks for a later page (C09). `ResponseV1 = Preview(PreviewV1) | Result(CommandResultV1) | Query(QueryResponseV1) | Staged(StagedEvidenceV1) | Error(EngineError)` answers every request: `Result` answers a submit, result lookup or cancel, `Staged` an evidence chunk, and `Error` any request the owner refuses. `CommandResultV1 { command_id, digest, state:Committed|Pending|ResultUnknown|DefinitelyNotCommitted, commit:Option<CommitSeq>, effects, health, rule_runs:Vec<RuleRunV1> }`. `rule_runs` lists the rule commits that follow an owner commit (C10, CUR-019 rule run). History stores it empty, as it stores `health`, and only the submit answer fills it. `PreviewV1 { digest, expected_head, effects, warnings, approval_scope, skipped:Vec<LegId>, party_changes:Vec<LegId>, conflicts:Vec<LegId>, closure_digest }`. `skipped` lists the legs a `Preserve` set or a rule version leaves alone, `party_changes` the legs whose resolved party an organization change alters, and `conflicts` the legs where a rule version meets another value of equal priority (C10, CUR-019 command routes). Each list is in leg ID order and empty for every other command. `CommandPlan` holds the same three lists, so the closure digest and the approval challenge cover them; the history stores none of them. `RequestContext { authenticated_client, session, grant_id, instance_id }` is supplied by the trusted host, not caller DTOs. `TrustedClock::now()->OffsetDateTime` is a host adapter sampled freshly for authorization at admission and queued execution. Bind-time timestamps and saved ReadBasis evaluation_instant cannot establish current capability/preview expiry. Test clock injection is private synthetic-only.
+`CommandBodyV1 { protocol_version, dataset_id, command_id, expected_head, operation:OperationV1 }`; `AuthorizationEnvelope { session, capability, approval }` is nonserializable into history. Operation variants are the command families in design section 10, except the maintenance operations C13 defines as host requests, plus the setup and intake variants `SetDatasetPolicy(SetDatasetPolicyV1)`, `SetAccountCatalog(CatalogRequestV1)` and `ExpirePending(PendingExpiryV1)`; their payloads use the typed contract below. CUR-017 adds `DisputeReconciliation(DisputeReconciliationV1)` (C09, CUR-017 command routes). CUR-021 and CUR-022 add `DeclareSecurity(SecurityDeclarationV1)`, `DeclarePosition(PositionV1)`, `RecordTrade(TradeRequestV1)`, `AdoptDisposalBasis(DisposalBasisRequestV1)`, `TransferLots(LotTransferRequestV1)`, `RecordCorporateAction(CorporateActionRequestV1)` and `CorrectSplit(SplitCorrectionRequestV1)` (C11, CUR-021 and CUR-022 command routes), CUR-023 adds `RecordFxExchange(FxRequestV1)` (C11, CUR-023 command route), CUR-024 adds `RecordManualPosition(ManualPositionV1)` and `RecordLoanPayment(LoanPaymentV1)` (C11, CUR-024 command routes), CUR-019 adds `SetOrganization(OrganizationChangeV1)`, `SetRule(RuleDefinitionV1)` and `SetRuleGrant(RuleGrantV1)` (C10, CUR-019 command routes), CUR-016 adds `CorrectRecognition(CorrectionRequestV1)` and `ReplaceAccountingSegment(SegmentReplacementV1)` (C08, CUR-016 command routes), and the service sends `AdoptRuleValues(RuleAdoptionRequestV1)` for its own rule commits (C10, CUR-019 rule run). Clients cannot send `AdoptRuleValues`: preview and submit refuse it with `Unauthorized`. `RequestV1 = Preview(CommandBodyV1) | Submit { body, authorization } | Query(QueryV1) | GetCommandResult { dataset_id, command_id, digest } | Cancel { command_id } | StageEvidence(EvidenceChunkV1)`. `QueryV1` is a tagged union with one payload per kind, and each payload holds the query's `ReadBasis`: `QueryPosition(PositionQueryV1 { basis, scope:AccountScope })`, `QueryHistory(HistoryQueryV1 { basis, filter:HistoryFilterV1 })`, `Explain(ExplainQueryV1 { basis, component:ComponentId })`, `QueryReview(ReviewQueryV1 { basis, filter:ReviewFilterV1 })`, `QueryClaim(ClaimQueryV1 { basis, claim:ClaimId })` and `RunForecast(ForecastRequestV1)` (C09, C12). `ReviewFilterV1 { targets, dispositions, page_cursor }` selects the review records that govern one of `targets` with one of `dispositions`; an empty list does not narrow its field, and `page_cursor` asks for a later page (C09). `ResponseV1 = Preview(PreviewV1) | Result(CommandResultV1) | Query(QueryResponseV1) | Staged(StagedEvidenceV1) | Error(EngineError)` answers every request: `Result` answers a submit, result lookup or cancel, `Staged` an evidence chunk, and `Error` any request the owner refuses. `CommandResultV1 { command_id, digest, state:Committed|Pending|ResultUnknown|DefinitelyNotCommitted, commit:Option<CommitSeq>, effects, health, rule_runs:Vec<RuleRunV1> }`. `rule_runs` lists the rule commits that follow an owner commit (C10, CUR-019 rule run). History stores it empty, as it stores `health`, and only the submit answer fills it. `PreviewV1 { digest, expected_head, effects, warnings, approval_scope, skipped:Vec<LegId>, party_changes:Vec<LegId>, conflicts:Vec<LegId>, closure_digest }`. `skipped` lists the legs a `Preserve` set or a rule version leaves alone, `party_changes` the legs whose resolved party an organization change alters, and `conflicts` the legs where a rule version meets another value of equal priority (C10, CUR-019 command routes). Each list is in leg ID order and empty for every other command. `CommandPlan` holds the same three lists, so the closure digest and the approval challenge cover them; the history stores none of them. `RequestContext { authenticated_client, session, grant_id, instance_id }` is supplied by the trusted host, not caller DTOs. `TrustedClock::now()->OffsetDateTime` is a host adapter sampled freshly for authorization at admission and queued execution. Bind-time timestamps and saved ReadBasis evaluation_instant cannot establish current capability/preview expiry. Test clock injection is private synthetic-only.
 
 `async Service::preview(ctx:RequestContext,body:CommandBodyV1)->Result<PreviewV1,EngineError>`; `async Service::preview_import(ctx,body,evidence:ImportEvidence)->Result<PreviewV1,EngineError>`; `async Service::submit(ctx,body,authorization)->Result<CommandResultV1,EngineError>`; `async Service::command_result(ctx,id:CommandId,digest:Digest)->Result<CommandResultV1,EngineError>`; `async Service::cancel(ctx,id)->Result<CommandResultV1,EngineError>`; `async Service::query(ctx,query:QueryV1)->Result<QueryResponseV1,EngineError>`. `QueryResponseV1` is a tagged union of the typed outputs below with processed head, basis and health. A response whose basis names a commit before its processed head is historical. Admission records distinguish queued/running/commit-submitted/settled. Missing result is not definite noncommit until admitted work settles and restart audit completes. Identical-ID retry precedes stale-head check after authorization; changed digest errors. All DTOs have canonical golden vectors, depth/size limits and no lossy JSON numeric sequences.
 
@@ -255,6 +256,30 @@ answers' records after the revision, and replay derives them again from the
 commit's own records. An initial revision and a duplicate merge take no
 answers.
 
+A `Refund` family records the owner's link from refund legs to the purchase
+leg they refund. Its `legs` hold the purchase leg first, then one or more
+refund legs, with no leg twice. A live Activity recognition lists every leg.
+The purchase leg's movement is negative and each refund leg's is positive,
+all in the purchase's unit, which is a currency. The refund legs may sit on
+any account, the purchase's own included, and their movements total at most
+the purchase's absolute amount. The revision's `allocations`,
+`captured_allocations`, `recognitions`, `residuals`, `superseded_adoptions`
+and `retired_recognitions` are empty and `survivor` is absent; the request's
+`events`, `legs`, `recognitions` and `remapping` are empty. A leg sits in at
+most one current `Refund` family, as its purchase or as a refund. A later
+revision keeps the purchase leg and may change the refund legs under the same
+rules. A refusal names `revision.legs` for a leg rule, `revision.kind` for a
+kind change and the field itself for a nonempty field. The plan holds the
+revision alone, invalidates nothing and has no accounting effect: each refund
+stays new activity at its own date. Replay plans the revision again from the
+prior state, and `IdentityEngine::audit` accepts the family, which owns no
+facts. `refunds::linked(state:&DomainState)->BTreeMap<LegId,LegId>` maps each
+refund leg of a current `Refund` family whose legs are all live to its
+purchase leg, and readers learn links only through it. A leg correction,
+segment replacement or duplicate merge that retires a leg of a `Refund`
+family does not refuse because of the family, which then links nothing until
+the owner revises it onto live legs.
+
 Explicit Clearing and TaxPrepayment internal roles are declared Asset accounts
 with known creation boundaries, not inferred external openings. Payroll withholding
 requires the owner to choose expense versus prepayment.
@@ -271,7 +296,7 @@ money. Reconnect reuses explicit catalog aliases. See
 
 Files: `crates/currents-domain/src/{recognition,segments,correction}.rs`. The requests are `currents-types` DTOs with schema entries: `CatalogRequestV1` and `ActivityRequestV1` in `recognition.rs`, `CorrectionV1` in `ledger.rs`, and `SegmentReplacementV1` with its backfill, transfer join and re-emission types in `segments.rs`. `SegmentPreviewV1` stays in the domain.
 
-`SetAccountCatalogV1 { account_id, component_id:ComponentId, account_class, unit_id, normal_sign, aliases, lifecycle, display_name }` is the catalog payload that `CatalogRequestV1` carries; immutable native paths/unit codes/classes cannot be silently changed. `CatalogEngine::set(state:&DomainState,request:&CatalogRequestV1)->Result<DecisionPlan,EngineError>` produces a metadata-only native declaration plan when needed; separate financial preview follows committed declaration head. `CorrectionV1 { active_recognition, replacement, remapping, reason }`; `RecognitionEngine::adopt(state:&DomainState,request:&ActivityRequestV1)->Result<DecisionPlan,EngineError>`; `CorrectionEngine::correct(state,&CorrectionV1)->Result<DecisionPlan,EngineError>`; `SegmentEngine::replace(state:&DomainState,request:&SegmentReplacementV1)->Result<SegmentPreviewV1,EngineError>`. Each enforces facet and leg ownership, whole-entry closure, explicit dates, supported anchors, no overlapping segments, no silent residual plug; atomically invalidates dependent claims and guards organization mapping. It refuses a change that occurrence matches, basis results, saved forecast runs or review records depend on, until CUR-026, CUR-022, CUR-027 and CUR-020 define their correction rules.
+`SetAccountCatalogV1 { account_id, component_id:ComponentId, account_class, unit_id, normal_sign, aliases, lifecycle, display_name }` is the catalog payload that `CatalogRequestV1` carries; immutable native paths/unit codes/classes cannot be silently changed. `CatalogEngine::set(state:&DomainState,request:&CatalogRequestV1)->Result<DecisionPlan,EngineError>` produces a metadata-only native declaration plan when needed; separate financial preview follows committed declaration head. `CorrectionV1 { active_recognition, replacement, remapping, reason }`; `RecognitionEngine::adopt(state:&DomainState,request:&ActivityRequestV1)->Result<DecisionPlan,EngineError>`; `CorrectionEngine::correct(state,&CorrectionV1)->Result<DecisionPlan,EngineError>`; `SegmentEngine::replace(state:&DomainState,request:&SegmentReplacementV1)->Result<SegmentPreviewV1,EngineError>`. Each enforces facet and leg ownership, whole-entry closure, explicit dates, supported anchors, no overlapping segments, no silent residual plug; atomically invalidates dependent claims and guards organization mapping. It invalidates each occurrence match on a leg it retires, and it refuses a change that basis results, saved forecast runs or review records depend on, until CUR-022, CUR-027 and CUR-020 define their correction rules.
 
 
 ### CUR013 command route
@@ -286,13 +311,14 @@ Financial terms separately identify recognition and lineage, postings, bookkeepi
 
 ### CUR-016 bounded correction checkpoint
 
-`CorrectionEngine::correct` previews an identity-only, one-for-one replacement against a validated prefix; it is not a write route. The private durable test path additionally emits a `RecognitionCorrectionRevisionV1` naming a previously adopted standalone recognition and its fresh replacement in the same commit. It declares `UnchangedStableLegs`; the old adoption, recognition, historical dates, amounts, postings and ownership stay unchanged. Replay re-admits exactly one revision and one replacement against the prior prefix, and C05 binds the whole reversal and replacement to the frozen native closure.
+`CorrectionEngine::correct` previews an identity-only, one-for-one replacement against a validated prefix and writes nothing. `CorrectionEngine::correct_durable` additionally emits a `RecognitionCorrectionRevisionV1` naming a previously adopted standalone recognition and its fresh replacement in the same commit. It declares `UnchangedStableLegs`; the old adoption, recognition, historical dates, amounts, postings and ownership stay unchanged. Replay re-admits exactly one revision and one replacement against the prior prefix, and C05 binds the whole reversal and replacement to the frozen native closure.
 
 The feature-gated synthetic host path rehydrates the exact prior from the same
 Writer's audited retained history, then re-admits and re-freezes the proposed
 correction; caller projections are not inputs to that write helper. Encrypted
 tests exercise cancellation between reversal and replacement, exact retry, and
-fresh rebuild. There is no default service or wire dispatch. Another
+fresh rebuild. The `CorrectRecognition` route (CUR-016 command routes) plans
+the same revision through the service. Another
 identity-only correction may replace the authenticated live tip of a
 standalone chain. Replayed activity retains one adoption root and
 one native live tip. Reversing archived entries, revision forks, reused
@@ -393,7 +419,9 @@ replacement starts a chain that its adoption owns, so a later identity
 correction, reinterpretation or leg correction starts from that live tip. The
 planner refuses a facet another adoption owns, a correction of a retired
 original and a second reversal. Merges of separate adoptions use the CUR-015
-duplicate route, and associated families use CUR-015 remaps. Allocation remaps
+duplicate route, and associated families use CUR-015 remaps. A `Refund`
+family (C07) does not refuse a correction that retires one of its legs; the
+family then links nothing. Allocation remaps
 stay unsupported. Every path above refuses a recognition with a security-unit
 posting; a trade's cost, quantity or date changes only through
 `replace_trade` (see the CUR-022 trade correction checkpoint in C11). A loan
@@ -541,10 +569,13 @@ record with an ordinary C10 change and adds it again on the new opening leg
 afterwards. A leg correction returns
 `CorrectionPreviewV1::NeedsOrganizationDecision` the same way until the
 request answers each question. An organization record that names another retired identity
-refuses the change. So does a review record, forecast run, occurrence match,
-allocation or association that names an account the change touches or a
-retired identity. The durable correction keeps refusing any forecast run,
-occurrence match, allocation or association in the dataset.
+refuses the change. So does a review record, forecast run, allocation or
+association other than a `Refund` family that names an account the change
+touches or a retired identity. A change that retires a leg invalidates each
+occurrence match of that leg, or moved to it from a pending leg, in the same
+commit, which reopens the match's expectation; a correction that keeps the
+legs keeps their matches. The durable correction keeps refusing any forecast
+run, allocation or association other than a `Refund` family in the dataset.
 
 ### CUR-016 segment commit checkpoint
 
@@ -555,8 +586,6 @@ ready plan again from `request`, and `Writer::verify_segment_freeze` passes.
 That writer check requires one successor segment whose only closure is the
 retired opening and whose opening and backfill are the replacement entries in
 order, then compares the batch with a fresh C05 freeze of the plan's intent.
-It therefore refuses a quantity replacement that reverses allocations; the
-ticket that adds a segment route extends it.
 It is read-only; C04 still checks the exact tip inside the write transaction.
 
 The feature-gated `synthetic_commit_verified_segment` rebuilds the prior from
@@ -597,6 +626,37 @@ transaction, so a reader sees the prior domain and native heads until COMMIT,
 and a failure or cancellation in any batch rolls back the whole closure. The
 C05 limit of 64 MiB of canonical instructions still applies when the plan is
 frozen.
+
+### CUR-016 command routes
+
+`CorrectRecognition(CorrectionRequestV1)` corrects one live recognition and
+`ReplaceAccountingSegment(SegmentReplacementV1)` replaces one active segment.
+Both are `Correction` decisions (C03).
+
+```text
+CorrectionRequestV1 { revision:CorrectionRevisionId, correction:CorrectionV1, change:CorrectionChangeV1 }
+CorrectionChangeV1 = Identity | Reinterpretation(ReinterpretationV1) | Legs(ActivityRequestV1)
+ReinterpretationV1 { governing_policy:PolicyReferenceV1, unresolved_account:Option<AccountId> }
+```
+
+`DomainPlanner` plans `Identity` with `CorrectionEngine::correct_durable`,
+`Reinterpretation` with `reinterpret` and `Legs` with `replace_legs`, each
+under the request's `revision`. It plans a segment replacement with
+`SegmentEngine::replace`. The service commits each plan through
+`Service::execute`: the writer freezes the plan again and runs replay's
+derive-again check before COMMIT, so neither route needs the preflight
+helpers above. Trade corrections and loan payment resolutions have no route.
+
+A preview that has no plan returns an error and publishes no challenge, so
+nothing can be approved. A residual returns `Unbalanced` on field `opening`
+with `Residual(amount)` detail. An organization question returns
+`InvalidReference` on field `remapping` for a correction or `prior_segment`
+for a segment, naming each record and then its leg in `affected_scope`. A
+closure over `MAX_CLOSURE_OPERATIONS` returns `InvalidReference` on field
+`backfill` with `TooLarge` detail, and a plan over `MAX_COMMIT_ITEMS` returns
+the same with `TooManyRecords` detail (C02). A request large enough to pass
+the closure limit also passes C03's 1 MiB message limit, so the service
+refuses it before planning; `DomainPlanner::prepare` states the count.
 
 ### CUR-021 investment control roles
 
@@ -1063,6 +1123,27 @@ display name change leave the claim `Current`. Neither the claim record nor
 its disposition changes, and the history through an earlier commit reports
 the claim's applicability at that commit. `applicability` refuses an Activity
 or Balance claim whose accounting index lags the state with `StaleBasis`.
+
+### CUR-017 claim read
+
+```text
+ClaimQueryV1 { basis:ReadBasis, claim:ClaimId }
+ClaimReadV1 { claim:ReconciliationClaimV1, status:ReconciliationStatus, applicability:ClaimApplicabilityV1, disposition:Option<ReconciliationDispositionV1> }
+ReconciliationEngine::read(state,basis:&ReadBasis,claim:ClaimId)->Result<ClaimReadV1,EngineError>
+QueryV1::QueryClaim(ClaimQueryV1) -> QueryOutputV1::Claim(ClaimReadV1)
+```
+
+`read` answers the claim record, its `lifecycle` status, its `applicability`
+and the claim's disposition at `state`, if the state holds one.
+`claim.dependency_digest` is the digest that `ConfirmReconciliation` and
+`DisputeReconciliation` name. `read` refuses a basis that does not name the
+state's commit with `StaleBasis`, and an ID that names no claim with
+`InvalidReference` on `claim`.
+
+The service's `DomainPlanner` answers `QueryClaim` with `read`. `Service::query`
+answers an earlier basis from the state at that commit, so an old claim reads
+with the status, applicability and disposition it had there. A client finds
+claim IDs in a command's effects and in a position's discrepancies.
 
 ### CUR-017 command routes
 
@@ -3292,7 +3373,7 @@ CUR025 implements the commitment/calendar subset in [portable commitments](../po
 
 Files: `crates/currents-planning/src/{commitments,calendar,scenarios,forecast,compare,recurrence,variable}.rs`, `crates/currents-domain/src/matches.rs`, and the routes and replay in `crates/currents-service/src/{planner,replay}.rs`.
 
-`CommitmentV1` records all design section 9 fields: its own ID and its `revision:RevisionV1<CommitmentId>` (C02), amounts, typed account legs, due/settlement rules, recurrence, calendar data, start/end/exceptions/provenance. `PlanningAmountsV1 = Nominal(Money) | Range(PlanningRangeV1 { low:Money,base:Money,high:Money })`; a commitment, each planned leg and each forecast assumption holds one. `RecurrenceV1` is tagged by cadence, and each cadence holds only the fields it uses: `Once`, `Daily { interval }`, `Weekly { interval }`, `Monthly { interval,day }` and `Annual { interval,month,day }`. A monthly or annual occurrence without a `day`, or an annual one without a `month`, keeps the anchor's. `PlanningExceptionV1 { ordinal,action,reason }` changes one occurrence, and its `action` is tagged: `Skip` removes the occurrence, and `Replace(PlanningReplacementV1 { due_date:Option<CivilDateV1>,legs:Vec<PlannedLegV1> })` moves it to `due_date` when one is given and swaps in `legs` when they are not empty. Calendar validation refuses a `Replace` with neither, naming `exceptions.action`, and a refusal in its legs names `exceptions.action.legs`. `OccurrenceKeyV1 { commitment_id,series_generation,ordinal }`, whose `commitment_id` is the commitment's identity; `OccurrenceV1 { key,version,legs,due_date,settlement_range }`; `OccurrenceMatchV1 { id:OccurrenceMatchId,occurrence,planned_leg,economic_leg,allocation_version,amount,inclusion,pending }`. `CommitmentEngine::set(state,&CommitmentV1)->Result<DecisionPlan,EngineError>`; `CalendarEngine::expand(commitment:&CommitmentV1,start:Date,months:u8)->Result<Vec<OccurrenceV1>,EngineError>`; months only1/3/12 for product forecasts. `MatchEngine` lives in `currents-domain`, because conserving allocations needs the live-leg and correction rules the domain keeps to itself. `MatchEngine::set(state,&OccurrenceMatchV1,occurrence:&OccurrenceV1)->Result<DecisionPlan,EngineError>` conserves per-leg actual and expectation allocations. The service builds `occurrence` from the commitment's revisions, `records().revisions(identity)`: `resolve_occurrence` maps the match's key to the active key, and `CommitmentEngine::expand_history`, with the calendar from `Service::retained_calendar`, gives the occurrence for that key. It does this when it plans the command and again when it replays the record, as it does for a commitment. The same domain module decides each match's `inclusion` against the starting boundary, which the service uses when it gathers a run's `matches` and `inclusion_map`. Planning keeps occurrence expansion and resolution, and the domain never expands a calendar.
+`CommitmentV1` records all design section 9 fields: its own ID and its `revision:RevisionV1<CommitmentId>` (C02), amounts, typed account legs, due/settlement rules, recurrence, calendar data, start/end/exceptions/provenance. `PlanningAmountsV1 = Nominal(Money) | Range(PlanningRangeV1 { low:Money,base:Money,high:Money })`; a commitment, each planned leg and each forecast assumption holds one. `RecurrenceV1` is tagged by cadence, and each cadence holds only the fields it uses: `Once`, `Daily { interval }`, `Weekly { interval }`, `Monthly { interval,day }` and `Annual { interval,month,day }`. A monthly or annual occurrence without a `day`, or an annual one without a `month`, keeps the anchor's. `PlanningExceptionV1 { ordinal,action,reason }` changes one occurrence, and its `action` is tagged: `Skip` removes the occurrence, and `Replace(PlanningReplacementV1 { due_date:Option<CivilDateV1>,legs:Vec<PlannedLegV1> })` moves it to `due_date` when one is given and swaps in `legs` when they are not empty. Calendar validation refuses a `Replace` with neither, naming `exceptions.action`, and a refusal in its legs names `exceptions.action.legs`. `OccurrenceKeyV1 { commitment_id,series_generation,ordinal }`, whose `commitment_id` is the commitment's identity; `OccurrenceV1 { key,version,legs,due_date,settlement_range }`; `OccurrenceMatchV1 { id:OccurrenceMatchId,occurrence,planned_leg,economic_leg,allocation_version,amount,inclusion,pending }`. `CommitmentEngine::set(state,&CommitmentV1)->Result<DecisionPlan,EngineError>`; `CalendarEngine::expand(commitment:&CommitmentV1,start:Date,months:u8)->Result<Vec<OccurrenceV1>,EngineError>`; months only1/3/12 for product forecasts. `MatchEngine` lives in `currents-domain`, because conserving allocations needs the live-leg and correction rules the domain keeps to itself. `MatchEngine::set(state,&OccurrenceMatchV1,occurrence:&OccurrenceV1,key:ActiveKey)->Result<DecisionPlan,EngineError>` conserves per-leg actual and expectation allocations. The match names the occurrence's active key. The economic leg must be posted and live, or pending with no expiry or posted adoption consuming it, and `pending` must say which. A pending leg whose adoption holds more than one leg on its account is refused on `economic_leg`; the owner matches that payment once it posts. It must sit on the planned leg's account, so a transfer's sending leg never satisfies its receiving expectation, and the allocation shares the leg's unit and direction. All active matches on one leg together allocate no more than the leg moves. A match with the same occurrence, planned leg and economic leg must give the next `allocation_version` and invalidates the one before it. A stored match decides no starting inclusion, so its `inclusion` is `Unknown`. When a posted adoption replaces a pending one and has exactly one live leg on the hold's account and in its direction, a match on the hold moves to that leg, with the posted amount when it allocated the whole hold. The moved matches, in ID order, allocate no more than the posted leg leaves after its own matches, and a match on that leg is the moved allocation's next version. When the posting has several such legs, the match stays on the hold, unresolved, with `Unknown` inclusion, and counts against each of those legs, until a match on one of them versions it; when it has none, the match is released. A match is active until it is invalidated or its leg is reversed or expires; an expiry releases the match and leaves the commitment. No leg's active matches ever allocate more than it moves, whatever revisions, postings and corrections came before: each match takes at most what its leg has left, matches on their own legs first and then moved ones, each in ID order, and the unresolved matches of one hold together take at most what its posted legs have left. A match with nothing left is not active. `set` and `inclusion_map` also take `key:ActiveKey`, which maps a stored key to its active key and which the service builds from the commitment's revisions with `resolve_occurrence`. A match whose occurrence a later revision remaps counts against the active key, and its next version names that key. A match whose occurrence a revision skips or retires is not active, so its leg is free for another match. `MatchEngine::inclusion_map(state,&StartingBoundary { kind:BalanceKindV1,as_of,basis },key)` gives each active match with `pending` and `inclusion` decided at the boundary: a posted or statement balance holds the posted legs dated by its day and no pending leg, an available balance leaves a pending leg dated by then `Unknown`, and so is a match on a posted leg whose hold is dated by then and whose posting is not, however the match came to name that leg, and other kinds leave every leg `Unknown`. `MatchEngine::consume(occurrence,planned_leg,map,as_of)` splits one planned leg's matched amount into the part the starting amount holds, the posted part applied once after the boundary, the pending exposure and the unknown alternative, and gives the residual, never past zero, the variance beyond the expectation, and whether the occurrence is overdue. A partial payment leaves a fixed or variable leg open, and an overdue occurrence stays one open expectation rather than a charge on each later day. The service builds `occurrence` from the commitment's revisions, `records().revisions(identity)`, with `CommitmentEngine::occurrence`, which resolves the match's key to the active key and expands that one occurrence with the calendar from `Service::retained_calendar`. It does this when it plans the command and again when it replays the record, as it does for a commitment. The same domain module decides each match's `inclusion` against the starting boundary, which the service uses when it gathers a run's `matches` and `inclusion_map`. Planning keeps occurrence expansion and resolution, and the domain never expands a calendar.
 
 `ForecastRequestV1 { basis,start,months,commitment_versions,assumption_versions,scenario }`, where each `CommitmentVersionV1 { identity,version }` names one commitment revision, each `AssumptionVersionV1 { identity,version }` names one forecast assumption revision, `scenario` names a scenario's identity (`ScenarioV1` keeps each revision on the C02 shape), `ScenarioV1.commitments` names commitment identities and `ScenarioV1.assumptions` names assumption identities; `ForecastAssumptionV1 { id,revision:RevisionV1<AssumptionId>,account,category,dates,exclusions,amounts,provenance }` keeps each revision on the C02 shape; `ForecastRunV1 { id,request,expanded_inputs,calendar_data,algorithm_version,outputs }`; `ForecastEngine::run(request:&ForecastRequestV1,inputs:&ExpandedForecastInputsV1)->Result<ForecastRunV1,EngineError>`; `ForecastEngine::save(state,&ForecastRunV1)->Result<DecisionPlan,EngineError>`; `ForecastEngine::compare(saved:&ForecastRunV1,current:&ForecastRunV1)->Result<ForecastComparisonV1,EngineError>`; the service reads the saved run by ID and computes `current` with `run` over inputs it gathers at the requested basis. Outputs include daily per-account amounts/min/date, unknowns/omissions, inclusion maps, assumptions, variants and matching conflicts. Planning has no AccountingAdapter/native-storage dependency. `RecurrenceEngine::suggest(inputs:&RecurrenceInputsV1)->Result<Vec<RecurrenceProposalV1>,EngineError>`; `VariableRateEngine::suggest(inputs:&VariableRateInputsV1)->Result<VariableAssumptionV1,EngineError>` follow exact deterministic design section 9 thresholds. Proposals cannot mutate commitments.
 
@@ -3361,9 +3442,13 @@ exception legs, and each assumption's account.
 
 CUR-026 routes `OperationV1::SetOccurrenceMatch` through `DomainPlanner` with
 `MatchEngine::set`, as a `Planning` decision whose scope names the economic
-leg's account and the planned leg's accounts. Service replay checks each
-stored match again with the same resolved occurrence, and domain replay leaves
-`OccurrenceMatch` to service replay as it does `Commitment`.
+leg's account, which is the planned leg's. The service restores the calendar of
+the commitment's current revision and builds the occurrence with
+`CommitmentEngine::occurrence`, which resolves the match's key and expands that
+one occurrence; a key that is no longer active, or that differs from the active key, is refused on `occurrence`.
+Service replay checks each stored match again with the same resolved
+occurrence, and domain replay leaves `OccurrenceMatch` to service replay as it
+does `Commitment`.
 
 Service replay checks each stored `Scenario` and `ForecastAssumption` again
 with `ScenarioEngine::set` and `AssumptionEngine::set` against the prior

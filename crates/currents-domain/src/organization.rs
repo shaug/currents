@@ -31,6 +31,7 @@ use currents_types::{
     state::{DomainState, KindId, Records, Revised, Transition},
     time::SourceValue,
 };
+use std::cell::OnceCell;
 use std::collections::{BTreeMap, BTreeSet};
 
 pub struct OrganizationEngine;
@@ -142,6 +143,7 @@ impl OrganizationEngine {
                 affected_scope: vec![],
                 field: None,
                 next_action: SafeNextAction::Authenticate,
+                detail: None,
             });
         }
         if change.records.is_empty() && change.values.is_empty() {
@@ -219,8 +221,9 @@ impl OrganizationEngine {
 
     /// The indexes of `state`'s records that `resolve`, `provider`,
     /// `owner_assignment` and `owner_value` read. Building them reads every
-    /// organization record, rule and assignment, so a caller that reads many
-    /// legs builds one resolver for all of them.
+    /// rule version, and the first party read reads every alias, so a caller
+    /// that reads many legs builds one resolver for all of them. Each read
+    /// of a leg reads that leg's own assignments.
     pub fn resolver(state: &DomainState) -> Resolver<'_> {
         Resolver::new(state.records().into())
     }
@@ -488,53 +491,67 @@ fn party_changes(
     Ok(changed)
 }
 
+/// The organization assignments of one set of records, read by the legs
+/// they hold: the base records' index, with the written records grouped by
+/// leg once.
+pub(crate) struct Holding<'a> {
+    records: Overlay<'a>,
+    written: BTreeMap<LegId, Vec<&'a OrganizationAssignmentV1>>,
+}
+
+impl<'a> Holding<'a> {
+    pub(crate) fn new(records: Overlay<'a>) -> Self {
+        let mut written: BTreeMap<LegId, Vec<&'a OrganizationAssignmentV1>> = BTreeMap::new();
+        for a in records.written::<OrganizationAssignmentV1>() {
+            for leg in &a.legs {
+                written.entry(*leg).or_default().push(a);
+            }
+        }
+        Self { records, written }
+    }
+
+    /// The current assignments of `field` that hold `leg`, in ID order: each
+    /// one that no other names as its prior. A revision keeps its prior's
+    /// field and legs, so the leg's own assignments hold every successor.
+    pub(crate) fn current(
+        &self,
+        leg: LegId,
+        field: OrganizationFieldV1,
+    ) -> Vec<&'a OrganizationAssignmentV1> {
+        let written = self.written.get(&leg).into_iter().flatten().copied();
+        let mut held: Vec<&'a OrganizationAssignmentV1> = self
+            .records
+            .kept_assignments_on(leg)
+            .chain(written)
+            .filter(|a| a.field == field)
+            .collect();
+        held.sort_by_key(|a| RecordId::from(a.id));
+        held.dedup_by_key(|a| a.id);
+        let superseded: BTreeSet<AssignmentId> =
+            held.iter().filter_map(|a| a.revision.prior).collect();
+        held.retain(|a| !superseded.contains(&a.id));
+        held
+    }
+}
+
 /// Indexes of one set of records for resolving leg values.
 /// `OrganizationEngine::resolver` builds one for a state.
 pub struct Resolver<'a> {
     records: Overlay<'a>,
     pub(crate) rules: crate::rules::RuleIndex<'a>,
-    /// Each leg's latest owner assignment per field.
-    owner: BTreeMap<(LegId, u8), &'a OrganizationAssignmentV1>,
-    /// Each alias's latest version and its party, by its exact text.
-    aliases: BTreeMap<&'a str, Vec<(OrganizationId, OrganizationId)>>,
+    pub(crate) holding: Holding<'a>,
+    /// Each alias's latest version and its party, by its exact text, read
+    /// on the first party read.
+    aliases: OnceCell<BTreeMap<&'a str, Vec<(OrganizationId, OrganizationId)>>>,
 }
 
 impl<'a> Resolver<'a> {
     pub(crate) fn new(records: Overlay<'a>) -> Self {
-        let organizations = records.of::<OrganizationRecordV1>();
-        let superseded: BTreeSet<RecordId> = organizations
-            .clone()
-            .filter_map(|o| o.revision.prior.map(RecordId::from))
-            .chain(
-                records
-                    .of::<OrganizationAssignmentV1>()
-                    .filter_map(|a| a.revision.prior.map(RecordId::from)),
-            )
-            .collect();
-        let mut owner = BTreeMap::new();
-        for a in records.of::<OrganizationAssignmentV1>() {
-            if a.source.is_owner() && !superseded.contains(&a.id.into()) {
-                for leg in &a.legs {
-                    owner.insert((*leg, a.field as u8), a);
-                }
-            }
-        }
-        let mut aliases: BTreeMap<&str, Vec<(OrganizationId, OrganizationId)>> = BTreeMap::new();
-        for o in organizations {
-            if let OrganizationKindV1::Alias { party } = o.kind
-                && !superseded.contains(&o.id.into())
-            {
-                aliases
-                    .entry(o.text.as_str())
-                    .or_default()
-                    .push((o.id, party));
-            }
-        }
         Self {
             records,
             rules: crate::rules::RuleIndex::new(records),
-            owner,
-            aliases,
+            holding: Holding::new(records),
+            aliases: OnceCell::new(),
         }
     }
 
@@ -544,7 +561,31 @@ impl<'a> Resolver<'a> {
         leg: LegId,
         field: OrganizationFieldV1,
     ) -> Option<&'a OrganizationAssignmentV1> {
-        self.owner.get(&(leg, field as u8)).copied()
+        let current = self.holding.current(leg, field);
+        current.into_iter().rev().find(|a| a.source.is_owner())
+    }
+
+    /// Each alias's latest version and its party, by its exact text.
+    fn aliases(&self) -> &BTreeMap<&'a str, Vec<(OrganizationId, OrganizationId)>> {
+        self.aliases.get_or_init(|| {
+            let organizations = self.records.of::<OrganizationRecordV1>();
+            let superseded: BTreeSet<OrganizationId> = organizations
+                .clone()
+                .filter_map(|o| o.revision.prior)
+                .collect();
+            let mut aliases: BTreeMap<&str, Vec<_>> = BTreeMap::new();
+            for o in organizations {
+                if let OrganizationKindV1::Alias { party } = o.kind
+                    && !superseded.contains(&o.id)
+                {
+                    aliases
+                        .entry(o.text.as_str())
+                        .or_default()
+                        .push((o.id, party));
+                }
+            }
+            aliases
+        })
     }
 
     pub(crate) fn resolve(
@@ -627,7 +668,7 @@ impl<'a> Resolver<'a> {
             };
             match field {
                 OrganizationFieldV1::Party => {
-                    let matched = reported("description").and_then(|text| self.aliases.get(text));
+                    let matched = reported("description").and_then(|text| self.aliases().get(text));
                     for (alias, party) in matched.into_iter().flatten() {
                         propose(
                             OrganizationValueV1::Reference(*party),
@@ -841,9 +882,9 @@ pub(crate) fn replayed(
 }
 
 /// What `validate` reads from the prefix before a commit besides its
-/// records: the legs a correction retired, and whether a rule holds the
-/// field on each leg an owner `Preserve` assignment sets, or the error that
-/// question gives.
+/// records: the commit's assignment legs that a correction retired, and
+/// whether a rule holds the field on each leg an owner `Preserve` assignment
+/// sets, or the error that question gives.
 #[derive(Default)]
 struct Before {
     retired: BTreeSet<LegId>,
@@ -863,9 +904,13 @@ impl Before {
         if assignments.peek().is_none() {
             return before;
         }
-        before.retired = crate::dependents::retired_legs(state);
         let mut resolver = None;
         for a in assignments {
+            for leg in &a.legs {
+                if crate::dependents::retired(state, *leg) {
+                    before.retired.insert(*leg);
+                }
+            }
             if !owner_preserve(a) {
                 continue;
             }
@@ -909,7 +954,7 @@ fn checked(
     records: &[AuthoritativeRecordV1],
 ) -> Result<(), EngineError> {
     let mut fresh = BTreeSet::new();
-    let mut touched = BTreeSet::new();
+    let mut touched = BTreeMap::new();
     let mut organized = false;
     for record in records {
         let Some(id) = id_of(record) else {
@@ -937,7 +982,7 @@ fn checked(
                         }
                     }
                 }
-                touched.extend(a.legs.iter().map(|leg| (*leg, a.field as u8)));
+                touched.extend(a.legs.iter().map(|leg| ((*leg, a.field as u8), a.field)));
             }
             _ => {}
         }
@@ -945,29 +990,78 @@ fn checked(
     if fresh.is_empty() {
         return Ok(());
     }
-    let definitions: Vec<&OrganizationRecordV1> = next.of::<OrganizationRecordV1>().collect();
+    // Only a commit with a definition reads every definition.
+    let definitions: Vec<&OrganizationRecordV1> = if organized {
+        next.of::<OrganizationRecordV1>().collect()
+    } else {
+        Vec::new()
+    };
     let next_definition = successors(definitions.iter().map(|o| (o.id, o.revision.prior)))?;
-    let next_assignment = successors(
-        next.of::<OrganizationAssignmentV1>()
-            .map(|a| (a.id, a.revision.prior)),
-    )?;
+    forked(next, records)?;
     if organized {
         acyclic(&definitions, &next_definition)?;
     }
-    // At most one latest owner assignment per leg and field.
-    let mut current = BTreeSet::new();
-    for a in next.of::<OrganizationAssignmentV1>() {
-        if !a.source.is_owner() || next_assignment.contains_key(&a.id) {
-            continue;
-        }
-        for leg in &a.legs {
-            let key = (*leg, a.field as u8);
-            if touched.contains(&key) && !current.insert(key) {
-                return Err(EngineError::refused("legs").naming(a.id));
-            }
+    // At most one latest owner assignment per touched leg and field. Of
+    // several, it names the second in ID order, the first a walk of every
+    // assignment in ID order meets.
+    let holding = Holding::new(next);
+    let mut second = None;
+    for (&(leg, _), &field) in &touched {
+        let current = holding.current(leg, field);
+        let mut owners = current.into_iter().filter(|a| a.source.is_owner());
+        if let Some(a) = owners.nth(1) {
+            second = earliest(second, a.id.into());
         }
     }
-    Ok(())
+    match second {
+        Some(id) => Err(EngineError::refused("legs").naming(id)),
+        None => Ok(()),
+    }
+}
+
+/// The earlier of `found`, when there is one, and `id`.
+fn earliest(found: Option<RecordId>, id: RecordId) -> Option<RecordId> {
+    Some(found.map_or(id, |found| found.min(id)))
+}
+
+/// Refuse two assignment revisions in `next` that name one prior, where one
+/// of them is new in `records`. Every successor of a prior shares its
+/// identity, so this reads only the new revisions' identities. It names the
+/// second revision of the earliest fork, as `successors` does over every
+/// assignment.
+fn forked(next: Overlay<'_>, records: &[AuthoritativeRecordV1]) -> Result<(), EngineError> {
+    let mut written: BTreeMap<AssignmentId, Vec<AssignmentId>> = BTreeMap::new();
+    for a in next.written::<OrganizationAssignmentV1>() {
+        if let Some(prior) = a.revision.prior {
+            written.entry(prior).or_default().push(a.id);
+        }
+    }
+    let mut second = None;
+    for record in records {
+        let AuthoritativeRecordV1::OrganizationAssignment(a) = record else {
+            continue;
+        };
+        let Some(prior) = a.revision.prior else {
+            continue;
+        };
+        let kept = next
+            .kept_revisions(a.revision.identity)
+            .filter(|r| r.revision.prior == Some(prior))
+            .map(|r| r.id);
+        let mut found: Vec<RecordId> = kept
+            .chain(written.get(&prior).into_iter().flatten().copied())
+            .map(RecordId::from)
+            .collect();
+        found.sort();
+        found.dedup();
+        if let Some(id) = found.get(1) {
+            second = earliest(second, *id);
+        }
+    }
+    match second {
+        Some(id) => Err(EngineError::refused("revision").naming(id)),
+        None => Ok(()),
+    }
 }
 
 /// The rules one definition or note revision must meet on its own.

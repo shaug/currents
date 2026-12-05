@@ -25,6 +25,9 @@ mod association_admission;
 
 mod association_duplicates;
 
+mod association_refunds;
+pub mod refunds;
+
 pub mod relationship_parse;
 
 mod activity_predicate;
@@ -45,6 +48,7 @@ pub mod fx;
 pub mod manual;
 
 pub mod loans;
+pub mod matches;
 
 pub mod organization;
 pub mod proposals;
