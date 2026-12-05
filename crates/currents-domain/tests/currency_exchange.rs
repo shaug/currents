@@ -3,6 +3,7 @@
 use currents_accounting::AccountingAdapter;
 use currents_acquisition::{capture::BoundedEvidence, parse::FileParser};
 use currents_domain::{
+    associations::IdentityEngine,
     catalog::CatalogEngine,
     correction::CorrectionEngine,
     evidence::{EvidenceEngine, ValidatedEvidenceBatchV1},
@@ -22,9 +23,10 @@ use currents_types::{
     associations::AssociationRevisionV1,
     errors::{EngineError, ErrorClass},
     evidence::{
-        AddressedParseProductV1, BalanceFacetKindV1, BalanceKindV1, CaptureBatch, ImportContext,
-        ImportRowIds, MovementFacetV1, ObservationKind, ObservationVersionV1, ParseProductV1,
-        RatesProfile, RelationshipKind, SourceAliasV1, SourceIdentityV1,
+        AddressedParseProductV1, BalanceFacetKindV1, BalanceKindV1, CaptureBatch,
+        EvidenceAllocationV1, ImportContext, ImportRowIds, MovementFacetV1, ObservationKind,
+        ObservationVersionV1, ParseProductV1, RatesProfile, RelationshipKind, SourceAliasV1,
+        SourceIdentityV1,
     },
     fx::{
         FxBasisV1, FxExchangeV1, FxFeesV1, FxQuoteV1, FxRateV1, FxRatesV1, FxRequestV1,
@@ -43,7 +45,7 @@ use currents_types::{
         AccountClass, CorrectionV1, FinancialLegV1, NormalSign, PostingV1, UnitCatalogV1,
         UnitDefinition, UnitKind,
     },
-    measure::{Money, Rate},
+    measure::{Money, Quantity, Rate},
     planning::CivilDateV1,
     policy::{
         FreshnessSourceV1, FreshnessThresholdV1, OwnershipV1, PolicyChangeV1, PolicyReferenceV1,
@@ -84,6 +86,15 @@ use investments::{
 #[allow(dead_code)]
 mod fx;
 use fx::*;
+#[path = "support/associations.rs"]
+#[allow(dead_code)]
+mod association_fixtures;
+#[path = "support/security_transfers.rs"]
+#[allow(dead_code)]
+mod security_transfers;
+#[path = "support/transfers.rs"]
+#[allow(dead_code)]
+mod transfer_fixtures;
 
 /// The exchange of 100.00 USD on A for 90.00 EUR on E, as request 7300.
 fn usd_for_eur(state: &DomainState, rows: &Rows) -> FxRequestV1 {
@@ -1927,10 +1938,15 @@ fn weekly(state: &mut DomainState) {
 /// The read basis at `through` for 2026-11-30, evaluated at
 /// 2026-11-30T12:00Z.
 fn on_30th(through: CommitSeq) -> ReadBasis {
+    on(through, "2026-11-30")
+}
+
+/// The read basis at `through` for `day`, evaluated at 2026-11-30T12:00Z.
+fn on(through: CommitSeq, day: &str) -> ReadBasis {
     serde_json::from_value(json!({
         "dataset_id": id::<RecordId>(100),
         "through_commit": through,
-        "effective_scope": {"start": null, "end": "2026-11-30", "basis": "Effective"},
+        "effective_scope": {"start": null, "end": day, "basis": "Effective"},
         "evaluation_instant": "2026-11-30T12:00:00Z",
         "query_semantics_version": 1,
         "selection_policy_version": 1,
@@ -1941,11 +1957,16 @@ fn on_30th(through: CommitSeq) -> ReadBasis {
 
 /// The position of `accounts` at `state`'s commit on 2026-11-30.
 fn position(state: &DomainState, accounts: &[u32]) -> PositionResponseV1 {
+    position_on(state, accounts, "2026-11-30")
+}
+
+/// The position of `accounts` at `state`'s commit on `day`.
+fn position_on(state: &DomainState, accounts: &[u32], day: &str) -> PositionResponseV1 {
     let scope = AccountScope {
         accounts: vec![],
         components: accounts.iter().map(|n| component(*n)).collect(),
     };
-    PositionEngine::query(state, &on_30th(state.through()), &scope).unwrap()
+    PositionEngine::query(state, &on(state.through(), day), &scope).unwrap()
 }
 
 const HOUSEHOLD: &[u32] = &[A, S, E];
@@ -2239,17 +2260,53 @@ fn cur_023_transfer_in_other_currency_stays_unknown() {
     let state = household(world(), eur_cents(10_000));
     let mut state = eur_rate(&state, "1.10", "2026-11-29", 8000);
     // EU, which converts, sends 100.00 EUR on 2026-11-12, and checking A
-    // receives 108.00 USD. Neither balance shows whether it holds its leg.
-    let leg = |n: u32, account: u32, movement: Amount| {
+    // receives 108.00 USD. S1 reports A's receipt as row 7753 on
+    // 2026-11-10, so A's balance that day holds it. EU's balance does not
+    // show whether it holds its leg.
+    let leg = |n: u32, account: u32, movement: Amount, allocations| {
         AuthoritativeRecordV1::FinancialLeg(FinancialLegV1 {
             id: id::<LegId>(n),
             event_id: id(7759),
             account_id: account_id(account),
             movement,
-            allocations: vec![],
+            allocations,
             effective: date("2026-11-12"),
             posting: date("2026-11-12"),
         })
+    };
+    let row = vec![
+        AuthoritativeRecordV1::ObservationVersion(ObservationVersionV1 {
+            id: id(7753),
+            revision: RevisionV1::first(id(7753)),
+            source: s1(),
+            original_ids: vec!["row:7753".into()],
+            sanitized_representation: "synthetic".into(),
+            reported_fields: vec![],
+            temporal: date("2026-11-10"),
+            semantic_kind: ObservationKind::Movement,
+            tombstone_of: None,
+            content_digest: Digest([0; 32]),
+        }),
+        AuthoritativeRecordV1::AddressedParseProduct(AddressedParseProductV1 {
+            id: id(7754),
+            product: ParseProductV1 {
+                source_version_id: id(7753),
+                parser_id: "synthetic".into(),
+                parser_version: "1".into(),
+                facets: vec![MovementFacetV1 {
+                    lineage_key: id(7755),
+                    kind: ObservationKind::Movement,
+                    amount: SourceValue::Known(usd_cents(10_800)),
+                    temporal: date("2026-11-10"),
+                }],
+            },
+            balance_kinds: vec![],
+        }),
+    ];
+    let line = EvidenceAllocationV1 {
+        observation: id(7753),
+        facet: id(7755),
+        amount: usd_cents(10_800),
     };
     let transfer = AssociationRevisionV1 {
         id: id(7752),
@@ -2270,11 +2327,15 @@ fn cur_023_transfer_in_other_currency_stays_unknown() {
         },
     };
     let plan = DecisionPlan {
-        records: vec![
-            leg(7750, E, eur_cents(-10_000)),
-            leg(7751, A, usd_cents(10_800)),
-            AuthoritativeRecordV1::AssociationRevision(transfer),
-        ],
+        records: [
+            row,
+            vec![
+                leg(7750, E, eur_cents(-10_000), vec![]),
+                leg(7751, A, usd_cents(10_800), vec![line]),
+                AuthoritativeRecordV1::AssociationRevision(transfer),
+            ],
+        ]
+        .concat(),
         invalidations: vec![],
         accounting: AccountingIntent::NoEffect(NoEffectV1 {
             reason: "synthetic".into(),
@@ -2293,8 +2354,9 @@ fn cur_023_transfer_in_other_currency_stays_unknown() {
     );
     assert_eq!(response.conversions.len(), 1);
 
-    // With EU owned one half, the transfer crosses the household boundary,
-    // and what the household gained or lost is unknown for the same reason.
+    // With EU owned one half, the transfer crosses the household boundary.
+    // A's balance holds it and EU's may not, so it is listed, and what the
+    // household gained or lost is unknown for the same reason.
     adopt(&mut state, |state, r| {
         let share = |n: u32, denominator: i64| OwnershipV1 {
             account_id: account_id(n),
@@ -2653,4 +2715,135 @@ fn cur_023_brokerage_parts_count_once() {
     // Selected at 355.00 USD, T counts and its parts add nothing.
     let response = position(&brokerage(Some(35_500)), &scope);
     assert_eq!(exact(&response.aggregate), usd_cents(160_500));
+}
+
+// A securities transfer between two holdings counted at their recognized
+// quantities (#249). Position P2 holds SECA on Q2, which opens at 5 SECA
+// from a 2026-10-31 snapshot. SECA has a 25.00 USD price on basis 1
+// observed 2026-11-01. A transfer family moves 4 SECA from Q, sent
+// 2026-11-10, to Q2, arriving 2026-11-12, through clearing account QT.
+
+/// Quantity account Q2 of position P2, in SECA.
+const Q2: u32 = 6300;
+/// Carrying account K2 of position P2, in USD.
+const K2: u32 = 6310;
+/// Transfer clearing account QT, in SECA.
+const QT: u32 = 6320;
+const P2: u32 = 6330;
+
+/// A `SyntheticHoldings` file of account `scope` as of `as_of` listing
+/// `quantity` SECA, or no position when `None`, and `price` USD for SECA
+/// observed that day, or no price when `None`.
+fn holdings_file(scope: u32, as_of: &str, quantity: Option<&str>, price: Option<&str>) -> Vec<u8> {
+    let positions: Vec<_> = quantity
+        .map(|q| {
+            json!({"source": "synthetic-broker", "identifier": "SYN-0001",
+                "symbol": "SYNA", "quantity": q, "market_value": null})
+        })
+        .into_iter()
+        .collect();
+    let prices: Vec<_> = price
+        .map(|p| {
+            json!({"source": "synthetic-broker", "identifier": "SYN-0001",
+                "venue": "synthetic-exchange", "price": p, "currency": "USD",
+                "observed": as_of, "precision": 2, "basis": 1})
+        })
+        .into_iter()
+        .collect();
+    serde_json::to_vec(&json!({
+        "as_of": as_of,
+        "scope": [id::<AccountId>(scope)],
+        "completeness": "Partial",
+        "market_value": null,
+        "positions": positions,
+        "prices": prices,
+    }))
+    .unwrap()
+}
+
+/// `holding_world(true)` with P2 on Q2 opened at 5 SECA, QT, the
+/// 2026-11-01 price, and the 4 SECA family from Q to Q2 committed.
+fn transferred() -> DomainState {
+    let mut state = holding_world(true);
+    let seca_unit = unit_id(SECA_UNIT);
+    for request in [
+        account(Q2, seca_unit, AccountOriginV1::External),
+        account(K2, unit_id(1), control(ControlRoleV1::InvestmentCarrying)),
+        account(QT, seca_unit, control(ControlRoleV1::Clearing)),
+    ] {
+        let plan = CatalogEngine::set(&state, &request).unwrap();
+        commit_metadata(&mut state, &plan);
+    }
+    let plan = InvestmentEngine::declare_position(&state, &investments::position(P2, SECA, Q2, K2))
+        .unwrap();
+    commit_metadata(&mut state, &plan);
+    for mapping in state.accounting_mut().unwrap().accounts.values_mut() {
+        mapping.path = format!("Currents:A{}", mapping.account_id.uuid().simple());
+    }
+    let five = holdings_file(Q2, "2026-10-31", Some("5"), None);
+    let (opened, state) = snapshot(&state, five, 9100);
+    let evidence = holding_binding(&state, &opened);
+    let request = quantity_opening(&evidence, 9200, "2026-10-31", Q2);
+    let plan = RecognitionEngine::adopt(&state, &request).unwrap();
+    let state = admit(&state, &planned(&state, &plan)).unwrap();
+    let price = holdings_file(Q, "2026-11-01", None, Some("25.00"));
+    let (_, mut state) = snapshot(&state, price, 9300);
+    let rows = security_transfers::movement_rows(&[
+        ("send-q", "2026-11-10", "-4", "SCA"),
+        ("receive-q2", "2026-11-12", "4", "SCA"),
+    ]);
+    let capture = association_fixtures::retained_relationships(&mut state, 9400, rows.clone());
+    let legs = [(Q, 0, SECA_UNIT, QT), (Q2, 1, SECA_UNIT, QT)];
+    let family = security_transfers::security_family(capture, &rows, 9600, &legs);
+    let plan = IdentityEngine::associate(&state, &family).unwrap();
+    admit(&state, &planned(&state, &plan)).unwrap()
+}
+
+/// Each holding valuation in `response`: its component, its quantity in
+/// whole SECA and where that quantity comes from.
+fn quantities(
+    response: &PositionResponseV1,
+) -> Vec<(ComponentId, Quantity, HoldingQuantitySourceV1)> {
+    response
+        .valuations
+        .iter()
+        .map(|v| (v.component, v.quantity, v.source))
+        .collect()
+}
+
+/// Q at `q` and Q2 at `q2` SECA, both from their recognized quantities.
+fn recognized(q: i128, q2: i128) -> Vec<(ComponentId, Quantity, HoldingQuantitySourceV1)> {
+    [(Q, q), (Q2, q2)]
+        .into_iter()
+        .map(|(account, n)| {
+            let source = HoldingQuantitySourceV1::Recognized;
+            (component(account), quantity_of(whole(n)), source)
+        })
+        .collect()
+}
+
+#[test]
+fn cur_023_completed_security_transfer_counts_once() {
+    let response = position_on(&transferred(), &[Q, Q2], "2026-11-30");
+    assert_eq!(exact(&response.aggregate), usd_cents(37_500));
+    assert_eq!(quantities(&response), recognized(6, 9));
+}
+
+#[test]
+fn cur_023_security_transfer_before_sending_counts_once() {
+    let response = position_on(&transferred(), &[Q, Q2], "2026-11-05");
+    assert_eq!(exact(&response.aggregate), usd_cents(37_500));
+    assert_eq!(quantities(&response), recognized(10, 5));
+}
+
+#[test]
+fn cur_023_security_transfer_in_flight_is_indeterminate() {
+    let response = position_on(&transferred(), &[Q, Q2], "2026-11-11");
+    let AggregateV1::Indeterminate { obstructions, .. } = &response.aggregate else {
+        panic!("an indeterminate total, not {:?}", response.aggregate)
+    };
+    assert_eq!(
+        obstructions,
+        &vec![AggregateObstructionV1::TransferMembership]
+    );
 }

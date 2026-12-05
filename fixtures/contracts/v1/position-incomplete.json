@@ -34,12 +34,35 @@
       },
       "scope": {
         "accounts": [],
-        "components": []
+        "components": [
+          "00000000-0000-0000-0000-000000000002"
+        ]
       },
       "assertions": [],
       "manual_assertions": [],
-      "unlisted": [],
-      "movements": [],
+      "unlisted": [
+        {
+          "component": "00000000-0000-0000-0000-000000000002",
+          "assertions": 0,
+          "manual_assertions": 0,
+          "ownership_effects": 0
+        }
+      ],
+      "movements": [
+        {
+          "account": "00000000-0000-0000-0000-000000000001",
+          "component": "00000000-0000-0000-0000-000000000002",
+          "count": 0,
+          "net_movement": {
+            "state": "Known",
+            "value": {
+              "coefficient": "0",
+              "scale": 0,
+              "unit_id": "00000000-0000-0000-0000-000000000001"
+            }
+          }
+        }
+      ],
       "anchored_balance": [],
       "selected_basis": [],
       "pending": [],
@@ -52,7 +75,15 @@
       "aggregate": {
         "kind": "Indeterminate",
         "value": {
-          "components": [],
+          "components": [
+            {
+              "component": "00000000-0000-0000-0000-000000000002",
+              "amount": {
+                "state": "Unknown"
+              },
+              "evidence": []
+            }
+          ],
           "obstructions": [
             "unknown_opening"
           ]

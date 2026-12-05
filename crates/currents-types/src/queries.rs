@@ -148,12 +148,14 @@ codes!(MissingInputV1 {
     MissingDateMapping = "missing_date_mapping",
     UnresolvedLoanPayment = "unresolved_loan_payment",
 });
-// How many of a component's balances and current manual observations on or
-// before the requested date the position response does not list (C09).
+// How many of a component's balances, current manual observations on or
+// before the requested date, and ownership effects it sends the position
+// response does not list (C09).
 dto!(UnlistedEvidenceV1 {
     component: ComponentId,
     assertions: u32,
-    manual_assertions: u32
+    manual_assertions: u32,
+    ownership_effects: u32
 });
 // The coverage entries of one receipt that contain a selected balance's
 // as-of (C09).

@@ -6,16 +6,18 @@
 //! and exit-time native cleanup never cross from one test to another. In CI,
 //! `CURRENTS_TEST_SHARD` splits the tests between several runners, and each
 //! test must finish within its time limit from `docs/slow-tests.json`.
-use crate::checks::{checked, output, recorded, root, sha};
+use crate::checks::{checked, command, output, recorded, root, sha};
 use serde_json::{Value, json};
 use std::{
     collections::{BTreeMap, BTreeSet},
     env, fs,
-    io::Write,
+    io::{self, Write},
+    os::unix::process::CommandExt,
     path::{Path, PathBuf},
+    process::{Command, Output, Stdio},
     sync::{
         atomic::{AtomicBool, AtomicUsize, Ordering},
-        mpsc,
+        mpsc::{self, RecvTimeoutError},
     },
     thread,
     time::{Duration, Instant},
@@ -167,10 +169,11 @@ impl Shard {
         self.index == 1
     }
 
-    /// The last shard runs the doctests, so that they do not add to the first
-    /// shard's native driver.
-    fn is_last(self) -> bool {
-        self.index == self.count
+    /// Only the MSRV lane runs the doctests, because the docs job already runs
+    /// them on the release compiler. Its last shard runs them, so that they do
+    /// not add to the first shard's native driver.
+    fn runs_doctests(self, msrv: bool) -> bool {
+        msrv && self.index == self.count
     }
 
     /// This shard's items. The first `head` items, the longest, are dealt back
@@ -291,13 +294,91 @@ fn binaries(messages: &str) -> Result<Vec<Binary>> {
 }
 
 /// Best-effort diagnostics: a failed write must not change the result.
-fn timing(label: &str, start: Duration, took: Duration) {
+fn timing(label: &str, killed: bool, start: Duration, took: Duration) {
     let _ = writeln!(
         std::io::stderr().lock(),
-        "core test start_ms={} duration_ms={} {label}",
+        "core test start_ms={} duration_ms={} {label}{}",
         start.as_millis(),
-        took.as_millis()
+        took.as_millis(),
+        if killed { " killed" } else { "" }
     );
+}
+
+/// How a command run by `run_with_deadline` ended.
+#[derive(Debug)]
+enum Outcome {
+    /// It exited on its own. The output is all of it.
+    Exited(Output),
+    /// It ran past its limit and its process group was killed. The output is
+    /// what it printed until then.
+    Killed(Output),
+}
+
+/// Runs `command` until it exits or, with a `limit`, until the limit passes.
+/// At the limit it kills the command and every process it started that is
+/// still in its process group. Its stdout and stderr are read while it runs, so
+/// a full pipe cannot stall it.
+fn run_with_deadline(mut command: Command, limit: Option<Duration>) -> Result<Outcome> {
+    let program = Path::new(command.get_program()).display().to_string();
+    command
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    if limit.is_some() {
+        // Its own group, so that one kill reaches every process it starts.
+        // Without a limit it stays in ours, so Ctrl-C still stops it.
+        command.process_group(0);
+    }
+    let child = command
+        .spawn()
+        .map_err(|error| format!("BLOCKED: {program}: {error}"))?;
+    let group = child.id();
+    let (sender, receiver) = mpsc::channel();
+    thread::spawn(move || {
+        let _ = sender.send(child.wait_with_output());
+    });
+    let finished = |ended: std::result::Result<io::Result<Output>, mpsc::RecvError>| {
+        ended
+            .map_err(|_| format!("BLOCKED: {program}: its output reader stopped"))?
+            .map_err(|error| format!("BLOCKED: {program}: {error}"))
+    };
+    let Some(limit) = limit else {
+        return finished(receiver.recv()).map(Outcome::Exited);
+    };
+    match receiver.recv_timeout(limit) {
+        Err(RecvTimeoutError::Timeout) => {
+            kill(group)?;
+            finished(receiver.recv()).map(Outcome::Killed)
+        }
+        ended => finished(ended.map_err(|_| mpsc::RecvError)).map(Outcome::Exited),
+    }
+}
+
+/// Kills every process in process `group` with the system `kill`, so that
+/// xtask needs no dependency for it. A group that is already gone is not an
+/// error.
+fn kill(group: u32) -> Result<()> {
+    Command::new("kill")
+        .args(["-KILL", "--", &format!("-{group}")])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .map(|_| ())
+        .map_err(|error| format!("BLOCKED: kill: {error}"))
+}
+
+/// The output of `test`'s run, or a failure that names the test and shows what
+/// it printed when it was killed at its `limit`.
+fn exited(test: &str, limit: Duration, outcome: Outcome) -> Result<Output> {
+    match outcome {
+        Outcome::Exited(out) => Ok(out),
+        Outcome::Killed(out) => Err(format!(
+            "{test}: killed at its {} s limit\n{}\n{}",
+            limit.as_secs(),
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        )),
+    }
 }
 
 /// Runs `work` on each item with `jobs` threads until `stop` is set, and hands
@@ -338,14 +419,16 @@ fn pool<T: Sync, R: Send>(
 
 /// Builds (or reuses) the workspace test binaries and runs this shard's part of
 /// the tests that `cargo test --workspace` runs, each test in its own process.
-/// The last shard also runs the doctests. `SEPARATE` binaries are left out. With `timings` (CI only), it
-/// prints when each test started and how long it took to stderr, which stays
-/// out of the evidence, and fails when a test runs past its time limit.
+/// The MSRV lane's last shard also runs the doctests. `SEPARATE` binaries are
+/// left out. With `timings` (CI only), it prints when each test started and how
+/// long it took to stderr, which stays out of the evidence, kills a test that
+/// runs past its time limit, and fails when a test runs past its limit.
 pub(crate) fn run(
     program: &Path,
     rustc: Option<&Path>,
     manifest: Option<&str>,
     timings: bool,
+    msrv: bool,
     shard: Shard,
 ) -> Result<Value> {
     let mut plan = vec![
@@ -465,16 +548,6 @@ update them with the tests:\n  {}",
     let mut outputs = vec![String::new(); cases.len()];
     let mut failures = Vec::new();
     let mut over_limit = Vec::new();
-    let mut check_limit = |test: &str, took: Duration| {
-        let limit = limits.limit(test);
-        if timings && took > limit {
-            over_limit.push(format!(
-                "{test}: {}s, limit {}s",
-                took.as_secs(),
-                limit.as_secs()
-            ));
-        }
-    };
     let args = |case: &Case| {
         [
             "--exact".to_owned(),
@@ -482,18 +555,34 @@ update them with the tests:\n  {}",
             "--test-threads=1".to_owned(),
         ]
     };
+    // Only CI kills a test at its limit; local runs pass no limit.
+    let deadline = |test: &str| timings.then(|| limits.limit(test));
+    // Reports how a test's run ended and returns its output, or the failure
+    // that names a test killed at its limit.
+    let mut finish = |test: &str, start: Duration, took: Duration, result: Result<Outcome>| {
+        let killed = matches!(result, Ok(Outcome::Killed(_)));
+        let limit = limits.limit(test);
+        if timings {
+            timing(test, killed, start, took);
+            // A test that exits on its own after its limit, before the kill.
+            if !killed && took > limit {
+                over_limit.push(format!(
+                    "{test}: {}s, limit {}s",
+                    took.as_secs(),
+                    limit.as_secs()
+                ));
+            }
+        }
+        result.and_then(|outcome| exited(test, limit, outcome))
+    };
     let began = Instant::now();
     // `cargo test --doc` holds the target directory's build lock until its last
     // doctest finishes, so every test that starts cargo would wait behind it.
     // The doctests therefore run alone, before this shard's tests.
-    let doctests = if shard.is_last() {
-        let result = output(program, &doc, &root(), rustc);
-        let took = began.elapsed();
-        if timings {
-            timing(DOCTESTS, Duration::ZERO, took);
-        }
-        check_limit(DOCTESTS, took);
-        let stdout = result.and_then(|out| recorded(program, &doc, &root(), rustc, &out))?;
+    let doctests = if shard.runs_doctests(msrv) {
+        let result = run_with_deadline(command(program, &doc, &root(), rustc), deadline(DOCTESTS));
+        let stdout = finish(DOCTESTS, Duration::ZERO, began.elapsed(), result)
+            .and_then(|out| recorded(program, &doc, &root(), rustc, &out))?;
         Some(json!({"command": doc, "stdout_sha256": sha(stdout.as_bytes())}))
     } else {
         None
@@ -510,11 +599,14 @@ update them with the tests:\n  {}",
                 .and_then(|case| {
                     let args = args(case);
                     let args: Vec<_> = args.iter().map(String::as_str).collect();
-                    output(
-                        &case.binary.executable,
-                        &args,
-                        &case.binary.package_dir,
-                        rustc,
+                    run_with_deadline(
+                        command(
+                            &case.binary.executable,
+                            &args,
+                            &case.binary.package_dir,
+                            rustc,
+                        ),
+                        deadline(&key(case)),
                     )
                 });
             (*index, started, started.elapsed(), result)
@@ -525,10 +617,7 @@ update them with the tests:\n  {}",
                 return;
             };
             let test = key(case);
-            if timings {
-                timing(&test, started.duration_since(began), took);
-            }
-            check_limit(&test, took);
+            let result = finish(&test, started.duration_since(began), took, result);
             let args = args(case);
             let args: Vec<_> = args.iter().map(String::as_str).collect();
             // Exactly one named test must run; never pass a silent skip.
@@ -585,13 +674,24 @@ update them with the tests:\n  {}",
 
 #[cfg(test)]
 mod tests {
-    use super::{Binary, Case, Limits, Shard, binaries, passed, pool, schedule};
+    use super::{
+        Binary, Case, Limits, Outcome, Shard, binaries, exited, passed, pool, run_with_deadline,
+        schedule,
+    };
     use std::{
         collections::BTreeSet,
         path::{Path, PathBuf},
+        process::{Command, Stdio},
         sync::atomic::{AtomicBool, Ordering},
-        time::Duration,
+        thread,
+        time::{Duration, Instant},
     };
+
+    fn sh(script: &str) -> Command {
+        let mut command = Command::new("sh");
+        command.args(["-c", script]);
+        command
+    }
 
     fn limits(text: &str) -> Limits {
         Limits::parse(text).unwrap()
@@ -645,11 +745,13 @@ mod tests {
 
     #[test]
     fn only_the_last_shard_runs_the_doctests() {
-        let last: Vec<bool> = (1..=3)
-            .map(|index| Shard { index, count: 3 }.is_last())
-            .collect();
-        assert_eq!(last, [false, false, true]);
-        assert!(Shard::ALL.is_last());
+        for msrv in [false, true] {
+            let runs: Vec<bool> = (1..=3)
+                .map(|index| Shard { index, count: 3 }.runs_doctests(msrv))
+                .collect();
+            assert_eq!(runs, [false, false, msrv], "msrv {msrv}");
+            assert_eq!(Shard::ALL.runs_doctests(msrv), msrv, "msrv {msrv}");
+        }
     }
 
     #[test]
@@ -689,6 +791,19 @@ mod tests {
     fn checked_in_slow_test_list_is_valid() {
         let text = std::fs::read_to_string(super::root().join(super::SLOW_TESTS)).unwrap();
         Limits::parse(&text).unwrap();
+    }
+
+    #[test]
+    fn checked_in_slow_test_list_runs_longest_first() {
+        let text = std::fs::read_to_string(super::root().join(super::SLOW_TESTS)).unwrap();
+        let listed = Limits::parse(&text).unwrap().listed;
+        for pair in listed.windows(2) {
+            let ((before, earlier), (after, later)) = (&pair[0], &pair[1]);
+            assert!(
+                earlier >= later,
+                "{after} ({later:?}) must not come after {before} ({earlier:?})"
+            );
+        }
     }
 
     #[test]
@@ -771,5 +886,83 @@ mod tests {
         );
         // One worker may finish the item it already took, never the rest.
         assert!((3..=4).contains(&ran), "ran {ran}");
+    }
+
+    #[test]
+    fn run_with_deadline_kills_a_command_at_its_limit() {
+        let began = Instant::now();
+        let outcome = run_with_deadline(sh("sleep 5"), Some(Duration::from_secs(1))).unwrap();
+        assert!(matches!(outcome, Outcome::Killed(_)), "{outcome:?}");
+        assert!(
+            began.elapsed() < Duration::from_secs(6),
+            "{:?}",
+            began.elapsed()
+        );
+    }
+
+    #[test]
+    fn run_with_deadline_kills_the_processes_a_command_starts() {
+        let outcome = run_with_deadline(
+            sh("sleep 30 & echo $!; sleep 30"),
+            Some(Duration::from_secs(1)),
+        )
+        .unwrap();
+        let Outcome::Killed(out) = outcome else {
+            panic!("{outcome:?}");
+        };
+        let background = String::from_utf8(out.stdout).unwrap();
+        let background = background.trim();
+        // A killed process lingers until its new parent reaps it, so wait briefly.
+        let running = || {
+            Command::new("kill")
+                .args(["-0", background])
+                .stderr(Stdio::null())
+                .status()
+                .unwrap()
+                .success()
+        };
+        let gone = (0..50).any(|_| {
+            let alive = running();
+            if alive {
+                thread::sleep(Duration::from_millis(100));
+            }
+            !alive
+        });
+        assert!(gone, "background sleep {background} still runs");
+    }
+
+    #[test]
+    fn run_with_deadline_returns_all_output_of_a_command_that_exits() {
+        // A megabyte on stderr first: reading the pipes one after the other
+        // would stall the command before it reaches stdout.
+        let outcome = run_with_deadline(
+            sh("head -c 1000000 /dev/zero >&2; echo out"),
+            Some(Duration::from_secs(30)),
+        )
+        .unwrap();
+        let Outcome::Exited(out) = outcome else {
+            panic!("{outcome:?}");
+        };
+        assert!(out.status.success());
+        assert_eq!(out.stdout, b"out\n");
+        assert_eq!(out.stderr.len(), 1_000_000);
+
+        let outcome = run_with_deadline(sh("sleep 2"), None).unwrap();
+        assert!(
+            matches!(&outcome, Outcome::Exited(out) if out.status.success()),
+            "{outcome:?}"
+        );
+    }
+
+    #[test]
+    fn a_killed_test_fails_with_its_name_limit_and_output() {
+        let limit = Duration::from_secs(1);
+        let outcome =
+            run_with_deadline(sh("echo started; echo warned >&2; sleep 30"), Some(limit)).unwrap();
+        let error = exited("pkg/target slow", limit, outcome).unwrap_err();
+        assert_eq!(
+            error,
+            "pkg/target slow: killed at its 1 s limit\nstarted\n\nwarned\n"
+        );
     }
 }

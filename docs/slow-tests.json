@@ -94,7 +94,27 @@
     {
       "test": "currents-acquisition/financekit_route cur_044_no_account_probe",
       "limit_seconds": 70,
-      "reason": "Took 30.4 s at most (macOS) in the 20 main CI runs from 46496365194 to 46635117487."
+      "reason": "Starts `cargo xtask`, so it waits for the nested xtask build whenever it starts before another test has finished that build. It took 30.4 s at most (macOS) in the 20 main CI runs from 46496365194 to 46635117487, and 11.7 s at most (MSRV) in PR CI run 47478509004."
+    },
+    {
+      "test": "currents-acquisition/financekit_route cur_044_1",
+      "limit_seconds": 70,
+      "reason": "Starts `cargo xtask`, so it waits for the nested xtask build whenever it starts before another test has finished that build. It took 18.1 s at most (MSRV) in the 20 main CI runs from 46496365194 to 46635117487, and 4.7 s at most (MSRV) in PR CI run 47478509004."
+    },
+    {
+      "test": "currents-acquisition/financekit_route cur_044_4",
+      "limit_seconds": 70,
+      "reason": "Starts `cargo xtask`, so it waits for the nested xtask build whenever it starts before another test has finished that build. It took 19.3 s at most (MSRV) in the 20 main CI runs from 46496365194 to 46635117487, and 12.4 s at most (MSRV) in PR CI run 47478509004."
+    },
+    {
+      "test": "currents-ffi/native_platform cur_004_ticket_dispatches_native_qualification",
+      "limit_seconds": 70,
+      "reason": "Starts `cargo xtask`, so it waits for the nested xtask build whenever it starts before another test has finished that build. It took 4.0 s at most in the 20 main CI runs from 46496365194 to 46635117487; the slowest test that waits on that build took 30.4 s (macOS)."
+    },
+    {
+      "test": "currents-acquisition/financekit_route cur_044_3",
+      "limit_seconds": 70,
+      "reason": "Starts `cargo xtask`, so it waits for the nested xtask build whenever it starts before another test has finished that build. It took 0.6 s at most in the 20 main CI runs from 46496365194 to 46635117487; the slowest test that waits on that build took 30.4 s (macOS)."
     },
     {
       "test": "currents-domain/segment_replacement cur_016_4_commit_record_limit",
@@ -127,19 +147,9 @@
       "reason": "Took 20.3 s at most (MSRV) in the 20 main CI runs from 46496365194 to 46635117487."
     },
     {
-      "test": "currents-acquisition/financekit_route cur_044_4",
-      "limit_seconds": 40,
-      "reason": "Took 19.3 s at most (MSRV) in the 20 main CI runs from 46496365194 to 46635117487."
-    },
-    {
       "test": "currents-service/synthetic_slice cur_014_1_slice_end_to_end",
       "limit_seconds": 40,
       "reason": "Took 19.1 s at most (MSRV) in the 20 main CI runs from 46496365194 to 46635117487."
-    },
-    {
-      "test": "currents-acquisition/financekit_route cur_044_1",
-      "limit_seconds": 40,
-      "reason": "Took 18.1 s at most (MSRV) in the 20 main CI runs from 46496365194 to 46635117487."
     },
     {
       "test": "currents-service/recognition cur_013_1_service_pending_posted_reopen_and_no_double_money",
@@ -160,16 +170,6 @@
       "test": "currents-service/associations cur_015_3_real_service_remap_cancellation_reopen_and_tombstone",
       "limit_seconds": 40,
       "reason": "Took 15.2 s at most (MSRV) in the 20 main CI runs from 46496365194 to 46635117487."
-    },
-    {
-      "test": "currents-ffi/native_platform cur_004_ticket_dispatches_native_qualification",
-      "limit_seconds": 70,
-      "reason": "Starts `cargo xtask`, so it waits for the nested xtask build whenever it starts before another test has finished that build. It took 4.0 s at most in the 20 main CI runs from 46496365194 to 46635117487; the slowest test that waits on that build took 30.4 s (macOS)."
-    },
-    {
-      "test": "currents-acquisition/financekit_route cur_044_3",
-      "limit_seconds": 70,
-      "reason": "Starts `cargo xtask`, so it waits for the nested xtask build whenever it starts before another test has finished that build. It took 0.6 s at most in the 20 main CI runs from 46496365194 to 46635117487; the slowest test that waits on that build took 30.4 s (macOS)."
     }
   ]
 }

@@ -61,7 +61,9 @@ pub(crate) enum Basis {
     /// The anchored balance, which adds these legs to its anchor's opening.
     Anchored(Box<Anchor>, BTreeSet<LegId>),
     /// The quantity a position's recognitions post after its quantity
-    /// account's live opening. No transfer leg on it is decided.
+    /// account's live opening: every live posting on the quantity account
+    /// dated on or before the requested date. `recognized` decides a
+    /// transfer leg on it from the leg's own recognition and date.
     Recognized,
 }
 
@@ -565,10 +567,10 @@ fn covered(
 /// through the as-of, provided that coverage decides the leg. Several
 /// selected balances must agree. A leg's own dates are journal dates, not the
 /// source's, so they never decide a reported balance. The anchored balance
-/// decides as `opened` says. A component that another counts in place of,
-/// `None`, has no counted amount to decide from, and neither a selected
-/// manual observation nor a recognized quantity decides a leg. Anything
-/// else is unknown.
+/// decides as `opened` says, and a recognized quantity as `recognized`
+/// says. A component that another counts in place of, `None`, has no
+/// counted amount to decide from, and a selected manual observation never
+/// decides a leg. Anything else is unknown.
 fn member(
     state: &DomainState,
     day: Date,
@@ -577,7 +579,8 @@ fn member(
     basis: Option<&Basis>,
 ) -> Result<Member, EngineError> {
     let reported = match basis {
-        None | Some(Basis::Manual { .. } | Basis::Recognized) => return Ok(Member::Unknown),
+        None | Some(Basis::Manual { .. }) => return Ok(Member::Unknown),
+        Some(Basis::Recognized) => return recognized(state, day, head, leg),
         Some(Basis::Reported(reported)) => reported,
         Some(Basis::Anchored(anchor, legs)) => return opened(state, day, head, leg, anchor, legs),
     };
@@ -598,6 +601,35 @@ fn member(
         joined = Some(joined.map_or(each, |j| j.and(each)));
     }
     Ok(joined.unwrap_or(Member::Unknown))
+}
+
+/// Whether a recognized quantity includes `leg` (#249). The quantity sums
+/// every live posting on the quantity account dated on or before `day`, so
+/// it excludes a leg whose effective date is after `day`. It includes a leg
+/// effective by `day` that a live recognition of transfer `head` posts.
+/// Anything else is unknown.
+fn recognized(
+    state: &DomainState,
+    day: Date,
+    head: &AssociationRevisionV1,
+    leg: &FinancialLegV1,
+) -> Result<Member, EngineError> {
+    let Some(effective) = Boundary::of(&leg.effective) else {
+        return Ok(Member::Unknown);
+    };
+    if effective.after(Boundary::Date(day)) {
+        return Ok(Member::Excluded);
+    }
+    let reversed = &state.accounting().ok_or_else(incomplete)?.reversed;
+    let posted = state
+        .records()
+        .listing(leg.id)
+        .any(|r| head.recognitions.contains(&r.id) && !reversed.contains(&r.id));
+    Ok(if posted && effective.by(Boundary::Date(day)) {
+        Member::Included
+    } else {
+        Member::Unknown
+    })
 }
 
 /// Whether the anchored balance includes `leg` (#190). It includes the legs
@@ -811,24 +843,27 @@ fn transfers(
     Ok(Some((low, high)))
 }
 
-/// Each current transfer that moves funds between two counted components at
+/// The transfers that move funds between two counted components at
 /// different shares, with what the household gained or lost (ruling G5 on
-/// #33). Each sending leg pairs with each receiving leg on another counted
-/// amount. The pair's amount is the receiving leg's movement when the
-/// transfer has one sending leg, else the sending leg's outflow when it has
-/// one receiving leg; with several of each, pairing would need owned-share
-/// allocations, so the transfer lists nothing. A pair that both balances
-/// exclude has not reached the total yet. The entries never change the
-/// total.
+/// #33), and how many more each sending component has. Each sending leg
+/// pairs with each receiving leg on another counted amount. The pair's
+/// amount is the receiving leg's movement when the transfer has one sending
+/// leg, else the sending leg's outflow when it has one receiving leg; with
+/// several of each, pairing would need owned-share allocations, so the
+/// transfer adds nothing. A pair is listed only while its two counted
+/// amounts hold it differently. A pair that both amounts hold alike is
+/// counted under its sending component, unless both exclude it: then it
+/// has not reached the total yet. The entries never change the total.
 fn ownership_effects(
     state: &DomainState,
     day: Date,
     currency: UnitId,
     counted: &BTreeMap<AccountId, Counted<'_>>,
-) -> Result<Vec<OwnershipEffectV1>, EngineError> {
+) -> Result<(Vec<OwnershipEffectV1>, BTreeMap<ComponentId, u32>), EngineError> {
     let mut effects = Vec::new();
+    let mut unlisted = BTreeMap::new();
     if counted.is_empty() {
-        return Ok(effects);
+        return Ok((effects, unlisted));
     }
     for head in &transfer_heads(state) {
         let (sending, receiving): (Vec<_>, Vec<_>) = moving_legs(state, head)?
@@ -851,10 +886,12 @@ fn ownership_effects(
                     (_, 1) => sent.movement.checked_neg()?,
                     _ => continue,
                 };
-                let excluded = |leg: &FinancialLegV1, c: &Counted<'_>| {
-                    member(state, day, head, leg, c.basis).map(|m| m == Member::Excluded)
-                };
-                if excluded(sent, from)? && excluded(received, to)? {
+                let holds = member(state, day, head, sent, from.basis)?;
+                if holds == member(state, day, head, received, to.basis)? {
+                    if holds != Member::Excluded {
+                        let n: &mut u32 = unlisted.entry(from.component).or_default();
+                        *n = n.checked_add(1).ok_or_else(EngineError::precision)?;
+                    }
                     continue;
                 }
                 // A leg in another currency, which a converted component can
@@ -880,7 +917,7 @@ fn ownership_effects(
             }
         }
     }
-    Ok(effects)
+    Ok((effects, unlisted))
 }
 
 /// The household aggregate and what it reads besides the components'
@@ -889,6 +926,9 @@ pub(crate) struct Household {
     pub(crate) aggregate: AggregateV1,
     pub(crate) conversions: Vec<ConversionV1>,
     pub(crate) ownership_effects: Vec<OwnershipEffectV1>,
+    /// How many ownership effects each sending component has that
+    /// `ownership_effects` does not list.
+    pub(crate) unlisted_effects: BTreeMap<ComponentId, u32>,
     pub(crate) valuations: Vec<HoldingValuationV1>,
 }
 
@@ -1034,10 +1074,12 @@ pub(crate) fn aggregate(
             },
             conversions,
             ownership_effects: Vec::new(),
+            unlisted_effects: BTreeMap::new(),
             valuations,
         });
     };
-    let ownership_effects = ownership_effects(state, day, reporting.id, &counted)?;
+    let (ownership_effects, unlisted_effects) =
+        ownership_effects(state, day, reporting.id, &counted)?;
     let adjusted = transfers(state, day, &reporting, &counted)?;
     let aggregate = match adjusted {
         Some((low, high)) if omitted.is_empty() => {
@@ -1076,6 +1118,7 @@ pub(crate) fn aggregate(
         aggregate,
         conversions,
         ownership_effects,
+        unlisted_effects,
         valuations,
     })
 }
