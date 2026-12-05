@@ -956,13 +956,19 @@ mod tests {
 
     #[test]
     fn a_killed_test_fails_with_its_name_limit_and_output() {
-        let limit = Duration::from_secs(1);
-        let outcome =
-            run_with_deadline(sh("echo started; echo warned >&2; sleep 30"), Some(limit)).unwrap();
+        // Starting a shell can take over a second on a loaded machine, so the
+        // limit leaves it time to print before the kill. `exec` replaces the
+        // shell with `sleep`, so no shell is left to report the kill on stderr.
+        let limit = Duration::from_secs(5);
+        let outcome = run_with_deadline(
+            sh("echo started; echo warned >&2; exec sleep 30"),
+            Some(limit),
+        )
+        .unwrap();
         let error = exited("pkg/target slow", limit, outcome).unwrap_err();
         assert_eq!(
             error,
-            "pkg/target slow: killed at its 1 s limit\nstarted\n\nwarned\n"
+            "pkg/target slow: killed at its 5 s limit\nstarted\n\nwarned\n"
         );
     }
 }
