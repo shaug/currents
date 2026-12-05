@@ -262,7 +262,8 @@ choices!(RelationshipKind {
     Transfer,
     Payroll,
     Duplicate,
-    Overlap
+    Overlap,
+    Refund
 });
 // How a retrieval ended: complete, partial, cut short by the source, or
 // failed. Only a complete receipt is evidence of complete retrieval.
