@@ -605,8 +605,18 @@ fn cur_026_remapped_and_skipped_occurrences() {
     // The skip releases the 50 for another bill; before it, the leg is taken.
     let other = occurrence(9001, 1, "2026-11-06", &[(9102, CHECKING, nominal(-50))]);
     let elsewhere = allocation(9204, &other, 8211, -50);
-    MatchEngine::set(&state, &elsewhere, &other, &revised).unwrap();
     refuses(set(&state, &elsewhere, &other), "amount");
+    let plan = MatchEngine::set(&state, &elsewhere, &other, &revised).unwrap();
+    let state = admitted(&state, &plan);
+    // Restoring ordinal 2 brings its match back. The leg still allocates no
+    // more than its 50: the earlier match by ID takes it, and the other
+    // bill's match is not active.
+    let map = MatchEngine::inclusion_map(&state, &start, &same).unwrap();
+    let on_leg: Vec<_> = (map.iter())
+        .filter(|m| m.economic_leg == id(8211))
+        .map(|m| (m.id, m.amount))
+        .collect();
+    assert_eq!(on_leg, [(id(9202), amount(-50))]);
 }
 
 #[test]
@@ -699,4 +709,378 @@ fn cur_026_hold_posted_as_two_legs() {
         parts(&remains(&state, &charge, 0, &available)),
         [0, 0, 0, -90, -10, 0]
     );
+}
+
+/// A seeded xorshift generator, so the invariant test is the same on every
+/// run.
+struct Rng(u64);
+impl Rng {
+    fn below(&mut self, n: u64) -> u64 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        self.0 % n
+    }
+    fn value(&mut self) -> i128 {
+        -i128::from(10 + self.below(91))
+    }
+    fn day(&mut self) -> String {
+        format!("2026-11-0{}", 1 + self.below(9))
+    }
+}
+
+/// A posted adoption of one leg per value on checking, from evidence `n`,
+/// consuming `prior_pending` when given. Its recognition is `n + 13`, its
+/// first leg `n + 11` and leg `i` after it `n + 60 + i`.
+fn post_legs(
+    state: &DomainState,
+    n: u32,
+    values: &[i128],
+    day: &str,
+    prior_pending: Option<u32>,
+) -> DomainState {
+    let mut state = state.clone();
+    let first = dated(&mut state, n, values[0], day, ObservationKind::Movement);
+    let mut request = posted(first, n + 10, EXPENSE);
+    at(&mut request, day);
+    request.legs[0].leg.account_id = account(CHECKING);
+    request.terms_mut().postings[0].account_id = account(CHECKING);
+    request.movement_mut().prior_pending = prior_pending.map(id);
+    for (i, value) in (1u32..).zip(&values[1..]) {
+        let source = dated(
+            &mut state,
+            n + 40 + 2 * i,
+            *value,
+            day,
+            ObservationKind::Movement,
+        );
+        let mut extra = request.legs[0].clone();
+        extra.leg.id = id(n + 60 + i);
+        extra.leg.movement = source.amount;
+        extra.leg.allocations = vec![EvidenceAllocationV1 {
+            observation: source.observation,
+            facet: source.facet,
+            amount: source.amount,
+        }];
+        extra.sources = vec![source.clone()];
+        request.event.legs.push(extra.leg.id);
+        request.legs.push(extra);
+        let terms = request.terms_mut();
+        let template = terms.postings[0].clone();
+        terms.postings.push(PostingV1 {
+            id: id(n + 70 + 2 * i),
+            amount: source.amount,
+            ..template.clone()
+        });
+        terms.postings.push(PostingV1 {
+            id: id(n + 71 + 2 * i),
+            account_id: account(EXPENSE),
+            amount: source.amount.checked_neg().unwrap(),
+            ..template
+        });
+    }
+    admitted(&state, &RecognitionEngine::adopt(&state, &request).unwrap())
+}
+
+/// A hold in the invariant test: its evidence, adoption and leg, and the
+/// legs of the posting that consumed it.
+struct Hold {
+    evidence: u32,
+    adoption: u32,
+    leg: u32,
+    open: bool,
+    posted_as: Vec<u32>,
+}
+/// A posted leg in the invariant test that a correction can replace: its
+/// leg, recognition and evidence, and the hold its posting consumed.
+struct Single {
+    leg: u32,
+    recognition: u32,
+    evidence: u32,
+    prior: Option<u32>,
+}
+/// The commitment's three occurrences: whether each is active, and its
+/// generation after remaps.
+#[derive(Clone, Copy)]
+struct Calendar {
+    alive: [bool; 3],
+    generation: [u32; 3],
+}
+impl Calendar {
+    fn key(&self, k: &OccurrenceKeyV1) -> Result<Option<OccurrenceKeyV1>, EngineError> {
+        let i = usize::try_from(k.ordinal.0).unwrap();
+        Ok(self.alive[i].then(|| OccurrenceKeyV1 {
+            series_generation: self.generation[i],
+            ..k.clone()
+        }))
+    }
+    fn occurrence(&self, i: usize) -> OccurrenceV1 {
+        let mut o = occurrence(
+            9000,
+            i as u64,
+            "2026-11-05",
+            &[(9101, CHECKING, nominal(-60))],
+        );
+        o.key.series_generation = self.generation[i];
+        o
+    }
+}
+
+/// Fails unless no leg's active matches allocate more than it moves, and
+/// a hold's unresolved matches no more than its posted legs have left.
+fn conserved(state: &DomainState, calendar: &Calendar, holds: &[Hold]) {
+    let key = |k: &OccurrenceKeyV1| calendar.key(k);
+    let start = boundary(BalanceKindV1::Posted, "2026-12-31");
+    let map = MatchEngine::inclusion_map(state, &start, &key).unwrap();
+    let mut on: std::collections::BTreeMap<u32, i128> = Default::default();
+    // `id(n)` writes `n` as the UUID's last twelve decimal digits.
+    let leg_of = |m: &OccurrenceMatchV1| {
+        m.economic_leg.uuid().to_string()[24..]
+            .parse::<u32>()
+            .unwrap()
+    };
+    let movement = |leg: u32| {
+        let leg: &currents_types::ledger::FinancialLegV1 = state
+            .records()
+            .find(id::<currents_types::ids::LegId>(leg))
+            .unwrap();
+        leg.movement.coefficient()
+    };
+    let unresolved = |leg: u32| holds.iter().find(|h| h.leg == leg && h.posted_as.len() > 1);
+    for m in &map {
+        let leg = leg_of(m);
+        if unresolved(leg).is_none() {
+            *on.entry(leg).or_default() += m.amount.coefficient();
+        }
+    }
+    for (leg, total) in &on {
+        assert!(*total >= movement(*leg), "leg {leg} allocates {total}");
+    }
+    for hold in holds.iter().filter(|h| h.posted_as.len() > 1) {
+        let taken: i128 = (map.iter())
+            .filter(|m| leg_of(m) == hold.leg)
+            .map(|m| m.amount.coefficient())
+            .sum();
+        let room: i128 = (hold.posted_as.iter())
+            .map(|leg| movement(*leg) - on.get(leg).copied().unwrap_or(0))
+            .sum();
+        assert!(
+            taken >= room,
+            "hold {} allocates {taken} of {room}",
+            hold.leg
+        );
+    }
+}
+
+// Seeded sequences of holds, single and split postings, expiries, date
+// corrections, commitment skips, ends, restores and remaps, and matches.
+// After every step no leg's active matches allocate more than it moves, and
+// an accepted match takes its whole amount without another giving way.
+#[test]
+fn cur_026_matches_never_overallocate() {
+    for seed in 1..=16u64 {
+        let mut rng = Rng(0x9E37_79B9_7F4A_7C15 ^ seed);
+        let mut state = reinterpretable();
+        let mut calendar = Calendar {
+            alive: [true; 3],
+            generation: [1; 3],
+        };
+        let mut holds: Vec<Hold> = vec![];
+        let mut singles: Vec<Single> = vec![];
+        let mut legs: Vec<u32> = vec![];
+        let mut next = 20_000u32;
+        let mut block = || {
+            next += 100;
+            next
+        };
+        for step in 0..60u32 {
+            match rng.below(16) {
+                0 => {
+                    let n = block();
+                    state = post_legs(&state, n, &[rng.value()], &rng.day(), None);
+                    singles.push(Single {
+                        leg: n + 11,
+                        recognition: n + 13,
+                        evidence: n,
+                        prior: None,
+                    });
+                    legs.push(n + 11);
+                }
+                1 => {
+                    let n = block();
+                    state = hold(&state, n, CHECKING, rng.value(), &rng.day());
+                    holds.push(Hold {
+                        evidence: n,
+                        adoption: n + 10,
+                        leg: n + 11,
+                        open: true,
+                        posted_as: vec![],
+                    });
+                    legs.push(n + 11);
+                }
+                2 => {
+                    let open: Vec<usize> = (0..holds.len()).filter(|i| holds[*i].open).collect();
+                    if open.is_empty() {
+                        continue;
+                    }
+                    let h = open[usize::try_from(rng.below(open.len() as u64)).unwrap()];
+                    let n = block();
+                    let count = 1 + rng.below(2);
+                    let values: Vec<i128> = (0..count).map(|_| rng.value()).collect();
+                    state = post_legs(&state, n, &values, &rng.day(), Some(holds[h].adoption));
+                    let posted: Vec<u32> = (0..count as u32)
+                        .map(|i| if i == 0 { n + 11 } else { n + 60 + i })
+                        .collect();
+                    if count == 1 {
+                        singles.push(Single {
+                            leg: n + 11,
+                            recognition: n + 13,
+                            evidence: n,
+                            prior: Some(holds[h].adoption),
+                        });
+                    }
+                    legs.extend(&posted);
+                    holds[h].open = false;
+                    holds[h].posted_as = posted;
+                }
+                3 => {
+                    let open: Vec<usize> = (0..holds.len()).filter(|i| holds[*i].open).collect();
+                    if open.is_empty() {
+                        continue;
+                    }
+                    let h = open[usize::try_from(rng.below(open.len() as u64)).unwrap()];
+                    let expiry = PendingExpiryV1 {
+                        id: id(block()),
+                        pending_adoption: id(holds[h].adoption),
+                        interpretation: currents_types::ledger::InterpretationV1 {
+                            evidence: vec![id(holds[h].evidence)],
+                            ..interpretation()
+                        },
+                        governing_policy: governing(),
+                    };
+                    state = admitted(
+                        &state,
+                        &PendingExpiryEngine::expire(&state, &expiry).unwrap(),
+                    );
+                    holds[h].open = false;
+                }
+                4 => {
+                    if singles.is_empty() {
+                        continue;
+                    }
+                    let i = usize::try_from(rng.below(singles.len() as u64)).unwrap();
+                    let n = block();
+                    let single = &singles[i];
+                    let mut adoption = posted(binding_of(&state, single.evidence), n, EXPENSE);
+                    adoption.legs[0].leg.account_id = account(CHECKING);
+                    adoption.terms_mut().postings[0].account_id = account(CHECKING);
+                    adoption.movement_mut().prior_pending = single.prior.map(id);
+                    at(&mut adoption, &rng.day());
+                    let request = CorrectionV1 {
+                        active_recognition: recognition(single.recognition),
+                        replacement: vec![recognized(&adoption)],
+                        remapping: vec![],
+                        reason: "Correct the date".into(),
+                    };
+                    if let Ok(CorrectionPreviewV1::Ready(plan)) =
+                        CorrectionEngine::replace_legs(&state, id(n + 90), &request, &adoption)
+                    {
+                        state = admitted(&state, &plan);
+                        let old = singles[i].leg;
+                        for hold in &mut holds {
+                            for leg in &mut hold.posted_as {
+                                if *leg == old {
+                                    *leg = n + 1;
+                                }
+                            }
+                        }
+                        singles[i].leg = n + 1;
+                        singles[i].recognition = n + 3;
+                        legs.push(n + 1);
+                    }
+                }
+                5 | 8 => {
+                    // A skip, or an end before the occurrence and every
+                    // later one.
+                    let i = usize::try_from(rng.below(3)).unwrap();
+                    let to = if rng.below(2) == 0 { i + 1 } else { 3 };
+                    calendar.alive[i..to].iter_mut().for_each(|a| *a = false);
+                }
+                6 | 9 => {
+                    // A skip cleared, or the end moved later.
+                    let i = usize::try_from(rng.below(3)).unwrap();
+                    let to = if rng.below(2) == 0 { i + 1 } else { 3 };
+                    calendar.alive[i..to].iter_mut().for_each(|a| *a = true);
+                }
+                7 => {
+                    let i = usize::try_from(rng.below(3)).unwrap();
+                    calendar.generation[i] = 2;
+                }
+                _ => {
+                    if legs.is_empty() {
+                        continue;
+                    }
+                    let leg = legs[usize::try_from(rng.below(legs.len() as u64)).unwrap()];
+                    let i = usize::try_from(rng.below(3)).unwrap();
+                    if !calendar.alive[i] {
+                        continue;
+                    }
+                    let o = calendar.occurrence(i);
+                    let pending = holds.iter().any(|h| h.leg == leg && h.open);
+                    let key = |k: &OccurrenceKeyV1| calendar.key(k);
+                    for version in 1..=4 {
+                        let m = OccurrenceMatchV1 {
+                            allocation_version: version,
+                            pending,
+                            ..allocation(
+                                900_000 + seed as u32 * 1000 + step * 10 + version,
+                                &o,
+                                leg,
+                                -i128::from(1 + rng.below(60)),
+                            )
+                        };
+                        match MatchEngine::set(&state, &m, &o, &key) {
+                            Ok(plan) => {
+                                let before = MatchEngine::inclusion_map(
+                                    &state,
+                                    &boundary(BalanceKindV1::Posted, "2026-12-31"),
+                                    &key,
+                                )
+                                .unwrap();
+                                state = admitted(&state, &plan);
+                                let after = MatchEngine::inclusion_map(
+                                    &state,
+                                    &boundary(BalanceKindV1::Posted, "2026-12-31"),
+                                    &key,
+                                )
+                                .unwrap();
+                                // An accepted match takes its whole amount,
+                                // and no other match on its leg gives way.
+                                let total = |map: &[OccurrenceMatchV1]| -> i128 {
+                                    (map.iter())
+                                        .filter(|a| {
+                                            a.economic_leg == m.economic_leg
+                                                && !plan.invalidations.contains(&a.id.into())
+                                        })
+                                        .map(|a| a.amount.coefficient())
+                                        .sum()
+                                };
+                                assert_eq!(
+                                    total(&after),
+                                    total(&before) + m.amount.coefficient(),
+                                    "seed {seed} step {step}"
+                                );
+                                break;
+                            }
+                            Err(e)
+                                if e.field.as_ref().map(|f| f.as_str())
+                                    == Some("allocation_version") => {}
+                            Err(_) => break,
+                        }
+                    }
+                }
+            }
+            conserved(&state, &calendar, &holds);
+        }
+    }
 }

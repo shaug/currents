@@ -298,17 +298,23 @@ impl MatchEngine {
 /// and whose economic leg is not released, with how it stands, in ID order.
 /// Each names its occurrence's active key. A match on a hold that posted as
 /// one live leg on the hold's account and in its direction is carried to that
-/// leg. It allocates the posted amount when it allocated the whole hold or
-/// more than the posted leg moves, and its own amount otherwise, capped at
-/// what the posted leg's own matches and earlier carried matches leave of it.
-/// A hold that posted as several such legs leaves its match unresolved, and
-/// one that posted as none, or expired, releases it.
+/// leg, with the posted amount when it allocated the whole hold or more than
+/// the posted leg moves, and its own amount otherwise. A hold that posted as
+/// several such legs leaves its match unresolved, and one that posted as
+/// none, or expired, releases it.
+///
+/// No leg's matches ever allocate more than it moves, whatever revisions,
+/// postings and corrections came before. Each match takes at most what its
+/// leg has left: matches on their own legs first, then carried ones, each in
+/// ID order. The unresolved matches of one hold together take at most what
+/// those legs have left between them. A match with nothing left is not
+/// active.
 fn active(
     state: &DomainState,
     key: ActiveKey<'_>,
 ) -> Result<Vec<(OccurrenceMatchV1, Standing)>, EngineError> {
     let mut active = vec![];
-    let mut used: BTreeMap<LegId, Amount> = BTreeMap::new();
+    let mut used = Used::default();
     let mut released = vec![];
     for stored in state.records().of::<OccurrenceMatchV1>() {
         if state.invalidated().contains_key(&stored.id.into()) {
@@ -329,53 +335,94 @@ fn active(
             Lifecycle::Posted => Standing::Posted,
             Lifecycle::Pending => Standing::Pending,
         };
-        let total = match used.get(&m.economic_leg) {
-            Some(total) => total.checked_add(&m.amount, "amount")?,
-            None => m.amount,
+        let leg: &FinancialLegV1 = (state.records().find(m.economic_leg))
+            .ok_or_else(|| EngineError::refused("economic_leg").naming(m.id))?;
+        let Some(amount) = used.take(leg.id, leg.movement, m.amount)? else {
+            continue;
         };
-        used.insert(m.economic_leg, total);
-        active.push((m, standing));
+        active.push((OccurrenceMatchV1 { amount, ..m }, standing));
     }
     for m in released {
         let Some((held, legs)) = successors(state, &m)? else {
             continue;
         };
-        let leg = match legs.as_slice() {
-            [] => continue,
-            [leg] => *leg,
-            _ => {
-                active.push((m, Standing::Unresolved));
-                continue;
+        match legs.as_slice() {
+            [] => {}
+            [leg] => {
+                let wanted = if m.amount == held.movement || past(leg.movement, m.amount)?.is_some()
+                {
+                    leg.movement
+                } else {
+                    m.amount
+                };
+                if let Some(amount) = used.take(leg.id, leg.movement, wanted)? {
+                    let carried = OccurrenceMatchV1 {
+                        economic_leg: leg.id,
+                        amount,
+                        pending: false,
+                        ..m
+                    };
+                    active.push((carried, Standing::Carried));
+                }
             }
-        };
-        let wanted = if m.amount == held.movement || past(leg.movement, m.amount)?.is_some() {
-            leg.movement
-        } else {
-            m.amount
-        };
-        let prior = used
-            .get(&leg.id)
-            .copied()
-            .unwrap_or(Amount::zero(leg.movement.unit_id()));
-        let left = leg.movement.checked_add(&prior.checked_neg()?, "amount")?;
-        if left.coefficient().signum() != leg.movement.coefficient().signum() {
-            continue;
+            _ => {
+                // The hold's leg stands for what its posted legs have left.
+                let mut room = Amount::zero(held.movement.unit_id());
+                for leg in &legs {
+                    room = room.checked_add(&used.left(leg.id, leg.movement)?, "amount")?;
+                }
+                if let Some(amount) = used.take(held.id, room, m.amount)? {
+                    active.push((OccurrenceMatchV1 { amount, ..m }, Standing::Unresolved));
+                }
+            }
         }
-        let amount = match past(left, wanted)? {
-            Some(_) => left,
-            None => wanted,
-        };
-        used.insert(leg.id, prior.checked_add(&amount, "amount")?);
-        let carried = OccurrenceMatchV1 {
-            economic_leg: leg.id,
-            amount,
-            pending: false,
-            ..m
-        };
-        active.push((carried, Standing::Carried));
     }
     active.sort_by_key(|(m, _)| m.id);
     Ok(active)
+}
+
+/// What active matches have taken of each leg so far.
+#[derive(Default)]
+struct Used(BTreeMap<LegId, Amount>);
+impl Used {
+    /// What is left of `movement`, the most leg `id` can give, in its
+    /// direction; zero when nothing is.
+    fn left(&self, id: LegId, movement: Amount) -> Result<Amount, EngineError> {
+        let taken = self.0.get(&id).copied();
+        let taken = taken.unwrap_or(Amount::zero(movement.unit_id()));
+        let left = movement.checked_add(&taken.checked_neg()?, "amount")?;
+        Ok(
+            if left.coefficient().signum() == movement.coefficient().signum() {
+                left
+            } else {
+                Amount::zero(movement.unit_id())
+            },
+        )
+    }
+    /// Take `wanted` from leg `id`, capped at what is left of `movement`.
+    /// `None` when nothing is left.
+    fn take(
+        &mut self,
+        id: LegId,
+        movement: Amount,
+        wanted: Amount,
+    ) -> Result<Option<Amount>, EngineError> {
+        let left = self.left(id, movement)?;
+        if left.coefficient() == 0 {
+            return Ok(None);
+        }
+        let amount = if past(left, wanted)?.is_some() {
+            left
+        } else {
+            wanted
+        };
+        let taken = match self.0.get(&id) {
+            Some(taken) => taken.checked_add(&amount, "amount")?,
+            None => amount,
+        };
+        self.0.insert(id, taken);
+        Ok(Some(amount))
+    }
 }
 
 /// The legs a match allocates now: its own, or the posted legs that could
