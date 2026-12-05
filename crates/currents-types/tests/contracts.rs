@@ -182,7 +182,7 @@ fn strict_bounds() {
         AggregateV1::Indeterminate {
             components: vec![AggregateComponentV1 {
                 component,
-                amount: SourceValue::Missing,
+                amount: SourceValue::Unknown,
                 evidence: vec![],
             }],
             obstructions: vec![AggregateObstructionV1::UnknownOpening],

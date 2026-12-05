@@ -819,10 +819,9 @@ fn transfers(
 /// leg, else the sending leg's outflow when it has one receiving leg; with
 /// several of each, pairing would need owned-share allocations, so the
 /// transfer adds nothing. A pair is listed only while its two counted
-/// amounts hold it differently, so the list stays bounded as history
-/// grows. A pair that both amounts hold alike is counted under its sending
-/// component, unless both exclude it: then it has not reached the total
-/// yet. The entries never change the total.
+/// amounts hold it differently. A pair that both amounts hold alike is
+/// counted under its sending component, unless both exclude it: then it
+/// has not reached the total yet. The entries never change the total.
 fn ownership_effects(
     state: &DomainState,
     day: Date,

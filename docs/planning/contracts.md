@@ -1569,8 +1569,7 @@ one entry only when its two legs' memberships differ, so the funds are in
 flight between the two counted amounts. A pair whose legs are both included
 or both unknown adds no entry, and the sending component's `unlisted` entry
 counts it. A pair whose legs are both excluded adds neither, because no
-counted amount holds the transfer yet. The list therefore stays bounded as
-the household's history grows. An entry holds:
+counted amount holds the transfer yet. An entry holds:
 
 - `association`: the current revision's ID;
 - `sending` and `receiving`: the two legs' components;

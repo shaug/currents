@@ -79,7 +79,7 @@
             {
               "component": "00000000-0000-0000-0000-000000000002",
               "amount": {
-                "state": "Missing"
+                "state": "Unknown"
               },
               "evidence": []
             }
