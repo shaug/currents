@@ -107,6 +107,7 @@ async fn append_shared(store: &EncryptedStore, prior: u64) -> DomainCommitV1 {
                     invalidations: vec![],
                 },
                 health: vec![],
+                rule_runs: vec![],
             },
             staged: vec![first, second],
         })

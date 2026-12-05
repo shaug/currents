@@ -432,6 +432,7 @@ async fn persisted_reparse() {
             invalidations: vec![],
         },
         health: vec![],
+        rule_runs: vec![],
     };
     let bootstrap = store
         .writer()
@@ -651,6 +652,7 @@ async fn persisted_attachment() {
             invalidations: vec![],
         },
         health: vec![],
+        rule_runs: vec![],
     };
     store
         .writer()

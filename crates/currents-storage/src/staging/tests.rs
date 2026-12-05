@@ -117,6 +117,7 @@ fn import(prior: &DomainState, n: u128, bytes: &[u8]) -> PreparedCommit {
                 invalidations: vec![],
             },
             health: vec![],
+            rule_runs: vec![],
         },
         decisions: vec![],
         manifest_id: id(10 * n + 2),
