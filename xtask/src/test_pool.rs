@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 use std::{
     collections::{BTreeMap, BTreeSet},
     env, fs,
-    io::{self, Read, Write},
+    io::{self, Write},
     os::unix::process::CommandExt,
     path::{Path, PathBuf},
     process::{Command, Output, Stdio},
@@ -316,8 +316,8 @@ enum Outcome {
 
 /// Runs `command` until it exits or, with a `limit`, until the limit passes.
 /// At the limit it kills the command and every process it started that is
-/// still in its process group. Separate threads read stdout and stderr while
-/// it runs, so a full pipe cannot stall it.
+/// still in its process group. Its stdout and stderr are read while it runs, so
+/// a full pipe cannot stall it.
 fn run_with_deadline(mut command: Command, limit: Option<Duration>) -> Result<Outcome> {
     let program = Path::new(command.get_program()).display().to_string();
     command
@@ -329,22 +329,13 @@ fn run_with_deadline(mut command: Command, limit: Option<Duration>) -> Result<Ou
         // Without a limit it stays in ours, so Ctrl-C still stops it.
         command.process_group(0);
     }
-    let mut child = command
+    let child = command
         .spawn()
         .map_err(|error| format!("BLOCKED: {program}: {error}"))?;
     let group = child.id();
-    let (stdout, stderr) = (child.stdout.take(), child.stderr.take());
     let (sender, receiver) = mpsc::channel();
     thread::spawn(move || {
-        let stderr = thread::spawn(move || read(stderr));
-        let stdout = read(stdout);
-        let stderr = stderr.join().unwrap_or_default();
-        let ended = child.wait().map(|status| Output {
-            status,
-            stdout,
-            stderr,
-        });
-        let _ = sender.send(ended);
+        let _ = sender.send(child.wait_with_output());
     });
     let finished = |ended: std::result::Result<io::Result<Output>, mpsc::RecvError>| {
         ended
@@ -361,15 +352,6 @@ fn run_with_deadline(mut command: Command, limit: Option<Duration>) -> Result<Ou
         }
         ended => finished(ended.map_err(|_| mpsc::RecvError)).map(Outcome::Exited),
     }
-}
-
-/// Everything `pipe` yields until every writer closes it.
-fn read(pipe: Option<impl Read>) -> Vec<u8> {
-    let mut bytes = Vec::new();
-    if let Some(mut pipe) = pipe {
-        let _ = pipe.read_to_end(&mut bytes);
-    }
-    bytes
 }
 
 /// Kills every process in process `group` with the system `kill`, so that
@@ -566,17 +548,6 @@ update them with the tests:\n  {}",
     let mut outputs = vec![String::new(); cases.len()];
     let mut failures = Vec::new();
     let mut over_limit = Vec::new();
-    // A test that exits on its own after its limit, before the kill, fails here.
-    let mut check_limit = |test: &str, took: Duration| {
-        let limit = limits.limit(test);
-        if timings && took > limit {
-            over_limit.push(format!(
-                "{test}: {}s, limit {}s",
-                took.as_secs(),
-                limit.as_secs()
-            ));
-        }
-    };
     let args = |case: &Case| {
         [
             "--exact".to_owned(),
@@ -586,20 +557,31 @@ update them with the tests:\n  {}",
     };
     // Only CI kills a test at its limit; local runs pass no limit.
     let deadline = |test: &str| timings.then(|| limits.limit(test));
+    // Reports how a test's run ended and returns its output, or the failure
+    // that names a test killed at its limit.
+    let mut finish = |test: &str, start: Duration, took: Duration, result: Result<Outcome>| {
+        let killed = matches!(result, Ok(Outcome::Killed(_)));
+        let limit = limits.limit(test);
+        if timings {
+            timing(test, killed, start, took);
+            // A test that exits on its own after its limit, before the kill.
+            if !killed && took > limit {
+                over_limit.push(format!(
+                    "{test}: {}s, limit {}s",
+                    took.as_secs(),
+                    limit.as_secs()
+                ));
+            }
+        }
+        result.and_then(|outcome| exited(test, limit, outcome))
+    };
     let began = Instant::now();
     // `cargo test --doc` holds the target directory's build lock until its last
     // doctest finishes, so every test that starts cargo would wait behind it.
     // The doctests therefore run alone, before this shard's tests.
     let doctests = if shard.runs_doctests(msrv) {
         let result = run_with_deadline(command(program, &doc, &root(), rustc), deadline(DOCTESTS));
-        let took = began.elapsed();
-        let killed = matches!(result, Ok(Outcome::Killed(_)));
-        if timings {
-            timing(DOCTESTS, killed, Duration::ZERO, took);
-        }
-        check_limit(DOCTESTS, took);
-        let stdout = result
-            .and_then(|outcome| exited(DOCTESTS, limits.limit(DOCTESTS), outcome))
+        let stdout = finish(DOCTESTS, Duration::ZERO, began.elapsed(), result)
             .and_then(|out| recorded(program, &doc, &root(), rustc, &out))?;
         Some(json!({"command": doc, "stdout_sha256": sha(stdout.as_bytes())}))
     } else {
@@ -635,16 +617,11 @@ update them with the tests:\n  {}",
                 return;
             };
             let test = key(case);
-            let killed = matches!(result, Ok(Outcome::Killed(_)));
-            if timings {
-                timing(&test, killed, started.duration_since(began), took);
-            }
-            check_limit(&test, took);
+            let result = finish(&test, started.duration_since(began), took, result);
             let args = args(case);
             let args: Vec<_> = args.iter().map(String::as_str).collect();
             // Exactly one named test must run; never pass a silent skip.
-            let ran = result.and_then(|outcome| {
-                let out = exited(&test, limits.limit(&test), outcome)?;
+            let ran = result.and_then(|out| {
                 let stdout = recorded(
                     &case.binary.executable,
                     &args,
