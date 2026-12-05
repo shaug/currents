@@ -12,14 +12,17 @@ use crate::{
         RecordId, Seconds, SessionId, UnitId,
     },
     investments::{DisposalV1, LotSelectionV1, UnknownValueV1},
-    ledger::{RecognitionCorrectionRemapV1, UnitDefinition},
+    ledger::{CorrectionChangeV1, RecognitionCorrectionRemapV1, UnitDefinition},
     loans::LoanAmountV1,
     organization::{OrganizationKindV1, OrganizationSourceV1, RuleScopeV1, ValueChangeV1},
     planning::{CivilDateV1, ForecastMonthsV1},
     policy::{FreshnessSourceV1, PolicyChangeV1, PolicySettingV1},
     queries::AggregateV1,
     recognition::{AccountOriginV1, ActivityStatusV1},
-    reconciliation::{ClaimReasonV1, EvidenceLineV1, QuantityMismatchV1},
+    reconciliation::{
+        ClaimApplicabilityV1, ClaimReasonV1, EvidenceLineV1, InvalidationReasonV1,
+        QuantityMismatchV1,
+    },
     time::{DateScope, ReadBasis, RecordedInstant, SourceValue, TemporalValue},
 };
 
@@ -136,6 +139,15 @@ inert!(
     Health,
 );
 
+impl Walk for CorrectionChangeV1 {
+    fn walk(&self, walker: &mut dyn Walker) {
+        match self {
+            Self::Identity => {}
+            Self::Reinterpretation(new) => new.walk(walker),
+            Self::Legs(adoption) => adoption.walk(walker),
+        }
+    }
+}
 impl Walk for QuantityMismatchV1 {
     fn walk(&self, walker: &mut dyn Walker) {
         let Self { source, journal } = self;
@@ -170,6 +182,12 @@ impl Walk for ClaimReasonV1 {
             | Self::JournalQuantityUnavailable => {}
         }
     }
+}
+impl Walk for ClaimApplicabilityV1 {
+    fn walk(&self, _: &mut dyn Walker) {}
+}
+impl Walk for InvalidationReasonV1 {
+    fn walk(&self, _: &mut dyn Walker) {}
 }
 impl Walk for RecognitionCorrectionRemapV1 {
     fn walk(&self, walker: &mut dyn Walker) {

@@ -12,7 +12,7 @@ use currents_types::{
         CorporateActionRequestV1, DisposalBasisRequestV1, LotTransferRequestV1, PositionV1,
         SecurityDeclarationV1, SplitCorrectionRequestV1, TradeRequestV1,
     },
-    ledger::DecisionKind,
+    ledger::{CorrectionRequestV1, DecisionKind},
     loans::LoanPaymentV1,
     manual::ManualPositionV1,
     organization::{OrganizationChangeV1, RuleAdoptionRequestV1, RuleDefinitionV1, RuleGrantV1},
@@ -26,11 +26,15 @@ use currents_types::{
         ReviewFilterV1,
     },
     recognition::{ActivityRequestV1, CatalogRequestV1, PendingExpiryV1},
-    reconciliation::{ConfirmReconciliationV1, DisputeReconciliationV1, ReconciliationRequestV1},
+    reconciliation::{
+        ClaimQueryV1, ClaimReadV1, ConfirmReconciliationV1, DisputeReconciliationV1,
+        ReconciliationRequestV1,
+    },
     records::ReviewRecordV1,
     requests::{AdoptInterpretationV1, PublishImportV1, ReviewDispositionV1},
     results::{CommandResultV1, EffectsV1},
     schema::Schema,
+    segments::SegmentReplacementV1,
     tagged,
     time::ReadBasis,
     walk::{Walk, Walker},
@@ -60,7 +64,7 @@ impl Walk for ProtocolVersion {
     fn walk(&self, _: &mut dyn Walker) {}
 }
 tagged!(OperationV1 {
- SetDatasetPolicy(SetDatasetPolicyV1), PublishImport(PublishImportV1), AdoptInterpretation(AdoptInterpretationV1), SetReviewDisposition(ReviewDispositionV1), EvaluateReconciliation(ReconciliationRequestV1), ConfirmReconciliation(ConfirmReconciliationV1), DisputeReconciliation(DisputeReconciliationV1), SetCommitment(CommitmentV1), SetScenario(ScenarioV1), SetForecastAssumption(ForecastAssumptionV1), SetOccurrenceMatch(OccurrenceMatchV1), SaveForecast(ForecastRunV1), SetAccountCatalog(CatalogRequestV1), AdoptActivity(ActivityRequestV1), ExpirePending(PendingExpiryV1), AssociateLegs(AssociationRequestV1), RecordManualPosition(ManualPositionV1), RecordLoanPayment(LoanPaymentV1), RecordFxExchange(FxRequestV1), DeclareSecurity(SecurityDeclarationV1), DeclarePosition(PositionV1), RecordTrade(TradeRequestV1), AdoptDisposalBasis(DisposalBasisRequestV1), TransferLots(LotTransferRequestV1), RecordCorporateAction(CorporateActionRequestV1), CorrectSplit(SplitCorrectionRequestV1), SetOrganization(OrganizationChangeV1), SetRule(RuleDefinitionV1), SetRuleGrant(RuleGrantV1), AdoptRuleValues(RuleAdoptionRequestV1)
+ SetDatasetPolicy(SetDatasetPolicyV1), PublishImport(PublishImportV1), AdoptInterpretation(AdoptInterpretationV1), SetReviewDisposition(ReviewDispositionV1), EvaluateReconciliation(ReconciliationRequestV1), ConfirmReconciliation(ConfirmReconciliationV1), DisputeReconciliation(DisputeReconciliationV1), SetCommitment(CommitmentV1), SetScenario(ScenarioV1), SetForecastAssumption(ForecastAssumptionV1), SetOccurrenceMatch(OccurrenceMatchV1), SaveForecast(ForecastRunV1), SetAccountCatalog(CatalogRequestV1), AdoptActivity(ActivityRequestV1), ExpirePending(PendingExpiryV1), AssociateLegs(AssociationRequestV1), RecordManualPosition(ManualPositionV1), RecordLoanPayment(LoanPaymentV1), RecordFxExchange(FxRequestV1), DeclareSecurity(SecurityDeclarationV1), DeclarePosition(PositionV1), RecordTrade(TradeRequestV1), AdoptDisposalBasis(DisposalBasisRequestV1), TransferLots(LotTransferRequestV1), RecordCorporateAction(CorporateActionRequestV1), CorrectSplit(SplitCorrectionRequestV1), SetOrganization(OrganizationChangeV1), SetRule(RuleDefinitionV1), SetRuleGrant(RuleGrantV1), AdoptRuleValues(RuleAdoptionRequestV1), CorrectRecognition(CorrectionRequestV1), ReplaceAccountingSegment(SegmentReplacementV1)
 });
 dto!(CommandBodyV1 {
     protocol_version: ProtocolVersion,
@@ -119,7 +123,7 @@ dto!(ReviewQueryV1 {
     basis: ReadBasis,
     filter: ReviewFilterV1
 });
-tagged!(QueryV1 { QueryPosition(PositionQueryV1), QueryHistory(HistoryQueryV1), Explain(ExplainQueryV1), QueryReview(ReviewQueryV1), RunForecast(ForecastRequestV1) });
+tagged!(QueryV1 { QueryPosition(PositionQueryV1), QueryHistory(HistoryQueryV1), Explain(ExplainQueryV1), QueryReview(ReviewQueryV1), RunForecast(ForecastRequestV1), QueryClaim(ClaimQueryV1) });
 impl QueryV1 {
     /// The basis the query reads at.
     pub fn basis(&self) -> &ReadBasis {
@@ -129,6 +133,7 @@ impl QueryV1 {
             Self::Explain(query) => &query.basis,
             Self::QueryReview(query) => &query.basis,
             Self::RunForecast(request) => &request.basis,
+            Self::QueryClaim(query) => &query.basis,
         }
     }
 }
@@ -139,7 +144,7 @@ dto!(ApprovalScopeV1 { accounts:Vec<AccountId>, operation:DecisionKind });
 // of equal priority. Each is in leg ID order and empty for every other
 // command.
 dto!(PreviewV1 { digest:Digest, expected_head:CommitSeq, effects:EffectsV1, warnings:Vec<ErrorClass>, approval_scope:ApprovalScopeV1, skipped:Vec<LegId>, party_changes:Vec<LegId>, conflicts:Vec<LegId>, closure_digest:Digest });
-tagged!(QueryOutputV1 { Position(PositionResponseV1), History(HistoryResponseV1), Explanation(ExplanationV1), Review(Vec<ReviewRecordV1>), Forecast(ForecastRunV1) });
+tagged!(QueryOutputV1 { Position(PositionResponseV1), History(HistoryResponseV1), Explanation(ExplanationV1), Review(Vec<ReviewRecordV1>), Forecast(ForecastRunV1), Claim(ClaimReadV1) });
 dto!(QueryResponseV1 { processed_head:CommitSeq, basis:ReadBasis, health:Vec<Health>, output:QueryOutputV1 });
 // The answer to one `RequestV1`: `Preview` answers a preview, `Result` a
 // submit, result lookup or cancel, `Query` a query and `Staged` an evidence

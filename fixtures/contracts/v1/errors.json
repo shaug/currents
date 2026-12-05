@@ -33,7 +33,8 @@
         "00000000-0000-0000-0000-000000000001"
       ],
       "field": null,
-      "next_action": "authenticate"
+      "next_action": "authenticate",
+      "detail": null
     },
     {
       "class": "locked",
@@ -41,7 +42,8 @@
         "00000000-0000-0000-0000-000000000001"
       ],
       "field": null,
-      "next_action": "unlock"
+      "next_action": "unlock",
+      "detail": null
     },
     {
       "class": "unsupported_version",
@@ -49,7 +51,8 @@
         "00000000-0000-0000-0000-000000000001"
       ],
       "field": null,
-      "next_action": "upgrade"
+      "next_action": "upgrade",
+      "detail": null
     },
     {
       "class": "stale_basis",
@@ -57,7 +60,8 @@
         "00000000-0000-0000-0000-000000000001"
       ],
       "field": null,
-      "next_action": "refresh_basis"
+      "next_action": "refresh_basis",
+      "detail": null
     },
     {
       "class": "invalid_reference",
@@ -65,7 +69,8 @@
         "00000000-0000-0000-0000-000000000001"
       ],
       "field": "basis.quote",
-      "next_action": "correct_input"
+      "next_action": "correct_input",
+      "detail": null
     },
     {
       "class": "duplicate_recognition",
@@ -73,7 +78,8 @@
         "00000000-0000-0000-0000-000000000001"
       ],
       "field": null,
-      "next_action": "inspect_evidence"
+      "next_action": "inspect_evidence",
+      "detail": null
     },
     {
       "class": "allocation_conflict",
@@ -81,15 +87,22 @@
         "00000000-0000-0000-0000-000000000001"
       ],
       "field": null,
-      "next_action": "inspect_evidence"
+      "next_action": "inspect_evidence",
+      "detail": null
     },
     {
       "class": "unbalanced",
-      "affected_scope": [
-        "00000000-0000-0000-0000-000000000001"
-      ],
-      "field": null,
-      "next_action": "correct_input"
+      "affected_scope": [],
+      "field": "opening",
+      "next_action": "correct_input",
+      "detail": {
+        "kind": "Residual",
+        "value": {
+          "coefficient": "-15",
+          "scale": 2,
+          "unit_id": "00000000-0000-0000-0000-000000000001"
+        }
+      }
     },
     {
       "class": "precision_or_overflow",
@@ -97,7 +110,8 @@
         "00000000-0000-0000-0000-000000000001"
       ],
       "field": null,
-      "next_action": "correct_input"
+      "next_action": "correct_input",
+      "detail": null
     },
     {
       "class": "incomplete_basis",
@@ -105,7 +119,8 @@
         "00000000-0000-0000-0000-000000000001"
       ],
       "field": null,
-      "next_action": "inspect_evidence"
+      "next_action": "inspect_evidence",
+      "detail": null
     },
     {
       "class": "integrity_failure",
@@ -113,7 +128,8 @@
         "00000000-0000-0000-0000-000000000001"
       ],
       "field": null,
-      "next_action": "recover"
+      "next_action": "recover",
+      "detail": null
     },
     {
       "class": "storage_failure",
@@ -121,7 +137,8 @@
         "00000000-0000-0000-0000-000000000001"
       ],
       "field": null,
-      "next_action": "recover"
+      "next_action": "recover",
+      "detail": null
     },
     {
       "class": "canceled",
@@ -129,7 +146,8 @@
         "00000000-0000-0000-0000-000000000001"
       ],
       "field": null,
-      "next_action": "correct_input"
+      "next_action": "correct_input",
+      "detail": null
     },
     {
       "class": "result_unknown",
@@ -137,13 +155,41 @@
         "00000000-0000-0000-0000-000000000001"
       ],
       "field": null,
-      "next_action": "retry_same_command"
+      "next_action": "retry_same_command",
+      "detail": null
     },
     {
       "class": "response_too_large",
       "affected_scope": [],
       "field": null,
-      "next_action": "correct_input"
+      "next_action": "correct_input",
+      "detail": null
+    },
+    {
+      "class": "invalid_reference",
+      "affected_scope": [],
+      "field": "backfill",
+      "next_action": "correct_input",
+      "detail": {
+        "kind": "TooLarge",
+        "value": {
+          "operations": "20001",
+          "limit": "20000"
+        }
+      }
+    },
+    {
+      "class": "invalid_reference",
+      "affected_scope": [],
+      "field": "backfill",
+      "next_action": "correct_input",
+      "detail": {
+        "kind": "TooManyRecords",
+        "value": {
+          "records": "20002",
+          "limit": "20000"
+        }
+      }
     }
   ]
 }

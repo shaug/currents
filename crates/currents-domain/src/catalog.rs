@@ -22,6 +22,7 @@ pub(crate) fn incomplete() -> EngineError {
     EngineError {
         class: ErrorClass::IncompleteBasis,
         next_action: SafeNextAction::InspectEvidence,
+        detail: None,
         affected_scope: vec![],
         field: None,
     }

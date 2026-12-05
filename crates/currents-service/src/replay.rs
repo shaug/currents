@@ -72,6 +72,7 @@ impl RecoveryControl {
                 affected_scope: vec![],
                 field: None,
                 next_action: SafeNextAction::Recover,
+                detail: None,
             });
         }
         Ok(())
@@ -206,6 +207,7 @@ impl Replayed {
                 affected_scope: vec![],
                 field: None,
                 next_action: SafeNextAction::Recover,
+                detail: None,
             });
         }
         report.problems = source.problems;

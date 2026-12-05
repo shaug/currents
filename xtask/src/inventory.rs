@@ -680,6 +680,24 @@ pub(crate) const SUITES: &[Suite] = &[
         ],
     ),
     Suite::exact(
+        "CUR-016",
+        "currents-service",
+        "correction_routes",
+        "",
+        &[
+            "cur_016_route_correction_commits_once",
+            "cur_016_route_segment_commits_once",
+            "cur_016_route_blocked_outcomes",
+        ],
+    ),
+    Suite::exact(
+        "CUR-016",
+        "currents-protocol",
+        "route_commands",
+        "cur_016",
+        &["cur_016_route_wire_vectors"],
+    ),
+    Suite::exact(
         "CUR-017",
         "currents-domain",
         "reconciliation_claims",
@@ -707,6 +725,8 @@ pub(crate) const SUITES: &[Suite] = &[
             "cur_017_input_changes_invalidate",
             "cur_017_replay_rejects_claim_invalidation_elsewhere",
             "cur_017_invalidated_claim_cannot_be_confirmed",
+            "cur_017_claim_read_follows_lifecycle",
+            "cur_017_claim_read_refusals",
             "cur_017_later_partial_import_invalidates",
             "cur_017_later_complete_import_keeps_claim",
             "cur_017_other_source_import_keeps_claim",
@@ -738,6 +758,7 @@ pub(crate) const SUITES: &[Suite] = &[
             "cur_017_route_confirms_and_disputes",
             "cur_017_route_refusals",
             "cur_017_route_names_relationship_accounts",
+            "cur_017_service_reads_claim",
         ],
     ),
     Suite::exact(

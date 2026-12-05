@@ -1,5 +1,5 @@
-//! Exact-prefix trusted-host verification of segment replacements. No segment
-//! route is dispatched.
+//! Exact-prefix trusted-host verification of segment replacements. The
+//! `ReplaceAccountingSegment` route commits through `Service::execute` instead.
 use currents_domain::segments::{SegmentEngine, SegmentPreviewV1};
 use currents_storage::Writer;
 use currents_types::{

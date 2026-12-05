@@ -72,15 +72,15 @@ pub(crate) fn organization_on(
     questions
 }
 
-/// The refusal of a change while `questions` remain: it names each record and
+/// The refusal of `field` while `questions` remain: it names each record and
 /// its leg, in order.
-pub(crate) fn organized(questions: &[OrganizationQuestionV1]) -> EngineError {
+pub(crate) fn organized(questions: &[OrganizationQuestionV1], field: &'static str) -> EngineError {
     EngineError {
         affected_scope: questions
             .iter()
             .flat_map(|q| [q.record, RecordId::from(q.leg)])
             .collect(),
-        ..EngineError::refused("remapping")
+        ..EngineError::refused(field)
     }
 }
 

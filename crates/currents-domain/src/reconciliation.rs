@@ -18,8 +18,9 @@ use currents_types::{
     measure::Quantity,
     queries::AccountScope,
     reconciliation::{
-        ClaimDispositionV1, ClaimReasonV1, ReconciliationClaimV1, ReconciliationDispositionV1,
-        ReconciliationKindV1, ReconciliationRequestV1, ReconciliationStatus,
+        ClaimApplicabilityV1, ClaimDispositionV1, ClaimReadV1, ClaimReasonV1, InvalidationReasonV1,
+        ReconciliationClaimV1, ReconciliationDispositionV1, ReconciliationKindV1,
+        ReconciliationRequestV1, ReconciliationStatus,
     },
     records::AuthoritativeRecordV1,
     results::{AccountingIntent, DecisionPlan, DomainCommitV1, NoEffectV1},
@@ -126,38 +127,6 @@ pub fn compare_activity_allocations(
         }
     }
     Ok(differences)
-}
-
-/// Whether a recorded claim still applies at a state.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum ClaimApplicabilityV1 {
-    Current,
-    /// The claim no longer applies, for each listed reason.
-    Invalidated(Vec<InvalidationReasonV1>),
-}
-
-/// An input of a claim that changed after the claim recorded it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum InvalidationReasonV1 {
-    /// A live recognized leg in the claim's accounts and dates was added or
-    /// removed, or for a Holdings claim, a recognition or corporate action
-    /// its journal quantity reads.
-    ScopeActivity,
-    /// A named observation has a later explicit revision.
-    EvidenceRevision,
-    /// The account's catalog terms, other than its display name, changed.
-    AccountMapping,
-    /// Whether the named receipts report the interval complete changed.
-    Coverage,
-    /// The account's opening anchor that decides the claim changed: the
-    /// anchor a Balance claim compares with, or one an Activity interval
-    /// starts on or before.
-    Anchor,
-    /// The association a Relationship claim compared has a later revision.
-    Relationship,
-    /// A segment replacement or correction invalidated the claim when it
-    /// committed (CUR-016).
-    RetiredDependency,
 }
 
 pub struct ReconciliationEngine;
@@ -338,6 +307,29 @@ impl ReconciliationEngine {
             ClaimApplicabilityV1::Current
         } else {
             ClaimApplicabilityV1::Invalidated(reasons)
+        })
+    }
+
+    /// The claim at `state` with its lifecycle status, its applicability and
+    /// the owner's confirmation or dispute, if any. `basis` must name the
+    /// state's commit.
+    pub fn read(
+        state: &DomainState,
+        basis: &ReadBasis,
+        claim: ClaimId,
+    ) -> Result<ClaimReadV1, EngineError> {
+        if basis.through_commit != state.through() {
+            return Err(dependencies::stale());
+        }
+        Ok(ClaimReadV1 {
+            claim: Self::claim(state, claim)?.clone(),
+            status: Self::lifecycle(state, claim)?,
+            applicability: Self::applicability(state, claim)?,
+            disposition: state
+                .records()
+                .of::<ReconciliationDispositionV1>()
+                .find(|d| d.claim == claim)
+                .cloned(),
         })
     }
 

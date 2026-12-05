@@ -143,6 +143,7 @@ impl OrganizationEngine {
                 affected_scope: vec![],
                 field: None,
                 next_action: SafeNextAction::Authenticate,
+                detail: None,
             });
         }
         if change.records.is_empty() && change.values.is_empty() {

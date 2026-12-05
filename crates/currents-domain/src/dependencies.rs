@@ -15,7 +15,6 @@ use crate::activity_predicate::civil_date;
 use crate::catalog::{CatalogEngine, incomplete};
 use crate::investments::InvestmentEngine;
 use crate::investments::quantity::PositionHoldingsV1;
-use crate::reconciliation::InvalidationReasonV1;
 use crate::replay::Overlay;
 use currents_types::{
     accounting::AccountingIndex,
@@ -28,7 +27,10 @@ use currents_types::{
     },
     ledger::{AccountComponentV1, AccountingSegmentV1, FinancialLegV1, RecognitionKind, UnitKind},
     recognition::OpeningBasisV1,
-    reconciliation::{ClaimReasonV1, EvidenceLineV1, ReconciliationClaimV1, ReconciliationKindV1},
+    reconciliation::{
+        ClaimReasonV1, EvidenceLineV1, InvalidationReasonV1, ReconciliationClaimV1,
+        ReconciliationKindV1,
+    },
     records::AuthoritativeRecordV1,
     requests::SetAccountCatalogV1,
     state::DomainState,
@@ -360,6 +362,7 @@ pub(crate) fn stale() -> EngineError {
         affected_scope: vec![],
         field: None,
         next_action: SafeNextAction::RefreshBasis,
+        detail: None,
     }
 }
 

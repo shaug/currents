@@ -7,9 +7,7 @@ use currents_domain::catalog::CatalogEngine;
 use currents_domain::holdings::{HoldingDifferenceV1, HoldingPositionV1, compare_holdings};
 use currents_domain::organization::OrganizationEngine;
 use currents_domain::recognition::RecognitionEngine;
-use currents_domain::reconciliation::{
-    ClaimApplicabilityV1, InvalidationReasonV1, ReconciliationEngine,
-};
+use currents_domain::reconciliation::ReconciliationEngine;
 use currents_types::organization::{LegValueRequestV1, LegValueV1, OrganizationChangeV1};
 use currents_types::{
     amount::Amount,
@@ -33,9 +31,10 @@ use currents_types::{
     queries::AccountScope,
     recognition::{OpeningBasisV1, SourceFacetBindingV1},
     reconciliation::{
-        ClaimDispositionV1, ClaimReasonV1, EvidenceLineV1, QuantityMismatchV1,
-        ReconciliationClaimV1, ReconciliationDispositionV1, ReconciliationKindV1,
-        ReconciliationRequestV1, ReconciliationStatus,
+        ClaimApplicabilityV1, ClaimDispositionV1, ClaimReadV1, ClaimReasonV1, EvidenceLineV1,
+        InvalidationReasonV1, QuantityMismatchV1, ReconciliationClaimV1,
+        ReconciliationDispositionV1, ReconciliationKindV1, ReconciliationRequestV1,
+        ReconciliationStatus,
     },
     records::{AuthoritativeRecordV1, RevisionV1},
     requests::SetAccountCatalogV1,
@@ -1467,6 +1466,72 @@ fn cur_017_invalidated_claim_cannot_be_confirmed() {
     assert_eq!(
         lifecycle(&world.state, k.id),
         ReconciliationStatus::Proposed
+    );
+}
+
+// Claim reads. `read` answers the claim record with its lifecycle status,
+// its applicability and the owner's disposition at the state.
+
+fn read(state: &DomainState, claim: ClaimId) -> ClaimReadV1 {
+    ReconciliationEngine::read(state, &read_basis(state), claim).unwrap()
+}
+
+#[test]
+fn cur_017_claim_read_follows_lifecycle() {
+    let mut world = World::complete();
+    let k = world.record(&world.request());
+    assert_eq!(
+        read(&world.state, k.id),
+        ClaimReadV1 {
+            claim: k.clone(),
+            status: ReconciliationStatus::Proposed,
+            applicability: ClaimApplicabilityV1::Current,
+            disposition: None,
+        }
+    );
+
+    let plan = ReconciliationEngine::confirm(&world.state, k.id, k.dependency_digest).unwrap();
+    world.commit(&plan);
+    let confirmation = only_disposition(&plan);
+    let confirmed = ClaimReadV1 {
+        claim: k.clone(),
+        status: ReconciliationStatus::ConfirmedForScope,
+        applicability: ClaimApplicabilityV1::Current,
+        disposition: Some(confirmation.clone()),
+    };
+    assert_eq!(read(&world.state, k.id), confirmed);
+
+    // A backdated purchase on A inside K's interval.
+    let plan = world.adoption(3500, ACCOUNT_A, -25, "2026-11-12");
+    world.commit_as(&plan, DecisionKind::Interpretation);
+    assert_eq!(
+        read(&world.state, k.id),
+        ClaimReadV1 {
+            applicability: invalidated(InvalidationReasonV1::ScopeActivity),
+            ..confirmed
+        }
+    );
+}
+
+#[test]
+fn cur_017_claim_read_refusals() {
+    let (world, k) = World::confirmed();
+    let state = &world.state;
+    let basis = read_basis(state);
+    // An ID that names nothing, and the ID of K's confirmation.
+    let confirmation = state.records().of::<ReconciliationDispositionV1>().next();
+    let other = ClaimId::new(confirmation.unwrap().id.uuid()).unwrap();
+    for wrong in [id::<ClaimId>(9900), other] {
+        let error = refuses(ReconciliationEngine::read(state, &basis, wrong), "claim");
+        assert_eq!(error.class, ErrorClass::InvalidReference);
+    }
+    let earlier = ReadBasis {
+        through_commit: CommitSeq(state.through().0 - 1),
+        ..basis
+    };
+    refuses(
+        ReconciliationEngine::read(state, &earlier, k.id),
+        ErrorClass::StaleBasis,
     );
 }
 

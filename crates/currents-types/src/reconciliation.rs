@@ -1,5 +1,5 @@
 //! Reconciliation claims, their requests and the owner's dispositions.
-use crate::schema::Schema;
+use crate::schema::{Schema, bare, variant};
 use crate::{
     amount::Amount,
     choices, dto,
@@ -139,3 +139,56 @@ dto!(DisputeReconciliationV1 {
     digest: Digest,
     reason: String
 });
+/// Whether a recorded claim still applies at a state.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(tag = "kind", content = "value", deny_unknown_fields)]
+pub enum ClaimApplicabilityV1 {
+    Current,
+    /// The claim no longer applies, for each listed reason.
+    Invalidated(Vec<InvalidationReasonV1>),
+}
+impl Schema for ClaimApplicabilityV1 {
+    fn schema() -> serde_json::Value {
+        serde_json::json!({"oneOf":[
+            bare("Current"),
+            variant("Invalidated", Vec::<InvalidationReasonV1>::schema()),
+        ]})
+    }
+}
+/// An input of a claim that changed after the claim recorded it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum InvalidationReasonV1 {
+    /// A live recognized leg in the claim's accounts and dates was added or
+    /// removed, or for a Holdings claim, a recognition or corporate action
+    /// its journal quantity reads.
+    ScopeActivity,
+    /// A named observation has a later explicit revision.
+    EvidenceRevision,
+    /// The account's catalog terms, other than its display name, changed.
+    AccountMapping,
+    /// Whether the named receipts report the interval complete changed.
+    Coverage,
+    /// The account's opening anchor that decides the claim changed: the
+    /// anchor a Balance claim compares with, or one an Activity interval
+    /// starts on or before.
+    Anchor,
+    /// The association a Relationship claim compared has a later revision.
+    Relationship,
+    /// A segment replacement or correction invalidated the claim when it
+    /// committed (CUR-016).
+    RetiredDependency,
+}
+impl Schema for InvalidationReasonV1 {
+    fn schema() -> serde_json::Value {
+        serde_json::json!({"type":"string","enum":["ScopeActivity","EvidenceRevision","AccountMapping","Coverage","Anchor","Relationship","RetiredDependency"]})
+    }
+}
+// A query for one claim, read at `basis`.
+dto!(ClaimQueryV1 {
+    basis: ReadBasis,
+    claim: ClaimId
+});
+// One claim at the query's basis: its record, its lifecycle status, whether
+// it still applies, and the owner's confirmation or dispute, if any.
+// `claim.dependency_digest` is the digest a confirmation or dispute names.
+dto!(ClaimReadV1 { claim:ReconciliationClaimV1, status:ReconciliationStatus, applicability:ClaimApplicabilityV1, disposition:Option<ReconciliationDispositionV1> });
