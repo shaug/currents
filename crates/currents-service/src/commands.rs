@@ -75,8 +75,9 @@ impl CommandPlan {
 /// must return UnsupportedVersion.
 pub trait CommandPlanner: Send + Sync {
     /// `import` is the trusted capture a `PublishImport` command publishes.
-    /// `calendar` is the calendar a `SetCommitment`'s snapshot names, which
-    /// the service restores from the bytes its history retains.
+    /// `calendar` is the calendar a `SetCommitment`'s snapshot names, or the
+    /// one of the commitment a `SetOccurrenceMatch` names, which the service
+    /// restores from the bytes its history retains.
     fn prepare(
         &self,
         body: &CommandBodyV1,

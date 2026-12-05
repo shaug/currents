@@ -777,9 +777,8 @@ fn fresh_revision(
 }
 
 /// Refuse a correction of `original` that association, review or segment
-/// records depend on, and any correction while an occurrence match or
-/// forecast run exists. `owner`, an adoption or a
-/// trade, holds the `legs`.
+/// records depend on, and any correction while a forecast run exists.
+/// `owner`, an adoption or a trade, holds the `legs`.
 fn refuse_dependents(
     state: &DomainState,
     chains: &CorrectionChains,
