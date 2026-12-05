@@ -10,10 +10,11 @@ use currents_types::{
         ObservationVersionV1, ParseProductV1, SourceIdentityV1,
     },
     ids::{
-        AccountId, AssociationId, CommitSeq, CommitmentId, Digest, FacetId, Id, LegId,
-        ObservationId, RecordId, ReviewId, UnitCatalogId,
+        AccountId, AssociationId, AssumptionId, CommitSeq, CommitmentId, Digest, FacetId, Id,
+        LegId, ObservationId, RecordId, ReviewId, UnitCatalogId,
     },
     ledger::{AccountingSegmentV1, FinancialEventV1, FinancialLegV1, RecognitionV1, UnitCatalogV1},
+    planning::ForecastAssumptionV1,
     policy::{DatasetDefinitionV1, DatasetPolicyV1, GoverningPolicyV1, SetDatasetPolicyV1},
     recognition::ActivityAdoptionV1,
     records::{AuthoritativeRecordV1, ReviewDisposition, ReviewRecordV1, RevisionV1},
@@ -657,6 +658,49 @@ fn commit(
         },
         digest: Digest([seq as u8; 32]),
     }
+}
+
+/// Revision `version` of the forecast assumption whose identity is
+/// `identity`, stored under `n`.
+fn forecast_assumption(n: u128, identity: u128, version: u32) -> ForecastAssumptionV1 {
+    let records: Vec<AuthoritativeRecordV1> =
+        serde_json::from_str(include_str!("../../../fixtures/contracts/v1/records.json")).unwrap();
+    let mut a = records
+        .into_iter()
+        .find_map(|r| match r {
+            AuthoritativeRecordV1::ForecastAssumption(a) => Some(a),
+            _ => None,
+        })
+        .unwrap();
+    a.id = id(n);
+    a.revision = RevisionV1 {
+        identity: id(identity),
+        version,
+        prior: None,
+    };
+    a
+}
+
+// Every kind on the shared revision shape must be in the revision index, or
+// `current` and `revisions` find none of its revisions.
+#[test]
+fn forecast_assumption_revisions_are_read_by_identity() {
+    // Version order is not ID order here.
+    let first = forecast_assumption(60, 60, 1);
+    let second = forecast_assumption(50, 60, 2);
+    let other = forecast_assumption(70, 70, 1);
+    let records: Records = [&second, &other, &first]
+        .into_iter()
+        .map(|a| AuthoritativeRecordV1::ForecastAssumption(a.clone()))
+        .collect();
+    let identity: AssumptionId = id(60);
+    assert_eq!(
+        records.revisions(identity).collect::<Vec<_>>(),
+        [&first, &second]
+    );
+    assert_eq!(records.current(identity), Some(&second));
+    assert_eq!(records.current::<AssumptionId>(id(70)), Some(&other));
+    assert_revisions_match_scan(&records, identity);
 }
 
 #[test]

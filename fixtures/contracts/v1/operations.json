@@ -179,6 +179,77 @@
     "dataset_id": "00000000-0000-0000-0000-000000000001",
     "expected_head": "1",
     "operation": {
+      "kind": "SetScenario",
+      "value": {
+        "assumptions": [],
+        "basis": {
+          "dataset_id": "00000000-0000-0000-0000-000000000001",
+          "effective_scope": {
+            "basis": "Effective",
+            "end": "2026-11-09",
+            "start": "2026-11-09"
+          },
+          "evaluation_instant": "2026-11-09T12:00:00Z",
+          "query_semantics_version": 1,
+          "selection_policy_version": 1,
+          "through_commit": "1",
+          "unit_catalog_version": 1
+        },
+        "commitments": [],
+        "id": "00000000-0000-0000-0000-000000000001",
+        "revision": {
+          "identity": "00000000-0000-0000-0000-000000000001",
+          "prior": null,
+          "version": 1
+        }
+      }
+    },
+    "protocol_version": 1
+  },
+  {
+    "command_id": "00000000-0000-0000-0000-000000000001",
+    "dataset_id": "00000000-0000-0000-0000-000000000001",
+    "expected_head": "1",
+    "operation": {
+      "kind": "SetForecastAssumption",
+      "value": {
+        "account": "00000000-0000-0000-0000-000000000001",
+        "amounts": {
+          "kind": "Nominal",
+          "value": {
+            "coefficient": "1",
+            "scale": 1,
+            "unit_id": "00000000-0000-0000-0000-000000000001"
+          }
+        },
+        "category": null,
+        "dates": {
+          "basis": "Effective",
+          "end": "2026-11-09",
+          "start": "2026-11-09"
+        },
+        "exclusions": [],
+        "id": "00000000-0000-0000-0000-000000000001",
+        "provenance": {
+          "authority": "Owner",
+          "evidence": [],
+          "kind": "Interpretation",
+          "reason": "synthetic"
+        },
+        "revision": {
+          "identity": "00000000-0000-0000-0000-000000000001",
+          "prior": null,
+          "version": 1
+        }
+      }
+    },
+    "protocol_version": 1
+  },
+  {
+    "command_id": "00000000-0000-0000-0000-000000000001",
+    "dataset_id": "00000000-0000-0000-0000-000000000001",
+    "expected_head": "1",
+    "operation": {
       "kind": "SetOccurrenceMatch",
       "value": {
         "allocation_version": 1,

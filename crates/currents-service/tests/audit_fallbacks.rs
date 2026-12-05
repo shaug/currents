@@ -22,6 +22,7 @@ use currents_types::{
     },
     ids::{AccountId, CommitSeq, DatasetId, Fraction, Seconds},
     ledger::{AccountClass, NormalSign, UnitDefinition, UnitKind},
+    planning::{ForecastAssumptionV1, ScenarioV1},
     policy::{
         FreshnessSourceV1, FreshnessThresholdV1, OwnershipV1, PolicyChangeV1, SetDatasetPolicyV1,
     },
@@ -385,6 +386,41 @@ fn commitment() -> OperationV1 {
     OperationV1::SetCommitment(c)
 }
 
+/// A first forecast assumption on C, with the golden commitment's amounts
+/// and provenance.
+fn assumption() -> OperationV1 {
+    let OperationV1::SetCommitment(c) = commitment() else {
+        panic!("a commitment")
+    };
+    let id = fixture::id(9710);
+    OperationV1::SetForecastAssumption(ForecastAssumptionV1 {
+        id,
+        revision: RevisionV1::first(id),
+        account: account(C),
+        category: None,
+        dates: DateScope {
+            start: None,
+            end: None,
+            basis: DateBasis::Effective,
+        },
+        exclusions: vec![],
+        amounts: c.amounts,
+        provenance: c.provenance,
+    })
+}
+
+/// A first scenario at `through` that names no commitment or assumption.
+fn scenario(through: CommitSeq) -> OperationV1 {
+    let id = fixture::id(9720);
+    OperationV1::SetScenario(ScenarioV1 {
+        id,
+        revision: RevisionV1::first(id),
+        basis: read_basis(through),
+        commitments: vec![],
+        assumptions: vec![],
+    })
+}
+
 /// The basis through `through`, on 15 November 2026.
 fn read_basis(through: CommitSeq) -> ReadBasis {
     serde_json::from_value(serde_json::json!({
@@ -595,7 +631,8 @@ async fn only_named_cases_run_the_full_audit() {
     }
     w.sample("CorrectSplit@head", golden("CorrectSplit")).await;
 
-    // The duplicate merge, a commitment and a policy revision.
+    // The duplicate merge, a commitment, a policy revision, a forecast
+    // assumption and a scenario.
     let [first, second] = duplicates.as_slice() else {
         panic!("two duplicates")
     };
@@ -604,6 +641,8 @@ async fn only_named_cases_run_the_full_audit() {
     w.sample("SetCommitment@head", commitment()).await;
     let head = w.f.state().through();
     w.sample("SetDatasetPolicy@head", freshness(head)).await;
+    w.sample("SetForecastAssumption@head", assumption()).await;
+    w.sample("SetScenario@head", scenario(head)).await;
 
     // Position reads at the head and one commit before it. No correction
     // revision lies between them, so the earlier read has a trail too.
