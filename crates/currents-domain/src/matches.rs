@@ -239,20 +239,29 @@ impl MatchEngine {
 /// released, with that leg's lifecycle, in ID order. A match on a pending leg
 /// that a posted adoption replaced is carried to the posted leg. It allocates
 /// the posted amount when it allocated the whole pending leg or more than the
-/// posted leg moves, and its own amount otherwise, capped at what earlier
-/// carried matches leave of the posted leg.
+/// posted leg moves, and its own amount otherwise, capped at what the posted
+/// leg's own matches and earlier carried matches leave of it.
 fn active(state: &DomainState) -> Result<Vec<(OccurrenceMatchV1, Lifecycle)>, EngineError> {
     let mut active = vec![];
     let mut used: BTreeMap<LegId, Amount> = BTreeMap::new();
+    let mut released = vec![];
     for m in state.records().of::<OccurrenceMatchV1>() {
         if state.invalidated().contains_key(&m.id.into()) {
             continue;
         }
         let lifecycle = lifecycle(state, m.economic_leg)?;
-        if lifecycle != Lifecycle::Released {
-            active.push((m.clone(), lifecycle));
+        if lifecycle == Lifecycle::Released {
+            released.push(m);
             continue;
         }
+        let total = match used.get(&m.economic_leg) {
+            Some(total) => total.checked_add(&m.amount, "amount")?,
+            None => m.amount,
+        };
+        used.insert(m.economic_leg, total);
+        active.push((m.clone(), lifecycle));
+    }
+    for m in released {
         let Some((held, leg)) = carried(state, m)? else {
             continue;
         };
@@ -282,6 +291,7 @@ fn active(state: &DomainState) -> Result<Vec<(OccurrenceMatchV1, Lifecycle)>, En
         };
         active.push((carried, Lifecycle::Posted));
     }
+    active.sort_by_key(|(m, _)| m.id);
     Ok(active)
 }
 

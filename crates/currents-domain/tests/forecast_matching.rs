@@ -369,6 +369,22 @@ fn cur_026_3() {
         parts(&remains(&state, &second, 0, &start)),
         [0, -20, 0, 0, -80, 0]
     );
+    // A new version of the first match on the posted leg leaves the second
+    // its 20, and together they still keep to the 60.
+    let revised = |value| OccurrenceMatchV1 {
+        allocation_version: 2,
+        ..allocation(9207, &first, 8611, value)
+    };
+    refuses(MatchEngine::set(&state, &revised(-50), &first), "amount");
+    let state = matched(&state, &revised(-40), &first);
+    assert_eq!(
+        parts(&remains(&state, &first, 0, &start)),
+        [0, -40, 0, 0, -60, 0]
+    );
+    assert_eq!(
+        parts(&remains(&state, &second, 0, &start)),
+        [0, -20, 0, 0, -80, 0]
+    );
 }
 
 #[test]
