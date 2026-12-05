@@ -51,6 +51,7 @@ state:
 | `Policy` | `SetDatasetPolicy` |
 | `Planning` | `SetCommitment`, `SetScenario`, `SetForecastAssumption` |
 | `Interpretation` | `PublishImport`, `AssociateLegs`, `ExpirePending`, `RecordManualPosition` |
+| `Organization` | `SetOrganization`, `SetRule`, `SetRuleGrant` |
 
 A decision's `policy` is its request's governing policy when the request names
 one: `governing_policy` on `AdoptActivity`, `ExpirePending`, `RecordTrade`,
@@ -71,7 +72,7 @@ offered with any command other than the import it describes. For a
 `calendar_data` with its retained-calendar source and passes it to the planner
 (C12, CUR-025 command route). Every other command gets no calendar.
 
-`CommandBodyV1 { protocol_version, dataset_id, command_id, expected_head, operation:OperationV1 }`; `AuthorizationEnvelope { session, capability, approval }` is nonserializable into history. Operation variants are the command families in design section 10, except the maintenance operations C13 defines as host requests, plus the setup and intake variants `SetDatasetPolicy(SetDatasetPolicyV1)`, `SetAccountCatalog(CatalogRequestV1)` and `ExpirePending(PendingExpiryV1)`; their payloads use the typed contract below. CUR-021 and CUR-022 add `DeclareSecurity(SecurityDeclarationV1)`, `DeclarePosition(PositionV1)`, `RecordTrade(TradeRequestV1)`, `AdoptDisposalBasis(DisposalBasisRequestV1)`, `TransferLots(LotTransferRequestV1)`, `RecordCorporateAction(CorporateActionRequestV1)` and `CorrectSplit(SplitCorrectionRequestV1)` (C11, CUR-021 and CUR-022 command routes), CUR-023 adds `RecordFxExchange(FxRequestV1)` (C11, CUR-023 command route), and CUR-024 adds `RecordManualPosition(ManualPositionV1)` and `RecordLoanPayment(LoanPaymentV1)` (C11, CUR-024 command routes). `RequestV1 = Preview(CommandBodyV1) | Submit { body, authorization } | Query(QueryV1) | GetCommandResult { dataset_id, command_id, digest } | Cancel { command_id } | StageEvidence(EvidenceChunkV1)`. `QueryV1` is a tagged union with one payload per kind, and each payload holds the query's `ReadBasis`: `QueryPosition(PositionQueryV1 { basis, scope:AccountScope })`, `QueryHistory(HistoryQueryV1 { basis, filter:HistoryFilterV1 })`, `Explain(ExplainQueryV1 { basis, component:ComponentId })`, `QueryReview(ReviewQueryV1 { basis, filter:ReviewFilterV1 })` and `RunForecast(ForecastRequestV1)` (C09, C12). `ReviewFilterV1 { targets, dispositions }` selects the review records that name one of `targets` with one of `dispositions`; an empty list does not narrow its field. `ResponseV1 = Preview(PreviewV1) | Result(CommandResultV1) | Query(QueryResponseV1) | Staged(StagedEvidenceV1) | Error(EngineError)` answers every request: `Result` answers a submit, result lookup or cancel, `Staged` an evidence chunk, and `Error` any request the owner refuses. `CommandResultV1 { command_id, digest, state:Committed|Pending|ResultUnknown|DefinitelyNotCommitted, commit:Option<CommitSeq>, effects, health }`. `PreviewV1 { digest, expected_head, effects, warnings, approval_scope, closure_digest }`. `RequestContext { authenticated_client, session, grant_id, instance_id }` is supplied by the trusted host, not caller DTOs. `TrustedClock::now()->OffsetDateTime` is a host adapter sampled freshly for authorization at admission and queued execution. Bind-time timestamps and saved ReadBasis evaluation_instant cannot establish current capability/preview expiry. Test clock injection is private synthetic-only.
+`CommandBodyV1 { protocol_version, dataset_id, command_id, expected_head, operation:OperationV1 }`; `AuthorizationEnvelope { session, capability, approval }` is nonserializable into history. Operation variants are the command families in design section 10, except the maintenance operations C13 defines as host requests, plus the setup and intake variants `SetDatasetPolicy(SetDatasetPolicyV1)`, `SetAccountCatalog(CatalogRequestV1)` and `ExpirePending(PendingExpiryV1)`; their payloads use the typed contract below. CUR-021 and CUR-022 add `DeclareSecurity(SecurityDeclarationV1)`, `DeclarePosition(PositionV1)`, `RecordTrade(TradeRequestV1)`, `AdoptDisposalBasis(DisposalBasisRequestV1)`, `TransferLots(LotTransferRequestV1)`, `RecordCorporateAction(CorporateActionRequestV1)` and `CorrectSplit(SplitCorrectionRequestV1)` (C11, CUR-021 and CUR-022 command routes), CUR-023 adds `RecordFxExchange(FxRequestV1)` (C11, CUR-023 command route), CUR-024 adds `RecordManualPosition(ManualPositionV1)` and `RecordLoanPayment(LoanPaymentV1)` (C11, CUR-024 command routes), and CUR-019 adds `SetOrganization(OrganizationChangeV1)`, `SetRule(RuleDefinitionV1)` and `SetRuleGrant(RuleGrantV1)` (C10, CUR-019 command routes). `RequestV1 = Preview(CommandBodyV1) | Submit { body, authorization } | Query(QueryV1) | GetCommandResult { dataset_id, command_id, digest } | Cancel { command_id } | StageEvidence(EvidenceChunkV1)`. `QueryV1` is a tagged union with one payload per kind, and each payload holds the query's `ReadBasis`: `QueryPosition(PositionQueryV1 { basis, scope:AccountScope })`, `QueryHistory(HistoryQueryV1 { basis, filter:HistoryFilterV1 })`, `Explain(ExplainQueryV1 { basis, component:ComponentId })`, `QueryReview(ReviewQueryV1 { basis, filter:ReviewFilterV1 })` and `RunForecast(ForecastRequestV1)` (C09, C12). `ReviewFilterV1 { targets, dispositions }` selects the review records that name one of `targets` with one of `dispositions`; an empty list does not narrow its field. `ResponseV1 = Preview(PreviewV1) | Result(CommandResultV1) | Query(QueryResponseV1) | Staged(StagedEvidenceV1) | Error(EngineError)` answers every request: `Result` answers a submit, result lookup or cancel, `Staged` an evidence chunk, and `Error` any request the owner refuses. `CommandResultV1 { command_id, digest, state:Committed|Pending|ResultUnknown|DefinitelyNotCommitted, commit:Option<CommitSeq>, effects, health }`. `PreviewV1 { digest, expected_head, effects, warnings, approval_scope, skipped:Vec<LegId>, party_changes:Vec<LegId>, conflicts:Vec<LegId>, closure_digest }`. `skipped` lists the legs a `Preserve` set or a rule version leaves alone, `party_changes` the legs whose resolved party an organization change alters, and `conflicts` the legs where a rule version meets another value of equal priority (C10, CUR-019 command routes). Each list is in leg ID order and empty for every other command. `CommandPlan` holds the same three lists, so the closure digest and the approval challenge cover them; the history stores none of them. `RequestContext { authenticated_client, session, grant_id, instance_id }` is supplied by the trusted host, not caller DTOs. `TrustedClock::now()->OffsetDateTime` is a host adapter sampled freshly for authorization at admission and queued execution. Bind-time timestamps and saved ReadBasis evaluation_instant cannot establish current capability/preview expiry. Test clock injection is private synthetic-only.
 
 `async Service::preview(ctx:RequestContext,body:CommandBodyV1)->Result<PreviewV1,EngineError>`; `async Service::preview_import(ctx,body,evidence:ImportEvidence)->Result<PreviewV1,EngineError>`; `async Service::submit(ctx,body,authorization)->Result<CommandResultV1,EngineError>`; `async Service::command_result(ctx,id:CommandId,digest:Digest)->Result<CommandResultV1,EngineError>`; `async Service::cancel(ctx,id)->Result<CommandResultV1,EngineError>`; `async Service::query(ctx,query:QueryV1)->Result<QueryResponseV1,EngineError>`. `QueryResponseV1` is a tagged union of the typed outputs below with processed head, basis and health. A response whose basis names a commit before its processed head is historical. Admission records distinguish queued/running/commit-submitted/settled. Missing result is not definite noncommit until admitted work settles and restart audit completes. Identical-ID retry precedes stale-head check after authorization; changed digest errors. All DTOs have canonical golden vectors, depth/size limits and no lossy JSON numeric sequences.
 
@@ -1676,7 +1677,7 @@ earlier basis marks the answer as historical.
 
 Files: `crates/currents-domain/src/{organization,proposals,rules}.rs`. `OrganizationChangeV1`, `LegValueRequestV1` and `LegValueV1` are `currents-types` DTOs with schema entries in `crates/currents-types/src/organization.rs`. `OrganizationPreviewV1` stays in the domain.
 
-`RuleDefinitionV1 { id,revision,scope,priority,predicate,field,adopted_value }`; `RuleGrantV1 { id,revision,rule_id,rule_version,accounts,conditions,operation_kinds }`. `OrganizationEngine::set(state,&OrganizationChangeV1,authority:AuthorityKind,grant:Option<GrantId>)->Result<OrganizationPreviewV1,EngineError>`; `RuleEvaluator::propose(state,&RuleDefinitionV1)->Result<RulePreviewV1,EngineError>`; `RuleEvaluator::adopt(state,rule,legs)->Result<RuleAdoptionV1,EngineError>`. Only service-internal authorized evaluator can adopt with an active exact grant. AI proposals contain input field/model/version provenance and never a grant; no remote AI adapter in v1. Categories partition signed amounts; tags nonadditive; hierarchy deduplicates stable leg IDs; conflicting equal-priority rules remain conflicts.
+`RuleDefinitionV1 { id,revision,scope,priority,predicate,field,adopted_value }`; `RuleGrantV1 { id,revision,rule_id,rule_version,accounts,conditions,operation_kinds }`. `OrganizationEngine::set(state,&OrganizationChangeV1,authority:AuthorityKind,grant:Option<RuleGrantId>)->Result<OrganizationPreviewV1,EngineError>`; `RuleEvaluator::propose(state,&RuleDefinitionV1)->Result<RulePreviewV1,EngineError>`; `RuleEvaluator::adopt(state,rule,legs)->Result<RuleAdoptionV1,EngineError>`. Only service-internal authorized evaluator can adopt with an active exact grant. AI proposals contain input field/model/version provenance and never a grant; no remote AI adapter in v1. Categories partition signed amounts; tags nonadditive; hierarchy deduplicates stable leg IDs; conflicting equal-priority rules remain conflicts.
 
 ### CUR-019 owner organization records
 
@@ -1684,7 +1685,7 @@ Files: `crates/currents-domain/src/{organization,proposals,rules}.rs`. `Organiza
 OrganizationRecordV1 { id, revision:RevisionV1<OrganizationId>, kind:OrganizationKindV1, text }
 OrganizationKindV1 = Party | Alias { party:OrganizationId } | Category { parent:Option<OrganizationId> } | Tag { parent:Option<OrganizationId> } | Note { targets:Vec<LegId> }
 OrganizationFieldV1 = Party | Category | Tag
-OrganizationSourceV1 = Owner | Rule(RuleSourceV1 { rule, version, grant:Option<GrantId> }) | Proposal(ProposalId)
+OrganizationSourceV1 = Owner | Rule(RuleSourceV1 { rule, version, grant:Option<RuleGrantId> }) | Proposal(ProposalId)
 ValueChangeV1<T> = Set { value:T, action:OverrideActionV1 } | Clear
 OverrideActionV1 = Preserve | Replace
 OrganizationAssignmentV1 { id, revision:RevisionV1<AssignmentId>, field:OrganizationFieldV1, legs:Vec<LegId>, change:ValueChangeV1<AssignedValueV1>, source:OrganizationSourceV1 }
@@ -1742,9 +1743,9 @@ with no value has nothing to clear and is refused.
 `set` refuses, with no plan, an empty change and a value request with no
 legs or a leg twice. The change names no authority or grant. The command
 route passes `authority`, the authority of its authenticated session (C03),
-and `grant`, the standing-rule grant the change acts under: a `RuleGrantV1`
-grant ID, never the session's `RequestContext.grant_id`, and `None` for the
-owner's own change. `set` refuses any authority but `Owner`, and any grant,
+and `grant`, the standing-rule grant the change acts under: a `RuleGrantId`,
+never the session's `RequestContext.grant_id`, and `None` for the owner's own
+change. `set` refuses any authority but `Owner`, and any grant,
 as `Unauthorized`. Only the internal rule evaluator exercises standing-rule
 authority.
 It and replay both refuse:
@@ -1986,6 +1987,49 @@ one of the assignment's legs.
 A proposal suggests one definition per leg and field. An assignment adopts a
 suggested party or category as that `Definition`, and a suggested tag as a
 `Tags` set holding only that tag.
+
+### CUR-019 command routes
+
+```text
+OperationV1::SetOrganization(OrganizationChangeV1)
+OperationV1::SetRule(RuleDefinitionV1)
+OperationV1::SetRuleGrant(RuleGrantV1)
+```
+
+An owner sets organization values, defines rule versions and grants or revokes
+standing rule authority through the C03 service with these tags. Each tag
+holds the domain request unchanged, so the caller supplies every identity, and
+the command keeps the service's authorization, preview, approval, retry and
+stale-head rules. The service's `DomainPlanner` prepares each one at the
+verified prefix:
+
+- `SetOrganization` with `OrganizationEngine::set(state, change,
+  AuthorityKind::Owner, None)`. The service commits every command under owner
+  authority, and the owner's own change names no grant.
+- `SetRule` with `RuleEvaluator::propose`, whose plan holds the version and
+  one rule-sourced assignment, with a null grant, per changed leg.
+- `SetRuleGrant` with `RuleEvaluator::grant`. A grant's second revision
+  revokes it through the same tag.
+
+Each is an `Organization` decision with a null policy, and an engine refusal
+returns no preview. None of these commands posts, so the approval scope names
+accounts instead: the account of each leg an assignment lists or a note
+targets, a rule's account when its scope is `Account`, and each account a
+grant lists. A `SetOrganization` preview also names the account of each leg in
+`party_changes`.
+
+The preview's `skipped` lists the legs of `OrganizationPreviewV1.skipped` or
+of `RulePreviewV1.skipped`, `party_changes` the legs of
+`OrganizationPreviewV1.party_changes`, and `conflicts` the legs of
+`RulePreviewV1.conflicts`. They name legs only, not the values those legs
+hold. The owner answers an organization remap through
+`AssociationRequestV1.remapping` or `CorrectionV1.remapping`, which need no
+tag of their own. `OrganizationEngine::propose` and `RuleEvaluator::adopt`
+have no tag.
+
+Golden vectors for the three tags are in
+`fixtures/contracts/v1/specified-commands.json` and `operations.json`, with
+their command digests recorded in the route contract test.
 
 <a id="c11"></a>
 
@@ -3128,7 +3172,7 @@ The service gathers a run's `ExpandedForecastInputsV1` from its verified state, 
 
 The service also gathers both suggestion inputs at the read basis, and the domain decides which legs qualify. `RecurrenceInputsV1 { basis, legs, commitments }` holds the adopted, live, nonduplicate legs that design section 9 groups, each with its account, normalized counterparty, direction, unit, financial kind and the one date basis it uses, and the active commitments a proposal could overlap. `VariableRateInputsV1 { basis, account, category, as_of, legs }` holds the account's legs in that category after the domain removes transfers, linked refunds and activity already assigned to commitments. Planning groups the legs, measures cadence and takes medians. Neither engine takes `DomainState`.
 
-The retained-calendar source is `async Service::retained_calendar(data:&ForecastCalendarDataV1)->Result<CalendarEngine,EngineError>`. It reads the TZif bytes that `data.timezone_data` names from the history through the service's current prefix, and restores them with `CalendarEngine::from_saved`. A snapshot whose bytes the history does not retain fails with `InvalidReference` on `timezone_data`. Replay restores each stored commitment's calendar from the same retained bytes.
+The retained-calendar source is `async Service::retained_calendar(data:&ForecastCalendarDataV1)->Result<CalendarEngine,EngineError>`. It reads the TZif bytes that `data.timezone_data` names from the history through the service's current prefix, and restores them with `CalendarEngine::from_saved`. Without a verified prefix, `retained_calendar` fails with `IncompleteBasis`. A snapshot whose bytes the history does not retain fails with `InvalidReference` on `timezone_data`. Replay restores each stored commitment's calendar from the same retained bytes.
 
 ### CUR-025 command route
 

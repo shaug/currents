@@ -15,7 +15,7 @@ use currents_service as service_api;
 use currents_storage::{CommitFailure, EncryptedStore, HistoryAppend};
 use currents_types::{
     accounting::AccountingIndex,
-    errors::{EngineError, ErrorClass, Health},
+    errors::{EngineError, ErrorClass, Health, SafeNextAction},
     evidence::ImportResult,
     ids::{
         AccountId, AssumptionId, CommandId, CommitSeq, CommitmentId, DatasetId, Digest, InstanceId,
@@ -829,9 +829,11 @@ async fn cur_025_service_restores_calendars_from_retained_bytes() {
     } = seeded(&path).await;
     let service = f.reopen().await;
     let retained = calendar.calendar_data();
-    // Before recovery the service has no verified prefix to read at.
+    // Before recovery the service has no verified prefix, so the lookup has
+    // no basis.
     let unrecovered = service.retained_calendar(&retained).await.err().unwrap();
-    assert_eq!(unrecovered.class, ErrorClass::ResultUnknown);
+    assert_eq!(unrecovered.class, ErrorClass::IncompleteBasis);
+    assert_eq!(unrecovered.next_action, SafeNextAction::Recover);
     support::recover_service(&service).await;
 
     let restored = service.retained_calendar(&retained).await.unwrap();

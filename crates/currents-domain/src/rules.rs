@@ -23,7 +23,7 @@ use crate::replay::{Overlay, both, written};
 use currents_types::{
     errors::EngineError,
     evidence::{ObservationVersionV1, ReportedFieldV1},
-    ids::{AssignmentId, GrantId, LegId, RecordId, RuleId},
+    ids::{AssignmentId, LegId, RecordId, RuleId},
     ledger::FinancialLegV1,
     organization::{
         AssignedValueV1, OrganizationAssignmentV1, OrganizationFieldV1, OrganizationSourceV1,
@@ -272,7 +272,7 @@ fn adopt(state: &DomainState, rule: RuleId, legs: &[LegId]) -> Result<RuleAdopti
                 let source = RuleSourceV1 {
                     rule,
                     version: latest.revision.version,
-                    grant: Some(GrantId::from(grant.id)),
+                    grant: Some(grant.id),
                 };
                 plan.push(assignment(latest, leg.id, &source)?);
                 adopted.push(leg.id);

@@ -20,7 +20,7 @@ use currents_types::{
     evidence::{RelationshipKind, ReportedFieldV1},
     ids::{
         AccountId, AssignmentId, Fraction, GrantId, LegId, OrganizationId, ProposalId,
-        RecognitionId, RecordId, UnitId,
+        RecognitionId, RecordId, RuleGrantId, UnitId,
     },
     ledger::{AuthorityKind, CorrectionV1, PostingV1},
     organization::{
@@ -3114,7 +3114,7 @@ fn cur_019_3_internal_rule_adopts_with_attribution() {
     let source = OrganizationSourceV1::Rule(RuleSourceV1 {
         rule: id(R),
         version: 1,
-        grant: Some(id::<GrantId>(G1)),
+        grant: Some(id::<RuleGrantId>(G1)),
     });
     let mut organized = Organized::granted(&g1(), |_| {});
     let adoption = organized.adoption(R, &[L9, L10]);
@@ -3189,7 +3189,7 @@ fn cur_019_3_external_caller_cannot_claim_rule_authority() {
     // The command route passes the session's authority and the standing-rule
     // grant the change acts under. Only the owner, under no grant, may set
     // values.
-    let grant = Some(id::<GrantId>(G1));
+    let grant = Some(id::<RuleGrantId>(G1));
     for (authority, grant) in [
         (AuthorityKind::StandingRule, None),
         (AuthorityKind::StandingRule, grant),
@@ -3295,7 +3295,7 @@ fn cur_019_3_replay_rejects_forged_rule_authority() {
             &RuleSourceV1 {
                 rule: id(R),
                 version,
-                grant: Some(id::<GrantId>(grant)),
+                grant: Some(id::<RuleGrantId>(grant)),
             },
             to,
         )
