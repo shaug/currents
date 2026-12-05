@@ -130,6 +130,7 @@ pub fn commit(
                 invalidations: invalidations.to_vec(),
             },
             health: vec![],
+            rule_runs: vec![],
         },
         digest: Digest([0; 32]),
     };

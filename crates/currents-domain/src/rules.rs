@@ -109,6 +109,15 @@ impl RuleEvaluator {
         Ok(no_effect(records, "Rule grant"))
     }
 
+    /// The identity of each rule with a current version, in ID order: the
+    /// rules the internal evaluator visits after an owner commit that
+    /// writes legs.
+    pub fn rules(state: &DomainState) -> Vec<RuleId> {
+        let rules = state.records().of::<RuleDefinitionV1>();
+        let identities: BTreeSet<RuleId> = rules.map(|r| r.revision.identity).collect();
+        identities.into_iter().collect()
+    }
+
     /// Adopt the latest version of `rule`, a rule's ID, on `legs` under the
     /// active grants. The internal evaluator passes the legs one commit
     /// wrote, so each run visits only those. Only the service's internal

@@ -309,6 +309,7 @@ pub(super) async fn bootstrap_genesis_in(
                         invalidations: vec![],
                     },
                     health: vec![],
+                    rule_runs: vec![],
                 },
             },
             AccountingAdapter::prepare_closure(&batch).unwrap(),

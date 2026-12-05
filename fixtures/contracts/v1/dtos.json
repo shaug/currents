@@ -24,6 +24,7 @@
         "records": []
       },
       "health": [],
+      "rule_runs": [],
       "state": "Committed"
     },
     "decisions": [],
@@ -46,6 +47,7 @@
       "records": []
     },
     "health": [],
+    "rule_runs": [],
     "state": "Committed"
   },
   "PreviewV1": {

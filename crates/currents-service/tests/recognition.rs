@@ -264,6 +264,7 @@ async fn bootstrap_adding(
                         invalidations: vec![],
                     },
                     health: vec![],
+                    rule_runs: vec![],
                 },
             },
             AccountingAdapter::prepare_closure(&batch).unwrap(),
@@ -895,6 +896,7 @@ async fn persisted_catalog_and_adoption_references_reject_wrong_kind_atomically(
                         invalidations: vec![],
                     },
                     health: vec![],
+                    rule_runs: vec![],
                 },
             })
             .await;
@@ -945,6 +947,7 @@ async fn append_later_enrichment(f: &mut Fixture, path: &Path, empty: NativeHead
                     invalidations: vec![],
                 },
                 health: vec![],
+                rule_runs: vec![],
             },
         })
         .await
@@ -1023,6 +1026,7 @@ async fn historical_adoption_keeps_exact_policy_versions_after_later_policy_reco
                     invalidations: vec![],
                 },
                 health: vec![],
+                rule_runs: vec![],
             },
         })
         .await
@@ -1105,6 +1109,7 @@ async fn coherent_catalog_corruption_cannot_activate_replay_projection() {
                     invalidations: vec![],
                 },
                 health: vec![],
+                rule_runs: vec![],
             },
         })
         .await
@@ -1306,6 +1311,7 @@ async fn catalog_batch_recovery(case: CatalogBatchCase) {
                     invalidations: vec![],
                 },
                 health: vec![],
+                rule_runs: vec![],
             },
         })
         .await;

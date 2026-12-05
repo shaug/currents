@@ -11,7 +11,7 @@ use currents_domain::investments::InvestmentEngine;
 use currents_domain::organization::{OrganizationEngine, OrganizationTierV1, ResolvedFieldV1};
 use currents_protocol::{
     CommandBodyV1, OperationV1, PositionQueryV1, PreviewV1, ProtocolVersion, QueryOutputV1,
-    QueryV1, RequestContext,
+    QueryV1, RequestContext, command_digest,
 };
 // The lifecycle support names the service crate this way.
 use currents_service::{self as service_api, CommandPlanner, DomainPlanner, ImportEvidence};
@@ -19,15 +19,15 @@ use currents_types::{
     accounting::RecognitionEntries,
     amount::Amount,
     associations::AssociationRequestV1,
-    errors::{EngineError, ErrorClass},
+    errors::{EngineError, ErrorClass, SafeNextAction},
     evidence::{
         CaptureBatch, HoldingsProfile, ImportContext, ImportFormat, ImportRowIds, ObservationKind,
         ParserProfile, RatesProfile, ReportedFieldV1, SourceIdentityV1,
     },
     fx::FxStatusV1,
     ids::{
-        AccountId, CommitSeq, DatasetId, Digest, Fraction, LegId, RecognitionId, RecordId,
-        RuleGrantId, UnitId,
+        AccountId, CommandId, CommitSeq, DatasetId, Digest, Fraction, LegId, RecognitionId,
+        RecordId, RuleGrantId, RuleId, UnitId,
     },
     ledger::{AccountClass, AuthorityKind, DecisionKind, NormalSign, UnitDefinition, UnitKind},
     manual::ManualPositionV1,
@@ -36,15 +36,15 @@ use currents_types::{
         AssignedValueV1, AssignmentRemapV1, LegAssignedValueV1, LegValueRequestV1, LegValueV1,
         OrganizationAssignmentV1, OrganizationChangeV1, OrganizationFieldV1, OrganizationKindV1,
         OrganizationRecordV1, OrganizationRemapV1, OrganizationSourceV1, OrganizationValueV1,
-        OverrideActionV1, RuleGrantV1, RuleSourceV1, ValueChangeV1,
+        OverrideActionV1, RuleAdoptionRequestV1, RuleGrantV1, RuleSourceV1, ValueChangeV1,
     },
     policy::{OwnershipV1, PolicyReferenceV1},
     queries::{AccountScope, AggregateObstructionV1, AggregateV1, PositionResponseV1},
     recognition::{
         AccountOriginV1, CatalogRequestV1, ControlRoleV1, InternalAccountV1, SourceFacetBindingV1,
     },
-    records::{AuthoritativeRecordV1, RevisionV1},
-    results::{CommandResultV1, CommandState, NativeHead},
+    records::{AuthoritativeRecordV1, DecisionEnvelopeV1, RevisionV1},
+    results::{CommandResultV1, CommandState, NativeHead, RuleRunV1},
     state::{DomainState, Records},
     time::{SourceValue, TemporalValue},
 };
@@ -986,11 +986,14 @@ async fn cur_022_wire_investment_commands() {
 /// CUR-019: checking account C holds purchases L1 and L2, adopted from
 /// observations O1 and O2 against the fixture's expense account E1, with no
 /// organization values. O2 reports the description "Corner Cafe". Each leg
-/// is its purchase's ID plus one.
+/// is its purchase's ID plus one. Purchase L3, from observation O3, is not
+/// adopted yet.
 const O1: u32 = 8000;
 const O2: u32 = 8010;
+const O3: u32 = 8020;
 const L1: u32 = 8050;
 const L2: u32 = 8100;
+const L3: u32 = 8150;
 const E1: u32 = 30;
 /// Party P and category K, which the golden organization change records,
 /// category K2, party P2 and its alias A2. The golden rule R1 sets K on C
@@ -1009,12 +1012,21 @@ fn leg(purchase: u32) -> LegId {
     fixture::id(purchase + 1)
 }
 
-/// The service, from a genesis that retains O1 and O2, with the fixture's
-/// accounts declared and L1 and L2 adopted.
+/// The service, from a genesis that retains O1, O2 and O3, with the
+/// fixture's accounts declared and L1 and L2 adopted.
 async fn purchases(dir: &tempfile::TempDir) -> support::Fixture {
+    purchases_with(dir, Arc::new(DomainPlanner)).await
+}
+
+/// `purchases`, with a service that plans with `planner`.
+async fn purchases_with(
+    dir: &tempfile::TempDir,
+    planner: Arc<dyn CommandPlanner>,
+) -> support::Fixture {
     let evidence = [
         (O1, "synthetic purchase one"),
         (O2, "synthetic purchase two"),
+        (O3, "synthetic purchase three"),
     ];
     let (mut f, _) = bootstrap_genesis(
         &dir.path().join("cur019.db"),
@@ -1033,22 +1045,30 @@ async fn purchases(dir: &tempfile::TempDir) -> support::Fixture {
                 });
             }
         },
-        Arc::new(DomainPlanner),
+        planner,
         &[],
     )
     .await;
     declare_template(&mut f, &fixture::monetary_state()).await;
-    for (n, (purchase, observation)) in (19_000..).zip([(L1, O1), (L2, O2)]) {
-        let binding = SourceFacetBindingV1 {
-            observation: fixture::id(observation),
-            parse_product: fixture::id(observation + 1),
-            facet: fixture::id(900),
-            amount: fixture::amount(-96),
-        };
-        let request = fixture::posted(binding, purchase, E1);
-        submit(&mut f, n, OperationV1::AdoptActivity(request)).await;
+    for (n, purchase) in (19_000..).zip([L1, L2]) {
+        submit(&mut f, n, adopt(purchase)).await;
     }
     f
+}
+
+/// The adoption of purchase `purchase` on C, from its observation.
+fn adopt(purchase: u32) -> OperationV1 {
+    let observation = [(L1, O1), (L2, O2), (L3, O3)]
+        .into_iter()
+        .find_map(|(p, o)| (p == purchase).then_some(o))
+        .unwrap();
+    let binding = SourceFacetBindingV1 {
+        observation: fixture::id(observation),
+        parse_product: fixture::id(observation + 1),
+        facet: fixture::id(900),
+        amount: fixture::amount(-96),
+    };
+    OperationV1::AdoptActivity(fixture::posted(binding, purchase, E1))
 }
 
 /// The first version of definition `n` of `kind`, named `text`.
@@ -1454,4 +1474,305 @@ fn cur_019_route_remap_names_replacement_accounts() {
             .accounts
             .contains(&replacement.account_id)
     );
+}
+
+/// Rule R3, below R1 in ID order, sets tag T3 on C under grant G3.
+const WEEKDAY: u32 = 630;
+const R3: u32 = 650;
+const TAGGED: u32 = 680;
+
+/// The service from `purchases_with`, with K defined, the golden rule R1
+/// set, and, when `granted`, the golden grant G.
+async fn ruled_purchases(
+    dir: &tempfile::TempDir,
+    planner: Arc<dyn CommandPlanner>,
+    granted: bool,
+) -> support::Fixture {
+    let mut f = purchases_with(dir, planner).await;
+    organize_rule(&mut f, 19_100, granted).await;
+    f
+}
+
+/// Defines K, sets the golden rule R1 on C and, when `granted`, grants it,
+/// as commands from `n`.
+async fn organize_rule(f: &mut support::Fixture, n: u128, granted: bool) {
+    let dining = records(vec![category(DINING, "Synthetic dining")]);
+    organize(f, n, dining, &[], NONE).await;
+    organize(f, n + 1, golden("SetRule"), &[C], NONE).await;
+    if granted {
+        organize(f, n + 2, golden("SetRuleGrant"), &[C], NONE).await;
+    }
+}
+
+/// The command ID of `rule`'s commit after owner command `owner`.
+fn rule_command(owner: CommandId, rule: u32) -> CommandId {
+    use sha2::Digest as _;
+    let mut hash = sha2::Sha256::new();
+    hash.update(b"currents/rule-command/v1\0");
+    hash.update(owner.uuid().as_bytes());
+    hash.update(fixture::id::<RuleId>(rule).uuid().as_bytes());
+    let digest: [u8; 32] = hash.finalize().into();
+    let bytes: [u8; 16] = digest[..16].try_into().unwrap();
+    CommandId::new(uuid::Builder::from_custom_bytes(bytes).into_uuid()).unwrap()
+}
+
+/// The rule commit's command body: rule `rule` on L3's leg, after owner
+/// command `owner`, at `head`.
+fn rule_body(f: &support::Fixture, owner: CommandId, rule: u32, head: CommitSeq) -> CommandBodyV1 {
+    CommandBodyV1 {
+        command_id: rule_command(owner, rule),
+        expected_head: head,
+        operation: OperationV1::AdoptRuleValues(RuleAdoptionRequestV1 {
+            rule: fixture::id(rule),
+            legs: vec![leg(L3)],
+        }),
+        ..f.body(1)
+    }
+}
+
+/// A visit that commits `adopted` as command `command_id` at `commit`.
+fn committed(rule: u32, command_id: CommandId, commit: CommitSeq, adopted: &[u32]) -> RuleRunV1 {
+    RuleRunV1 {
+        rule: fixture::id(rule),
+        command_id: Some(command_id),
+        commit: Some(commit),
+        adopted: adopted.iter().map(|&p| leg(p)).collect(),
+        proposals: vec![],
+        error: None,
+    }
+}
+
+/// A visit that commits nothing.
+fn uncommitted(rule: u32, proposals: &[u32], error: Option<ErrorClass>) -> RuleRunV1 {
+    RuleRunV1 {
+        rule: fixture::id(rule),
+        command_id: None,
+        commit: None,
+        adopted: vec![],
+        proposals: proposals.iter().map(|&p| leg(p)).collect(),
+        error,
+    }
+}
+
+/// The one decision of command `command`.
+fn decision(state: &DomainState, command: CommandId) -> DecisionEnvelopeV1 {
+    let decisions = state.records();
+    let mut of = decisions
+        .of::<DecisionEnvelopeV1>()
+        .filter(|d| d.command_id == command);
+    let decision = of.next().expect("a decision").clone();
+    assert_eq!(of.next(), None);
+    decision
+}
+
+#[tokio::test]
+async fn cur_019_rule_run_adopts_granted_values() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut f = ruled_purchases(&dir, Arc::new(DomainPlanner), true).await;
+    let head = f.prefix().await.through;
+
+    let result = submit(&mut f, 19_200, adopt(L3)).await;
+    let owner = result.command_id;
+    let adoption = CommitSeq(head.0 + 1);
+    let ruled_at = CommitSeq(head.0 + 2);
+    assert_eq!(result.state, CommandState::Committed);
+    assert_eq!(result.commit, Some(adoption));
+    let rule_command = rule_command(owner, R1);
+    assert_eq!(
+        result.rule_runs,
+        [committed(R1, rule_command, ruled_at, &[L3])]
+    );
+    assert_eq!(f.prefix().await.through, ruled_at);
+
+    let state = f.state();
+    let [assignment] = assignments(&state, L3).try_into().unwrap();
+    let source = RuleSourceV1 {
+        rule: fixture::id(R1),
+        version: 1,
+        grant: Some(fixture::id(GRANT)),
+    };
+    assert_eq!(assignment.source, OrganizationSourceV1::Rule(source));
+    assert!(known(OrganizationTierV1::AccountRule, DINING, &state, L3));
+    let decision = decision(&state, rule_command);
+    let body = rule_body(&f, owner, R1, adoption);
+    assert_eq!(decision.commit, ruled_at);
+    assert_eq!(decision.decision_type, DecisionKind::Organization);
+    assert_eq!(decision.authority, AuthorityKind::StandingRule);
+    assert_eq!(decision.actor, f.ctx().authenticated_client);
+    assert_eq!(decision.grant_id, None);
+    assert_eq!(decision.policy, None);
+    assert_eq!(decision.command_digest, command_digest(&body).unwrap());
+    assert_eq!(decision.adopted_result, [RecordId::from(assignment.id)]);
+    replays_identically(f, &dir.path().join("cur019.db")).await;
+}
+
+#[tokio::test]
+async fn cur_019_rule_run_proposes_uncovered_legs() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut f = ruled_purchases(&dir, Arc::new(DomainPlanner), false).await;
+    let head = f.prefix().await.through;
+
+    let result = submit(&mut f, 19_200, adopt(L3)).await;
+    assert_eq!(result.commit, Some(CommitSeq(head.0 + 1)));
+    assert_eq!(result.rule_runs, [uncommitted(R1, &[L3], None)]);
+    assert_eq!(f.prefix().await.through, CommitSeq(head.0 + 1));
+    assert!(ruled(&f.state(), L3).is_empty());
+    // The history stores the result with no rule runs.
+    let lookup = f
+        .service
+        .command_result(f.ctx(), result.command_id, result.digest)
+        .await
+        .unwrap();
+    assert_eq!(lookup.state, CommandState::Committed);
+    assert!(lookup.rule_runs.is_empty());
+}
+
+#[tokio::test]
+async fn cur_019_rule_run_follows_rule_order() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut f = ruled_purchases(&dir, Arc::new(DomainPlanner), true).await;
+    let tag = OrganizationKindV1::Tag { parent: None };
+    let weekday = records(vec![definition(WEEKDAY, tag, "Synthetic weekday")]);
+    organize(&mut f, 19_103, weekday, &[], NONE).await;
+    let OperationV1::SetRule(mut tagging) = golden("SetRule") else {
+        panic!("a rule")
+    };
+    tagging.id = fixture::id(R3);
+    tagging.revision = RevisionV1::first(tagging.id);
+    tagging.field = OrganizationFieldV1::Tag;
+    tagging.adopted_value = fixture::id(WEEKDAY);
+    organize(&mut f, 19_104, OperationV1::SetRule(tagging), &[C], NONE).await;
+    let OperationV1::SetRuleGrant(mut grant) = golden("SetRuleGrant") else {
+        panic!("a rule grant")
+    };
+    grant.id = fixture::id(TAGGED);
+    grant.revision = RevisionV1::first(grant.id);
+    grant.rule_id = fixture::id(R3);
+    grant.operation_kinds = vec![OrganizationFieldV1::Tag];
+    organize(&mut f, 19_105, OperationV1::SetRuleGrant(grant), &[C], NONE).await;
+    let head = f.prefix().await.through;
+
+    let result = submit(&mut f, 19_200, adopt(L3)).await;
+    let owner = result.command_id;
+    let tagged_at = CommitSeq(head.0 + 2);
+    let categorized_at = CommitSeq(head.0 + 3);
+    assert_eq!(
+        result.rule_runs,
+        [
+            committed(R3, rule_command(owner, R3), tagged_at, &[L3]),
+            committed(R1, rule_command(owner, R1), categorized_at, &[L3]),
+        ]
+    );
+    assert_eq!(f.prefix().await.through, categorized_at);
+    let state = f.state();
+    assert_eq!(decision(&state, rule_command(owner, R3)).commit, tagged_at);
+    assert_eq!(
+        decision(&state, rule_command(owner, R1)).commit,
+        categorized_at
+    );
+    assert!(known(OrganizationTierV1::AccountRule, DINING, &state, L3));
+}
+
+#[tokio::test]
+async fn cur_019_rule_run_after_loan_payment() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut f, _) = world(&dir, Arc::new(DomainPlanner)).await;
+    organize_rule(&mut f, 24_100, true).await;
+    let head = f.prefix().await.through;
+
+    let result = submit(&mut f, 24_200, golden("RecordLoanPayment")).await;
+    let owner = result.command_id;
+    let ruled_at = CommitSeq(head.0 + 2);
+    let cash = fixture::id::<LegId>(CASH_LEG);
+    assert_eq!(
+        result.rule_runs,
+        [RuleRunV1 {
+            adopted: vec![cash],
+            ..committed(R1, rule_command(owner, R1), ruled_at, &[])
+        }]
+    );
+    let state = f.state();
+    let on_cash: Vec<_> = state
+        .records()
+        .of::<OrganizationAssignmentV1>()
+        .filter(|a| a.legs == [cash])
+        .collect();
+    let [assignment] = on_cash.as_slice() else {
+        panic!("one assignment on the cash leg")
+    };
+    let source = RuleSourceV1 {
+        rule: fixture::id(R1),
+        version: 1,
+        grant: Some(fixture::id(GRANT)),
+    };
+    assert_eq!(assignment.source, OrganizationSourceV1::Rule(source));
+}
+
+/// The domain planner, except that it refuses every rule adoption.
+struct RefusesAdoption;
+
+impl CommandPlanner for RefusesAdoption {
+    fn prepare(
+        &self,
+        body: &CommandBodyV1,
+        state: &DomainState,
+        trail: &AuditTrail,
+        import: Option<&ImportEvidence>,
+        calendar: Option<currents_planning::calendar::CalendarEngine>,
+    ) -> Result<service_api::CommandPlan, EngineError> {
+        if matches!(body.operation, OperationV1::AdoptRuleValues(_)) {
+            return Err(EngineError {
+                class: ErrorClass::IntegrityFailure,
+                affected_scope: vec![],
+                field: None,
+                next_action: SafeNextAction::Recover,
+                detail: None,
+            });
+        }
+        DomainPlanner.prepare(body, state, trail, import, calendar)
+    }
+
+    fn query(
+        &self,
+        query: &QueryV1,
+        state: &DomainState,
+        trail: &AuditTrail,
+    ) -> Result<currents_protocol::QueryResponseV1, EngineError> {
+        DomainPlanner.query(query, state, trail)
+    }
+}
+
+#[tokio::test]
+async fn cur_019_rule_run_failure_keeps_owner_commit() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut f = ruled_purchases(&dir, Arc::new(RefusesAdoption), true).await;
+    let head = f.prefix().await.through;
+
+    let result = submit(&mut f, 19_200, adopt(L3)).await;
+    let adoption = CommitSeq(head.0 + 1);
+    assert_eq!(result.state, CommandState::Committed);
+    assert_eq!(result.commit, Some(adoption));
+    assert_eq!(
+        result.rule_runs,
+        [uncommitted(R1, &[], Some(ErrorClass::IntegrityFailure))]
+    );
+    assert_eq!(f.prefix().await.through, adoption);
+    assert!(ruled(&f.state(), L3).is_empty());
+}
+
+#[tokio::test]
+async fn cur_019_clients_cannot_send_rule_adoption() {
+    let dir = tempfile::tempdir().unwrap();
+    let f = ruled_purchases(&dir, Arc::new(DomainPlanner), true).await;
+    let head = f.prefix().await.through;
+    let body = rule_body(&f, support::id(19_200), R1, head);
+
+    let preview = f.service.preview(f.ctx(), body.clone()).await;
+    refuses(preview, ErrorClass::Unauthorized);
+    let auth = f.auth(Some("synthetic-approval".into()));
+    refuses(
+        f.service.submit(f.ctx(), body, auth).await,
+        ErrorClass::Unauthorized,
+    );
+    assert_eq!(f.prefix().await.through, head);
 }

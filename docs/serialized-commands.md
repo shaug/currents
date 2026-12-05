@@ -71,8 +71,9 @@ commit size that passes its limit (C02, C08). Verification is read-only so it
 can repeat at execution. The service consumes the
 challenge once at admission. It expires exactly 300 seconds after issuance and
 rejects a clock earlier than issuance. A regenerated challenge invalidates the
-old one. Only owner-approved commands are supported here; standing-rule adoption
-needs its owning internal evaluator and is not silently labeled owner-approved.
+old one. Only owner-approved commands are supported here. Standing-rule adoption
+runs in the service's rule run after an owner commit that writes legs (C10,
+CUR-019 rule run), under a `StandingRule` decision rather than an owner one.
 
 Submit authenticates and authorizes before any command lookup. An authorized
 same-ID/same-digest durable retry returns the original result before a stale-head

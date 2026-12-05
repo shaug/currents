@@ -203,6 +203,7 @@ async fn seeded(path: &Path) -> Seeded {
                     invalidations: vec![],
                 },
                 health: vec![],
+                rule_runs: vec![],
             },
         })
         .await
@@ -664,6 +665,7 @@ async fn try_append(
                     invalidations,
                 },
                 health: vec![],
+                rule_runs: vec![],
             },
         })
         .await
@@ -796,6 +798,7 @@ fn cur_025_replay_refuses_occurrence_matches_and_forecast_runs() {
                 invalidations: vec![],
             },
             health: vec![],
+            rule_runs: vec![],
         },
         digest: Digest([28; 32]),
     };

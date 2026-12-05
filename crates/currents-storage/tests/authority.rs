@@ -45,6 +45,7 @@ fn command(n: u128) -> CommandResultV1 {
             invalidations: vec![],
         },
         health: vec![],
+        rule_runs: vec![],
     }
 }
 fn receipt(n: u128, digest: Digest, size: usize, complete: bool) -> AuthoritativeRecordV1 {

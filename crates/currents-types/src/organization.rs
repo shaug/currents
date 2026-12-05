@@ -251,6 +251,10 @@ dto!(RuleDefinitionV1 { id:RuleId, revision:RevisionV1<RuleId>, scope:RuleScopeV
 // grant by its identity. The second revision revokes the grant and changes
 // nothing else.
 dto!(RuleGrantV1 { id:RuleGrantId, revision:RevisionV1<RuleGrantId>, rule_id:RuleId, rule_version:u32, accounts:Vec<AccountId>, conditions:Vec<ReportedFieldV1>, operation_kinds:Vec<OrganizationFieldV1> });
+// The internal rule evaluator's adoption of rule `rule`, a rule's identity,
+// on `legs`, the new legs of one owner commit, in ID order. Only the service
+// sends it.
+dto!(RuleAdoptionRequestV1 { rule:RuleId, legs:Vec<LegId> });
 // The value one replacement leg takes when an owner value moves to it.
 dto!(LegAssignedValueV1 {
     leg: LegId,

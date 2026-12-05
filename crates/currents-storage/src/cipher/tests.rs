@@ -299,6 +299,7 @@ fn empty_append() -> crate::HistoryAppend {
                 invalidations: vec![],
             },
             health: vec![],
+            rule_runs: vec![],
         },
         staged: vec![],
     }
