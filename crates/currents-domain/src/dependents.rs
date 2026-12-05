@@ -7,7 +7,7 @@ use currents_types::{
     errors::EngineError,
     ids::{AccountId, LegId, RecordId, UnitId},
     investments::{DisposalBasisV1, LotTransferV1},
-    ledger::{CorrectionV1, PostingV1, RecognitionV1},
+    ledger::{CorrectionV1, PostingV1},
     organization::{OrganizationAssignmentV1, OrganizationRecordV1},
     planning::ForecastRunV1,
     reconciliation::ReconciliationClaimV1,
@@ -84,22 +84,14 @@ pub(crate) fn organized(questions: &[OrganizationQuestionV1]) -> EngineError {
     }
 }
 
-/// The legs no live recognition holds any more: each leg of a reversed
-/// recognition that no unreversed recognition names.
-pub(crate) fn retired_legs(state: &DomainState) -> BTreeSet<LegId> {
+/// Whether no live recognition holds `leg` any more: a reversed recognition
+/// lists it and no unreversed one does.
+pub(crate) fn retired(state: &DomainState, leg: LegId) -> bool {
     let Some(index) = state.accounting() else {
-        return BTreeSet::new();
+        return false;
     };
-    let (mut reversed, mut live) = (BTreeSet::new(), BTreeSet::new());
-    for r in state.records().of::<RecognitionV1>() {
-        let legs = if index.reversed.contains(&r.id) {
-            &mut reversed
-        } else {
-            &mut live
-        };
-        legs.extend(r.leg_ids.iter().copied());
-    }
-    reversed.difference(&live).copied().collect()
+    let mut listing = state.records().listing(leg).peekable();
+    listing.peek().is_some() && listing.all(|r| index.reversed.contains(&r.id))
 }
 
 /// A posting date: a civil day, or another temporal value kept whole.
