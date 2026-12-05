@@ -224,6 +224,12 @@ fn cur_026_1() {
         parts(&remains(&state, &charge, 0, &excluding)),
         [0, -90, 0, 0, -10, 0]
     );
+    // The new version names the posted leg, whose hold the available
+    // balance may still hold.
+    assert_eq!(
+        parts(&remains(&state, &charge, 0, &held)),
+        [0, 0, 0, -90, -10, 0]
+    );
     // The released pending leg can take no new match.
     let again = OccurrenceMatchV1 {
         pending: true,
@@ -457,6 +463,23 @@ fn cur_026_4() {
         &boundary(BalanceKindV1::Posted, "2026-10-20"),
     );
     assert!(!due.overdue);
+    // A leg that a hold no match named posts later. A match on the posted
+    // leg is unknown at an available balance that may hold the hold, and
+    // applied once at one before the hold or at a posted balance.
+    let state = hold(&state, 8300, CHECKING, -40, "2026-11-04");
+    let state = posting(&state, 8400, CHECKING, -40, "2026-11-05", Some(8310));
+    let rent = occurrence(9002, 1, "2026-11-05", &[(9103, CHECKING, nominal(-40))]);
+    let state = matched(&state, &allocation(9202, &rent, 8411, -40), &rent);
+    for (kind, day, expected) in [
+        (BalanceKindV1::Available, "2026-11-04", [0, 0, 0, -40, 0, 0]),
+        (BalanceKindV1::Available, "2026-11-03", [0, -40, 0, 0, 0, 0]),
+        (BalanceKindV1::Posted, "2026-11-04", [0, -40, 0, 0, 0, 0]),
+    ] {
+        assert_eq!(
+            parts(&remains(&state, &rent, 0, &boundary(kind, day))),
+            expected
+        );
+    }
 }
 
 #[test]
@@ -661,5 +684,10 @@ fn cur_026_hold_posted_as_two_legs() {
     assert_eq!(
         parts(&remains(&state, &charge, 0, &start)),
         [0, -90, 0, 0, -10, 0]
+    );
+    let available = boundary(BalanceKindV1::Available, "2026-11-02");
+    assert_eq!(
+        parts(&remains(&state, &charge, 0, &available)),
+        [0, 0, 0, -90, -10, 0]
     );
 }

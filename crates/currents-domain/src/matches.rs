@@ -51,8 +51,8 @@ enum Standing {
     Posted,
     /// On a pending leg.
     Pending,
-    /// Carried from the hold leg it names to the posted leg that replaced it.
-    Carried(LegId),
+    /// Carried from a hold to the posted leg that replaced it.
+    Carried,
     /// On a hold that posted as several legs that could each carry it. It
     /// keeps its own leg and amount, and its inclusion is unknown, until a
     /// match on one of those legs versions it.
@@ -187,8 +187,9 @@ impl MatchEngine {
     /// that a posted leg carries names that leg and amount. A posted or
     /// statement balance holds the posted legs dated on or before its day and
     /// no pending leg. An available balance may already hold a pending leg
-    /// dated by then, so that leg's inclusion is unknown, and so is a carried
-    /// match's whose hold is dated by then and whose posting is not. A leg
+    /// dated by then, so that leg's inclusion is unknown, and so is a posted
+    /// leg's whose hold is dated by then and whose posting is not, however
+    /// its match came to name it. A leg
     /// with no civil date by the boundary's basis, a match whose hold posted
     /// as several legs, and every leg against a balance of another kind are
     /// unknown too.
@@ -200,22 +201,19 @@ impl MatchEngine {
         use BalanceKindV1::{Available, Posted, Statement};
         use StartingInclusionV1::{AfterStartingBoundary, IncludedInStartingBalance, Unknown};
         let mut map = vec![];
-        let dated = |id: LegId| -> Result<Option<Date>, EngineError> {
-            let leg: &FinancialLegV1 = (state.records().find(id))
-                .ok_or_else(|| EngineError::refused("economic_leg").naming(id))?;
-            Ok(civil_date(boundary.basis, &leg.effective, &leg.posting))
-        };
+        let dated = |leg: &FinancialLegV1| civil_date(boundary.basis, &leg.effective, &leg.posting);
         for (m, standing) in active(state, key)? {
-            let day = dated(m.economic_leg)?;
+            let leg: &FinancialLegV1 = (state.records().find(m.economic_leg))
+                .ok_or_else(|| EngineError::refused("economic_leg").naming(m.id))?;
+            let day = dated(leg);
             let pending = match standing {
                 Standing::Pending => true,
                 Standing::Unresolved => m.pending,
-                Standing::Posted | Standing::Carried(_) => false,
+                Standing::Posted | Standing::Carried => false,
             };
-            let held_by_then = match standing {
-                Standing::Carried(held) => dated(held)?.is_none_or(|d| d <= boundary.as_of),
-                _ => false,
-            };
+            let held_by_then = matches!(standing, Standing::Posted | Standing::Carried)
+                && (holds(state, leg).into_iter())
+                    .any(|hold| dated(hold).is_none_or(|d| d <= boundary.as_of));
             let inclusion = match (boundary.kind, day) {
                 _ if standing == Standing::Unresolved => Unknown,
                 (Available, Some(day)) if day > boundary.as_of && held_by_then => Unknown,
@@ -364,7 +362,7 @@ fn active(
             pending: false,
             ..m
         };
-        active.push((carried, Standing::Carried(held.id)));
+        active.push((carried, Standing::Carried));
     }
     active.sort_by_key(|(m, _)| m.id);
     Ok(active)
@@ -422,6 +420,26 @@ fn successors<'s>(
         }
     }
     Ok(Some((held, legs)))
+}
+
+/// The hold legs that posted leg `leg` replaced: the legs on its account
+/// and in its direction of the pending adoption its posted adoption names as
+/// its prior.
+fn holds<'s>(state: &'s DomainState, leg: &FinancialLegV1) -> Vec<&'s FinancialLegV1> {
+    let records = state.records();
+    let sign = leg.movement.coefficient().signum();
+    (records.of::<ActivityAdoptionV1>())
+        .find(|a| a.posted().is_some() && a.legs.contains(&leg.id))
+        .and_then(ActivityAdoptionV1::prior_pending)
+        .and_then(|id| records.find(id))
+        .map_or_else(Vec::new, |hold: &ActivityAdoptionV1| {
+            (hold.legs.iter())
+                .filter_map(|id| records.find(*id))
+                .filter(|h: &&FinancialLegV1| {
+                    h.account_id == leg.account_id && h.movement.coefficient().signum() == sign
+                })
+                .collect()
+        })
 }
 
 /// The lifecycle of `leg` in `state`, whose accounting index must be current.
