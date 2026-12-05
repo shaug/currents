@@ -872,6 +872,7 @@ pub(crate) const SUITES: &[Suite] = &[
             "cur_019_route_rule_skips_owner_values",
             "cur_019_route_lists_rule_conflicts",
             "cur_019_route_refusals",
+            "cur_019_route_remap_names_replacement_accounts",
         ],
     ),
     Suite::exact(

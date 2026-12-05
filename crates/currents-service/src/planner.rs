@@ -175,7 +175,8 @@ impl CommandPlanner for DomainPlanner {
                 skipped = preview.skipped;
                 party_changes = preview.party_changes;
                 for leg in &party_changes {
-                    accounts.push(leg_account(state, *leg, "values.legs")?);
+                    let planned = &preview.plan.records;
+                    accounts.push(leg_account(state, planned, *leg, "values.legs")?);
                 }
                 (preview.plan, Organization, None)
             }
@@ -262,12 +263,14 @@ impl CommandPlanner for DomainPlanner {
                 // grant's accounts.
                 AuthoritativeRecordV1::OrganizationAssignment(a) => {
                     for leg in &a.legs {
-                        accounts.push(leg_account(state, *leg, "legs")?);
+                        let planned = &decision_plan.records;
+                        accounts.push(leg_account(state, planned, *leg, "legs")?);
                     }
                 }
                 AuthoritativeRecordV1::Organization(o) => {
                     for leg in o.kind.targets() {
-                        accounts.push(leg_account(state, *leg, "kind.targets")?);
+                        let planned = &decision_plan.records;
+                        accounts.push(leg_account(state, planned, *leg, "kind.targets")?);
                     }
                 }
                 AuthoritativeRecordV1::RuleDefinition(rule) => {
@@ -363,16 +366,22 @@ fn derived_id<T: Id>(command: CommandId, offset: u128) -> Result<T, EngineError>
     .ok_or_else(|| EngineError::refused("command_id"))
 }
 
-/// The account of leg `leg`, which `field` names.
+/// The account of leg `leg`, which `field` names: a leg the plan's
+/// `planned` records write, such as a remap's replacement leg, or one
+/// `state` holds.
 fn leg_account(
     state: &DomainState,
+    planned: &[AuthoritativeRecordV1],
     leg: LegId,
     field: &'static str,
 ) -> Result<AccountId, EngineError> {
-    match state.records().find(leg) {
-        Some(leg) => Ok(leg.account_id),
-        None => Err(EngineError::refused(field).naming(leg)),
-    }
+    let written = planned.iter().find_map(|record| match record {
+        AuthoritativeRecordV1::FinancialLeg(l) if l.id == leg => Some(l.account_id),
+        _ => None,
+    });
+    written
+        .or_else(|| Some(state.records().find(leg)?.account_id))
+        .ok_or_else(|| EngineError::refused(field).naming(leg))
 }
 
 /// Each distinct basis a policy request's changes adopt.

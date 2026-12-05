@@ -5,16 +5,20 @@
 //! manual observations and loan payments (ruling G2 on #33), and CUR-019
 //! organization changes, rules and rule grants.
 use currents_acquisition::{capture::BoundedEvidence, parse::FileParser};
+use currents_domain::associations::IdentityEngine;
+use currents_domain::audit_trail::AuditTrail;
 use currents_domain::investments::InvestmentEngine;
 use currents_domain::organization::{OrganizationEngine, OrganizationTierV1, ResolvedFieldV1};
 use currents_protocol::{
-    CommandBodyV1, OperationV1, PositionQueryV1, PreviewV1, QueryOutputV1, QueryV1, RequestContext,
+    CommandBodyV1, OperationV1, PositionQueryV1, PreviewV1, ProtocolVersion, QueryOutputV1,
+    QueryV1, RequestContext,
 };
 // The lifecycle support names the service crate this way.
 use currents_service::{self as service_api, CommandPlanner, DomainPlanner, ImportEvidence};
 use currents_types::{
     accounting::RecognitionEntries,
     amount::Amount,
+    associations::AssociationRequestV1,
     errors::{EngineError, ErrorClass},
     evidence::{
         CaptureBatch, HoldingsProfile, ImportContext, ImportFormat, ImportRowIds, ObservationKind,
@@ -25,14 +29,14 @@ use currents_types::{
         AccountId, CommitSeq, DatasetId, Digest, Fraction, LegId, RecognitionId, RecordId,
         RuleGrantId, UnitId,
     },
-    ledger::{AccountClass, DecisionKind, NormalSign, UnitDefinition, UnitKind},
+    ledger::{AccountClass, AuthorityKind, DecisionKind, NormalSign, UnitDefinition, UnitKind},
     manual::ManualPositionV1,
     measure::Money,
     organization::{
-        AssignedValueV1, LegValueRequestV1, LegValueV1, OrganizationAssignmentV1,
-        OrganizationChangeV1, OrganizationFieldV1, OrganizationKindV1, OrganizationRecordV1,
-        OrganizationSourceV1, OrganizationValueV1, OverrideActionV1, RuleGrantV1, RuleSourceV1,
-        ValueChangeV1,
+        AssignedValueV1, AssignmentRemapV1, LegAssignedValueV1, LegValueRequestV1, LegValueV1,
+        OrganizationAssignmentV1, OrganizationChangeV1, OrganizationFieldV1, OrganizationKindV1,
+        OrganizationRecordV1, OrganizationRemapV1, OrganizationSourceV1, OrganizationValueV1,
+        OverrideActionV1, RuleGrantV1, RuleSourceV1, ValueChangeV1,
     },
     policy::{OwnershipV1, PolicyReferenceV1},
     queries::{AccountScope, AggregateObstructionV1, AggregateV1, PositionResponseV1},
@@ -49,13 +53,17 @@ use std::{
     sync::{Arc, atomic::Ordering::SeqCst},
 };
 
+#[path = "../../currents-domain/tests/support/admission.rs"]
+#[allow(dead_code)]
+mod admission;
+#[path = "../../currents-domain/tests/support/associations.rs"]
+#[allow(dead_code)]
+mod association_fixtures;
 #[path = "support/counting.rs"]
 mod counting;
 #[path = "../../currents-domain/tests/support/recognition.rs"]
 #[allow(dead_code)]
 mod fixture;
-#[path = "../../currents-domain/tests/support/refusal.rs"]
-mod refusal;
 #[path = "support/replay.rs"]
 #[allow(dead_code)]
 mod replay;
@@ -70,8 +78,8 @@ mod support_financial;
 #[path = "../../currents-domain/tests/support/transfers.rs"]
 #[allow(dead_code)]
 mod transfer_fixtures;
+use admission::refusal::refuses;
 use counting::Counting;
-use refusal::refuses;
 use support_financial::*;
 
 /// The bank row that pays the loan: observation `PAID`, its parse product
@@ -1360,4 +1368,90 @@ async fn cur_019_route_refusals() {
         assert_eq!(refused.class, ErrorClass::InvalidReference);
         assert_eq!(f.prefix().await.through, head);
     }
+}
+
+/// The admitted transfer family with category K on its first leg, and the
+/// remap that replaces each family leg with the same movement on a fresh
+/// leg and moves K to the first leg's replacement: revision 7000, event
+/// 7100, legs from 7200, recognitions from 7300, lineages from 7400 and
+/// postings from 7500.
+fn organized_family_remap() -> (DomainState, AssociationRequestV1) {
+    let (state, family) = association_fixtures::transfer_request();
+    let state = admission::admitted(&state, &IdentityEngine::associate(&state, &family).unwrap());
+    let first = family.legs[0].id;
+    let change = OrganizationChangeV1 {
+        records: vec![category(DINING, "Synthetic dining")],
+        values: vec![LegValueRequestV1 {
+            legs: vec![first],
+            ..categorize(&[], DINING, OverrideActionV1::Replace)
+        }],
+    };
+    let set = OrganizationEngine::set(&state, &change, AuthorityKind::Owner, None).unwrap();
+    let state = admission::admitted(&state, &set.plan);
+    let resolver = OrganizationEngine::resolver(&state);
+    let owner =
+        OrganizationEngine::owner_assignment(&resolver, first, OrganizationFieldV1::Category)
+            .unwrap()
+            .id;
+
+    let mut next = family.clone();
+    next.revision.id = fixture::id(7000);
+    next.revision.revision = family.revision.revision.after(family.revision.id).unwrap();
+    next.revision.retired_recognitions = family.revision.recognitions.clone();
+    next.events[0].id = fixture::id(7100);
+    for (n, leg) in (0u32..).zip(&mut next.legs) {
+        let old = leg.id;
+        leg.id = fixture::id(7200 + n);
+        leg.event_id = fixture::id(7100);
+        for edge in &mut next.revision.captured_allocations {
+            if edge.leg == old {
+                edge.leg = leg.id;
+            }
+        }
+        let recognition = &mut next.recognitions[n as usize];
+        recognition.id = fixture::id(7300 + n);
+        recognition.lineage = fixture::id(7400 + n);
+        recognition.leg_ids = vec![leg.id];
+        recognition.postings[0].id = fixture::id(7500 + 2 * n);
+        recognition.postings[1].id = fixture::id(7501 + 2 * n);
+    }
+    next.revision.legs = next.legs.iter().map(|l| l.id).collect();
+    next.revision.recognitions = next.recognitions.iter().map(|r| r.id).collect();
+    next.events[0].legs = next.revision.legs.clone();
+    next.remapping = vec![OrganizationRemapV1::Assignment(AssignmentRemapV1 {
+        supersedes: owner,
+        values: vec![LegAssignedValueV1 {
+            leg: next.legs[0].id,
+            value: AssignedValueV1::Definition(fixture::id(DINING)),
+        }],
+    })];
+    (state, next)
+}
+
+#[test]
+fn cur_019_route_remap_names_replacement_accounts() {
+    let (state, remap) = organized_family_remap();
+    let replacement = remap.legs[0].clone();
+    let body = CommandBodyV1 {
+        protocol_version: ProtocolVersion,
+        dataset_id: support::id(1000),
+        command_id: support::id(19_300),
+        expected_head: state.through(),
+        operation: OperationV1::AssociateLegs(remap),
+    };
+    let trail = AuditTrail::verified(&state).unwrap();
+    let plan = DomainPlanner
+        .prepare(&body, &state, &trail, None, None)
+        .unwrap();
+    // The plan moves K to the replacement leg, which only the plan writes,
+    // and the approval scope names that leg's account.
+    let moved = plan.decision_plan.records.iter().any(|r| {
+        matches!(r, AuthoritativeRecordV1::OrganizationAssignment(a) if a.legs == [replacement.id])
+    });
+    assert!(moved);
+    assert!(
+        plan.approval_scope
+            .accounts
+            .contains(&replacement.account_id)
+    );
 }

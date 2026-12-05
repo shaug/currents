@@ -1933,49 +1933,6 @@ retired leg asks nothing and stays on that leg. C10 defines no rule predicate
 beyond account and exact reported values and no split by rule. C03 owns the
 grant check and capability scopes, and C09 owns history reports.
 
-### CUR-019 command routes
-
-```text
-OperationV1::SetOrganization(OrganizationChangeV1)
-OperationV1::SetRule(RuleDefinitionV1)
-OperationV1::SetRuleGrant(RuleGrantV1)
-```
-
-An owner sets organization values, defines rule versions and grants or revokes
-standing rule authority through the C03 service with these tags. Each tag
-holds the domain request unchanged, so the caller supplies every identity, and
-the command keeps the service's authorization, preview, approval, retry and
-stale-head rules. The service's `DomainPlanner` prepares each one at the
-verified prefix:
-
-- `SetOrganization` with `OrganizationEngine::set(state, change,
-  AuthorityKind::Owner, None)`. The service commits every command under owner
-  authority, and the owner's own change names no grant.
-- `SetRule` with `RuleEvaluator::propose`, whose plan holds the version and
-  one rule-sourced assignment, with a null grant, per changed leg.
-- `SetRuleGrant` with `RuleEvaluator::grant`. A grant's second revision
-  revokes it through the same tag.
-
-Each is an `Organization` decision with a null policy, and an engine refusal
-returns no preview. None of these commands posts, so the approval scope names
-accounts instead: the account of each leg an assignment lists or a note
-targets, a rule's account when its scope is `Account`, and each account a
-grant lists. A `SetOrganization` preview also names the account of each leg in
-`party_changes`.
-
-The preview's `skipped` lists the legs of `OrganizationPreviewV1.skipped` or
-of `RulePreviewV1.skipped`, `party_changes` the legs of
-`OrganizationPreviewV1.party_changes`, and `conflicts` the legs of
-`RulePreviewV1.conflicts`. They name legs only, not the values those legs
-hold. The owner answers an organization remap through
-`AssociationRequestV1.remapping` or `CorrectionV1.remapping`, which need no
-tag of their own. `OrganizationEngine::propose` and `RuleEvaluator::adopt`
-have no tag.
-
-Golden vectors for the three tags are in
-`fixtures/contracts/v1/specified-commands.json` and `operations.json`, with
-their command digests recorded in the route contract test.
-
 ### CUR-019 organization proposals
 
 ```text
@@ -2027,6 +1984,49 @@ one of the assignment's legs.
 A proposal suggests one definition per leg and field. An assignment adopts a
 suggested party or category as that `Definition`, and a suggested tag as a
 `Tags` set holding only that tag.
+
+### CUR-019 command routes
+
+```text
+OperationV1::SetOrganization(OrganizationChangeV1)
+OperationV1::SetRule(RuleDefinitionV1)
+OperationV1::SetRuleGrant(RuleGrantV1)
+```
+
+An owner sets organization values, defines rule versions and grants or revokes
+standing rule authority through the C03 service with these tags. Each tag
+holds the domain request unchanged, so the caller supplies every identity, and
+the command keeps the service's authorization, preview, approval, retry and
+stale-head rules. The service's `DomainPlanner` prepares each one at the
+verified prefix:
+
+- `SetOrganization` with `OrganizationEngine::set(state, change,
+  AuthorityKind::Owner, None)`. The service commits every command under owner
+  authority, and the owner's own change names no grant.
+- `SetRule` with `RuleEvaluator::propose`, whose plan holds the version and
+  one rule-sourced assignment, with a null grant, per changed leg.
+- `SetRuleGrant` with `RuleEvaluator::grant`. A grant's second revision
+  revokes it through the same tag.
+
+Each is an `Organization` decision with a null policy, and an engine refusal
+returns no preview. None of these commands posts, so the approval scope names
+accounts instead: the account of each leg an assignment lists or a note
+targets, a rule's account when its scope is `Account`, and each account a
+grant lists. A `SetOrganization` preview also names the account of each leg in
+`party_changes`.
+
+The preview's `skipped` lists the legs of `OrganizationPreviewV1.skipped` or
+of `RulePreviewV1.skipped`, `party_changes` the legs of
+`OrganizationPreviewV1.party_changes`, and `conflicts` the legs of
+`RulePreviewV1.conflicts`. They name legs only, not the values those legs
+hold. The owner answers an organization remap through
+`AssociationRequestV1.remapping` or `CorrectionV1.remapping`, which need no
+tag of their own. `OrganizationEngine::propose` and `RuleEvaluator::adopt`
+have no tag.
+
+Golden vectors for the three tags are in
+`fixtures/contracts/v1/specified-commands.json` and `operations.json`, with
+their command digests recorded in the route contract test.
 
 <a id="c11"></a>
 
