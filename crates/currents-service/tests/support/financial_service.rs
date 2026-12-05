@@ -10,7 +10,7 @@ use currents_types::{
     associations::RelationshipSourceRowV1,
     evidence::{
         AddressedParseProductV1, BalanceFacetKindV1, BalanceKindV1, CaptureBatch,
-        ContentReferenceV1, ImportContext, ImportFormat, ImportReceiptV1, ImportResult,
+        ContentReferenceV1, CoverageV1, ImportContext, ImportFormat, ImportReceiptV1, ImportResult,
         ImportRowIds, ObservationKind, ObservationVersionV1, ParserProfile, SourceIdentityV1,
     },
     ids::{AccountId, CommandId, CommitSeq, Count, DatasetId, Digest, UnitId},
@@ -357,7 +357,7 @@ pub(super) async fn declare_template(f: &mut Fixture, template: &DomainState) {
     }
 }
 
-fn csv_capture(n: u32, version: &str, effective: &str) -> CaptureBatch {
+fn csv_capture(n: u32, version: &str, effective: &str, coverage: Vec<CoverageV1>) -> CaptureBatch {
     let context = ImportContext {
         receipt_id: fixture::id(n + if version == "1" { 2 } else { 20_000 }),
         source: SourceIdentityV1 {
@@ -367,7 +367,7 @@ fn csv_capture(n: u32, version: &str, effective: &str) -> CaptureBatch {
         },
         captured_at: serde_json::from_str("\"2026-11-01T12:00:00Z\"").unwrap(),
         received_at: serde_json::from_str("\"2026-11-02T12:00:00Z\"").unwrap(),
-        coverage: vec![],
+        coverage,
         row_ids: vec![ImportRowIds {
             observation: fixture::id(n),
             product: fixture::id(n + if version == "1" { 1 } else { 10_000 }),
@@ -392,7 +392,17 @@ fn csv_capture(n: u32, version: &str, effective: &str) -> CaptureBatch {
     .unwrap()
 }
 pub(super) async fn publish_csv(f: &mut Fixture, n: u32, version: &str, effective: &str) {
-    let evidence = ImportEvidence::new(csv_capture(n, version, effective)).unwrap();
+    publish_csv_covering(f, n, version, effective, vec![]).await;
+}
+/// `publish_csv`, with a receipt that reports `coverage`.
+pub(super) async fn publish_csv_covering(
+    f: &mut Fixture,
+    n: u32,
+    version: &str,
+    effective: &str,
+    coverage: Vec<CoverageV1>,
+) {
+    let evidence = ImportEvidence::new(csv_capture(n, version, effective, coverage)).unwrap();
     let serial = 20000 + u128::from(n) + if version == "1" { 0 } else { 50000 };
     submit_import(f, serial, evidence).await;
 }
