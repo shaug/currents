@@ -1492,8 +1492,12 @@ A leg's membership in a counted amount is included, excluded or unknown:
   posting date from the leg's posting date through the cutoff, and that
   coverage counts for the leg by the rule above. Otherwise it is unknown.
 - A selected manual observation never decides a leg, so its membership is
-  unknown. Neither does a holding's recognized quantity, since transfers of
-  securities belong to #142.
+  unknown.
+- A holding's recognized quantity sums every live posting on its quantity
+  account dated on or before the requested date. It excludes a leg whose
+  effective date is after that date. It includes a leg effective by that
+  date when a live recognition of the leg's transfer family posts the leg.
+  Otherwise it is unknown.
 - A leg on a component that its total or parts represent is unknown,
   because no counted balance of that component decides it.
 - Everything else is unknown. An as-of time alone never proves inclusion,

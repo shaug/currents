@@ -1042,6 +1042,9 @@ pub(crate) const SUITES: &[Suite] = &[
             "cur_023_holdings_priced_in_other_currency",
             "cur_023_reported_market_value_not_counted",
             "cur_023_brokerage_parts_count_once",
+            "cur_023_completed_security_transfer_counts_once",
+            "cur_023_security_transfer_before_sending_counts_once",
+            "cur_023_security_transfer_in_flight_is_indeterminate",
         ],
     ),
     Suite::exact(
