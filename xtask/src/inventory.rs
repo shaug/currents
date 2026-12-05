@@ -1167,6 +1167,7 @@ pub(crate) const SUITES: &[Suite] = &[
             "cur_026_4",
             "cur_026_correction_invalidates_match",
             "cur_026_remapped_and_skipped_occurrences",
+            "cur_026_hold_posted_as_two_legs",
         ],
     ),
     Suite::exact(

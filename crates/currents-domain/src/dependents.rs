@@ -295,11 +295,11 @@ pub(crate) fn assess(state: &DomainState, change: &Change) -> Result<Dependents,
                 false
             }
             AuthoritativeRecordV1::OccurrenceMatch(m) => {
-                // A match carried from a hold allocates the posted leg.
-                let leg = crate::matches::matched_leg(state, m)?;
+                // A match carried from a hold allocates the posted legs.
+                let legs = crate::matches::matched_legs(state, m)?;
                 if !state.invalidated().contains_key(&key)
                     && (change.retired_legs.contains(&m.economic_leg)
-                        || leg.is_some_and(|leg| change.retired_legs.contains(&leg)))
+                        || legs.iter().any(|leg| change.retired_legs.contains(leg)))
                 {
                     claims.push(key);
                 }

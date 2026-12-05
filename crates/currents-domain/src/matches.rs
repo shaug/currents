@@ -44,6 +44,21 @@ enum Lifecycle {
     Released,
 }
 
+/// How an active match stands.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Standing {
+    /// On a posted leg.
+    Posted,
+    /// On a pending leg.
+    Pending,
+    /// Carried from the hold leg it names to the posted leg that replaced it.
+    Carried(LegId),
+    /// On a hold that posted as several legs that could each carry it. It
+    /// keeps its own leg and amount, and its inclusion is unknown, until a
+    /// match on one of those legs versions it.
+    Unresolved,
+}
+
 /// The boundary a forecast's starting amount stands at: the kind of balance
 /// it is, and the last day it includes by `basis`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -130,11 +145,19 @@ impl MatchEngine {
             return Err(EngineError::refused("amount"));
         }
         let active = active(state, key)?;
-        let prior = active.iter().map(|(a, _)| a).find(|a| {
-            a.occurrence == m.occurrence
-                && a.planned_leg == m.planned_leg
-                && a.economic_leg == m.economic_leg
-        });
+        let mut prior = None;
+        for (a, standing) in &active {
+            if a.occurrence != m.occurrence || a.planned_leg != m.planned_leg {
+                continue;
+            }
+            if a.economic_leg == m.economic_leg
+                || (*standing == Standing::Unresolved
+                    && matched_legs(state, a)?.contains(&m.economic_leg))
+            {
+                prior = Some(a);
+                break;
+            }
+        }
         let version = prior.map_or(Some(1), |p| p.allocation_version.checked_add(1));
         if version != Some(m.allocation_version) {
             return Err(EngineError::refused("allocation_version"));
@@ -161,12 +184,14 @@ impl MatchEngine {
     /// in ID order, with `pending` and `inclusion` decided for it there. Each
     /// names its occurrence's active key, which `key` gives, and a match
     /// whose occurrence was skipped or retired is not active. A pending match
-    /// that a posted leg carries names that leg and amount. A
-    /// posted or statement balance holds the posted legs dated on or before
-    /// its day and no pending leg. An available balance may already hold a
-    /// pending leg dated by then, so that leg's inclusion is unknown. A leg
-    /// with no civil date by the boundary's basis, and every leg against a
-    /// balance of another kind, is unknown too.
+    /// that a posted leg carries names that leg and amount. A posted or
+    /// statement balance holds the posted legs dated on or before its day and
+    /// no pending leg. An available balance may already hold a pending leg
+    /// dated by then, so that leg's inclusion is unknown, and so is a carried
+    /// match's whose hold is dated by then and whose posting is not. A leg
+    /// with no civil date by the boundary's basis, a match whose hold posted
+    /// as several legs, and every leg against a balance of another kind are
+    /// unknown too.
     pub fn inclusion_map(
         state: &DomainState,
         boundary: &StartingBoundary,
@@ -175,12 +200,25 @@ impl MatchEngine {
         use BalanceKindV1::{Available, Posted, Statement};
         use StartingInclusionV1::{AfterStartingBoundary, IncludedInStartingBalance, Unknown};
         let mut map = vec![];
-        for (m, lifecycle) in active(state, key)? {
-            let leg: &FinancialLegV1 = (state.records().find(m.economic_leg))
-                .ok_or_else(|| EngineError::refused("economic_leg").naming(m.id))?;
-            let pending = lifecycle == Lifecycle::Pending;
-            let day = civil_date(boundary.basis, &leg.effective, &leg.posting);
+        let dated = |id: LegId| -> Result<Option<Date>, EngineError> {
+            let leg: &FinancialLegV1 = (state.records().find(id))
+                .ok_or_else(|| EngineError::refused("economic_leg").naming(id))?;
+            Ok(civil_date(boundary.basis, &leg.effective, &leg.posting))
+        };
+        for (m, standing) in active(state, key)? {
+            let day = dated(m.economic_leg)?;
+            let pending = match standing {
+                Standing::Pending => true,
+                Standing::Unresolved => m.pending,
+                Standing::Posted | Standing::Carried(_) => false,
+            };
+            let held_by_then = match standing {
+                Standing::Carried(held) => dated(held)?.is_none_or(|d| d <= boundary.as_of),
+                _ => false,
+            };
             let inclusion = match (boundary.kind, day) {
+                _ if standing == Standing::Unresolved => Unknown,
+                (Available, Some(day)) if day > boundary.as_of && held_by_then => Unknown,
                 (Posted | Available | Statement, Some(day)) if day > boundary.as_of => {
                     AfterStartingBoundary
                 }
@@ -249,16 +287,18 @@ impl MatchEngine {
 }
 
 /// Each match that is not invalidated, whose occurrence `key` still resolves
-/// and whose economic leg is not released, with that leg's lifecycle, in ID
-/// order. Each names its occurrence's active key. A match on a pending leg
-/// that a posted adoption replaced is carried to the posted leg. It allocates
-/// the posted amount when it allocated the whole pending leg or more than the
-/// posted leg moves, and its own amount otherwise, capped at what the posted
-/// leg's own matches and earlier carried matches leave of it.
+/// and whose economic leg is not released, with how it stands, in ID order.
+/// Each names its occurrence's active key. A match on a hold that posted as
+/// one live leg on the hold's account and in its direction is carried to that
+/// leg. It allocates the posted amount when it allocated the whole hold or
+/// more than the posted leg moves, and its own amount otherwise, capped at
+/// what the posted leg's own matches and earlier carried matches leave of it.
+/// A hold that posted as several such legs leaves its match unresolved, and
+/// one that posted as none, or expired, releases it.
 fn active(
     state: &DomainState,
     key: ActiveKey<'_>,
-) -> Result<Vec<(OccurrenceMatchV1, Lifecycle)>, EngineError> {
+) -> Result<Vec<(OccurrenceMatchV1, Standing)>, EngineError> {
     let mut active = vec![];
     let mut used: BTreeMap<LegId, Amount> = BTreeMap::new();
     let mut released = vec![];
@@ -273,21 +313,32 @@ fn active(
             occurrence,
             ..stored.clone()
         };
-        let lifecycle = lifecycle(state, m.economic_leg)?;
-        if lifecycle == Lifecycle::Released {
-            released.push(m);
-            continue;
-        }
+        let standing = match lifecycle(state, m.economic_leg)? {
+            Lifecycle::Released => {
+                released.push(m);
+                continue;
+            }
+            Lifecycle::Posted => Standing::Posted,
+            Lifecycle::Pending => Standing::Pending,
+        };
         let total = match used.get(&m.economic_leg) {
             Some(total) => total.checked_add(&m.amount, "amount")?,
             None => m.amount,
         };
         used.insert(m.economic_leg, total);
-        active.push((m, lifecycle));
+        active.push((m, standing));
     }
     for m in released {
-        let Some((held, leg)) = carried(state, &m)? else {
+        let Some((held, legs)) = successors(state, &m)? else {
             continue;
+        };
+        let leg = match legs.as_slice() {
+            [] => continue,
+            [leg] => *leg,
+            _ => {
+                active.push((m, Standing::Unresolved));
+                continue;
+            }
         };
         let wanted = if m.amount == held.movement || past(leg.movement, m.amount)?.is_some() {
             leg.movement
@@ -313,33 +364,34 @@ fn active(
             pending: false,
             ..m
         };
-        active.push((carried, Lifecycle::Posted));
+        active.push((carried, Standing::Carried(held.id)));
     }
     active.sort_by_key(|(m, _)| m.id);
     Ok(active)
 }
 
-/// The leg a match allocates now: its own, or the posted leg it is carried
-/// to. `None` when the match consumes nothing.
-pub(crate) fn matched_leg(
+/// The legs a match allocates now: its own, or the posted legs that could
+/// carry it from its hold. None when the match consumes nothing.
+pub(crate) fn matched_legs(
     state: &DomainState,
     m: &OccurrenceMatchV1,
-) -> Result<Option<LegId>, EngineError> {
+) -> Result<Vec<LegId>, EngineError> {
     Ok(match lifecycle(state, m.economic_leg)? {
-        Lifecycle::Released => carried(state, m)?.map(|(_, leg)| leg.id),
-        _ => Some(m.economic_leg),
+        Lifecycle::Released => successors(state, m)?.map_or_else(Vec::new, |(_, legs)| {
+            legs.iter().map(|leg| leg.id).collect()
+        }),
+        _ => vec![m.economic_leg],
     })
 }
 
-/// The pending leg of `m`, a match on a released leg, and the posted leg
-/// that replaced it: the one live leg on the same account and in the same
-/// direction of a posted adoption that names the pending adoption as its
-/// prior. An expired hold carries nothing, nor does a posted adoption with no
-/// such leg or several.
-fn carried<'s>(
+/// The hold leg of `m`, a match on a released leg, and the live legs on the
+/// hold's account and in its direction of every posted adoption that names
+/// the hold's adoption as its prior. `None` when the leg is no hold's, or the
+/// hold expired.
+fn successors<'s>(
     state: &'s DomainState,
     m: &OccurrenceMatchV1,
-) -> Result<Option<(&'s FinancialLegV1, &'s FinancialLegV1)>, EngineError> {
+) -> Result<Option<(&'s FinancialLegV1, Vec<&'s FinancialLegV1>)>, EngineError> {
     let records = state.records();
     let Some(held) = records.find(m.economic_leg) else {
         return Ok(None);
@@ -354,8 +406,8 @@ fn carried<'s>(
         return Ok(None);
     }
     let sign = m.amount.coefficient().signum();
+    let mut legs = vec![];
     for posted in adoptions().filter(|a| a.prior_pending() == Some(hold.id)) {
-        let mut legs = vec![];
         for id in &posted.legs {
             let Some(leg) = records.find(*id) else {
                 continue;
@@ -368,11 +420,8 @@ fn carried<'s>(
                 legs.push(leg);
             }
         }
-        if let [leg] = legs.as_slice() {
-            return Ok(Some((held, *leg)));
-        }
     }
-    Ok(None)
+    Ok(Some((held, legs)))
 }
 
 /// The lifecycle of `leg` in `state`, whose accounting index must be current.

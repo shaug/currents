@@ -9,9 +9,9 @@ use currents_domain::{
 };
 use currents_types::{
     errors::EngineError,
-    evidence::{BalanceKindV1, ObservationKind},
+    evidence::{BalanceKindV1, EvidenceAllocationV1, ObservationKind},
     ids::{CommitmentId, Ordinal, RecordId},
-    ledger::CorrectionV1,
+    ledger::{CorrectionV1, PostingV1},
     planning::{
         CivilDateV1, OccurrenceKeyV1, OccurrenceMatchV1, OccurrenceV1, PlannedLegV1,
         PlanningAmountsV1, PlanningEmptyV1, PlanningRangeV1, SettlementRangeV1, SettlementRuleV1,
@@ -196,6 +196,19 @@ fn cur_026_1() {
     assert_eq!(
         parts(&remains(&state, &charge, 0, &including)),
         [-96, 0, 0, 0, -4, 0]
+    );
+    // An available balance after the hold but before the posting may already
+    // hold the hold, so the 96 is an alternative, not an addition. Before the
+    // hold, it applies once.
+    let held = boundary(BalanceKindV1::Available, "2026-11-02");
+    assert_eq!(
+        parts(&remains(&state, &charge, 0, &held)),
+        [0, 0, 0, -96, -4, 0]
+    );
+    let unheld = boundary(BalanceKindV1::Available, "2026-11-01");
+    assert_eq!(
+        parts(&remains(&state, &charge, 0, &unheld)),
+        [0, -96, 0, 0, -4, 0]
     );
     // A match on the posted leg is the carried allocation's next version.
     let posted = allocation(9202, &charge, CARD_PURCHASE + 11, -90);
@@ -571,4 +584,82 @@ fn cur_026_remapped_and_skipped_occurrences() {
     let elsewhere = allocation(9204, &other, 8211, -50);
     MatchEngine::set(&state, &elsewhere, &other, &revised).unwrap();
     refuses(set(&state, &elsewhere, &other), "amount");
+}
+
+#[test]
+fn cur_026_hold_posted_as_two_legs() {
+    // A 100 USD card charge, held at 80 and posted as a 90 purchase and a 6
+    // fee on the card.
+    let (state, _) = card_source();
+    let state = hold(&state, 8000, CARD, -80, "2026-11-02");
+    let charge = occurrence(9000, 1, "2026-11-03", &[(9101, CARD, nominal(-100))]);
+    let held = OccurrenceMatchV1 {
+        pending: true,
+        ..allocation(9201, &charge, 8011, -80)
+    };
+    let state = matched(&state, &held, &charge);
+    let mut state = state;
+    let purchase = dated(
+        &mut state,
+        8600,
+        -90,
+        "2026-11-03",
+        ObservationKind::Movement,
+    );
+    let fee = dated(
+        &mut state,
+        8650,
+        -6,
+        "2026-11-03",
+        ObservationKind::Movement,
+    );
+    let mut request = posted(purchase, 8610, EXPENSE);
+    at(&mut request, "2026-11-03");
+    request.legs[0].leg.account_id = account(CARD);
+    request.terms_mut().postings[0].account_id = account(CARD);
+    request.movement_mut().prior_pending = Some(id(8010));
+    let mut second = request.legs[0].clone();
+    second.leg.id = id(8621);
+    second.leg.movement = fee.amount;
+    second.leg.allocations = vec![EvidenceAllocationV1 {
+        observation: fee.observation,
+        facet: fee.facet,
+        amount: fee.amount,
+    }];
+    second.sources = vec![fee.clone()];
+    request.event.legs.push(second.leg.id);
+    request.legs.push(second);
+    let terms = request.terms_mut();
+    let template = terms.postings[0].clone();
+    terms.postings.push(PostingV1 {
+        id: id(8622),
+        amount: fee.amount,
+        ..template.clone()
+    });
+    terms.postings.push(PostingV1 {
+        id: id(8623),
+        account_id: account(EXPENSE),
+        amount: amount(6),
+        ..template
+    });
+    let state = admitted(&state, &RecognitionEngine::adopt(&state, &request).unwrap());
+    // Either leg could carry the match, so it stays on the hold, unresolved:
+    // the 80 still consumes the bill, as an alternative.
+    let start = boundary(BalanceKindV1::Posted, "2026-11-02");
+    assert_eq!(
+        parts(&remains(&state, &charge, 0, &start)),
+        [0, 0, 0, -80, -20, 0]
+    );
+    // A match on the purchase leg resolves it as the next version.
+    let resolved = OccurrenceMatchV1 {
+        allocation_version: 2,
+        ..allocation(9202, &charge, 8611, -90)
+    };
+    let plan = set(&state, &resolved, &charge).unwrap();
+    assert_eq!(plan.invalidations, [id::<RecordId>(9201)]);
+    let state = admitted(&state, &plan);
+    assert_eq!(
+        parts(&remains(&state, &charge, 0, &start)),
+        [0, -90, 0, 0, -10, 0]
+    );
 }
