@@ -31,10 +31,8 @@ mod admission;
 #[path = "support/transfers.rs"]
 #[allow(dead_code)]
 mod transfers;
+use admission::refusal::refuses;
 use admission::{admit, invalidating, planned, refused_commit, rejected};
-#[path = "support/refusal.rs"]
-mod refusal;
-use refusal::refuses;
 
 #[path = "support/corrections.rs"]
 #[allow(dead_code)]

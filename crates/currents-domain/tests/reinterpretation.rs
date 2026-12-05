@@ -22,10 +22,8 @@ use fixture::*;
 #[path = "support/admission.rs"]
 #[allow(dead_code)]
 mod admission;
+use admission::refusal::{Refusal, refuses};
 use admission::{admit, invalidating, planned, refused_commit};
-#[path = "support/refusal.rs"]
-mod refusal;
-use refusal::{Refusal, refuses};
 
 #[path = "support/corrections.rs"]
 #[allow(dead_code)]

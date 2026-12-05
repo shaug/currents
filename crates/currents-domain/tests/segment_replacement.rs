@@ -39,10 +39,8 @@ mod admission;
 mod association_fixtures;
 #[path = "support/transfers.rs"]
 mod transfers;
+use admission::refusal::{Refusal, refuses};
 use admission::{admit, invalidating, planned, refused_commit, rejected};
-#[path = "support/refusal.rs"]
-mod refusal;
-use refusal::{Refusal, refuses};
 
 #[path = "support/corrections.rs"]
 #[allow(dead_code)]
