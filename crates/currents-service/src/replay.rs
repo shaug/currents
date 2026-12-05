@@ -3,7 +3,7 @@ use crate::verified_prefix::Verified;
 use currents_domain::audit_trail::AuditTrail;
 use currents_planning::{
     calendar::{CalendarEngine, MAX_TIMEZONE_BYTES},
-    commitments::CommitmentEngine,
+    commitments::{CommitmentEngine, resolve_occurrence},
     scenarios::{AssumptionEngine, ScenarioEngine},
 };
 use currents_storage::{
@@ -15,7 +15,9 @@ use currents_types::{
     errors::{EngineError, ErrorClass, SafeNextAction},
     evidence::{ContentReferenceV1, EvidenceContent, ImportReceiptV1},
     ids::{CommitSeq, Digest, ReceiptId},
-    planning::{CommitmentV1, ForecastCalendarDataV1, OccurrenceMatchV1, OccurrenceV1},
+    planning::{
+        CommitmentV1, ForecastCalendarDataV1, OccurrenceKeyV1, OccurrenceMatchV1, OccurrenceV1,
+    },
     records::AuthoritativeRecordV1,
     results::{DomainCommitV1, NativeHead},
     state::DomainState,
@@ -428,6 +430,16 @@ pub(crate) fn match_occurrence(
         .ok_or_else(|| EngineError::refused("occurrence"))
 }
 
+/// The active key of the stored occurrence key `key`, which its commitment's
+/// revisions in `state` resolve, or `None` when a revision skipped or retired
+/// the occurrence.
+pub(crate) fn active_key(
+    state: &DomainState,
+    key: &OccurrenceKeyV1,
+) -> Result<Option<OccurrenceKeyV1>, EngineError> {
+    resolve_occurrence(state.records().revisions(key.commitment_id), key)
+}
+
 /// Plan a match again from the prior projection `prior`, with the occurrence
 /// its commitment's retained calendar gives. A match owns its whole commit.
 fn verify_match(
@@ -441,7 +453,8 @@ fn verify_match(
     let data = match_calendar(prior, m).ok_or_else(|| EngineError::refused("occurrence"))?;
     let bytes = retained.bytes(&data.timezone_data, "timezone_data")?;
     let occurrence = match_occurrence(prior, m, CalendarEngine::from_saved(data, bytes)?)?;
-    let plan = currents_domain::matches::MatchEngine::set(prior, m, &occurrence)?;
+    let key = |k: &OccurrenceKeyV1| active_key(prior, k);
+    let plan = currents_domain::matches::MatchEngine::set(prior, m, &occurrence, &key)?;
     currents_domain::ReplayEngine::check_plan(commit, &plan)
 }
 

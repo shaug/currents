@@ -12,7 +12,9 @@ use currents_types::{
     evidence::BalanceKindV1,
     ids::{AdoptionId, LegId, PlannedLegId, RecordId},
     ledger::{FinancialLegV1, RecognitionKind},
-    planning::{OccurrenceMatchV1, OccurrenceV1, PlanningAmountsV1, StartingInclusionV1},
+    planning::{
+        OccurrenceKeyV1, OccurrenceMatchV1, OccurrenceV1, PlanningAmountsV1, StartingInclusionV1,
+    },
     recognition::{ActivityAdoptionV1, PendingExpiryV1},
     records::AuthoritativeRecordV1,
     results::{AccountingIntent, DecisionPlan, NoEffectV1},
@@ -22,6 +24,12 @@ use currents_types::{
 use std::collections::BTreeMap;
 
 pub struct MatchEngine;
+
+/// The active key of a stored occurrence key, or `None` when a later
+/// commitment revision skipped or retired that occurrence. The service
+/// builds it from the commitment's revisions with `resolve_occurrence`.
+pub type ActiveKey<'a> =
+    &'a dyn Fn(&OccurrenceKeyV1) -> Result<Option<OccurrenceKeyV1>, EngineError>;
 
 /// Where an economic leg stands in its lifecycle now.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -80,12 +88,14 @@ impl MatchEngine {
     /// the leg together cannot allocate more than the leg moves. A match with
     /// the same occurrence, planned leg and economic leg is the allocation's
     /// next version and invalidates the one before it, including a pending
-    /// match that the posted leg carries. A stored match decides no starting
+    /// match that the posted leg carries and one stored under a key that
+    /// `key` maps to the occurrence's. A stored match decides no starting
     /// inclusion, so `inclusion` must be `Unknown`.
     pub fn set(
         state: &DomainState,
         m: &OccurrenceMatchV1,
         occurrence: &OccurrenceV1,
+        key: ActiveKey<'_>,
     ) -> Result<DecisionPlan, EngineError> {
         let id = RecordId::from(m.id);
         if state.records().contains_key(&id) {
@@ -119,7 +129,7 @@ impl MatchEngine {
         {
             return Err(EngineError::refused("amount"));
         }
-        let active = active(state)?;
+        let active = active(state, key)?;
         let prior = active.iter().map(|(a, _)| a).find(|a| {
             a.occurrence == m.occurrence
                 && a.planned_leg == m.planned_leg
@@ -148,8 +158,10 @@ impl MatchEngine {
     }
 
     /// The starting-balance inclusion map at `boundary`: each active match,
-    /// in ID order, with `pending` and `inclusion` decided for it there. A
-    /// pending match that a posted leg carries names that leg and amount. A
+    /// in ID order, with `pending` and `inclusion` decided for it there. Each
+    /// names its occurrence's active key, which `key` gives, and a match
+    /// whose occurrence was skipped or retired is not active. A pending match
+    /// that a posted leg carries names that leg and amount. A
     /// posted or statement balance holds the posted legs dated on or before
     /// its day and no pending leg. An available balance may already hold a
     /// pending leg dated by then, so that leg's inclusion is unknown. A leg
@@ -158,11 +170,12 @@ impl MatchEngine {
     pub fn inclusion_map(
         state: &DomainState,
         boundary: &StartingBoundary,
+        key: ActiveKey<'_>,
     ) -> Result<Vec<OccurrenceMatchV1>, EngineError> {
         use BalanceKindV1::{Available, Posted, Statement};
         use StartingInclusionV1::{AfterStartingBoundary, IncludedInStartingBalance, Unknown};
         let mut map = vec![];
-        for (m, lifecycle) in active(state)? {
+        for (m, lifecycle) in active(state, key)? {
             let leg: &FinancialLegV1 = (state.records().find(m.economic_leg))
                 .ok_or_else(|| EngineError::refused("economic_leg").naming(m.id))?;
             let pending = lifecycle == Lifecycle::Pending;
@@ -235,20 +248,31 @@ impl MatchEngine {
     }
 }
 
-/// Each match that is not invalidated and whose economic leg is not
-/// released, with that leg's lifecycle, in ID order. A match on a pending leg
+/// Each match that is not invalidated, whose occurrence `key` still resolves
+/// and whose economic leg is not released, with that leg's lifecycle, in ID
+/// order. Each names its occurrence's active key. A match on a pending leg
 /// that a posted adoption replaced is carried to the posted leg. It allocates
 /// the posted amount when it allocated the whole pending leg or more than the
 /// posted leg moves, and its own amount otherwise, capped at what the posted
 /// leg's own matches and earlier carried matches leave of it.
-fn active(state: &DomainState) -> Result<Vec<(OccurrenceMatchV1, Lifecycle)>, EngineError> {
+fn active(
+    state: &DomainState,
+    key: ActiveKey<'_>,
+) -> Result<Vec<(OccurrenceMatchV1, Lifecycle)>, EngineError> {
     let mut active = vec![];
     let mut used: BTreeMap<LegId, Amount> = BTreeMap::new();
     let mut released = vec![];
-    for m in state.records().of::<OccurrenceMatchV1>() {
-        if state.invalidated().contains_key(&m.id.into()) {
+    for stored in state.records().of::<OccurrenceMatchV1>() {
+        if state.invalidated().contains_key(&stored.id.into()) {
             continue;
         }
+        let Some(occurrence) = key(&stored.occurrence)? else {
+            continue;
+        };
+        let m = OccurrenceMatchV1 {
+            occurrence,
+            ..stored.clone()
+        };
         let lifecycle = lifecycle(state, m.economic_leg)?;
         if lifecycle == Lifecycle::Released {
             released.push(m);
@@ -259,10 +283,10 @@ fn active(state: &DomainState) -> Result<Vec<(OccurrenceMatchV1, Lifecycle)>, En
             None => m.amount,
         };
         used.insert(m.economic_leg, total);
-        active.push((m.clone(), lifecycle));
+        active.push((m, lifecycle));
     }
     for m in released {
-        let Some((held, leg)) = carried(state, m)? else {
+        let Some((held, leg)) = carried(state, &m)? else {
             continue;
         };
         let wanted = if m.amount == held.movement || past(leg.movement, m.amount)?.is_some() {
@@ -287,7 +311,7 @@ fn active(state: &DomainState) -> Result<Vec<(OccurrenceMatchV1, Lifecycle)>, En
             economic_leg: leg.id,
             amount,
             pending: false,
-            ..m.clone()
+            ..m
         };
         active.push((carried, Lifecycle::Posted));
     }

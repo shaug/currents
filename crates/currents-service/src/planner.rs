@@ -144,7 +144,12 @@ impl CommandPlanner for DomainPlanner {
                 let calendar = calendar
                     .ok_or_else(|| crate::admission::error(ErrorClass::IntegrityFailure))?;
                 let occurrence = crate::replay::match_occurrence(state, m, calendar)?;
-                (MatchEngine::set(state, m, &occurrence)?, Planning, None)
+                let key = |k: &_| crate::replay::active_key(state, k);
+                (
+                    MatchEngine::set(state, m, &occurrence, &key)?,
+                    Planning,
+                    None,
+                )
             }
             OperationV1::SetScenario(scenario) => {
                 (ScenarioEngine::set(state, scenario)?, Planning, None)

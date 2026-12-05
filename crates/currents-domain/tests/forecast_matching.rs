@@ -8,6 +8,7 @@ use currents_domain::{
     recognition::RecognitionEngine,
 };
 use currents_types::{
+    errors::EngineError,
     evidence::{BalanceKindV1, ObservationKind},
     ids::{CommitmentId, Ordinal, RecordId},
     ledger::CorrectionV1,
@@ -17,6 +18,7 @@ use currents_types::{
         StartingInclusionV1,
     },
     recognition::PendingExpiryV1,
+    results::DecisionPlan,
     state::DomainState,
     time::DateBasis,
 };
@@ -86,9 +88,21 @@ fn allocation(n: u32, o: &OccurrenceV1, leg: u32, value: i128) -> OccurrenceMatc
         pending: false,
     }
 }
+/// Each key as its own active key: no commitment revision since the match.
+fn same(key: &OccurrenceKeyV1) -> Result<Option<OccurrenceKeyV1>, EngineError> {
+    Ok(Some(key.clone()))
+}
+/// `MatchEngine::set` with no commitment revision since any match.
+fn set(
+    state: &DomainState,
+    m: &OccurrenceMatchV1,
+    o: &OccurrenceV1,
+) -> Result<DecisionPlan, EngineError> {
+    MatchEngine::set(state, m, o, &same)
+}
 /// The state after the match `m` of `o` commits.
 fn matched(state: &DomainState, m: &OccurrenceMatchV1, o: &OccurrenceV1) -> DomainState {
-    admitted(state, &MatchEngine::set(state, m, o).unwrap())
+    admitted(state, &set(state, m, o).unwrap())
 }
 /// A posted `value` USD on `on` dated `day` from evidence `n`; its leg is
 /// `n + 11`.
@@ -141,7 +155,7 @@ fn remains(
     leg: usize,
     start: &StartingBoundary,
 ) -> Consumption {
-    let map = MatchEngine::inclusion_map(state, start).unwrap();
+    let map = MatchEngine::inclusion_map(state, start, &same).unwrap();
     MatchEngine::consume(o, o.legs[leg].id, &map, start.as_of).unwrap()
 }
 /// `(included, applied, pending, unknown, residual, variance)` in USD.
@@ -185,15 +199,12 @@ fn cur_026_1() {
     );
     // A match on the posted leg is the carried allocation's next version.
     let posted = allocation(9202, &charge, CARD_PURCHASE + 11, -90);
-    refuses(
-        MatchEngine::set(&state, &posted, &charge),
-        "allocation_version",
-    );
+    refuses(set(&state, &posted, &charge), "allocation_version");
     let revised = OccurrenceMatchV1 {
         allocation_version: 2,
         ..posted
     };
-    let plan = MatchEngine::set(&state, &revised, &charge).unwrap();
+    let plan = set(&state, &revised, &charge).unwrap();
     assert_eq!(plan.invalidations, [id::<RecordId>(9201)]);
     let state = admitted(&state, &plan);
     assert_eq!(
@@ -205,7 +216,7 @@ fn cur_026_1() {
         pending: true,
         ..allocation(9203, &charge, 8011, -80)
     };
-    refuses(MatchEngine::set(&state, &again, &charge), "economic_leg");
+    refuses(set(&state, &again, &charge), "economic_leg");
 }
 
 #[test]
@@ -227,10 +238,7 @@ fn cur_026_2() {
         planned_leg: id(9102),
         ..allocation(9201, &transfer, sent, -1000)
     };
-    refuses(
-        MatchEngine::set(&state, &receiving, &transfer),
-        "economic_leg",
-    );
+    refuses(set(&state, &receiving, &transfer), "economic_leg");
     let first = OccurrenceMatchV1 {
         amount: amount(-600),
         ..allocation(9201, &transfer, sent, -1000)
@@ -240,7 +248,7 @@ fn cur_026_2() {
     // the 400 the transfer leaves.
     let rent = occurrence(9001, 1, "2026-11-05", &[(9103, CHECKING, nominal(-1000))]);
     refuses(
-        MatchEngine::set(&state, &allocation(9202, &rent, sent, -1000), &rent),
+        set(&state, &allocation(9202, &rent, sent, -1000), &rent),
         "amount",
     );
     // The allocation's next version takes the whole leg back.
@@ -249,14 +257,14 @@ fn cur_026_2() {
         ..allocation(9203, &transfer, sent, -1000)
     };
     refuses(
-        MatchEngine::set(&state, &allocation(9203, &transfer, sent, -1000), &transfer),
+        set(&state, &allocation(9203, &transfer, sent, -1000), &transfer),
         "allocation_version",
     );
-    let plan = MatchEngine::set(&state, &whole, &transfer).unwrap();
+    let plan = set(&state, &whole, &transfer).unwrap();
     assert_eq!(plan.invalidations, [id::<RecordId>(9201)]);
     let state = admitted(&state, &plan);
     refuses(
-        MatchEngine::set(&state, &allocation(9204, &rent, sent, -1), &rent),
+        set(&state, &allocation(9204, &rent, sent, -1), &rent),
         "amount",
     );
     let start = boundary(BalanceKindV1::Posted, "2026-11-01");
@@ -298,7 +306,7 @@ fn cur_026_3() {
         ..allocation(9204, &expiring, 8411, -50)
     };
     refuses(
-        MatchEngine::set(
+        set(
             &state,
             &OccurrenceMatchV1 {
                 pending: false,
@@ -375,7 +383,7 @@ fn cur_026_3() {
         allocation_version: 2,
         ..allocation(9207, &first, 8611, value)
     };
-    refuses(MatchEngine::set(&state, &revised(-50), &first), "amount");
+    refuses(set(&state, &revised(-50), &first), "amount");
     let state = matched(&state, &revised(-40), &first);
     assert_eq!(
         parts(&remains(&state, &first, 0, &start)),
@@ -399,12 +407,12 @@ fn cur_026_4() {
         inclusion: StartingInclusionV1::IncludedInStartingBalance,
         ..held.clone()
     };
-    refuses(MatchEngine::set(&state, &included, &fee), "inclusion");
+    refuses(set(&state, &included, &fee), "inclusion");
     let state = matched(&state, &held, &fee);
     // An available balance may already hold the hold: both alternatives
     // remain, and the hold still consumes the fee.
     let available = boundary(BalanceKindV1::Available, "2026-11-03");
-    let map = MatchEngine::inclusion_map(&state, &available).unwrap();
+    let map = MatchEngine::inclusion_map(&state, &available, &same).unwrap();
     assert_eq!(map[0].inclusion, StartingInclusionV1::Unknown);
     assert_eq!(
         parts(&remains(&state, &fee, 0, &available)),
@@ -512,4 +520,55 @@ fn redated(state: &DomainState, n: u32, prior_pending: Option<u32>) -> DomainSta
     };
     assert!(plan.invalidations.contains(&id(9201)));
     admitted(state, &plan)
+}
+
+#[test]
+fn cur_026_remapped_and_skipped_occurrences() {
+    let state = post(&reinterpretable(), 8100, CHECKING, -100, "2026-11-05");
+    let state = post(&state, 8200, CHECKING, -50, "2026-11-06");
+    let old = occurrence(9000, 1, "2026-11-05", &[(9101, CHECKING, nominal(-100))]);
+    let skipped = occurrence(9000, 2, "2026-11-06", &[(9101, CHECKING, nominal(-50))]);
+    let state = matched(&state, &allocation(9201, &old, 8111, -100), &old);
+    let state = matched(&state, &allocation(9202, &skipped, 8211, -50), &skipped);
+    // A commitment revision remaps ordinal 1 to the next generation's
+    // ordinal 0 and skips ordinal 2.
+    let mut new = old.clone();
+    new.key.series_generation = 2;
+    new.key.ordinal = Ordinal(0);
+    let remapped = new.key.clone();
+    let revised = |k: &OccurrenceKeyV1| -> Result<Option<OccurrenceKeyV1>, EngineError> {
+        Ok(match k.ordinal.0 {
+            1 => Some(remapped.clone()),
+            2 => None,
+            _ => Some(k.clone()),
+        })
+    };
+    // The remapped match counts against the active key; the skipped one is
+    // not active.
+    let start = boundary(BalanceKindV1::Posted, "2026-11-01");
+    let map = MatchEngine::inclusion_map(&state, &start, &revised).unwrap();
+    let keys: Vec<_> = map.iter().map(|m| (m.id, m.occurrence.clone())).collect();
+    assert_eq!(keys, [(id(9201), new.key.clone())]);
+    let c = MatchEngine::consume(&new, new.legs[0].id, &map, start.as_of).unwrap();
+    assert_eq!(parts(&c), [0, -100, 0, 0, 0, 0]);
+    // The next version names the active key and replaces the remapped match.
+    let next = OccurrenceMatchV1 {
+        allocation_version: 2,
+        ..allocation(9203, &new, 8111, -60)
+    };
+    let plan = MatchEngine::set(&state, &next, &new, &revised).unwrap();
+    assert_eq!(plan.invalidations, [id::<RecordId>(9201)]);
+    let stale = OccurrenceMatchV1 {
+        allocation_version: 2,
+        ..allocation(9203, &old, 8111, -60)
+    };
+    refuses(
+        MatchEngine::set(&state, &stale, &new, &revised),
+        "occurrence",
+    );
+    // The skip releases the 50 for another bill; before it, the leg is taken.
+    let other = occurrence(9001, 1, "2026-11-06", &[(9102, CHECKING, nominal(-50))]);
+    let elsewhere = allocation(9204, &other, 8211, -50);
+    MatchEngine::set(&state, &elsewhere, &other, &revised).unwrap();
+    refuses(set(&state, &elsewhere, &other), "amount");
 }
