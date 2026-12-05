@@ -23,11 +23,10 @@ use currents_types::{
     policy::SetDatasetPolicyV1,
     queries::{
         AccountScope, ExplanationV1, HistoryFilterV1, HistoryResponseV1, PositionResponseV1,
-        ReviewFilterV1,
+        ReviewFilterV1, ReviewResponseV1,
     },
     recognition::{ActivityRequestV1, CatalogRequestV1, PendingExpiryV1},
     reconciliation::{ConfirmReconciliationV1, DisputeReconciliationV1, ReconciliationRequestV1},
-    records::ReviewRecordV1,
     requests::{AdoptInterpretationV1, PublishImportV1, ReviewDispositionV1},
     results::{CommandResultV1, EffectsV1},
     schema::Schema,
@@ -139,7 +138,7 @@ dto!(ApprovalScopeV1 { accounts:Vec<AccountId>, operation:DecisionKind });
 // of equal priority. Each is in leg ID order and empty for every other
 // command.
 dto!(PreviewV1 { digest:Digest, expected_head:CommitSeq, effects:EffectsV1, warnings:Vec<ErrorClass>, approval_scope:ApprovalScopeV1, skipped:Vec<LegId>, party_changes:Vec<LegId>, conflicts:Vec<LegId>, closure_digest:Digest });
-tagged!(QueryOutputV1 { Position(PositionResponseV1), History(HistoryResponseV1), Explanation(ExplanationV1), Review(Vec<ReviewRecordV1>), Forecast(ForecastRunV1) });
+tagged!(QueryOutputV1 { Position(PositionResponseV1), History(HistoryResponseV1), Explanation(ExplanationV1), Review(ReviewResponseV1), Forecast(ForecastRunV1) });
 dto!(QueryResponseV1 { processed_head:CommitSeq, basis:ReadBasis, health:Vec<Health>, output:QueryOutputV1 });
 // The answer to one `RequestV1`: `Preview` answers a preview, `Result` a
 // submit, result lookup or cancel, `Query` a query and `Staged` an evidence

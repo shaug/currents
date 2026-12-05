@@ -293,7 +293,7 @@ async fn cur_010_3() {
     let QueryOutputV1::Review(rows) = &response.output else {
         panic!("wrong output")
     };
-    assert_eq!(rows.len(), 1);
+    assert_eq!(rows.items.len(), 1);
     let forbidden = f.review_query(CommitSeq(0), vec![id(700), id(701)]);
     assert_eq!(
         f.service.query(f.ctx(), forbidden).await.unwrap_err().class,
@@ -621,7 +621,7 @@ impl CommandPlanner for Padded {
     ) -> Result<QueryResponseV1, EngineError> {
         let mut response = Planner.query(query, state, trail)?;
         if let QueryOutputV1::Review(rows) = &mut response.output {
-            for row in rows {
+            for row in &mut rows.items {
                 row.targets = vec![row.targets[0]; self.targets];
                 row.reason.clone_from(&self.reason);
             }

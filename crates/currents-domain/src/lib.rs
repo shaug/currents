@@ -34,8 +34,10 @@ pub mod correction;
 mod dependencies;
 pub mod dependents;
 pub mod holdings;
+pub mod paging;
 pub mod position;
 pub mod reconciliation;
+pub mod review;
 
 pub mod investments;
 

@@ -93,7 +93,7 @@ commitments, new accounts, relationship evidence before any association
 revision or segment re-emission, manual observations, loan payments, unit
 catalogs, securities, positions, holdings snapshots, trades, reinvestments,
 corporate actions, disposal bases, lot transfers, exchanges and their rates,
-and the organization, rule and reconciliation kinds. `AuditTrail::extend`
+and the organization, rule, reconciliation and review kinds. `AuditTrail::extend`
 gives each kind's reason. The plan of an adoption, an expiry or a
 reinvestment checks its legs, recognition, facts and any pending adoption it
 consumes against the trail instead of auditing every earlier adoption. Any

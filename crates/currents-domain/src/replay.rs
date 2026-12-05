@@ -6,7 +6,7 @@ use currents_types::{
     results::{CommandState, DecisionPlan, DomainCommitV1},
     state::{DomainState, KindId, RecordKind, Records, Revised, Transition},
 };
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 pub struct ReplayEngine;
 impl ReplayEngine {
     /// Applies an already authenticated commit without reinterpreting its decisions.
@@ -73,9 +73,19 @@ fn apply_with(
         return Err(EngineError::refused("command_result"));
     }
     let mut organized = false;
+    // The targets the commit's review records name. Each governs its
+    // targets from this commit, so it names each at most once.
+    let mut reviewed = BTreeSet::new();
     for record in &commit.records {
         match record {
             AuthoritativeRecordV1::Decision(v) => decision(commit, v)?,
+            AuthoritativeRecordV1::Review(review) => {
+                for target in &review.targets {
+                    if !reviewed.insert(target) {
+                        return Err(EngineError::refused("targets").naming(*target));
+                    }
+                }
+            }
             // These owners have not delivered semantic validation yet. Full
             // structural closure alone must never certify financial trust.
             AuthoritativeRecordV1::OccurrenceMatch(_) | AuthoritativeRecordV1::ForecastRun(_) => {
@@ -119,7 +129,6 @@ fn apply_with(
             | AuthoritativeRecordV1::AccountingSegment(_)
             | AuthoritativeRecordV1::ReconciliationClaim(_)
             | AuthoritativeRecordV1::ReconciliationDisposition(_)
-            | AuthoritativeRecordV1::Review(_)
             | AuthoritativeRecordV1::RecognitionCorrectionRevision(_)
             | AuthoritativeRecordV1::SegmentReemission(_)
             | AuthoritativeRecordV1::Security(_)

@@ -407,7 +407,8 @@ impl AuditTrail {
                 | R::RuleDefinition(_)
                 | R::RuleGrant(_)
                 | R::ReconciliationClaim(_)
-                | R::ReconciliationDisposition(_) => {}
+                | R::ReconciliationDisposition(_)
+                | R::Review(_) => {}
                 // An audit reads a catalog's origin, which a revision keeps;
                 // the lifecycle matters only to a new adoption.
                 R::AccountCatalogRevision(_) => {}
@@ -470,10 +471,10 @@ impl AuditTrail {
                 // Only genesis declares the dataset, its policy and its date
                 // conversion policies, and the audits read them.
                 R::Dataset(_) | R::DatasetPolicy(_) | R::DateConversionPolicy(_) => return false,
-                // The domain planner writes no alias record and no review,
-                // so the trail does not decide whether one can change an
-                // earlier adoption's audit.
-                R::AccountAlias(_) | R::Review(_) => return false,
+                // The domain planner writes no alias record, so the trail
+                // does not decide whether one can change an earlier
+                // adoption's audit.
+                R::AccountAlias(_) => return false,
                 // A commit carries its decisions beside its records, and the
                 // service refuses a plan whose records hold one.
                 R::Decision(_) => return false,
