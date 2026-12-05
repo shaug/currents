@@ -254,6 +254,11 @@ struct Index {
     allocating: BTreeMap<RecordId, BTreeSet<RecordId>>,
     listing: BTreeMap<LegId, BTreeSet<RecordId>>,
     assignments: BTreeMap<LegId, BTreeSet<RecordId>>,
+    /// Each activity adoption, by every leg it lists.
+    adopting: BTreeMap<LegId, BTreeSet<RecordId>>,
+    /// Each posted adoption that names a pending adoption as its prior, and
+    /// each expiry of a pending adoption, by that pending adoption.
+    consuming: BTreeMap<RecordId, BTreeSet<RecordId>>,
 }
 /// The identity and version of a record on the shared revision shape.
 fn revision(record: &AuthoritativeRecordV1) -> Option<(RecordId, u32)> {
@@ -344,6 +349,20 @@ fn listed_legs(record: &AuthoritativeRecordV1) -> &[LegId] {
         _ => &[],
     }
 }
+fn adopted_legs(record: &AuthoritativeRecordV1) -> &[LegId] {
+    match record {
+        AuthoritativeRecordV1::ActivityAdoption(a) => &a.legs,
+        _ => &[],
+    }
+}
+/// The pending adoption a posted adoption or an expiry consumes.
+fn consumed_pending(record: &AuthoritativeRecordV1) -> Option<RecordId> {
+    match record {
+        AuthoritativeRecordV1::ActivityAdoption(a) => a.prior_pending().map(Into::into),
+        AuthoritativeRecordV1::PendingExpiry(e) => Some(e.pending_adoption.into()),
+        _ => None,
+    }
+}
 fn assigned_legs(record: &AuthoritativeRecordV1) -> &[LegId] {
     match record {
         AuthoritativeRecordV1::OrganizationAssignment(a) => &a.legs,
@@ -395,6 +414,12 @@ impl Index {
         for leg in assigned_legs(record) {
             self.assignments.entry(*leg).or_default().insert(id);
         }
+        for leg in adopted_legs(record) {
+            self.adopting.entry(*leg).or_default().insert(id);
+        }
+        if let Some(pending) = consumed_pending(record) {
+            self.consuming.entry(pending).or_default().insert(id);
+        }
     }
     fn remove(&mut self, id: RecordId, record: &AuthoritativeRecordV1) {
         drop_id(&mut self.kinds, record.kind(), id);
@@ -430,6 +455,12 @@ impl Index {
         }
         for leg in assigned_legs(record) {
             drop_id(&mut self.assignments, *leg, id);
+        }
+        for leg in adopted_legs(record) {
+            drop_id(&mut self.adopting, *leg, id);
+        }
+        if let Some(pending) = consumed_pending(record) {
+            drop_id(&mut self.consuming, pending, id);
         }
     }
 }
@@ -608,6 +639,23 @@ impl Records {
     pub fn listing(&self, leg: LegId) -> impl DoubleEndedIterator<Item = &RecognitionV1> + Clone {
         self.listed(self.index().listing.get(&leg))
             .filter_map(|(_, record)| RecognitionV1::of(record))
+    }
+    /// Every activity adoption that lists `leg`, in ID order.
+    pub fn adopting(
+        &self,
+        leg: LegId,
+    ) -> impl DoubleEndedIterator<Item = &ActivityAdoptionV1> + Clone {
+        self.listed(self.index().adopting.get(&leg))
+            .filter_map(|(_, record)| ActivityAdoptionV1::of(record))
+    }
+    /// Every posted adoption that names pending adoption `pending` as its
+    /// prior, and every expiry of it, in ID order.
+    pub fn consuming(
+        &self,
+        pending: AdoptionId,
+    ) -> impl DoubleEndedIterator<Item = &AuthoritativeRecordV1> + Clone {
+        self.listed(self.index().consuming.get(&pending.into()))
+            .map(|(_, record)| record)
     }
     /// Every organization assignment that holds `leg`, with the ID it is
     /// stored under, in ID order.

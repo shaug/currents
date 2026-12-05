@@ -729,6 +729,42 @@ impl Rng {
     }
 }
 
+/// A pending adoption of one leg per value on checking, from evidence `n`.
+/// Its adoption is `n + 10`, its first leg `n + 11` and leg `i` after it
+/// `n + 60 + i`.
+fn hold_legs(state: &DomainState, n: u32, values: &[i128], day: &str) -> DomainState {
+    let mut state = state.clone();
+    let first = dated(&mut state, n, values[0], day, ObservationKind::Movement);
+    let mut request = pending(first, n + 10);
+    request.legs[0].leg.account_id = account(CHECKING);
+    request.legs[0].leg.effective = date(day);
+    request.legs[0].leg.posting = date(day);
+    for (i, value) in (1u32..).zip(&values[1..]) {
+        let source = dated(
+            &mut state,
+            n + 40 + 2 * i,
+            *value,
+            day,
+            ObservationKind::Movement,
+        );
+        let mut extra = request.legs[0].clone();
+        extra.leg.id = id(n + 60 + i);
+        extra.leg.movement = source.amount;
+        extra.leg.allocations = vec![EvidenceAllocationV1 {
+            observation: source.observation,
+            facet: source.facet,
+            amount: source.amount,
+        }];
+        extra.sources = vec![source.clone()];
+        request.event.legs.push(extra.leg.id);
+        request.legs.push(extra);
+    }
+    recorded(
+        &state,
+        RecognitionEngine::adopt(&state, &request).unwrap().records,
+    )
+}
+
 /// A posted adoption of one leg per value on checking, from evidence `n`,
 /// consuming `prior_pending` when given. Its recognition is `n + 13`, its
 /// first leg `n + 11` and leg `i` after it `n + 60 + i`.
@@ -782,12 +818,12 @@ fn post_legs(
     admitted(&state, &RecognitionEngine::adopt(&state, &request).unwrap())
 }
 
-/// A hold in the invariant test: its evidence, adoption and leg, and the
+/// A hold in the invariant test: its evidence, adoption and legs, and the
 /// legs of the posting that consumed it.
 struct Hold {
     evidence: u32,
     adoption: u32,
-    leg: u32,
+    legs: Vec<u32>,
     open: bool,
     posted_as: Vec<u32>,
 }
@@ -846,7 +882,8 @@ fn conserved(state: &DomainState, calendar: &Calendar, holds: &[Hold]) {
             .unwrap();
         leg.movement.coefficient()
     };
-    let unresolved = |leg: u32| holds.iter().find(|h| h.leg == leg && h.posted_as.len() > 1);
+    let unresolved =
+        |leg: u32| (holds.iter()).find(|h| h.legs.contains(&leg) && h.posted_as.len() > 1);
     for m in &map {
         let leg = leg_of(m);
         if unresolved(leg).is_none() {
@@ -856,9 +893,11 @@ fn conserved(state: &DomainState, calendar: &Calendar, holds: &[Hold]) {
     for (leg, total) in &on {
         assert!(*total >= movement(*leg), "leg {leg} allocates {total}");
     }
+    // A hold's unresolved matches, on any of its legs, together take no
+    // more than its posted legs have left.
     for hold in holds.iter().filter(|h| h.posted_as.len() > 1) {
         let taken: i128 = (map.iter())
-            .filter(|m| leg_of(m) == hold.leg)
+            .filter(|m| hold.legs.contains(&leg_of(m)))
             .map(|m| m.amount.coefficient())
             .sum();
         let room: i128 = (hold.posted_as.iter())
@@ -867,7 +906,7 @@ fn conserved(state: &DomainState, calendar: &Calendar, holds: &[Hold]) {
         assert!(
             taken >= room,
             "hold {} allocates {taken} of {room}",
-            hold.leg
+            hold.adoption
         );
     }
 }
@@ -907,16 +946,22 @@ fn cur_026_matches_never_overallocate() {
                     legs.push(n + 11);
                 }
                 1 => {
+                    // One hold in three has two legs on checking.
                     let n = block();
-                    state = hold(&state, n, CHECKING, rng.value(), &rng.day());
+                    let count = if rng.below(3) == 0 { 2 } else { 1 };
+                    let values: Vec<i128> = (0..count).map(|_| rng.value()).collect();
+                    state = hold_legs(&state, n, &values, &rng.day());
+                    let held: Vec<u32> = (0..count)
+                        .map(|i| if i == 0 { n + 11 } else { n + 60 + i })
+                        .collect();
+                    legs.extend(&held);
                     holds.push(Hold {
                         evidence: n,
                         adoption: n + 10,
-                        leg: n + 11,
+                        legs: held,
                         open: true,
                         posted_as: vec![],
                     });
-                    legs.push(n + 11);
                 }
                 2 => {
                     let open: Vec<usize> = (0..holds.len()).filter(|i| holds[*i].open).collect();
@@ -1026,7 +1071,9 @@ fn cur_026_matches_never_overallocate() {
                         continue;
                     }
                     let o = calendar.occurrence(i);
-                    let pending = holds.iter().any(|h| h.leg == leg && h.open);
+                    let hold = holds.iter().find(|h| h.legs.contains(&leg) && h.open);
+                    let pending = hold.is_some();
+                    let split = hold.is_some_and(|h| h.legs.len() > 1);
                     let key = |k: &OccurrenceKeyV1| calendar.key(k);
                     for version in 1..=4 {
                         let m = OccurrenceMatchV1 {
@@ -1039,7 +1086,13 @@ fn cur_026_matches_never_overallocate() {
                                 -i128::from(1 + rng.below(60)),
                             )
                         };
-                        match MatchEngine::set(&state, &m, &o, &key) {
+                        let result = MatchEngine::set(&state, &m, &o, &key);
+                        // A hold of two legs on checking takes no match.
+                        if split {
+                            refuses(result, "economic_leg");
+                            break;
+                        }
+                        match result {
                             Ok(plan) => {
                                 let before = MatchEngine::inclusion_map(
                                     &state,

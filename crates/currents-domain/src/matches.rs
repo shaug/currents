@@ -10,12 +10,12 @@ use currents_types::{
     amount::Amount,
     errors::EngineError,
     evidence::BalanceKindV1,
-    ids::{AdoptionId, LegId, PlannedLegId, RecordId},
+    ids::{CommitmentId, LegId, PlannedLegId, RecordId},
     ledger::{FinancialLegV1, RecognitionKind},
     planning::{
         OccurrenceKeyV1, OccurrenceMatchV1, OccurrenceV1, PlanningAmountsV1, StartingInclusionV1,
     },
-    recognition::{ActivityAdoptionV1, PendingExpiryV1},
+    recognition::ActivityAdoptionV1,
     records::AuthoritativeRecordV1,
     results::{AccountingIntent, DecisionPlan, NoEffectV1},
     state::DomainState,
@@ -135,6 +135,10 @@ impl MatchEngine {
         }
         if m.pending != (lifecycle == Lifecycle::Pending) {
             return Err(EngineError::refused("pending"));
+        }
+        // A hold of several legs on one account is matched once it posts.
+        if lifecycle == Lifecycle::Pending && hold_legs_on_account(state, leg) > 1 {
+            return Err(EngineError::refused("economic_leg"));
         }
         let expected = base(&planned.amounts);
         let sign = m.amount.coefficient().signum();
@@ -316,11 +320,23 @@ fn active(
     let mut active = vec![];
     let mut used = Used::default();
     let mut released = vec![];
+    // Each stored key resolves once, however many matches name it.
+    let mut keys: BTreeMap<(CommitmentId, u32, u64), Option<OccurrenceKeyV1>> = BTreeMap::new();
     for stored in state.records().of::<OccurrenceMatchV1>() {
         if state.invalidated().contains_key(&stored.id.into()) {
             continue;
         }
-        let Some(occurrence) = key(&stored.occurrence)? else {
+        let k = &stored.occurrence;
+        let slot = (k.commitment_id, k.series_generation, k.ordinal.0);
+        let resolved = match keys.get(&slot) {
+            Some(resolved) => resolved.clone(),
+            None => {
+                let resolved = key(k)?;
+                keys.insert(slot, resolved.clone());
+                resolved
+            }
+        };
+        let Some(occurrence) = resolved else {
             continue;
         };
         let m = OccurrenceMatchV1 {
@@ -452,28 +468,29 @@ fn successors<'s>(
         return Ok(None);
     };
     let held: &FinancialLegV1 = held;
-    let adoptions = || records.of::<ActivityAdoptionV1>();
-    let Some(hold) = adoptions().find(|a| a.status.is_pending() && a.legs.contains(&held.id))
-    else {
+    let Some(hold) = records.adopting(held.id).find(|a| a.status.is_pending()) else {
         return Ok(None);
     };
-    if (records.of::<PendingExpiryV1>()).any(|e| e.pending_adoption == hold.id) {
-        return Ok(None);
+    let mut posted = vec![];
+    for record in records.consuming(hold.id) {
+        match record {
+            AuthoritativeRecordV1::PendingExpiry(_) => return Ok(None),
+            AuthoritativeRecordV1::ActivityAdoption(a) => posted.push(a),
+            _ => {}
+        }
     }
     let sign = m.amount.coefficient().signum();
     let mut legs = vec![];
-    for posted in adoptions().filter(|a| a.prior_pending() == Some(hold.id)) {
-        for id in &posted.legs {
-            let Some(leg) = records.find(*id) else {
-                continue;
-            };
-            let leg: &FinancialLegV1 = leg;
-            if leg.account_id == held.account_id
-                && leg.movement.coefficient().signum() == sign
-                && lifecycle(state, leg.id)? == Lifecycle::Posted
-            {
-                legs.push(leg);
-            }
+    for id in posted.into_iter().flat_map(|a| &a.legs) {
+        let Some(leg) = records.find(*id) else {
+            continue;
+        };
+        let leg: &FinancialLegV1 = leg;
+        if leg.account_id == held.account_id
+            && leg.movement.coefficient().signum() == sign
+            && lifecycle(state, leg.id)? == Lifecycle::Posted
+        {
+            legs.push(leg);
         }
     }
     Ok(Some((held, legs)))
@@ -485,8 +502,8 @@ fn successors<'s>(
 fn holds<'s>(state: &'s DomainState, leg: &FinancialLegV1) -> Vec<&'s FinancialLegV1> {
     let records = state.records();
     let sign = leg.movement.coefficient().signum();
-    (records.of::<ActivityAdoptionV1>())
-        .find(|a| a.posted().is_some() && a.legs.contains(&leg.id))
+    (records.adopting(leg.id))
+        .find(|a| a.posted().is_some())
         .and_then(ActivityAdoptionV1::prior_pending)
         .and_then(|id| records.find(id))
         .map_or_else(Vec::new, |hold: &ActivityAdoptionV1| {
@@ -499,26 +516,34 @@ fn holds<'s>(state: &'s DomainState, leg: &FinancialLegV1) -> Vec<&'s FinancialL
         })
 }
 
+/// How many legs on `leg`'s account the pending adoption that lists `leg`
+/// holds.
+fn hold_legs_on_account(state: &DomainState, leg: &FinancialLegV1) -> usize {
+    let records = state.records();
+    (records.adopting(leg.id))
+        .find(|a| a.status.is_pending())
+        .map_or(0, |hold| {
+            (hold.legs.iter())
+                .filter_map(|id| records.find(*id))
+                .filter(|h: &&FinancialLegV1| h.account_id == leg.account_id)
+                .count()
+        })
+}
+
 /// The lifecycle of `leg` in `state`, whose accounting index must be current.
 fn lifecycle(state: &DomainState, leg: LegId) -> Result<Lifecycle, EngineError> {
     let reversed = &current_index(state)?.reversed;
-    if (state.records().listing(leg))
+    let records = state.records();
+    if (records.listing(leg))
         .any(|r| r.kind == RecognitionKind::Activity && !reversed.contains(&r.id))
     {
         return Ok(Lifecycle::Posted);
     }
-    let pending = (state.records().of::<ActivityAdoptionV1>())
-        .find(|a| a.status.is_pending() && a.legs.contains(&leg));
+    let pending = records.adopting(leg).find(|a| a.status.is_pending());
     Ok(match pending {
-        Some(a) if !consumed(state, a.id) => Lifecycle::Pending,
+        Some(a) if records.consuming(a.id).next().is_none() => Lifecycle::Pending,
         _ => Lifecycle::Released,
     })
-}
-
-/// Whether an expiry or a posted adoption has consumed pending adoption `id`.
-fn consumed(state: &DomainState, id: AdoptionId) -> bool {
-    (state.records().of::<PendingExpiryV1>()).any(|e| e.pending_adoption == id)
-        || (state.records().of::<ActivityAdoptionV1>()).any(|a| a.prior_pending() == Some(id))
 }
 
 /// A planned leg's base amount: its nominal amount, or a range's base.
