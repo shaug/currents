@@ -165,6 +165,15 @@ impl Service {
             .clone()
             .ok_or_else(|| error(ErrorClass::ResultUnknown))
     }
+    /// The prefix a preview or calendar lookup reads at. Without a verified
+    /// prefix, as during recovery, the read has no basis; no command exists
+    /// whose result could be unknown.
+    fn basis(&self) -> Result<AccountingPrefixV1, EngineError> {
+        self.prefix().map_err(|e| match e.class {
+            ErrorClass::ResultUnknown => error(ErrorClass::IncompleteBasis),
+            _ => e,
+        })
+    }
     fn authenticate(
         &self,
         ctx: &RequestContext,
@@ -509,12 +518,7 @@ impl Service {
         }
         let digest = command_digest(&body)?;
         self.catch_up().await?;
-        // Without a verified prefix, as during recovery, a preview has no
-        // basis; no command exists whose result could be unknown.
-        let prefix = self.prefix().map_err(|e| match e.class {
-            ErrorClass::ResultUnknown => error(ErrorClass::IncompleteBasis),
-            _ => e,
-        })?;
+        let prefix = self.basis()?;
         if body.expected_head != prefix.through {
             return Err(error(ErrorClass::StaleBasis));
         }

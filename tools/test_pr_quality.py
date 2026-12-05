@@ -19,6 +19,9 @@ class WorkflowContract(unittest.TestCase):
     def test_parallel_gates_and_exact_checkouts(self):
         self.assertEqual(self.workflow["permissions"], {"contents": "read"})
         self.assertEqual(set(self.workflow["on"]), {"pull_request", "push", "workflow_dispatch"})
+        # A new push cancels a pull request's older run; a main run that has started finishes.
+        self.assertEqual(self.workflow["concurrency"]["cancel-in-progress"],
+                         "${{ github.event_name == 'pull_request' }}")
         for name in (*GATES, "quality"):
             with self.subTest(job=name):
                 job = self.jobs[name]
@@ -44,6 +47,9 @@ class WorkflowContract(unittest.TestCase):
                          "core (${{ matrix.os }}, ${{ matrix.shard }}/${{ matrix.shards }})")
         msrv = self.jobs["msrv"]
         self.assertEqual(msrv["strategy"]["matrix"], {"shard": [1, 2, 3]})
+        # One failing shard leaves its sibling shards running.
+        for job in (core, msrv):
+            self.assertIs(job["strategy"]["fail-fast"], False)
         self.assertEqual(msrv["name"], "msrv (${{ matrix.shard }}/3)")
         shard = {"core": "${{ matrix.shard }}/${{ matrix.shards }}",
                  "msrv": "${{ matrix.shard }}/3"}
@@ -53,7 +59,7 @@ class WorkflowContract(unittest.TestCase):
                 # Each runner takes one shard; together they run every test once.
                 step["env"] = {"CURRENTS_CI_CORE_PHASES": "1",
                                "CURRENTS_TEST_SHARD": shard[gate]}
-            # About twice each job's slowest time in recent runs.
+            # Each job's limit, well above its slowest recent run.
             self.assertEqual(self.jobs[gate]["timeout-minutes"],
                              {"core": 35, "msrv": 35, "docs": 10, "privacy": 5}[gate])
             self.assertEqual(self.jobs[gate]["steps"][-1], step)
@@ -64,7 +70,10 @@ class WorkflowContract(unittest.TestCase):
         tests, quality, policy = quality_policy["steps"][-3:]
         self.assertEqual(tests, {
             "name": "Test quality orchestration",
-            "run": "PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tools -p test_pr_quality.py",
+            "run": "\n".join(
+                f"PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tools -p {test}"
+                for test in ("test_pr_quality.py", "test_native_supplemental.py",
+                             "test_native_canonical.py")),
         })
         self.assertEqual(quality, {"name": "Run quality checks",
                                    "run": "cargo xtask check quality-ci"})
