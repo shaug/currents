@@ -828,7 +828,7 @@ fn ownership_effects(
     day: Date,
     currency: UnitId,
     counted: &BTreeMap<AccountId, Counted<'_>>,
-) -> Result<(Vec<OwnershipEffectV1>, BTreeMap<ComponentId, usize>), EngineError> {
+) -> Result<(Vec<OwnershipEffectV1>, BTreeMap<ComponentId, u32>), EngineError> {
     let mut effects = Vec::new();
     let mut unlisted = BTreeMap::new();
     if counted.is_empty() {
@@ -858,7 +858,8 @@ fn ownership_effects(
                 let holds = member(state, day, head, sent, from.basis)?;
                 if holds == member(state, day, head, received, to.basis)? {
                     if holds != Member::Excluded {
-                        *unlisted.entry(from.component).or_default() += 1;
+                        let n: &mut u32 = unlisted.entry(from.component).or_default();
+                        *n = n.checked_add(1).ok_or_else(EngineError::precision)?;
                     }
                     continue;
                 }
@@ -896,7 +897,7 @@ pub(crate) struct Household {
     pub(crate) ownership_effects: Vec<OwnershipEffectV1>,
     /// How many ownership effects each sending component has that
     /// `ownership_effects` does not list.
-    pub(crate) unlisted_effects: BTreeMap<ComponentId, usize>,
+    pub(crate) unlisted_effects: BTreeMap<ComponentId, u32>,
     pub(crate) valuations: Vec<HoldingValuationV1>,
 }
 

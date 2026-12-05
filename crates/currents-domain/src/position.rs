@@ -942,7 +942,7 @@ impl PositionEngine {
         let household = aggregation::aggregate(state, policy, day, evaluated, found)?;
         for entry in &mut unlisted {
             let effects = household.unlisted_effects.get(&entry.component);
-            entry.ownership_effects = count(effects.copied().unwrap_or(0))?;
+            entry.ownership_effects = effects.copied().unwrap_or(0);
         }
         let response = PositionResponseV1 {
             basis: basis.clone(),
