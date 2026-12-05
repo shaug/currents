@@ -255,6 +255,30 @@ answers' records after the revision, and replay derives them again from the
 commit's own records. An initial revision and a duplicate merge take no
 answers.
 
+A `Refund` family records the owner's link from refund legs to the purchase
+leg they refund. Its `legs` hold the purchase leg first, then one or more
+refund legs, with no leg twice. A live Activity recognition lists every leg.
+The purchase leg's movement is negative and each refund leg's is positive,
+all in the purchase's unit, which is a currency. The refund legs may sit on
+any account, the purchase's own included, and their movements total at most
+the purchase's absolute amount. The revision's `allocations`,
+`captured_allocations`, `recognitions`, `residuals`, `superseded_adoptions`
+and `retired_recognitions` are empty and `survivor` is absent; the request's
+`events`, `legs`, `recognitions` and `remapping` are empty. A leg sits in at
+most one current `Refund` family, as its purchase or as a refund. A later
+revision keeps the purchase leg and may change the refund legs under the same
+rules. A refusal names `revision.legs` for a leg rule, `revision.kind` for a
+kind change and the field itself for a nonempty field. The plan holds the
+revision alone, invalidates nothing and has no accounting effect: each refund
+stays new activity at its own date. Replay plans the revision again from the
+prior state, and `IdentityEngine::audit` accepts the family, which owns no
+facts. `refunds::linked(state:&DomainState)->BTreeMap<LegId,LegId>` maps each
+refund leg of a current `Refund` family whose legs are all live to its
+purchase leg, and readers learn links only through it. A leg correction,
+segment replacement or duplicate merge that retires a leg of a `Refund`
+family does not refuse because of the family, which then links nothing until
+the owner revises it onto live legs.
+
 Explicit Clearing and TaxPrepayment internal roles are declared Asset accounts
 with known creation boundaries, not inferred external openings. Payroll withholding
 requires the owner to choose expense versus prepayment.
@@ -394,7 +418,9 @@ replacement starts a chain that its adoption owns, so a later identity
 correction, reinterpretation or leg correction starts from that live tip. The
 planner refuses a facet another adoption owns, a correction of a retired
 original and a second reversal. Merges of separate adoptions use the CUR-015
-duplicate route, and associated families use CUR-015 remaps. Allocation remaps
+duplicate route, and associated families use CUR-015 remaps. A `Refund`
+family (C07) does not refuse a correction that retires one of its legs; the
+family then links nothing. Allocation remaps
 stay unsupported. Every path above refuses a recognition with a security-unit
 posting; a trade's cost, quantity or date changes only through
 `replace_trade` (see the CUR-022 trade correction checkpoint in C11). A loan
@@ -543,9 +569,10 @@ afterwards. A leg correction returns
 `CorrectionPreviewV1::NeedsOrganizationDecision` the same way until the
 request answers each question. An organization record that names another retired identity
 refuses the change. So does a review record, forecast run, occurrence match,
-allocation or association that names an account the change touches or a
-retired identity. The durable correction keeps refusing any forecast run,
-occurrence match, allocation or association in the dataset.
+allocation or association other than a `Refund` family that names an account
+the change touches or a retired identity. The durable correction keeps
+refusing any forecast run, occurrence match, allocation or association other
+than a `Refund` family in the dataset.
 
 ### CUR-016 segment commit checkpoint
 

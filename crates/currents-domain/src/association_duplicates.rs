@@ -81,7 +81,7 @@ pub(crate) fn plan(
         if state
             .records()
             .of::<AssociationRevisionV1>()
-            .any(|v| v.legs.contains(leg_id))
+            .any(|v| v.kind != RelationshipKind::Refund && v.legs.contains(leg_id))
         {
             return Err(EngineError::refused("revision.legs").naming(*leg_id));
         }
