@@ -143,6 +143,7 @@ pub(crate) fn error(class: ErrorClass) -> EngineError {
             ErrorClass::ResultUnknown => SafeNextAction::RetrySameCommand,
             _ => SafeNextAction::Recover,
         },
+        detail: None,
     }
 }
 pub(crate) fn fresh(challenge: &ApprovalChallenge, now: OffsetDateTime) -> Result<(), EngineError> {

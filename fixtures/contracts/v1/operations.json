@@ -1834,5 +1834,68 @@
       }
     },
     "protocol_version": 1
+  },
+  {
+    "command_id": "00000000-0000-0000-0000-000000000001",
+    "dataset_id": "00000000-0000-0000-0000-000000000001",
+    "expected_head": "1",
+    "operation": {
+      "kind": "CorrectRecognition",
+      "value": {
+        "change": {
+          "kind": "Identity"
+        },
+        "correction": {
+          "active_recognition": "00000000-0000-0000-0000-000000000001",
+          "reason": "synthetic",
+          "remapping": [],
+          "replacement": []
+        },
+        "revision": "00000000-0000-0000-0000-000000000001"
+      }
+    },
+    "protocol_version": 1
+  },
+  {
+    "command_id": "00000000-0000-0000-0000-000000000001",
+    "dataset_id": "00000000-0000-0000-0000-000000000001",
+    "expected_head": "1",
+    "operation": {
+      "kind": "ReplaceAccountingSegment",
+      "value": {
+        "approved_accounts": [],
+        "backfill": {
+          "kind": "Movements",
+          "value": {
+            "movements": [],
+            "reemissions": [],
+            "transfers": []
+          }
+        },
+        "opening": {
+          "adoption_id": "00000000-0000-0000-0000-000000000001",
+          "event": {
+            "id": "00000000-0000-0000-0000-000000000001",
+            "legs": []
+          },
+          "governing_policy": {
+            "identity": "00000000-0000-0000-0000-000000000001",
+            "version": 1
+          },
+          "interpretation": {
+            "authority": "Owner",
+            "evidence": [],
+            "kind": "Interpretation",
+            "reason": "synthetic"
+          },
+          "legs": [],
+          "status": {
+            "kind": "Pending"
+          }
+        },
+        "prior_segment": "00000000-0000-0000-0000-000000000001"
+      }
+    },
+    "protocol_version": 1
   }
 ]

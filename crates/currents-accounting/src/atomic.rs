@@ -31,6 +31,7 @@ pub(crate) fn failure() -> EngineError {
         affected_scope: vec![],
         field: None,
         next_action: SafeNextAction::Recover,
+        detail: None,
     }
 }
 /// How the store reports a driver error. A pool timeout, a lock, a full
