@@ -51,20 +51,24 @@ test runs in its own process on a pool sized to the machine's cores. Set
 `CURRENTS_TEST_JOBS` to change the pool size; `1` runs one test at a time.
 The pool fails a test that does not run exactly once and pass, including a
 test marked `#[ignore]`, which `cargo test` reports without running.
-`cargo test --doc` runs alone before the pool starts, because cargo holds the
-target directory's build lock until the last doctest finishes and every test
-that starts cargo would wait behind it. `CURRENTS_TEST_SHARD=K/N` runs part K
-of N of the schedule; CI splits Linux core and MSRV into three parts and macOS
-core into two, each on its own runner, and the last part runs the doctests.
-Nextest is not used.
+Only the MSRV gate runs `cargo test --doc`, because the docs gate already runs
+the doctests on the release compiler. It runs them alone before the pool starts,
+because cargo holds the target directory's build lock until the last doctest
+finishes and every test that starts cargo would wait behind it.
+`CURRENTS_TEST_SHARD=K/N` runs part K of N of the schedule; CI splits Linux core
+and MSRV into three parts and macOS core into two, each on its own runner, and
+the last MSRV part runs the doctests. Nextest is not used.
 
 `docs/slow-tests.json` lists the tests (and `doctests`) that may take longer
 than `default_limit_seconds`, each with its own limit and a reason, longest
 first. The pool starts listed tests first, in list order, and the shard split
 spreads them evenly. In CI the core gate prints each test's start time and
-duration and fails when a test runs past its limit. Every run of the workspace
-gate, local or CI, fails when the list names a test that no longer exists.
-Local runs do not check limits, because local machines vary too much. Each
+duration and fails when a test runs past its limit. It kills a test, and every
+process the test started, when the limit passes, and fails with
+`<test>: killed at its <N> s limit` and the output the test printed until then;
+the test's timing line ends with `killed`. Every run of the workspace gate,
+local or CI, fails when the list names a test that no longer exists. Local runs
+do not check limits or kill tests, because local machines vary too much. Each
 limit leaves room above the test's slowest time in recent main CI runs, and its
 reason records that measurement. AGENTS.md gives the rules for adding an entry.
 
