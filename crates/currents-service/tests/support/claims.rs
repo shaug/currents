@@ -113,6 +113,7 @@ pub(super) fn recorded(
                 invalidations: vec![],
             },
             health: vec![],
+            rule_runs: vec![],
         },
         frozen_batch: currents_accounting::AccountingAdapter::freeze(&plan.accounting, state)
             .unwrap(),

@@ -300,6 +300,7 @@ impl CommandPlanner for Planner {
                 skipped: vec![],
                 party_changes: vec![],
                 conflicts: vec![],
+                proposals: vec![],
                 decision_id: DecisionId::new(body.command_id.uuid()).unwrap(),
                 manifest_id: id(body.command_id.uuid().as_u128() + 200_000),
                 policy: None,
@@ -363,6 +364,7 @@ impl CommandPlanner for Planner {
             skipped: vec![],
             party_changes: vec![],
             conflicts: vec![],
+            proposals: vec![],
             decision_id: DecisionId::new(body.command_id.uuid()).unwrap(),
             manifest_id: id(600),
             policy: None,
@@ -664,6 +666,7 @@ impl Fixture {
         assert!(stored.health.is_empty());
         let answered = CommandResultV1 {
             health: vec![],
+            rule_runs: vec![],
             ..result.clone()
         };
         assert_eq!(stored, &answered);

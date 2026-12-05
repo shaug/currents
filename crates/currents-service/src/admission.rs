@@ -128,6 +128,7 @@ pub(crate) fn status(id: CommandId, digest: Digest, state: CommandState) -> Comm
             invalidations: vec![],
         },
         health: vec![],
+        rule_runs: vec![],
     }
 }
 pub(crate) fn error(class: ErrorClass) -> EngineError {

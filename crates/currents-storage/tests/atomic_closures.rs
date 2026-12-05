@@ -67,6 +67,7 @@ fn input(n: u128, batch: &AccountingBatchV1, records: &[AuthoritativeRecordV1]) 
                 invalidations: vec![],
             },
             health: vec![],
+            rule_runs: vec![],
         },
     }
 }
@@ -790,6 +791,7 @@ async fn cur_015_revision_family_preserves_prefix_and_rejects_forks() {
                 invalidations: vec![],
             },
             health: vec![],
+            rule_runs: vec![],
         },
     };
     let first = store

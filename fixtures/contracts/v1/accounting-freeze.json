@@ -1,6 +1,6 @@
 {
   "batch": {
-    "decision_digest": "1595c3cac7eca3e7fc75faab0054bab517b126b18f626a38af75bda8ca26a2e6",
+    "decision_digest": "0ed4cbedc3f2521a1e9aa5a3bbc44387912a862aaa5fa4bcad0bcfdc3856d297",
     "operations": [
       {
         "kind": "Entry",
@@ -18,7 +18,7 @@
               "version": 1
             }
           },
-          "generated_document": "1595c3cac7eca3e7fc75faab0054bab517b126b18f626a38af75bda8ca26a2e6",
+          "generated_document": "0ed4cbedc3f2521a1e9aa5a3bbc44387912a862aaa5fa4bcad0bcfdc3856d297",
           "key": "recognition/00000000-0000-0000-0000-00000000000a",
           "postings": [
             {
@@ -87,7 +87,7 @@
       }
     ],
     "preconditions": {
-      "domain_digest": "911dcd6665d73abaf1cd778abf4c45f99a890c9c4e6f8e7ed3e8b7edf3d1bccc",
+      "domain_digest": "706916c71928221887bae1816b7081c57cce7bbb1707c2fe3aeba2bb57204e16",
       "native_head": {
         "checkpoint": "074d4d878e944c2047670688911e473bd7c855f8a283357d80e1386fb567f9a0"
       },
@@ -99,15 +99,15 @@
     }
   },
   "manifest": {
-    "decision_digest": "1595c3cac7eca3e7fc75faab0054bab517b126b18f626a38af75bda8ca26a2e6",
+    "decision_digest": "0ed4cbedc3f2521a1e9aa5a3bbc44387912a862aaa5fa4bcad0bcfdc3856d297",
     "id": "00000000-0000-0000-0000-0000000003e7",
     "instructions": {
       "byte_count": "1625",
-      "digest": "ab025965b651e567e45661b26ce60b2f094d99c4d42df5c1d29a37b22a1a6f8a",
+      "digest": "1941d29695a98eabb64853862009ebfe7f3bc49e57b07e0d9ded189ca37ba9cb",
       "media_type": "application/vnd.currents.frozen-operations-v1+json"
     },
     "preconditions": {
-      "domain_digest": "911dcd6665d73abaf1cd778abf4c45f99a890c9c4e6f8e7ed3e8b7edf3d1bccc",
+      "domain_digest": "706916c71928221887bae1816b7081c57cce7bbb1707c2fe3aeba2bb57204e16",
       "native_head": {
         "checkpoint": "074d4d878e944c2047670688911e473bd7c855f8a283357d80e1386fb567f9a0"
       },

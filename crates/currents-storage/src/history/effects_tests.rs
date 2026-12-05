@@ -41,6 +41,7 @@ fn append_input(prior: u64, records: Vec<AuthoritativeRecordV1>) -> HistoryAppen
             commit: None,
             effects: empty_effects(),
             health: vec![],
+            rule_runs: vec![],
         },
         staged: vec![],
     }

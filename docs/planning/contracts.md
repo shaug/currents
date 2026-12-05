@@ -51,7 +51,7 @@ state:
 | `Policy` | `SetDatasetPolicy` |
 | `Planning` | `SetCommitment`, `SetScenario`, `SetForecastAssumption` |
 | `Interpretation` | `PublishImport`, `AssociateLegs`, `ExpirePending`, `RecordManualPosition` |
-| `Organization` | `SetOrganization`, `SetRule`, `SetRuleGrant` |
+| `Organization` | `SetOrganization`, `SetRule`, `SetRuleGrant`, `AdoptRuleValues` |
 | `Reconciliation` | `EvaluateReconciliation`, `ConfirmReconciliation`, `DisputeReconciliation` |
 
 A decision's `policy` is its request's governing policy when the request names
@@ -73,7 +73,7 @@ offered with any command other than the import it describes. For a
 `calendar_data` with its retained-calendar source and passes it to the planner
 (C12, CUR-025 command route). Every other command gets no calendar.
 
-`CommandBodyV1 { protocol_version, dataset_id, command_id, expected_head, operation:OperationV1 }`; `AuthorizationEnvelope { session, capability, approval }` is nonserializable into history. Operation variants are the command families in design section 10, except the maintenance operations C13 defines as host requests, plus the setup and intake variants `SetDatasetPolicy(SetDatasetPolicyV1)`, `SetAccountCatalog(CatalogRequestV1)` and `ExpirePending(PendingExpiryV1)`; their payloads use the typed contract below. CUR-017 adds `DisputeReconciliation(DisputeReconciliationV1)` (C09, CUR-017 command routes). CUR-021 and CUR-022 add `DeclareSecurity(SecurityDeclarationV1)`, `DeclarePosition(PositionV1)`, `RecordTrade(TradeRequestV1)`, `AdoptDisposalBasis(DisposalBasisRequestV1)`, `TransferLots(LotTransferRequestV1)`, `RecordCorporateAction(CorporateActionRequestV1)` and `CorrectSplit(SplitCorrectionRequestV1)` (C11, CUR-021 and CUR-022 command routes), CUR-023 adds `RecordFxExchange(FxRequestV1)` (C11, CUR-023 command route), CUR-024 adds `RecordManualPosition(ManualPositionV1)` and `RecordLoanPayment(LoanPaymentV1)` (C11, CUR-024 command routes), and CUR-019 adds `SetOrganization(OrganizationChangeV1)`, `SetRule(RuleDefinitionV1)` and `SetRuleGrant(RuleGrantV1)` (C10, CUR-019 command routes). `RequestV1 = Preview(CommandBodyV1) | Submit { body, authorization } | Query(QueryV1) | GetCommandResult { dataset_id, command_id, digest } | Cancel { command_id } | StageEvidence(EvidenceChunkV1)`. `QueryV1` is a tagged union with one payload per kind, and each payload holds the query's `ReadBasis`: `QueryPosition(PositionQueryV1 { basis, scope:AccountScope })`, `QueryHistory(HistoryQueryV1 { basis, filter:HistoryFilterV1 })`, `Explain(ExplainQueryV1 { basis, component:ComponentId })`, `QueryReview(ReviewQueryV1 { basis, filter:ReviewFilterV1 })` and `RunForecast(ForecastRequestV1)` (C09, C12). `ReviewFilterV1 { targets, dispositions }` selects the review records that name one of `targets` with one of `dispositions`; an empty list does not narrow its field. `ResponseV1 = Preview(PreviewV1) | Result(CommandResultV1) | Query(QueryResponseV1) | Staged(StagedEvidenceV1) | Error(EngineError)` answers every request: `Result` answers a submit, result lookup or cancel, `Staged` an evidence chunk, and `Error` any request the owner refuses. `CommandResultV1 { command_id, digest, state:Committed|Pending|ResultUnknown|DefinitelyNotCommitted, commit:Option<CommitSeq>, effects, health }`. `PreviewV1 { digest, expected_head, effects, warnings, approval_scope, skipped:Vec<LegId>, party_changes:Vec<LegId>, conflicts:Vec<LegId>, closure_digest }`. `skipped` lists the legs a `Preserve` set or a rule version leaves alone, `party_changes` the legs whose resolved party an organization change alters, and `conflicts` the legs where a rule version meets another value of equal priority (C10, CUR-019 command routes). Each list is in leg ID order and empty for every other command. `CommandPlan` holds the same three lists, so the closure digest and the approval challenge cover them; the history stores none of them. `RequestContext { authenticated_client, session, grant_id, instance_id }` is supplied by the trusted host, not caller DTOs. `TrustedClock::now()->OffsetDateTime` is a host adapter sampled freshly for authorization at admission and queued execution. Bind-time timestamps and saved ReadBasis evaluation_instant cannot establish current capability/preview expiry. Test clock injection is private synthetic-only.
+`CommandBodyV1 { protocol_version, dataset_id, command_id, expected_head, operation:OperationV1 }`; `AuthorizationEnvelope { session, capability, approval }` is nonserializable into history. Operation variants are the command families in design section 10, except the maintenance operations C13 defines as host requests, plus the setup and intake variants `SetDatasetPolicy(SetDatasetPolicyV1)`, `SetAccountCatalog(CatalogRequestV1)` and `ExpirePending(PendingExpiryV1)`; their payloads use the typed contract below. CUR-017 adds `DisputeReconciliation(DisputeReconciliationV1)` (C09, CUR-017 command routes). CUR-021 and CUR-022 add `DeclareSecurity(SecurityDeclarationV1)`, `DeclarePosition(PositionV1)`, `RecordTrade(TradeRequestV1)`, `AdoptDisposalBasis(DisposalBasisRequestV1)`, `TransferLots(LotTransferRequestV1)`, `RecordCorporateAction(CorporateActionRequestV1)` and `CorrectSplit(SplitCorrectionRequestV1)` (C11, CUR-021 and CUR-022 command routes), CUR-023 adds `RecordFxExchange(FxRequestV1)` (C11, CUR-023 command route), CUR-024 adds `RecordManualPosition(ManualPositionV1)` and `RecordLoanPayment(LoanPaymentV1)` (C11, CUR-024 command routes), CUR-019 adds `SetOrganization(OrganizationChangeV1)`, `SetRule(RuleDefinitionV1)` and `SetRuleGrant(RuleGrantV1)` (C10, CUR-019 command routes), and the service sends `AdoptRuleValues(RuleAdoptionRequestV1)` for its own rule commits (C10, CUR-019 rule run). Clients cannot send `AdoptRuleValues`: preview and submit refuse it with `Unauthorized`. `RequestV1 = Preview(CommandBodyV1) | Submit { body, authorization } | Query(QueryV1) | GetCommandResult { dataset_id, command_id, digest } | Cancel { command_id } | StageEvidence(EvidenceChunkV1)`. `QueryV1` is a tagged union with one payload per kind, and each payload holds the query's `ReadBasis`: `QueryPosition(PositionQueryV1 { basis, scope:AccountScope })`, `QueryHistory(HistoryQueryV1 { basis, filter:HistoryFilterV1 })`, `Explain(ExplainQueryV1 { basis, component:ComponentId })`, `QueryReview(ReviewQueryV1 { basis, filter:ReviewFilterV1 })` and `RunForecast(ForecastRequestV1)` (C09, C12). `ReviewFilterV1 { targets, dispositions }` selects the review records that name one of `targets` with one of `dispositions`; an empty list does not narrow its field. `ResponseV1 = Preview(PreviewV1) | Result(CommandResultV1) | Query(QueryResponseV1) | Staged(StagedEvidenceV1) | Error(EngineError)` answers every request: `Result` answers a submit, result lookup or cancel, `Staged` an evidence chunk, and `Error` any request the owner refuses. `CommandResultV1 { command_id, digest, state:Committed|Pending|ResultUnknown|DefinitelyNotCommitted, commit:Option<CommitSeq>, effects, health, rule_runs:Vec<RuleRunV1> }`. `rule_runs` lists the rule commits that follow an owner commit (C10, CUR-019 rule run). History stores it empty, as it stores `health`, and only the submit answer fills it. `PreviewV1 { digest, expected_head, effects, warnings, approval_scope, skipped:Vec<LegId>, party_changes:Vec<LegId>, conflicts:Vec<LegId>, closure_digest }`. `skipped` lists the legs a `Preserve` set or a rule version leaves alone, `party_changes` the legs whose resolved party an organization change alters, and `conflicts` the legs where a rule version meets another value of equal priority (C10, CUR-019 command routes). Each list is in leg ID order and empty for every other command. `CommandPlan` holds the same three lists, so the closure digest and the approval challenge cover them; the history stores none of them. `RequestContext { authenticated_client, session, grant_id, instance_id }` is supplied by the trusted host, not caller DTOs. `TrustedClock::now()->OffsetDateTime` is a host adapter sampled freshly for authorization at admission and queued execution. Bind-time timestamps and saved ReadBasis evaluation_instant cannot establish current capability/preview expiry. Test clock injection is private synthetic-only.
 
 `async Service::preview(ctx:RequestContext,body:CommandBodyV1)->Result<PreviewV1,EngineError>`; `async Service::preview_import(ctx,body,evidence:ImportEvidence)->Result<PreviewV1,EngineError>`; `async Service::submit(ctx,body,authorization)->Result<CommandResultV1,EngineError>`; `async Service::command_result(ctx,id:CommandId,digest:Digest)->Result<CommandResultV1,EngineError>`; `async Service::cancel(ctx,id)->Result<CommandResultV1,EngineError>`; `async Service::query(ctx,query:QueryV1)->Result<QueryResponseV1,EngineError>`. `QueryResponseV1` is a tagged union of the typed outputs below with processed head, basis and health. A response whose basis names a commit before its processed head is historical. Admission records distinguish queued/running/commit-submitted/settled. Missing result is not definite noncommit until admitted work settles and restart audit completes. Identical-ID retry precedes stale-head check after authorization; changed digest errors. All DTOs have canonical golden vectors, depth/size limits and no lossy JSON numeric sequences.
 
@@ -2040,8 +2040,8 @@ stale-head rules. The service's `DomainPlanner` prepares each one at the
 verified prefix:
 
 - `SetOrganization` with `OrganizationEngine::set(state, change,
-  AuthorityKind::Owner, None)`. The service commits every command under owner
-  authority, and the owner's own change names no grant.
+  AuthorityKind::Owner, None)`. The service commits each of these commands
+  under owner authority, and the owner's own change names no grant.
 - `SetRule` with `RuleEvaluator::propose`, whose plan holds the version and
   one rule-sourced assignment, with a null grant, per changed leg.
 - `SetRuleGrant` with `RuleEvaluator::grant`. A grant's second revision
@@ -2060,12 +2060,59 @@ of `RulePreviewV1.skipped`, `party_changes` the legs of
 `RulePreviewV1.conflicts`. They name legs only, not the values those legs
 hold. The owner answers an organization remap through
 `AssociationRequestV1.remapping` or `CorrectionV1.remapping`, which need no
-tag of their own. `OrganizationEngine::propose` and `RuleEvaluator::adopt`
-have no tag.
+tag of their own. `OrganizationEngine::propose` has no tag.
 
 Golden vectors for the three tags are in
 `fixtures/contracts/v1/specified-commands.json` and `operations.json`, with
 their command digests recorded in the route contract test.
+
+### CUR-019 rule run
+
+```text
+OperationV1::AdoptRuleValues(RuleAdoptionRequestV1 { rule:RuleId, legs:Vec<LegId> })
+RuleRunV1 { rule:RuleId, command_id:Option<CommandId>, commit:Option<CommitSeq>,
+            adopted:Vec<LegId>, proposals:Vec<LegId>, error:Option<ErrorClass> }
+```
+
+The service runs every organization rule on the new legs of each owner
+commit. The run starts after an owner commit whose records include a
+`FinancialLeg`: `AdoptActivity`, `RecordLoanPayment`, `RecordFxExchange`,
+`RecordTrade`, `AssociateLegs` and any other route whose plan writes legs. A
+rule commit writes no `FinancialLeg`, so it starts no run, and neither do
+`SetOrganization`, `SetRule` and `SetRuleGrant`.
+
+The run happens in the owner command's writer job, after its commit and
+before the submit answers. `RuleEvaluator::rules(state)` lists each rule with
+a current version in rule ID order. The service visits them one at a time,
+each against the state after the previous rule's commit, and calls
+`RuleEvaluator::adopt(state, rule, legs)` with the IDs of the owner commit's
+new legs in ID order.
+
+When `adopt` plans at least one assignment, the service commits the plan as
+its own commit; a plan with no records commits nothing. The rule commit's
+command body holds `AdoptRuleValues { rule, legs }`. Its `command_id` is a
+version 8 UUID from the SHA-256 of the tag `currents/rule-command/v1\0`, the
+owner's command ID and the rule ID. Its `expected_head` is the head before the
+rule commit, and its digest is `command_digest` of that body. The
+`DomainPlanner` routes the tag to `RuleEvaluator::adopt` as an
+`Organization` decision with a null policy, and the approval scope names the
+account of each adopted leg. The service writes the decision itself: its
+`authority` is `StandingRule`, its `actor` is the client that submitted the
+owner's command, and its `grant_id` is null. Each assignment's
+`RuleSourceV1.grant` names the `RuleGrantId` that covers it. Replay accepts
+the commit only as the plan `adopt` gives against the prior commit.
+
+The submit answer's `rule_runs` holds one entry per visited rule, in visit
+order. An entry names the rule commit's command ID and commit when one
+committed, the legs it adopted, and the legs `adopt` returned as proposals.
+The service stores no proposal; the owner reviews them from the answer.
+
+A rule commit that fails leaves the owner's commit and every earlier rule
+commit in place. The run stops there, and that rule's entry holds the error
+class and no commit. An unknown outcome poisons the service, as any unknown
+commit outcome does, and the entry holds `ResultUnknown`. The service does not
+rerun the evaluator after recovery: the new legs of an owner commit whose
+rule commits never happened keep no rule values.
 
 <a id="c11"></a>
 
