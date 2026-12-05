@@ -348,3 +348,31 @@ fn cur_020_10_refund_link_replays() {
     let record = AuthoritativeRecordV1::AssociationRevision(over.revision);
     refused(&start, vec![record], "revision.legs");
 }
+
+#[test]
+fn cur_020_refund_relinks_after_purchase_retires() {
+    let (state, _) = linked();
+    // While the first family's purchase is live, the 30.00 refund cannot
+    // join a second family.
+    let second = link(9200, PURCHASE_20, &[REFUND_30], None);
+    refuses(IdentityEngine::associate(&state, &second), "revision.legs");
+    // A correction retires the purchase leg and adopts a replacement.
+    let plan = moved_purchase(&state, 9300);
+    let replacement = plan
+        .records
+        .iter()
+        .find_map(|record| match record {
+            AuthoritativeRecordV1::FinancialLeg(leg) => Some(leg.id),
+            _ => None,
+        })
+        .expect("the correction adopts a replacement leg");
+    let corrected = admit(&state, &planned(&state, &plan)).unwrap();
+    // The first family links nothing, so a new family links the same refund
+    // to the replacement purchase leg.
+    let mut request = link(9500, PURCHASE, &[REFUND_30], None);
+    request.revision.legs[0] = replacement;
+    let plan = ready(&corrected, &request);
+    let relinked = admit(&corrected, &planned(&corrected, &plan)).unwrap();
+    let expected = BTreeMap::from([(leg(REFUND_30), replacement)]);
+    assert_eq!(refunds::linked(&relinked), expected);
+}

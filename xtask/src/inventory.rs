@@ -933,6 +933,7 @@ pub(crate) const SUITES: &[Suite] = &[
             "cur_020_10_refund_link_refusals",
             "cur_020_10_correction_ignores_refund_link",
             "cur_020_10_refund_link_replays",
+            "cur_020_refund_relinks_after_purchase_retires",
         ],
     ),
     Suite::exact(

@@ -6,18 +6,11 @@ use currents_types::{
 };
 use std::collections::{BTreeMap, BTreeSet};
 
-/// The current revision of each `Refund` family. Its first leg is the
-/// purchase, and each later leg is a refund of it.
-pub(crate) fn families(state: &DomainState) -> impl Iterator<Item = AssociationRevisionV1> {
-    crate::associations::current_heads(state)
-        .into_values()
-        .filter(|head| head.kind == RelationshipKind::Refund)
-}
-
-/// Each refund leg of a current `Refund` family whose legs are all still
-/// live, mapped to its purchase leg. A family that names a retired leg links
-/// nothing until the owner revises it onto live legs.
-pub fn linked(state: &DomainState) -> BTreeMap<LegId, LegId> {
+/// The current revision of each `Refund` family whose legs are all still
+/// live. Its first leg is the purchase, and each later leg is a refund of it.
+/// A family that names a retired leg links nothing until the owner revises it
+/// onto live legs, and it does not hold its legs against a new family.
+pub(crate) fn linking(state: &DomainState) -> Vec<AssociationRevisionV1> {
     let none = BTreeSet::new();
     let reversed = state.accounting().map_or(&none, |index| &index.reversed);
     let live = |id: &LegId| {
@@ -26,11 +19,17 @@ pub fn linked(state: &DomainState) -> BTreeMap<LegId, LegId> {
             .find(*id)
             .is_some_and(|leg| crate::dependencies::live(state, reversed, leg))
     };
+    crate::associations::current_heads(state)
+        .into_values()
+        .filter(|head| head.kind == RelationshipKind::Refund && head.legs.iter().all(live))
+        .collect()
+}
+
+/// Each refund leg of a `linking` family, mapped to its purchase leg.
+pub fn linked(state: &DomainState) -> BTreeMap<LegId, LegId> {
     let mut links = BTreeMap::new();
-    for family in families(state) {
-        if let Some((purchase, refunds)) = family.legs.split_first()
-            && family.legs.iter().all(live)
-        {
+    for family in linking(state) {
+        if let Some((purchase, refunds)) = family.legs.split_first() {
             links.extend(refunds.iter().map(|refund| (*refund, *purchase)));
         }
     }
