@@ -61,7 +61,9 @@ pub(crate) enum Basis {
     /// The anchored balance, which adds these legs to its anchor's opening.
     Anchored(Box<Anchor>, BTreeSet<LegId>),
     /// The quantity a position's recognitions post after its quantity
-    /// account's live opening. No transfer leg on it is decided.
+    /// account's live opening: every live posting on the quantity account
+    /// dated on or before the requested date. `recognized` decides a
+    /// transfer leg on it from the leg's own recognition and date.
     Recognized,
 }
 
@@ -565,10 +567,10 @@ fn covered(
 /// through the as-of, provided that coverage decides the leg. Several
 /// selected balances must agree. A leg's own dates are journal dates, not the
 /// source's, so they never decide a reported balance. The anchored balance
-/// decides as `opened` says. A component that another counts in place of,
-/// `None`, has no counted amount to decide from, and neither a selected
-/// manual observation nor a recognized quantity decides a leg. Anything
-/// else is unknown.
+/// decides as `opened` says, and a recognized quantity as `recognized`
+/// says. A component that another counts in place of, `None`, has no
+/// counted amount to decide from, and a selected manual observation never
+/// decides a leg. Anything else is unknown.
 fn member(
     state: &DomainState,
     day: Date,
@@ -577,7 +579,8 @@ fn member(
     basis: Option<&Basis>,
 ) -> Result<Member, EngineError> {
     let reported = match basis {
-        None | Some(Basis::Manual { .. } | Basis::Recognized) => return Ok(Member::Unknown),
+        None | Some(Basis::Manual { .. }) => return Ok(Member::Unknown),
+        Some(Basis::Recognized) => return recognized(state, day, head, leg),
         Some(Basis::Reported(reported)) => reported,
         Some(Basis::Anchored(anchor, legs)) => return opened(state, day, head, leg, anchor, legs),
     };
@@ -598,6 +601,35 @@ fn member(
         joined = Some(joined.map_or(each, |j| j.and(each)));
     }
     Ok(joined.unwrap_or(Member::Unknown))
+}
+
+/// Whether a recognized quantity includes `leg` (#249). The quantity sums
+/// every live posting on the quantity account dated on or before `day`, so
+/// it excludes a leg whose effective date is after `day`. It includes a leg
+/// effective by `day` that a live recognition of transfer `head` posts.
+/// Anything else is unknown.
+fn recognized(
+    state: &DomainState,
+    day: Date,
+    head: &AssociationRevisionV1,
+    leg: &FinancialLegV1,
+) -> Result<Member, EngineError> {
+    let Some(effective) = Boundary::of(&leg.effective) else {
+        return Ok(Member::Unknown);
+    };
+    if effective.after(Boundary::Date(day)) {
+        return Ok(Member::Excluded);
+    }
+    let reversed = &state.accounting().ok_or_else(incomplete)?.reversed;
+    let posted = state
+        .records()
+        .listing(leg.id)
+        .any(|r| head.recognitions.contains(&r.id) && !reversed.contains(&r.id));
+    Ok(if posted && effective.by(Boundary::Date(day)) {
+        Member::Included
+    } else {
+        Member::Unknown
+    })
 }
 
 /// Whether the anchored balance includes `leg` (#190). It includes the legs

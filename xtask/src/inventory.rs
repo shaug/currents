@@ -302,6 +302,7 @@ pub(crate) const GATES: &[Gate] = &[
         &[
             "crates/currents-planning/src/calendar.rs",
             "crates/currents-planning/src/commitments.rs",
+            "crates/currents-planning/src/scenarios.rs",
             "crates/currents-planning/tests/portable_planning.rs",
             "crates/currents-service/tests/durable_planning.rs",
             "fixtures/planning/calendar/edges.json",
@@ -1041,6 +1042,9 @@ pub(crate) const SUITES: &[Suite] = &[
             "cur_023_holdings_priced_in_other_currency",
             "cur_023_reported_market_value_not_counted",
             "cur_023_brokerage_parts_count_once",
+            "cur_023_completed_security_transfer_counts_once",
+            "cur_023_security_transfer_before_sending_counts_once",
+            "cur_023_security_transfer_in_flight_is_indeterminate",
         ],
     ),
     Suite::exact(
@@ -1135,9 +1139,12 @@ pub(crate) const SUITES: &[Suite] = &[
         &[
             "cur_025_service_durable_revisions_and_no_recognition",
             "cur_025_replay_derives_each_commitment_again",
-            "cur_025_replay_refuses_occurrence_matches_scenarios_and_forecast_runs",
+            "cur_025_replay_refuses_occurrence_matches_and_forecast_runs",
             "cur_025_service_restores_calendars_from_retained_bytes",
             "cur_025_set_commitment_route",
+            "cur_025_set_scenario_and_assumption_routes",
+            "cur_025_scenario_and_assumption_refusals",
+            "cur_025_replay_checks_each_scenario_and_assumption_again",
         ],
     ),
     Suite::exact(

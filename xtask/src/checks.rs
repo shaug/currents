@@ -35,12 +35,8 @@ pub(crate) fn root() -> PathBuf {
         .unwrap()
         .into()
 }
-pub(crate) fn output(
-    program: &Path,
-    args: &[&str],
-    cwd: &Path,
-    rustc: Option<&Path>,
-) -> Result<Output> {
+/// `program` with `args` in `cwd`, using the given compiler when there is one.
+pub(crate) fn command(program: &Path, args: &[&str], cwd: &Path, rustc: Option<&Path>) -> Command {
     let mut command = Command::new(program);
     command.args(args).current_dir(cwd);
     if let Some(rustc) = rustc {
@@ -49,6 +45,14 @@ pub(crate) fn output(
             .env("RUSTDOC", rustc.with_file_name("rustdoc"));
     }
     command
+}
+pub(crate) fn output(
+    program: &Path,
+    args: &[&str],
+    cwd: &Path,
+    rustc: Option<&Path>,
+) -> Result<Output> {
+    command(program, args, cwd, rustc)
         .output()
         .map_err(|e| format!("BLOCKED: {}: {e}", program.display()))
 }
@@ -389,9 +393,10 @@ fn core(msrv: bool, manifest: Option<&Path>) -> Result<Value> {
         checked(&program, &build, &root(), rustc.as_deref())
     })?;
     let mut evidence = vec![json!({"command":build,"stdout_sha256":sha(text.as_bytes())})];
-    // Same tests and doctests as `cargo test --workspace`, one test per process.
+    // Same tests as `cargo test --workspace`, one test per process. Only the
+    // MSRV lane runs the doctests; the docs job runs them on the release compiler.
     evidence.push(CorePhase::Test.run(phases, || {
-        crate::test_pool::run(&program, rustc.as_deref(), manifest, phases, shard)
+        crate::test_pool::run(&program, rustc.as_deref(), manifest, phases, msrv, shard)
     })?);
     let driver = if manifest.is_none() && shard.is_first() {
         Some(
