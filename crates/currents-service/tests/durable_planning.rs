@@ -776,7 +776,7 @@ async fn cur_025_replay_derives_each_commitment_again() {
 
 // Replay refuses records that no engine checks yet.
 #[test]
-fn cur_025_replay_refuses_occurrence_matches_and_forecast_runs() {
+fn cur_025_replay_refuses_forecast_runs() {
     let state = DomainState::new(AccountingIndex::empty(NativeHead {
         checkpoint: Digest([0; 32]),
     }));
@@ -803,12 +803,9 @@ fn cur_025_replay_refuses_occurrence_matches_and_forecast_runs() {
         digest: Digest([28; 32]),
     };
     currents_domain::ReplayEngine::apply(&mut state.clone(), &commit(vec![])).unwrap();
-    let unchecked = fixtures().into_iter().filter(|record| {
-        matches!(
-            record,
-            AuthoritativeRecordV1::OccurrenceMatch(_) | AuthoritativeRecordV1::ForecastRun(_)
-        )
-    });
+    let unchecked = fixtures()
+        .into_iter()
+        .filter(|record| matches!(record, AuthoritativeRecordV1::ForecastRun(_)));
     let mut refused = 0;
     for record in unchecked {
         let refusal =
@@ -816,7 +813,7 @@ fn cur_025_replay_refuses_occurrence_matches_and_forecast_runs() {
         assert_eq!(refusal.unwrap_err().class, ErrorClass::UnsupportedVersion);
         refused += 1;
     }
-    assert_eq!(refused, 2);
+    assert_eq!(refused, 1);
 }
 
 // The service restores a calendar from the timezone bytes its history
