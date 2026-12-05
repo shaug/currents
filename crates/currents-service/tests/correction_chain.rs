@@ -402,9 +402,7 @@ async fn cur_016_leg_correction_encrypted_commit() {
     let index = current.accounting().unwrap();
     assert!(index.reversed.contains(&original));
     assert!(!index.reversed.contains(&replacement.id));
-    let [entry] = index.recognitions[&replacement.id].as_slice() else {
-        panic!("one native entry")
-    };
+    let entry = &index.recognitions[&replacement.id];
     assert_eq!(entry.value_date, "2026-11-02");
     for key in [RecordId::from(adoption), note.id.into()] {
         assert_eq!(current.records().get(&key), initial.records().get(&key));
@@ -608,7 +606,7 @@ async fn cur_016_2_live_tip_can_be_corrected_again_without_a_supersession_cycle(
     revision.postings[1].amount = fixture::shifted(revision.postings[1].amount, 1);
     let postings = revision.postings.clone();
     let index = altered.accounting_mut().unwrap();
-    let mut frozen = index.recognitions.remove(&middle).unwrap().remove(0);
+    let mut frozen = index.recognitions.remove(&middle).unwrap();
     for (posting, typed) in frozen.postings.iter_mut().zip(&postings) {
         posting.original.amount = typed.amount;
         posting.native_coefficient = typed.amount.coefficient_at(18).unwrap().to_string();
@@ -714,12 +712,8 @@ async fn cur_016_2_refund_is_a_new_economic_event_not_a_native_reversal() {
         assert!(!after.accounting().unwrap().reversed.contains(&id));
     }
     let native = after.accounting().unwrap();
-    let [charge] = native.recognitions[&purchase_id].as_slice() else {
-        panic!()
-    };
-    let [refund] = native.recognitions[&refund_id].as_slice() else {
-        panic!()
-    };
+    let charge = &native.recognitions[&purchase_id];
+    let refund = &native.recognitions[&refund_id];
     assert!(refund.reverses.is_none());
     assert_eq!(charge.value_date, "2026-11-01");
     assert_eq!(refund.value_date, "2026-11-07");

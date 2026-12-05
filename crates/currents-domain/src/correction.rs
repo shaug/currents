@@ -9,7 +9,7 @@ use currents_types::{
     associations::AssociationRevisionV1,
     errors::EngineError,
     evidence::RelationshipKind,
-    ids::{AccountId, AdoptionId, CorrectionRevisionId, LegId, RecognitionId, RecordId},
+    ids::{AccountId, AdoptionId, CorrectionRevisionId, LegId, PostingId, RecognitionId, RecordId},
     investments::{TradeRequestV1, TradeV1},
     ledger::{
         AccountingSegmentV1, CorrectionV1, RecognitionCorrectionRemapV1,
@@ -700,10 +700,7 @@ fn live<'a>(
     if index.prefix.through != state.through()
         || index.prefix.domain_digest != state.domain_digest()
         || index.reversed.contains(&original.id)
-        || index
-            .recognitions
-            .get(&original.id)
-            .is_none_or(Vec::is_empty)
+        || !index.recognitions.contains_key(&original.id)
     {
         return Err(EngineError::refused("active_recognition").naming(original.id));
     }
@@ -736,14 +733,7 @@ fn live<'a>(
     }
     let mut ids = BTreeSet::new();
     for posting in &replacement.postings {
-        if !ids.insert(posting.id)
-            || index.recognitions.values().flatten().any(|entry| {
-                entry
-                    .postings
-                    .iter()
-                    .any(|seen| seen.original.id == posting.id)
-            })
-        {
+        if !ids.insert(posting.id) || index.recognitions.holds_posting(posting.id) {
             return Err(EngineError::refused("replacement.postings"));
         }
     }
@@ -763,12 +753,7 @@ fn fresh_revision(
     if id == replacement.id.uuid()
         || id == replacement.lineage.uuid()
         || replacement.postings.iter().any(|p| p.id.uuid() == id)
-        || index
-            .recognitions
-            .values()
-            .flatten()
-            .flat_map(|e| &e.postings)
-            .any(|p| p.original.id.uuid() == id)
+        || PostingId::new(id).is_some_and(|p| index.recognitions.holds_posting(p))
         || state.records().contains_key(&revision_id.into())
     {
         return Err(EngineError::refused("replacement").naming(revision_id));
@@ -1194,14 +1179,10 @@ fn retained_recognition<'a>(
     let Some(r) = state.records().find(id) else {
         return Err(EngineError::refused(field).naming(id));
     };
-    let [frozen] = index
+    let frozen = index
         .recognitions
         .get(&id)
-        .ok_or_else(|| EngineError::refused(field).naming(id))?
-        .as_slice()
-    else {
-        return Err(EngineError::refused(field).naming(id));
-    };
+        .ok_or_else(|| EngineError::refused(field).naming(id))?;
     if r.kind != RecognitionKind::Activity
         || frozen.recognition_id != id
         || frozen.reverses.is_some()

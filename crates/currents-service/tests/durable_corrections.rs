@@ -136,7 +136,7 @@ async fn cur_016_2_replayed_retirement_blocks_correction() {
         revision.recognitions
     );
     assert_eq!(
-        index.recognitions[&revision.recognitions[0]][0].value_date,
+        index.recognitions[&revision.recognitions[0]].value_date,
         "2026-11-02"
     );
 
@@ -174,24 +174,21 @@ async fn cur_016_2_replayed_retirement_blocks_correction() {
             if correction.active_recognition == retired
                 && correction.replacement == previously_active.replacement
     ));
-    let original_entries = &old.accounting().unwrap().recognitions[&retired];
+    let original = &old.accounting().unwrap().recognitions[&retired];
     let frozen = currents_accounting::AccountingAdapter::freeze(&plan.accounting, &old).unwrap();
-    assert_eq!(frozen.operations.len(), original_entries.len() + 1);
-    for (operation, original) in frozen.operations.iter().zip(original_entries) {
-        let FrozenNativeOperationV1::Entry(reversal) = operation else {
-            panic!("expected a whole native entry reversal");
-        };
-        assert_eq!(reversal.reverses.as_ref(), Some(&original.key));
-        assert_eq!(reversal.booking_date, original.booking_date);
-        assert_eq!(reversal.value_date, original.value_date);
-        assert_eq!(reversal.postings.len(), original.postings.len());
-        for (posting, prior) in reversal.postings.iter().zip(&original.postings) {
-            assert_eq!(posting.original.id, prior.original.id);
-            assert_eq!(posting.original.account_id, prior.original.account_id);
-            let mut expected = prior.original.clone();
-            expected.amount = expected.amount.checked_neg().unwrap();
-            assert_eq!(posting.original, expected);
-        }
+    let [FrozenNativeOperationV1::Entry(reversal), _] = frozen.operations.as_slice() else {
+        panic!("expected a whole native entry reversal, then the replacement");
+    };
+    assert_eq!(reversal.reverses.as_ref(), Some(&original.key));
+    assert_eq!(reversal.booking_date, original.booking_date);
+    assert_eq!(reversal.value_date, original.value_date);
+    assert_eq!(reversal.postings.len(), original.postings.len());
+    for (posting, prior) in reversal.postings.iter().zip(&original.postings) {
+        assert_eq!(posting.original.id, prior.original.id);
+        assert_eq!(posting.original.account_id, prior.original.account_id);
+        let mut expected = prior.original.clone();
+        expected.amount = expected.amount.checked_neg().unwrap();
+        assert_eq!(posting.original, expected);
     }
     let Some(FrozenNativeOperationV1::Entry(replacement)) = frozen.operations.last() else {
         panic!("expected the replacement after all reversals");
@@ -738,8 +735,7 @@ fn recognized_postings(state: &DomainState, on: AccountId) -> Vec<(String, Amoun
         .recognitions
         .iter()
         .filter(|(id, _)| !index.reversed.contains(id))
-        .flat_map(|(_, entries)| entries)
-        .flat_map(|entry| {
+        .flat_map(|(_, entry)| {
             entry
                 .postings
                 .iter()
@@ -1278,9 +1274,7 @@ async fn cur_016_3_2024_backfill_after_2026_declaration() {
         fixture::amount(value("/expected/balance"))
     );
     let index = after.accounting().unwrap();
-    let [backfill] = index.recognitions[&fixture::id::<RecognitionId>(3113)].as_slice() else {
-        panic!("one native backfill entry");
-    };
+    let backfill = &index.recognitions[&fixture::id::<RecognitionId>(3113)];
     assert_eq!(backfill.value_date, text("/backfill/effective"));
     assert_eq!(backfill.booking_date, text("/backfill/booking"));
 }

@@ -530,7 +530,7 @@ fn cur_022_3_fee_and_unknown_cost_read() {
         &[(8200, Buy, "plain-buy"), (8240, Sell, "fee-sale")],
     );
     let index = moved.accounting_mut().unwrap();
-    let mut entry = index.recognitions[&id::<RecognitionId>(8204)][0].clone();
+    let mut entry = index.recognitions[&id::<RecognitionId>(8204)].clone();
     entry.recognition_id = id(8600);
     for (n, posting) in (8601..).zip(&mut entry.postings) {
         posting.original.id = id(n);

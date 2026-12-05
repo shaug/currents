@@ -103,12 +103,7 @@ pub(crate) fn plan(
         let recognition = adoption
             .recognition()
             .ok_or_else(|| EngineError::refused("revision.legs").naming(adoption.id))?;
-        if index.reversed.contains(&recognition)
-            || index
-                .recognitions
-                .get(&recognition)
-                .is_none_or(Vec::is_empty)
-        {
+        if index.reversed.contains(&recognition) || !index.recognitions.contains_key(&recognition) {
             return Err(EngineError::refused("revision.legs").naming(adoption.id));
         }
         if *leg_id == survivor {

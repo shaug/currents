@@ -121,12 +121,12 @@ dto!(FrozenAccountingManifestV1 {
     decision_digest: Digest,
     result_expectations: AccountingExpectationsV1
 });
-/// Each recognition's frozen entries, with every posting ID they hold and the
-/// recognitions that post to each account. Only `record` and `remove` change
-/// the entries, so both views stay current.
+/// Each recognition's frozen entry, with every posting ID the entries hold
+/// and the recognitions that post to each account. Only `record` and
+/// `remove` change the entries, so both views stay current.
 #[derive(Clone, Debug, Default)]
 pub struct RecognitionEntries {
-    entries: BTreeMap<RecognitionId, Vec<FrozenEntryV1>>,
+    entries: BTreeMap<RecognitionId, FrozenEntryV1>,
     postings: BTreeSet<PostingId>,
     accounts: BTreeMap<AccountId, BTreeSet<RecognitionId>>,
 }
@@ -139,7 +139,7 @@ impl PartialEq for RecognitionEntries {
 }
 impl Eq for RecognitionEntries {}
 impl RecognitionEntries {
-    pub fn get(&self, id: &RecognitionId) -> Option<&Vec<FrozenEntryV1>> {
+    pub fn get(&self, id: &RecognitionId) -> Option<&FrozenEntryV1> {
         self.entries.get(id)
     }
     pub fn contains_key(&self, id: &RecognitionId) -> bool {
@@ -151,16 +151,16 @@ impl RecognitionEntries {
     pub fn is_empty(&self) -> bool {
         self.entries.is_empty()
     }
-    pub fn keys(&self) -> btree_map::Keys<'_, RecognitionId, Vec<FrozenEntryV1>> {
+    pub fn keys(&self) -> btree_map::Keys<'_, RecognitionId, FrozenEntryV1> {
         self.entries.keys()
     }
-    pub fn values(&self) -> btree_map::Values<'_, RecognitionId, Vec<FrozenEntryV1>> {
+    pub fn values(&self) -> btree_map::Values<'_, RecognitionId, FrozenEntryV1> {
         self.entries.values()
     }
-    pub fn iter(&self) -> btree_map::Iter<'_, RecognitionId, Vec<FrozenEntryV1>> {
+    pub fn iter(&self) -> btree_map::Iter<'_, RecognitionId, FrozenEntryV1> {
         self.entries.iter()
     }
-    /// Hold `entry` as its recognition's entries, unless a held entry has
+    /// Hold `entry` as its recognition's entry, unless a held entry has
     /// that recognition or one of its posting IDs, or the entry repeats a
     /// posting ID. Returns whether it did.
     pub fn record(&mut self, entry: FrozenEntryV1) -> bool {
@@ -179,13 +179,13 @@ impl RecognitionEntries {
                 .or_default()
                 .insert(id);
         }
-        self.entries.insert(id, vec![entry]);
+        self.entries.insert(id, entry);
         true
     }
-    /// Drop the entries of `id`.
-    pub fn remove(&mut self, id: &RecognitionId) -> Option<Vec<FrozenEntryV1>> {
-        let entries = self.entries.remove(id)?;
-        for posting in entries.iter().flat_map(|e| &e.postings) {
+    /// Drop the entry of `id`.
+    pub fn remove(&mut self, id: &RecognitionId) -> Option<FrozenEntryV1> {
+        let entry = self.entries.remove(id)?;
+        for posting in &entry.postings {
             self.postings.remove(&posting.original.id);
             if let btree_map::Entry::Occupied(mut posting_to) =
                 self.accounts.entry(posting.original.account_id)
@@ -196,7 +196,7 @@ impl RecognitionEntries {
                 }
             }
         }
-        Some(entries)
+        Some(entry)
     }
     /// Whether a held entry has a posting with ID `id`.
     pub fn holds_posting(&self, id: PostingId) -> bool {
@@ -212,10 +212,10 @@ impl RecognitionEntries {
             .into_iter()
             .flatten()
             .filter_map(|id| Some((*id, self.entries.get(id)?)))
-            .flat_map(move |(id, entries)| {
-                entries
+            .flat_map(move |(id, entry)| {
+                entry
+                    .postings
                     .iter()
-                    .flat_map(|e| &e.postings)
                     .map(|p| &p.original)
                     .filter(move |p| p.account_id == account)
                     .map(move |p| (id, p))
@@ -223,21 +223,21 @@ impl RecognitionEntries {
     }
 }
 impl std::ops::Index<&RecognitionId> for RecognitionEntries {
-    type Output = Vec<FrozenEntryV1>;
-    fn index(&self, id: &RecognitionId) -> &Vec<FrozenEntryV1> {
+    type Output = FrozenEntryV1;
+    fn index(&self, id: &RecognitionId) -> &FrozenEntryV1 {
         &self.entries[id]
     }
 }
 impl IntoIterator for RecognitionEntries {
-    type Item = (RecognitionId, Vec<FrozenEntryV1>);
-    type IntoIter = btree_map::IntoIter<RecognitionId, Vec<FrozenEntryV1>>;
+    type Item = (RecognitionId, FrozenEntryV1);
+    type IntoIter = btree_map::IntoIter<RecognitionId, FrozenEntryV1>;
     fn into_iter(self) -> Self::IntoIter {
         self.entries.into_iter()
     }
 }
 impl<'a> IntoIterator for &'a RecognitionEntries {
-    type Item = (&'a RecognitionId, &'a Vec<FrozenEntryV1>);
-    type IntoIter = btree_map::Iter<'a, RecognitionId, Vec<FrozenEntryV1>>;
+    type Item = (&'a RecognitionId, &'a FrozenEntryV1);
+    type IntoIter = btree_map::Iter<'a, RecognitionId, FrozenEntryV1>;
     fn into_iter(self) -> Self::IntoIter {
         self.entries.iter()
     }

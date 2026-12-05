@@ -111,9 +111,7 @@ fn cur_016_reinterpret_deposit_as_income() {
     else {
         panic!("one reversal, then one replacement")
     };
-    let [frozen] = state.accounting().unwrap().recognitions[&original].as_slice() else {
-        panic!("one native entry")
-    };
+    let frozen = &state.accounting().unwrap().recognitions[&original];
     assert_eq!(reversal.recognition_id, original);
     assert_eq!(reversal.reverses.as_ref(), Some(&frozen.key));
     for entry in [reversal, added] {

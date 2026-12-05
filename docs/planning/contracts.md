@@ -567,14 +567,36 @@ leg, and no plan. Segments have no remap: the owner releases the value or
 record with an ordinary C10 change and adds it again on the new opening leg
 afterwards. A leg correction returns
 `CorrectionPreviewV1::NeedsOrganizationDecision` the same way until the
-request answers each question. An organization record that names another retired identity
-refuses the change. So does a review record, forecast run, allocation or
-association other than a `Refund` family that names an account the change
-touches or a retired identity. A change that retires a leg invalidates each
-occurrence match of that leg, or moved to it from a pending leg, in the same
-commit, which reopens the match's expectation; a correction that keeps the
-legs keeps their matches. The durable correction keeps refusing any forecast
-run, allocation or association other than a `Refund` family in the dataset.
+request answers each question.
+
+`dependents::assess` checks every segment replacement, correction and split
+correction. It refuses the change while one of these records depends on it,
+and the refusal names that record:
+
+- a review record or forecast run that names an account the change touches or
+  a retired identity;
+- an organization record that names a retired identity other than a leg;
+- a disposal basis whose recognition is not reversed, or a lot transfer that no
+  committed result invalidated, that names a retired identity, unless the
+  change retires it.
+
+A change that retires a leg invalidates each occurrence match of that leg, or
+moved to it from a pending leg, in the same commit, which reopens the match's
+expectation; a correction that keeps the legs keeps their matches.
+
+A correction is also refused while any forecast run exists in the dataset. It
+is refused, too, while one of these records names a recognition of the
+corrected recognition's correction chain, its owner (the adoption, trade or
+loan payment that posts it) or one of its legs:
+
+- an association revision other than a `Refund` family that lists a
+  recognition of the chain as current or retired, supersedes the owner, or
+  holds one of the legs;
+- a review record that targets a recognition of the chain, the owner or one of
+  the legs;
+- an accounting segment whose opening, included activity or replacement
+  closure holds a recognition of the chain;
+- a segment re-emission whose original or replacement is in the chain.
 
 ### CUR-016 segment commit checkpoint
 

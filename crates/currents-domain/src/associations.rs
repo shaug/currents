@@ -200,6 +200,12 @@ pub(crate) fn current_heads(state: &DomainState) -> BTreeMap<AssociationId, Asso
         .filter_map(|identity| Some((identity, state.records().current(identity)?.clone())))
         .collect()
 }
+/// The current revision of each association family, in identity order.
+pub(crate) fn current_revisions(
+    state: &DomainState,
+) -> impl Iterator<Item = &AssociationRevisionV1> {
+    identities(state).filter_map(|identity| state.records().current(identity))
+}
 /// The captured facts these current family revisions allocate. Only current
 /// heads own capacity; prior snapshots never consume it a second time.
 pub(crate) fn held_facts<'a>(
@@ -298,7 +304,7 @@ impl IdentityEngine {
             for id in &current.recognitions {
                 if !active.insert(*id)
                     || index.reversed.contains(id)
-                    || index.recognitions.get(id).is_none_or(Vec::is_empty)
+                    || !index.recognitions.contains_key(id)
                     || state.records().find(*id).is_none()
                 {
                     return Err(conflict("revision.recognitions").naming(*id));

@@ -454,7 +454,7 @@ async fn cur_013_1_service_pending_posted_reopen_and_no_double_money() {
     assert!(RecognitionEngine::pending(&state).unwrap().is_empty());
     let entries = &state.accounting().unwrap().recognitions;
     assert_eq!(entries.len(), 1);
-    let entry = &entries[&data::id::<RecognitionId>(403)][0];
+    let entry = &entries[&data::id::<RecognitionId>(403)];
     assert_eq!(entry.postings.len(), 2);
     assert_eq!(entry.postings[0].original.amount, data::amount(-96));
     for record in [200, 201, 210, 211, 300, 301, 302] {
@@ -719,7 +719,7 @@ async fn cur_013_2_service_corroboration_is_one_entry() {
     submit(&mut f, 301, OperationV1::AdoptActivity(request.clone())).await;
     let state = f.state();
     assert_eq!(state.accounting().unwrap().recognitions.len(), 1);
-    let entry = &state.accounting().unwrap().recognitions[&data::id::<RecognitionId>(403)][0];
+    let entry = &state.accounting().unwrap().recognitions[&data::id::<RecognitionId>(403)];
     assert_eq!(entry.postings[0].original.amount, data::amount(-96));
     let before = f.prefix().await;
     let mut same_leg = data::posted(binding(210, -96), 500, 30);
@@ -763,7 +763,7 @@ async fn cur_013_3_service_unknown_and_supported_openings_are_distinct() {
         let entries = &state.accounting().unwrap().recognitions;
         assert_eq!(entries.len(), 1);
         assert_eq!(
-            entries[&data::id::<RecognitionId>(703)][0].postings[0]
+            entries[&data::id::<RecognitionId>(703)].postings[0]
                 .original
                 .amount,
             data::amount(3300)
@@ -1046,7 +1046,7 @@ async fn historical_adoption_keeps_exact_policy_versions_after_later_policy_reco
         .collect();
     assert_eq!(versions, [(1, data::id(104)), (2, data::id(9104))]);
     assert_eq!(
-        state.accounting().unwrap().recognitions[&data::id::<RecognitionId>(403)][0].date_policy,
+        state.accounting().unwrap().recognitions[&data::id::<RecognitionId>(403)].date_policy,
         first
     );
     // The reopened state holds both date-policy revisions; the state at the

@@ -11,7 +11,7 @@ use currents_types::{
     },
     ids::{
         AccountId, AssociationId, AssumptionId, CommitSeq, CommitmentId, Digest, FacetId, Id,
-        LegId, ObservationId, RecordId, ReviewId, UnitCatalogId,
+        LegId, ObservationId, RecognitionId, RecordId, ReviewId, UnitCatalogId,
     },
     ledger::{AccountingSegmentV1, FinancialEventV1, FinancialLegV1, RecognitionV1, UnitCatalogV1},
     planning::ForecastAssumptionV1,
@@ -477,6 +477,16 @@ fn assert_reads_match_scan(records: &Records) {
         scan::<ActivityAdoptionV1>(records)
             .into_iter()
             .filter(|a| a.opening().is_some())
+            .collect::<Vec<_>>()
+    );
+    // Every opening here posts recognition 1.
+    let posted: RecognitionId = id(1);
+    assert_eq!(
+        records.owning(posted).collect::<Vec<_>>(),
+        records
+            .values()
+            .filter(|record| matches!(record,
+                AuthoritativeRecordV1::ActivityAdoption(a) if a.recognition() == Some(posted)))
             .collect::<Vec<_>>()
     );
     let kinds = [

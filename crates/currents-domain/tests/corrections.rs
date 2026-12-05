@@ -342,10 +342,7 @@ fn cur_016_leg_provider_revision() {
     // recognition binds the revised facet.
     let good = planned(&state, &plan);
     let (reversal, added) = reversal_and_entry(&good.batch);
-    let [frozen] = state.accounting().unwrap().recognitions[&recognition(OLD_PURCHASE)].as_slice()
-    else {
-        panic!("one native entry")
-    };
+    let frozen = &state.accounting().unwrap().recognitions[&recognition(OLD_PURCHASE)];
     assert_eq!(reversal.reverses.as_ref(), Some(&frozen.key));
     for entry in [reversal, added] {
         assert_eq!(entry.value_date, "2026-11-03");

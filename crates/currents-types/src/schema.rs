@@ -72,7 +72,7 @@ macro_rules! dto { ($name:ident { $($field:ident : $ty:ty),* $(,)? }) => {
 }; }
 #[macro_export]
 macro_rules! choices { ($name:ident { $($variant:ident),* $(,)? }) => {
- #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+ #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize)]
  pub enum $name {$($variant),*}
  impl $crate::schema::Schema for $name {fn schema()->serde_json::Value{serde_json::json!({"type":"string","enum":[$(stringify!($variant)),*]})}}
  impl $crate::walk::Walk for $name {fn walk(&self, _: &mut dyn $crate::walk::Walker) {}}

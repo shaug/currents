@@ -525,13 +525,8 @@ fn cur_016_1_cross_account_backfill() {
     );
     let replaced = admit(&state, &planned(&state, &plan)).unwrap();
     let index = replaced.accounting().unwrap();
-    let [original] = state.accounting().unwrap().recognitions[&recognition(RECEIPT)].as_slice()
-    else {
-        panic!("one native receipt entry")
-    };
-    let [again] = index.recognitions[&recognition(3610)].as_slice() else {
-        panic!("one native re-emission")
-    };
+    let original = &state.accounting().unwrap().recognitions[&recognition(RECEIPT)];
+    let again = &index.recognitions[&recognition(3610)];
     assert_eq!(
         (&again.booking_date, &again.value_date),
         (&original.booking_date, &original.value_date)

@@ -90,11 +90,11 @@ fn walk(
     live: bool,
 ) -> Vec<(RecognitionId, &PostingV1)> {
     let mut found = vec![];
-    for (id, entries) in &index.recognitions {
+    for (id, entry) in &index.recognitions {
         if live && index.reversed.contains(id) {
             continue;
         }
-        for posting in entries.iter().flat_map(|e| &e.postings) {
+        for posting in &entry.postings {
             if posting.original.account_id == account {
                 found.push((*id, &posting.original));
             }
@@ -122,7 +122,6 @@ fn assert_views_match_a_walk(index: &AccountingIndex) {
             index
                 .recognitions
                 .values()
-                .flatten()
                 .flat_map(|e| &e.postings)
                 .any(|p| p.original.id == posting)
         );
