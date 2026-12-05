@@ -243,7 +243,11 @@ pub(crate) fn current_index(state: &DomainState) -> Result<&AccountingIndex, Eng
 /// Whether `leg` is live: a live Activity recognition lists it. A
 /// recognition is live until the accounting index records its reversal.
 /// `reversed` holds the recognitions the current index records as reversed.
-fn live(state: &DomainState, reversed: &BTreeSet<RecognitionId>, leg: &FinancialLegV1) -> bool {
+pub(crate) fn live(
+    state: &DomainState,
+    reversed: &BTreeSet<RecognitionId>,
+    leg: &FinancialLegV1,
+) -> bool {
     state
         .records()
         .listing(leg.id)

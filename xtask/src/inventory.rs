@@ -256,6 +256,7 @@ pub(crate) const GATES: &[Gate] = &[
         ],
     ),
     Gate::suites("CUR-019", &["fixtures/journeys/s6/processor-change.json"]),
+    Gate::suites("CUR-020", &[]),
     Gate::suites("CUR-021", &[]),
     Gate::suites(
         "CUR-022",
@@ -900,6 +901,25 @@ pub(crate) const SUITES: &[Suite] = &[
         "route_commands",
         "cur_019",
         &["cur_019_wire_vectors_round_trip"],
+    ),
+    Suite::exact(
+        "CUR-020",
+        "currents-domain",
+        "review_and_history",
+        "",
+        &[
+            "cur_020_10_refund_link",
+            "cur_020_10_refund_link_refusals",
+            "cur_020_10_correction_ignores_refund_link",
+            "cur_020_10_refund_link_replays",
+        ],
+    ),
+    Suite::exact(
+        "CUR-020",
+        "currents-service",
+        "review_and_history",
+        "",
+        &["cur_020_10_refund_route"],
     ),
     Suite::exact(
         "CUR-021",
