@@ -26,7 +26,8 @@ use currents_types::{
     ledger::{AccountClass, NormalSign, UnitDefinition, UnitKind},
     organization::{
         LegValueRequestV1, LegValueV1, OrganizationChangeV1, OrganizationFieldV1,
-        OrganizationKindV1, OrganizationRecordV1, OverrideActionV1, ValueChangeV1,
+        OrganizationKindV1, OrganizationRecordV1, OverrideActionV1, RuleAdoptionRequestV1,
+        ValueChangeV1,
     },
     planning::{ForecastAssumptionV1, ScenarioV1},
     policy::{
@@ -195,6 +196,20 @@ impl World {
         let preview = self.f.service.preview(self.f.ctx(), body).await;
         self.stop();
         preview.unwrap_or_else(|e| panic!("case {key}: {e:?}"));
+    }
+
+    /// Plans `operation` through the planner alone as the case `key`.
+    fn plan(&mut self, key: &str, operation: OperationV1) {
+        let n = self.command();
+        let mut body = self.f.body(n);
+        let state = self.f.state();
+        body.expected_head = state.through();
+        body.operation = operation;
+        let trail = AuditTrail::verified(&state).unwrap();
+        self.start(key);
+        let plan = self.traced.prepare(&body, &state, &trail, None, None);
+        self.stop();
+        plan.unwrap_or_else(|e| panic!("case {key}: {e:?}"));
     }
 
     /// Answers `query` as the case `key`.
@@ -760,9 +775,17 @@ async fn only_named_cases_run_the_full_audit() {
         panic!("a rule")
     };
     rule.adopted_value = fixture::id(CATEGORY);
+    let rule_id = rule.id;
     w.sample_commit("SetRule@head", OperationV1::SetRule(rule))
         .await;
     w.sample("SetRuleGrant@head", golden("SetRuleGrant")).await;
+    // Only the service sends a rule adoption, so the sample plans the rule
+    // on the second posted leg through the planner.
+    let adoption = OperationV1::AdoptRuleValues(RuleAdoptionRequestV1 {
+        rule: rule_id,
+        legs: vec![duplicates[1].event.legs[0]],
+    });
+    w.plan("AdoptRuleValues@head", adoption);
     let head = w.f.state().through();
     w.sample("SetDatasetPolicy@head", freshness(head)).await;
     w.sample("SetForecastAssumption@head", assumption()).await;

@@ -149,6 +149,7 @@ fn prepared(state: &DomainState, decision_plan: DecisionPlan, command: u32) -> P
                 invalidations: decision_plan.invalidations.clone(),
             },
             health: vec![],
+            rule_runs: vec![],
         },
         frozen_batch: AccountingAdapter::freeze(&decision_plan.accounting, state).unwrap(),
         decision_plan,
