@@ -149,6 +149,7 @@ async fn relationship_capture_retains_exact_bytes_and_separate_times_without_mon
             invalidations: vec![],
         },
         health: vec![],
+        rule_runs: vec![],
     };
     let commit = store
         .writer()

@@ -487,6 +487,7 @@ impl Generator {
                             invalidations: vec![],
                         },
                         health: vec![],
+                        rule_runs: vec![],
                     },
                     decisions: vec![],
                     manifest_id,
@@ -575,6 +576,7 @@ impl Generator {
                 invalidations: plan.invalidations.clone(),
             },
             health: vec![Health::Healthy],
+            rule_runs: vec![],
         };
         let decision = DecisionEnvelopeV1 {
             id: self.id(),

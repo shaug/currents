@@ -15,7 +15,7 @@ use currents_types::{
     ledger::DecisionKind,
     loans::LoanPaymentV1,
     manual::ManualPositionV1,
-    organization::{OrganizationChangeV1, RuleDefinitionV1, RuleGrantV1},
+    organization::{OrganizationChangeV1, RuleAdoptionRequestV1, RuleDefinitionV1, RuleGrantV1},
     planning::{
         CommitmentV1, ForecastAssumptionV1, ForecastRequestV1, ForecastRunV1, OccurrenceMatchV1,
         ScenarioV1,
@@ -60,7 +60,7 @@ impl Walk for ProtocolVersion {
     fn walk(&self, _: &mut dyn Walker) {}
 }
 tagged!(OperationV1 {
- SetDatasetPolicy(SetDatasetPolicyV1), PublishImport(PublishImportV1), AdoptInterpretation(AdoptInterpretationV1), SetReviewDisposition(ReviewDispositionV1), EvaluateReconciliation(ReconciliationRequestV1), ConfirmReconciliation(ConfirmReconciliationV1), DisputeReconciliation(DisputeReconciliationV1), SetCommitment(CommitmentV1), SetScenario(ScenarioV1), SetForecastAssumption(ForecastAssumptionV1), SetOccurrenceMatch(OccurrenceMatchV1), SaveForecast(ForecastRunV1), SetAccountCatalog(CatalogRequestV1), AdoptActivity(ActivityRequestV1), ExpirePending(PendingExpiryV1), AssociateLegs(AssociationRequestV1), RecordManualPosition(ManualPositionV1), RecordLoanPayment(LoanPaymentV1), RecordFxExchange(FxRequestV1), DeclareSecurity(SecurityDeclarationV1), DeclarePosition(PositionV1), RecordTrade(TradeRequestV1), AdoptDisposalBasis(DisposalBasisRequestV1), TransferLots(LotTransferRequestV1), RecordCorporateAction(CorporateActionRequestV1), CorrectSplit(SplitCorrectionRequestV1), SetOrganization(OrganizationChangeV1), SetRule(RuleDefinitionV1), SetRuleGrant(RuleGrantV1)
+ SetDatasetPolicy(SetDatasetPolicyV1), PublishImport(PublishImportV1), AdoptInterpretation(AdoptInterpretationV1), SetReviewDisposition(ReviewDispositionV1), EvaluateReconciliation(ReconciliationRequestV1), ConfirmReconciliation(ConfirmReconciliationV1), DisputeReconciliation(DisputeReconciliationV1), SetCommitment(CommitmentV1), SetScenario(ScenarioV1), SetForecastAssumption(ForecastAssumptionV1), SetOccurrenceMatch(OccurrenceMatchV1), SaveForecast(ForecastRunV1), SetAccountCatalog(CatalogRequestV1), AdoptActivity(ActivityRequestV1), ExpirePending(PendingExpiryV1), AssociateLegs(AssociationRequestV1), RecordManualPosition(ManualPositionV1), RecordLoanPayment(LoanPaymentV1), RecordFxExchange(FxRequestV1), DeclareSecurity(SecurityDeclarationV1), DeclarePosition(PositionV1), RecordTrade(TradeRequestV1), AdoptDisposalBasis(DisposalBasisRequestV1), TransferLots(LotTransferRequestV1), RecordCorporateAction(CorporateActionRequestV1), CorrectSplit(SplitCorrectionRequestV1), SetOrganization(OrganizationChangeV1), SetRule(RuleDefinitionV1), SetRuleGrant(RuleGrantV1), AdoptRuleValues(RuleAdoptionRequestV1)
 });
 dto!(CommandBodyV1 {
     protocol_version: ProtocolVersion,

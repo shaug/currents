@@ -23,6 +23,7 @@ fn commit() -> DomainCommitV1 {
                 invalidations: vec![],
             },
             health: vec![],
+            rule_runs: vec![],
         },
         digest: Digest::default(),
     }
