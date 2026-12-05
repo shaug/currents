@@ -123,6 +123,20 @@
     "dataset_id": "00000000-0000-0000-0000-000000000001",
     "expected_head": "1",
     "operation": {
+      "kind": "DisputeReconciliation",
+      "value": {
+        "claim": "00000000-0000-0000-0000-000000000001",
+        "digest": "0000000000000000000000000000000000000000000000000000000000000000",
+        "reason": "synthetic"
+      }
+    },
+    "protocol_version": 1
+  },
+  {
+    "command_id": "00000000-0000-0000-0000-000000000001",
+    "dataset_id": "00000000-0000-0000-0000-000000000001",
+    "expected_head": "1",
+    "operation": {
       "kind": "SetCommitment",
       "value": {
         "amounts": {
