@@ -5,20 +5,26 @@ use crate::{
     commands::*,
     verified_prefix::{Basis, Verified, refused},
 };
+use currents_domain::rules::RuleEvaluator;
 use currents_planning::calendar::CalendarEngine;
 use currents_protocol::{
     AuthorizationEnvelope, CanonicalLimits, CommandBodyV1, MAX_MESSAGE_BYTES, OperationV1,
-    PreviewV1, QueryResponseV1, QueryV1, RequestContext, TrustedClock, canonical_bytes,
-    canonical_bytes_with_limits, command_digest,
+    PreviewV1, ProtocolVersion, QueryResponseV1, QueryV1, RequestContext, TrustedClock,
+    canonical_bytes, canonical_bytes_with_limits, command_digest,
 };
 use currents_storage::{CommitControl, CommitFailure, EncryptedStore, PreparedCommit, Writer};
 use currents_types::{
     accounting::AccountingPrefixV1,
     errors::{EngineError, ErrorClass, Health},
-    ids::{CommandId, CommitSeq, DatasetId, Digest, InstanceId, SessionId},
+    evidence::EvidenceContent,
+    ids::{
+        ClientId, CommandId, CommitSeq, DatasetId, Digest, GrantId, InstanceId, LegId, RuleId,
+        SessionId,
+    },
     ledger::AuthorityKind,
+    organization::RuleAdoptionRequestV1,
     records::{AuthoritativeRecordV1, DecisionEnvelopeV1},
-    results::{CommandResultV1, CommandState, DomainCommitV1, NativeHead},
+    results::{CommandResultV1, CommandState, DomainCommitV1, NativeHead, RuleRunV1},
     state::DomainState,
     time::{OffsetDateTime, RecordedInstant},
 };
@@ -103,6 +109,53 @@ struct PlanClosure<'a> {
     plan: &'a CommandPlan,
     #[serde(skip_serializing_if = "Option::is_none")]
     import: Option<&'a ImportEvidence>,
+}
+/// Refuses a command only the service sends: a rule adoption.
+fn internal(body: &CommandBodyV1) -> Result<(), EngineError> {
+    if matches!(body.operation, OperationV1::AdoptRuleValues(_)) {
+        return Err(error(ErrorClass::Unauthorized));
+    }
+    Ok(())
+}
+/// Who decides a commit, and under which authority.
+struct Decided {
+    command_id: CommandId,
+    digest: Digest,
+    actor: ClientId,
+    authority: AuthorityKind,
+    grant_id: Option<GrantId>,
+    recorded: OffsetDateTime,
+}
+/// Checks that `plan` holds to `prefix`, the prefix it was made at, and
+/// leaves the decision and manifest to the service.
+fn held(plan: &CommandPlan, prefix: &AccountingPrefixV1) -> Result<(), EngineError> {
+    if plan.frozen_batch.preconditions != *prefix
+        || plan.decision_plan.invalidations != plan.effects.invalidations
+        || plan.decision_plan.records.iter().any(|r| {
+            matches!(
+                r,
+                AuthoritativeRecordV1::Decision(_)
+                    | AuthoritativeRecordV1::FrozenAccountingManifest(_)
+            )
+        })
+    {
+        return Err(error(ErrorClass::IntegrityFailure));
+    }
+    Ok(())
+}
+/// The command ID of `rule`'s commit in the rule run after owner command
+/// `owner`: an RFC 9562 version 8 UUID from the SHA-256 of a tag and the
+/// two IDs.
+fn rule_command(owner: CommandId, rule: RuleId) -> Result<CommandId, EngineError> {
+    let mut hash = Sha256::new();
+    hash.update(b"currents/rule-command/v1\0");
+    hash.update(owner.uuid().as_bytes());
+    hash.update(rule.uuid().as_bytes());
+    let digest: [u8; 32] = hash.finalize().into();
+    let mut bytes = [0; 16];
+    bytes.copy_from_slice(&digest[..16]);
+    CommandId::new(uuid::Builder::from_custom_bytes(bytes).into_uuid())
+        .ok_or_else(|| EngineError::refused("command_id"))
 }
 impl Service {
     /// Trusted owner construction, never a transport entrypoint. The current
@@ -512,6 +565,7 @@ impl Service {
         import: Option<ImportEvidence>,
     ) -> Result<PreviewV1, EngineError> {
         let now = self.authenticate(&ctx, None)?;
+        internal(&body)?;
         self.inner.host.authorize_command(&ctx, &body)?;
         if body.dataset_id != self.inner.dataset {
             return Err(error(ErrorClass::Unauthorized));
@@ -537,20 +591,7 @@ impl Service {
                 self.plan(&body, verified, import.as_ref(), calendar)
             })
             .await??;
-        // The plan holds to the prefix it was made at, and the decision and
-        // manifest are the service's to add.
-        if plan.frozen_batch.preconditions != prefix
-            || plan.decision_plan.invalidations != plan.effects.invalidations
-            || plan.decision_plan.records.iter().any(|r| {
-                matches!(
-                    r,
-                    AuthoritativeRecordV1::Decision(_)
-                        | AuthoritativeRecordV1::FrozenAccountingManifest(_)
-                )
-            })
-        {
-            return Err(error(ErrorClass::IntegrityFailure));
-        }
+        held(&plan, &prefix)?;
         let bytes = canonical_bytes_with_limits(
             &PlanClosure {
                 plan: &plan,
@@ -654,6 +695,7 @@ impl Service {
         if auth.session != ctx.session || body.dataset_id != self.inner.dataset {
             return Err(error(ErrorClass::Unauthorized));
         }
+        internal(&body)?;
         self.inner.host.authorize_command(&ctx, &body)?;
         let digest = command_digest(&body)?;
         let request_bytes = canonical_bytes(&body)?
@@ -847,15 +889,61 @@ impl Service {
             return Err(error(ErrorClass::StaleBasis));
         }
         let plan = job.preview.plan;
-        let import = job.preview.import;
-        let result = CommandResultV1 {
+        // The new legs of the owner's commit, in ID order, start the rule run.
+        let mut legs: Vec<LegId> = plan
+            .decision_plan
+            .records
+            .iter()
+            .filter_map(|record| match record {
+                AuthoritativeRecordV1::FinancialLeg(leg) => Some(leg.id),
+                _ => None,
+            })
+            .collect();
+        legs.sort();
+        let evidence = job
+            .preview
+            .import
+            .map_or_else(Vec::new, |e| e.contents(&plan.decision_plan.records));
+        let decided = Decided {
             command_id: job.body.command_id,
             digest,
+            actor: job.ctx.authenticated_client,
+            authority: AuthorityKind::Owner,
+            grant_id: Some(job.ctx.grant_id),
+            recorded: now,
+        };
+        let mut result = self
+            .commit(prefix, plan, evidence, decided, job.control)
+            .await?;
+        if result.state == CommandState::Committed && !legs.is_empty() {
+            result.rule_runs = self
+                .run_rules(job.body.command_id, job.ctx.authenticated_client, &legs)
+                .await;
+        }
+        Ok(result)
+    }
+    /// Commits `plan` at `prefix` under the decision `decided` describes.
+    /// The caller holds the writer lock. A refused commit leaves history as
+    /// it was, and an unknown outcome poisons the service and answers
+    /// `ResultUnknown`.
+    async fn commit(
+        &self,
+        prefix: AccountingPrefixV1,
+        plan: CommandPlan,
+        evidence: Vec<EvidenceContent>,
+        decided: Decided,
+        control: Arc<CommitControl>,
+    ) -> Result<CommandResultV1, EngineError> {
+        let result = CommandResultV1 {
+            command_id: decided.command_id,
+            digest: decided.digest,
             state: CommandState::Committed,
             commit: None,
             effects: plan.effects,
-            // History stores no health; each answer reports the service's.
+            // History stores no health and no rule runs; each answer
+            // reports them.
             health: vec![],
+            rule_runs: vec![],
         };
         let decision = DecisionEnvelopeV1 {
             id: plan.decision_id,
@@ -876,19 +964,18 @@ impl Service {
             .map_err(|_| EngineError::precision())?,
             decision_type: plan.approval_scope.operation,
             schema_version: 1,
-            actor: job.ctx.authenticated_client,
-            authority: AuthorityKind::Owner,
-            grant_id: Some(job.ctx.grant_id),
-            command_id: job.body.command_id,
-            command_digest: digest,
+            actor: decided.actor,
+            authority: decided.authority,
+            grant_id: decided.grant_id,
+            command_id: decided.command_id,
+            command_digest: decided.digest,
             references: vec![],
-            recorded_time: RecordedInstant(now),
+            recorded_time: RecordedInstant(decided.recorded),
             adopted_result: result.effects.records.clone(),
             policy: plan.policy,
             corrections: vec![],
             supersedes: vec![],
         };
-        let evidence = import.map_or_else(Vec::new, |e| e.contents(&plan.decision_plan.records));
         let store = self.inner.store.read().await;
         let writer = store
             .as_ref()
@@ -926,7 +1013,7 @@ impl Service {
                     result,
                     decisions: vec![decision],
                     manifest_id: plan.manifest_id,
-                    control: job.control,
+                    control,
                 },
             )
             .await;
@@ -961,12 +1048,101 @@ impl Service {
                 *projection = None;
                 meta.poisoned = true;
                 Ok(status(
-                    job.body.command_id,
-                    digest,
+                    decided.command_id,
+                    decided.digest,
                     CommandState::ResultUnknown,
                 ))
             }
         }
+    }
+    /// Runs each rule with a current version, in rule ID order, on `legs`,
+    /// the new legs of owner command `owner`, which `actor` submitted. Each
+    /// rule commits its adoption against the state after the previous one.
+    /// The run stops at the first rule that fails. The caller holds the
+    /// writer lock.
+    async fn run_rules(&self, owner: CommandId, actor: ClientId, legs: &[LegId]) -> Vec<RuleRunV1> {
+        let rules = self
+            .with_verified_projection(|verified| RuleEvaluator::rules(&verified.state))
+            .await;
+        let mut runs = Vec::new();
+        for rule in rules.unwrap_or_default() {
+            let mut run = RuleRunV1 {
+                rule,
+                command_id: None,
+                commit: None,
+                adopted: vec![],
+                proposals: vec![],
+                error: None,
+            };
+            if let Err(e) = self.run_rule(owner, actor, legs, &mut run).await {
+                run.error = Some(e.class);
+            }
+            let stop = run.error.is_some();
+            runs.push(run);
+            if stop {
+                break;
+            }
+        }
+        runs
+    }
+    /// Plans `run`'s rule on `legs` and commits a plan that adopts any
+    /// value, under the rule's standing grants and `actor`'s name.
+    async fn run_rule(
+        &self,
+        owner: CommandId,
+        actor: ClientId,
+        legs: &[LegId],
+        run: &mut RuleRunV1,
+    ) -> Result<(), EngineError> {
+        let prefix = self.prefix()?;
+        let body = CommandBodyV1 {
+            protocol_version: ProtocolVersion,
+            dataset_id: self.inner.dataset,
+            command_id: rule_command(owner, run.rule)?,
+            expected_head: prefix.through,
+            operation: OperationV1::AdoptRuleValues(RuleAdoptionRequestV1 {
+                rule: run.rule,
+                legs: legs.to_vec(),
+            }),
+        };
+        let digest = command_digest(&body)?;
+        let plan = self
+            .with_verified_projection(|verified| self.plan(&body, verified, None, None))
+            .await??;
+        held(&plan, &prefix)?;
+        run.proposals = plan.proposals.clone();
+        if plan.decision_plan.records.is_empty() {
+            return Ok(());
+        }
+        let mut adopted: Vec<LegId> = plan
+            .decision_plan
+            .records
+            .iter()
+            .filter_map(|record| match record {
+                AuthoritativeRecordV1::OrganizationAssignment(a) => Some(&a.legs),
+                _ => None,
+            })
+            .flatten()
+            .copied()
+            .collect();
+        adopted.sort();
+        let decided = Decided {
+            command_id: body.command_id,
+            digest,
+            actor,
+            authority: AuthorityKind::StandingRule,
+            grant_id: None,
+            recorded: self.inner.clock.now(),
+        };
+        let control = Arc::new(CommitControl::default());
+        let result = self.commit(prefix, plan, vec![], decided, control).await?;
+        if result.state != CommandState::Committed {
+            return Err(error(ErrorClass::ResultUnknown));
+        }
+        run.command_id = Some(body.command_id);
+        run.commit = result.commit;
+        run.adopted = adopted;
+        Ok(())
     }
     pub async fn command_result(
         &self,

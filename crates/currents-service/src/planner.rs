@@ -54,8 +54,10 @@ impl CommandPlanner for DomainPlanner {
         };
         let mut accounts = Vec::new();
         // The legs an organization or rule preview skips, gives a new party
-        // or leaves in conflict.
+        // or leaves in conflict, and the legs a rule adoption returns to the
+        // owner.
         let (mut skipped, mut party_changes, mut conflicts) = (vec![], vec![], vec![]);
+        let mut proposals = vec![];
         // Each route names its decision's kind and the policy its request
         // names, if any.
         let (decision_plan, kind, policy) = match &body.operation {
@@ -215,6 +217,12 @@ impl CommandPlanner for DomainPlanner {
                 Review,
                 None,
             ),
+            // Only the service sends a rule adoption, after an owner commit.
+            OperationV1::AdoptRuleValues(request) => {
+                let adoption = RuleEvaluator::adopt(state, request.rule, &request.legs)?;
+                proposals = adoption.proposals.iter().map(|h| h.leg).collect();
+                (adoption.plan, Organization, None)
+            }
             OperationV1::AdoptInterpretation(_)
             | OperationV1::SetOccurrenceMatch(_)
             | OperationV1::SaveForecast(_) => return Err(EngineError::version()),
@@ -330,7 +338,12 @@ impl CommandPlanner for DomainPlanner {
         accounts.sort();
         accounts.dedup();
         let invalidations = decision_plan.invalidations.clone();
-        for legs in [&mut skipped, &mut party_changes, &mut conflicts] {
+        for legs in [
+            &mut skipped,
+            &mut party_changes,
+            &mut conflicts,
+            &mut proposals,
+        ] {
             legs.sort();
             legs.dedup();
         }
@@ -351,6 +364,7 @@ impl CommandPlanner for DomainPlanner {
             skipped,
             party_changes,
             conflicts,
+            proposals,
             decision_id: derived_id(body.command_id, 200_000)?,
             manifest_id: derived_id(body.command_id, 300_000)?,
             policy,

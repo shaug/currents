@@ -655,6 +655,7 @@ fn commit(
                 invalidations,
             },
             health: vec![],
+            rule_runs: vec![],
         },
         digest: Digest([seq as u8; 32]),
     }
