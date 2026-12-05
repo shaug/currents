@@ -1,7 +1,8 @@
 //! Deterministic typed domain projection. No clocks, entropy, network or storage.
 use currents_types::{
     errors::EngineError,
-    ids::RecordId,
+    ids::{LegId, RecordId},
+    organization::OrganizationAssignmentV1,
     records::{AuthoritativeRecordV1, DecisionEnvelopeV1},
     results::{CommandState, DecisionPlan, DomainCommitV1},
     state::{DomainState, KindId, RecordKind, Records, Revised, Transition},
@@ -254,17 +255,47 @@ impl<'a> Overlay<'a> {
     where
         I::Record: Revised,
     {
-        let over = self.over;
-        let written = over
-            .values()
-            .filter_map(|record| I::Record::of(record.as_ref()?))
+        let written = self
+            .written::<I::Record>()
             .filter(|record| record.revision().identity == identity);
-        self.base
-            .revision_entries(identity)
-            .filter(|(id, _)| !over.contains_key(id))
-            .map(|(_, record)| record)
+        self.kept_revisions(identity)
             .chain(written)
             .max_by_key(|record| record.revision().version)
+    }
+    /// Every written record of kind `K`. With `kept_revisions` and
+    /// `kept_assignments_on`, a caller that reads many identities or legs
+    /// groups these once instead of scanning them on each read.
+    pub(crate) fn written<K: RecordKind>(self) -> impl Iterator<Item = &'a K> + Clone {
+        self.over
+            .values()
+            .filter_map(|record| K::of(record.as_ref()?))
+    }
+    /// The base's revisions of the record `identity` names that the written
+    /// records leave in place, oldest version first.
+    pub(crate) fn kept_revisions<I: KindId>(
+        self,
+        identity: I,
+    ) -> impl Iterator<Item = &'a I::Record> + Clone
+    where
+        I::Record: Revised,
+    {
+        let over = self.over;
+        self.base
+            .revision_entries(identity)
+            .filter(move |(id, _)| !over.contains_key(id))
+            .map(|(_, record)| record)
+    }
+    /// The base's organization assignments that hold `leg` and that the
+    /// written records leave in place, in ID order.
+    pub(crate) fn kept_assignments_on(
+        self,
+        leg: LegId,
+    ) -> impl Iterator<Item = &'a OrganizationAssignmentV1> + Clone {
+        let over = self.over;
+        self.base
+            .assignments_on(leg)
+            .filter(move |(id, _)| !over.contains_key(id))
+            .map(|(_, record)| record)
     }
 }
 /// The records a plan writes, by ID, to read over the state's records with
