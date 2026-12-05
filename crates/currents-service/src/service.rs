@@ -567,6 +567,9 @@ impl Service {
             effects: plan.effects.clone(),
             warnings: plan.warnings.clone(),
             approval_scope: plan.approval_scope.clone(),
+            skipped: plan.skipped.clone(),
+            party_changes: plan.party_changes.clone(),
+            conflicts: plan.conflicts.clone(),
             closure_digest: Digest(Sha256::digest(bytes).into()),
         };
         // The response itself still obeys C03's ordinary message limit.

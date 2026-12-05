@@ -5,8 +5,8 @@ use crate::{
     choices, dto,
     evidence::ReportedFieldV1,
     ids::{
-        AccountId, AssignmentId, Fraction, GrantId, LegId, ObservationId, OrganizationId,
-        ProposalId, RecordId, RuleGrantId, RuleId,
+        AccountId, AssignmentId, Fraction, LegId, ObservationId, OrganizationId, ProposalId,
+        RecordId, RuleGrantId, RuleId,
     },
     records::RevisionV1,
     tagged,
@@ -87,7 +87,7 @@ choices!(OrganizationFieldV1 {
 dto!(RuleSourceV1 {
     rule: RuleId,
     version: u32,
-    grant: Option<GrantId>
+    grant: Option<RuleGrantId>
 });
 /// Where an assignment's value came from: the owner, a rule version, or an
 /// adopted proposal.

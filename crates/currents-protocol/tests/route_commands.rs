@@ -1,7 +1,8 @@
 //! Wire vectors for the owner command routes: CUR-021 and CUR-022 security,
 //! position, trade, disposal basis, lot transfer, corporate action and split
-//! correction commands, CUR-023 currency exchanges, and CUR-024 manual
-//! observations and loan payments.
+//! correction commands, CUR-023 currency exchanges, CUR-024 manual
+//! observations and loan payments, and CUR-019 organization changes, rules
+//! and rule grants.
 #[path = "../../currents-domain/tests/support/refusal.rs"]
 mod refusal;
 use currents_protocol::{CommandBodyV1, canonical_bytes, command_digest, decode};
@@ -124,6 +125,39 @@ const CUR_024: [Vector; 4] = [
     ),
 ];
 
+const CUR_019: [Vector; 6] = [
+    (
+        "specified-commands.json",
+        "SetOrganization",
+        "23a45dd3bf84dea6d80fbbc6f9d8a37ba5414c0e477fae8df0ba84080aad4270",
+    ),
+    (
+        "specified-commands.json",
+        "SetRule",
+        "5186c62ebdf339753a10a556bca4a41568567576560372f19f57f0e18bd1c4f4",
+    ),
+    (
+        "specified-commands.json",
+        "SetRuleGrant",
+        "46e91c895490119d8f9385b03f7fc071fecd1f9953090d05101d8aa24e5a71e9",
+    ),
+    (
+        "operations.json",
+        "SetOrganization",
+        "faa95cf94c780c2742fbce1104701f9e00afa5e7e24aa25450a89f1456aba427",
+    ),
+    (
+        "operations.json",
+        "SetRule",
+        "a3b7095f6282069cf806bc66ef25661adb0c046fcc125e216091be2b161fc6b7",
+    ),
+    (
+        "operations.json",
+        "SetRuleGrant",
+        "566191a1d612a2ef99a23c60931e5609bfbd57a739f97bb22612e1c6d8d35d8b",
+    ),
+];
+
 fn fixture(name: &str) -> Value {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/contracts/v1");
     serde_json::from_slice(&std::fs::read(path.join(name)).unwrap()).unwrap()
@@ -158,6 +192,11 @@ fn cur_023_wire_vectors_round_trip() {
 #[test]
 fn cur_024_wire_vectors_round_trip() {
     round_trip(&CUR_024);
+}
+
+#[test]
+fn cur_019_wire_vectors_round_trip() {
+    round_trip(&CUR_019);
 }
 
 /// Each vector decodes, re-encodes to its canonical bytes, has its recorded

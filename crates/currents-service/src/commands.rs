@@ -9,8 +9,8 @@ use currents_types::{
     accounting::{AccountingBatchV1, FrozenNativeOperationV1},
     errors::{EngineError, ErrorClass},
     ids::{
-        AccountId, ClientId, CommandId, DatasetId, DecisionId, GrantId, InstanceId, ManifestId,
-        SessionId,
+        AccountId, ClientId, CommandId, DatasetId, DecisionId, GrantId, InstanceId, LegId,
+        ManifestId, SessionId,
     },
     policy::PolicyReferenceV1,
     results::{DecisionPlan, DomainCommitV1, EffectsV1},
@@ -25,6 +25,11 @@ pub struct CommandPlan {
     pub effects: EffectsV1,
     pub warnings: Vec<ErrorClass>,
     pub approval_scope: ApprovalScopeV1,
+    /// The leg lists the preview shows (C03 `PreviewV1`). The history
+    /// stores none of them.
+    pub skipped: Vec<LegId>,
+    pub party_changes: Vec<LegId>,
+    pub conflicts: Vec<LegId>,
     pub decision_id: DecisionId,
     pub manifest_id: ManifestId,
     pub policy: Option<PolicyReferenceV1>,

@@ -16,7 +16,8 @@ use currents_types::{
     errors::{EngineError, ErrorClass, SafeNextAction},
     evidence::ObservationVersionV1,
     ids::{
-        AssignmentId, Fraction, GrantId, Id, LegId, ObservationId, OrganizationId, RecordId, UnitId,
+        AssignmentId, Fraction, Id, LegId, ObservationId, OrganizationId, RecordId, RuleGrantId,
+        UnitId,
     },
     ledger::{AuthorityKind, FinancialLegV1},
     organization::{
@@ -133,7 +134,7 @@ impl OrganizationEngine {
         state: &DomainState,
         change: &OrganizationChangeV1,
         authority: AuthorityKind,
-        grant: Option<GrantId>,
+        grant: Option<RuleGrantId>,
     ) -> Result<OrganizationPreviewV1, EngineError> {
         if authority != AuthorityKind::Owner || grant.is_some() {
             return Err(EngineError {

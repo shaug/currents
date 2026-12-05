@@ -1055,6 +1055,12 @@ const SOURCELESS: &[(&str, &str, &str)] = &[
         "The currents-accounting dev-dependency pulls in libsqlite3-sys through SQLx, and \
          that build fails without the SQLCipher feature that currents-cipher turns on.",
     ),
+    (
+        "currents-service",
+        "serde_json_canonicalizer",
+        "The route tests include currents-domain's support/admission.rs, which digests each \
+         test commit's canonical bytes with it.",
+    ),
 ];
 
 /// What the gate says when a dependency has no use.
