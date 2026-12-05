@@ -100,12 +100,14 @@ impl MatchEngine {
     /// from the commitment's revisions, and the match must name its key. The
     /// economic leg must be live and on the planned leg's account, and the
     /// allocation must share its unit and direction. All active matches on
-    /// the leg together cannot allocate more than the leg moves. A match with
-    /// the same occurrence, planned leg and economic leg is the allocation's
-    /// next version and invalidates the one before it, including a pending
-    /// match that the posted leg carries and one stored under a key that
-    /// `key` maps to the occurrence's. A stored match decides no starting
-    /// inclusion, so `inclusion` must be `Unknown`.
+    /// the leg together cannot allocate more than the leg moves, and an
+    /// unresolved match counts against each leg that could resolve it. A
+    /// match with the same occurrence, planned leg and economic leg is the
+    /// allocation's next version and invalidates the one before it,
+    /// including a pending match that the posted leg carries or that stays
+    /// unresolved on its hold, and one stored under a key that `key` maps to
+    /// the occurrence's. A stored match decides no starting inclusion, so
+    /// `inclusion` must be `Unknown`.
     pub fn set(
         state: &DomainState,
         m: &OccurrenceMatchV1,
@@ -162,9 +164,17 @@ impl MatchEngine {
         if version != Some(m.allocation_version) {
             return Err(EngineError::refused("allocation_version"));
         }
+        // An unresolved match counts against every posted leg that could
+        // resolve it.
         let mut allocated = m.amount;
-        for (a, _) in &active {
-            if a.economic_leg == m.economic_leg && Some(a.id) != prior.map(|p| p.id) {
+        for (a, standing) in &active {
+            if Some(a.id) == prior.map(|p| p.id) {
+                continue;
+            }
+            let on_leg = a.economic_leg == m.economic_leg
+                || (*standing == Standing::Unresolved
+                    && matched_legs(state, a)?.contains(&m.economic_leg));
+            if on_leg {
                 allocated = allocated.checked_add(&a.amount, "amount")?;
             }
         }

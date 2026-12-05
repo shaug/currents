@@ -673,6 +673,15 @@ fn cur_026_hold_posted_as_two_legs() {
         parts(&remains(&state, &charge, 0, &start)),
         [0, 0, 0, -80, -20, 0]
     );
+    // Until then the 80 counts against both legs, so another bill cannot
+    // take the 90 purchase or the 6 fee in full.
+    let other = occurrence(9001, 1, "2026-11-03", &[(9102, CARD, nominal(-96))]);
+    for (n, leg, value) in [(9203, 8611, -90), (9204, 8621, -6)] {
+        refuses(
+            set(&state, &allocation(n, &other, leg, value), &other),
+            "amount",
+        );
+    }
     // A match on the purchase leg resolves it as the next version.
     let resolved = OccurrenceMatchV1 {
         allocation_version: 2,
