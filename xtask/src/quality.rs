@@ -4,6 +4,7 @@ use serde_json::{Value, json};
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs,
+    io::Write,
     path::{Path, PathBuf},
     process::Command,
 };
@@ -826,15 +827,60 @@ fn tool(name: &str, version: &str, arg: &str) -> Result<PathBuf> {
     }
     Ok(path)
 }
+/// The workflow gate for `path`, or for every file in `.github/workflows`.
 fn workflow(path: Option<&Path>) -> Result<Value> {
-    let p = path
-        .map(Path::to_path_buf)
-        .unwrap_or(root().join(".github/workflows/ci.yml"));
-    let text = read(&p)?;
-    let v:Value=serde_json::from_str(&text).map_err(|_|"workflow security: workflows use the JSON subset of YAML for unambiguous policy parsing")?;
+    let paths = match path {
+        Some(p) => vec![p.to_path_buf()],
+        None => workflow_files(&root().join(".github/workflows"))?,
+    };
+    let lock = read_json(&root().join("tools/versions.lock.json"))?;
+    let mut workflows = vec![];
+    for p in paths {
+        let mut evidence = check_workflow(&p, &read(&p)?, &lock)?;
+        let bin = tool("actionlint", "1.7.12", "--version")?;
+        checked(
+            &bin,
+            &["-shellcheck=", p.to_str().ok_or("invalid workflow path")?],
+            &root(),
+            None,
+        )
+        .map_err(|e| format!("workflow security: {e}"))?;
+        evidence["actionlint"] = "1.7.12".into();
+        let _ = writeln!(std::io::stderr().lock(), "workflow {} checked", p.display());
+        workflows.push(evidence);
+    }
+    Ok(json!({ "workflows": workflows }))
+}
+/// Every entry in `dir`, sorted. A name that does not end in `.yml` fails the gate.
+fn workflow_files(dir: &Path) -> Result<Vec<PathBuf>> {
+    let mut paths = vec![];
+    for entry in fs::read_dir(dir).map_err(|e| e.to_string())? {
+        let path = entry.map_err(|e| e.to_string())?.path();
+        if !path.to_string_lossy().ends_with(".yml") {
+            return Err(format!(
+                "workflow security: {} does not end in .yml",
+                path.display()
+            ));
+        }
+        paths.push(path);
+    }
+    paths.sort();
+    Ok(paths)
+}
+/// The workflow rules for one file. Its file name picks the per-file rules:
+/// only `ci.yml` needs the gate jobs, and only `native-supplemental.yml` may
+/// upload artifacts. Runs no tool.
+fn check_workflow(path: &Path, text: &str, lock: &Value) -> Result<Value> {
+    let v:Value=serde_json::from_str(text).map_err(|_|"workflow security: workflows use the JSON subset of YAML for unambiguous policy parsing")?;
+    let name = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or_default();
     let bad = || {
-        "workflow security: untrusted trigger, permission, secret, action or artifact upload"
-            .to_owned()
+        format!(
+            "workflow security: untrusted trigger, permission, secret, action or artifact upload in {}",
+            path.display()
+        )
     };
     if v["permissions"] != json!({"contents":"read"})
         || text.contains("secrets.")
@@ -852,12 +898,15 @@ fn workflow(path: Option<&Path>) -> Result<Value> {
         return Err(bad());
     }
     let jobs = v["jobs"].as_object().ok_or_else(bad)?;
-    for name in ["quality", "core", "msrv", "docs", "privacy", "doubleentry"] {
-        if !jobs.contains_key(name) {
-            return Err(bad());
+    if name == "ci.yml" {
+        for job in ["quality", "core", "msrv", "docs", "privacy", "doubleentry"] {
+            if !jobs.contains_key(job) {
+                return Err(bad());
+            }
         }
     }
-    let pins = read_json(&root().join("tools/versions.lock.json"))?;
+    let pins = lock["actions"].as_array().ok_or_else(bad)?;
+    let mut uploads = false;
     for job in jobs.values() {
         if !job["permissions"].is_null()
             || !job["uses"].is_null()
@@ -870,39 +919,32 @@ fn workflow(path: Option<&Path>) -> Result<Value> {
         let mut checkout = false;
         for step in steps {
             if let Some(action) = step["uses"].as_str() {
-                let approved = pins["actions"]
-                    .as_array()
-                    .ok_or_else(bad)?
-                    .iter()
-                    .any(|p| p["uses"].as_str() == Some(action));
+                let approved = pins.iter().any(|p| p["uses"].as_str() == Some(action));
                 // Besides checkout, only the cache that stores the CUR-005 job's
-                // pass marker, keyed by that suite's inputs.
+                // pass marker, keyed by that suite's inputs, and the native
+                // workflow's report upload.
                 let cache = action.starts_with("actions/cache/restore@")
                     || action.starts_with("actions/cache/save@");
-                if !approved || !(cache || action.starts_with("actions/checkout@")) {
+                let upload = action.starts_with("actions/upload-artifact@")
+                    && name == "native-supplemental.yml";
+                let is_checkout = action.starts_with("actions/checkout@");
+                if !approved || !(cache || upload || is_checkout) {
                     return Err(bad());
                 }
-                if action.starts_with("actions/checkout@") {
+                if is_checkout {
                     if step["with"]["persist-credentials"] != false {
                         return Err(bad());
                     }
                     checkout = true;
                 }
+                uploads |= upload;
             }
         }
         if !checkout {
             return Err(bad());
         }
     }
-    let bin = tool("actionlint", "1.7.12", "--version")?;
-    checked(
-        &bin,
-        &["-shellcheck=", p.to_str().ok_or("invalid workflow path")?],
-        &root(),
-        None,
-    )
-    .map_err(|e| format!("workflow security: {e}"))?;
-    Ok(json!({"workflow":p,"actionlint":"1.7.12","credentials":false,"uploads":false}))
+    Ok(json!({"workflow": path, "credentials": false, "uploads": uploads}))
 }
 pub fn privacy(source: &Path) -> Result<Value> {
     let bin = tool("gitleaks", "8.30.1", "version")?;
@@ -1194,12 +1236,153 @@ pub fn qualify(gate: &str, args: &[String]) -> Result<Value> {
 #[cfg(test)]
 mod tests {
     use super::{
-        BareRefusals, FIXTURES, bare_refusals, copy_fixtures, doc_links, fixture_drift,
-        starts_cargo, unused_dependencies,
+        BareRefusals, FIXTURES, bare_refusals, check_workflow, copy_fixtures, doc_links,
+        fixture_drift, starts_cargo, unused_dependencies, workflow_files,
     };
     use crate::checks::root;
-    use serde_json::json;
-    use std::fs;
+    use serde_json::{Value, json};
+    use std::{collections::BTreeSet, fs, path::Path};
+
+    const UPLOAD: &str = "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9";
+
+    fn main_workflow(name: &str) -> Value {
+        let path = root().join(".github/workflows").join(name);
+        serde_json::from_str(&fs::read_to_string(path).unwrap()).unwrap()
+    }
+
+    /// A lock that pins every action main's workflows use.
+    fn lock() -> Value {
+        let mut uses = BTreeSet::new();
+        for name in ["ci.yml", "native-supplemental.yml"] {
+            for job in main_workflow(name)["jobs"].as_object().unwrap().values() {
+                for step in job["steps"].as_array().unwrap() {
+                    if let Some(action) = step["uses"].as_str() {
+                        uses.insert(action.to_owned());
+                    }
+                }
+            }
+        }
+        assert!(uses.contains(UPLOAD));
+        json!({"actions": uses.iter().map(|u| json!({"uses": u})).collect::<Vec<_>>()})
+    }
+
+    /// Checks `workflow` as a file named `name`, in a directory that is not
+    /// `.github/workflows`, so only the file name picks the rules.
+    fn check(name: &str, workflow: &Value, lock: &Value) -> Result<Value, String> {
+        let text = serde_json::to_string_pretty(workflow).unwrap();
+        check_workflow(&Path::new("elsewhere").join(name), &text, lock)
+    }
+
+    fn rejects(name: &str, workflow: &Value, lock: &Value) {
+        let error = check(name, workflow, lock).unwrap_err();
+        assert!(error.starts_with("workflow security:"), "{error}");
+        assert!(error.contains(name), "{error}");
+    }
+
+    fn native_steps(workflow: &mut Value) -> &mut Vec<Value> {
+        workflow["jobs"]["observe"]["steps"].as_array_mut().unwrap()
+    }
+
+    #[test]
+    fn main_workflows_pass_and_only_the_native_one_uploads() {
+        let lock = lock();
+        for (name, uploads) in [("ci.yml", false), ("native-supplemental.yml", true)] {
+            assert_eq!(
+                check(name, &main_workflow(name), &lock),
+                Ok(json!({
+                    "workflow": Path::new("elsewhere").join(name),
+                    "credentials": false,
+                    "uploads": uploads,
+                })),
+                "{name}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_native_workflow_uses_only_actions_in_the_lock() {
+        let name = "native-supplemental.yml";
+        let mut without_upload = lock();
+        without_upload["actions"]
+            .as_array_mut()
+            .unwrap()
+            .retain(|pin| pin["uses"] != UPLOAD);
+        rejects(name, &main_workflow(name), &without_upload);
+
+        let mut other_commit = main_workflow(name);
+        for step in native_steps(&mut other_commit) {
+            if step["uses"] == UPLOAD {
+                step["uses"] =
+                    "actions/upload-artifact@0000000000000000000000000000000000000000".into();
+            }
+        }
+        rejects(name, &other_commit, &lock());
+
+        let mut unlisted = main_workflow(name);
+        native_steps(&mut unlisted).push(json!({
+            "uses": "actions/setup-python@0000000000000000000000000000000000000000"
+        }));
+        rejects(name, &unlisted, &lock());
+    }
+
+    #[test]
+    fn only_the_native_workflow_uploads_artifacts() {
+        let lock = lock();
+        let mut ci = main_workflow("ci.yml");
+        ci["jobs"]["quality"]["steps"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"uses": UPLOAD, "with": {"name": "x", "path": "target"}}));
+        rejects("ci.yml", &ci, &lock);
+        rejects(
+            "other.yml",
+            &main_workflow("native-supplemental.yml"),
+            &lock,
+        );
+    }
+
+    #[test]
+    fn the_native_workflow_keeps_the_shared_rules() {
+        let name = "native-supplemental.yml";
+        let lock = lock();
+        let mut schedule = main_workflow(name);
+        schedule["on"]["schedule"] = json!([{"cron": "0 6 * * *"}]);
+        let mut write = main_workflow(name);
+        write["permissions"]["contents"] = "write".into();
+        let mut credentials = main_workflow(name);
+        native_steps(&mut credentials)[0]["with"]["persist-credentials"] = true.into();
+        for workflow in [schedule, write, credentials] {
+            rejects(name, &workflow, &lock);
+        }
+    }
+
+    #[test]
+    fn only_ci_needs_the_gate_jobs() {
+        let lock = lock();
+        let native = main_workflow("native-supplemental.yml");
+        assert!(native["jobs"].get("quality").is_none());
+        assert!(check("native-supplemental.yml", &native, &lock).is_ok());
+        for job in ["quality", "core", "msrv", "docs", "privacy", "doubleentry"] {
+            let mut ci = main_workflow("ci.yml");
+            ci["jobs"].as_object_mut().unwrap().remove(job);
+            rejects("ci.yml", &ci, &lock);
+        }
+    }
+
+    #[test]
+    fn every_workflow_file_ends_in_yml() {
+        let dir = std::env::temp_dir().join(format!("currents-workflows-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        for name in ["b.yml", "a.yml"] {
+            fs::write(dir.join(name), "{}\n").unwrap();
+        }
+        let listed = workflow_files(&dir);
+        fs::write(dir.join("c.yaml"), "{}\n").unwrap();
+        let error = workflow_files(&dir).unwrap_err();
+        fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(listed, Ok(vec![dir.join("a.yml"), dir.join("b.yml")]));
+        assert!(error.contains("c.yaml does not end in .yml"), "{error}");
+    }
 
     #[test]
     fn a_fixture_the_generator_would_change_fails() {
