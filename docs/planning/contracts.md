@@ -719,10 +719,11 @@ compare as UUIDs. The outer `QueryResponseV1.basis` is the only basis.
 Every paged query follows these paging rules, which
 `crates/currents-domain/src/paging.rs` implements:
 
-- A page holds at most 500 items. A review page also ends before the
-  lengths of its records' full `targets` lists pass 1,000 in total, and it
-  always holds at least one record. At these caps a full page stays under
-  the 1 MiB message limit.
+- A page holds at most 500 items, and it ends before its items pass
+  768 KiB as JSON. A review page also ends before the lengths of its
+  records' full `targets` lists pass 1,000 in total. A page always holds at
+  least one item. At these caps a full page stays under the 1 MiB message
+  limit, whatever text its items hold.
 - `next_cursor` is absent on the last page. A cursor is opaque to clients.
   It records the basis commit, the listing (`Review` for the review query),
   a digest of the filter without its cursor, and the last item's sort key.

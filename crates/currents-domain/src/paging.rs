@@ -11,6 +11,10 @@ use sha2::{Digest as _, Sha256};
 
 /// The most items one page holds.
 pub const PAGE_ITEMS: usize = 500;
+/// The most bytes one page's items take as JSON. A page ends before its
+/// items pass it, which keeps a response under the 1 MiB message limit
+/// whatever text its items hold.
+pub const PAGE_BYTES: usize = 768 * 1024;
 
 /// A paged listing. A cursor names the listing that issued it, so it fails
 /// in any other.
@@ -77,19 +81,23 @@ impl Pager {
 
     /// One page of `items`, which are sorted by `key` and start after the
     /// cursor, and the cursor of the next page, absent when the page ends
-    /// the listing. A page holds at most `PAGE_ITEMS` items and ends before
+    /// the listing. A page holds at most `PAGE_ITEMS` items, and it ends
+    /// before the items' `size` in JSON bytes passes `PAGE_BYTES` and before
     /// the first item `fits` refuses. `fits` sees every item the page
     /// reaches, in order, and the page always holds the first.
     pub fn page<T>(
         &self,
         items: impl IntoIterator<Item = T>,
         key: impl Fn(&T) -> Value,
+        size: impl Fn(&T) -> usize,
         mut fits: impl FnMut(&T) -> bool,
     ) -> Result<(Vec<T>, Option<String>), EngineError> {
         let mut items = items.into_iter().peekable();
         let mut page = Vec::new();
+        let mut bytes: usize = 0;
         while let Some(item) = items.next_if(|item| {
-            let fit = fits(item);
+            bytes = size(item).saturating_add(bytes);
+            let fit = fits(item) && bytes <= PAGE_BYTES;
             page.len() < PAGE_ITEMS && (page.is_empty() || fit)
         }) {
             page.push(item);

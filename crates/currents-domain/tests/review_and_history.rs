@@ -362,4 +362,30 @@ fn cur_020_7_review_paging() {
     next.page_cursor = first.next_cursor;
     let second = query(&state, &next);
     assert_eq!((second.items, second.next_cursor), (vec![wide(1)], None));
+
+    // Each page of 500 records whose 1,024-byte reasons JSON must escape
+    // stays under the 1 MiB message limit, and the pages list them all.
+    let escaped = (0..500)
+        .map(|n| ReviewRecordV1 {
+            id: id(60_000 + n),
+            targets: vec![id(70_000 + n)],
+            disposition: Unreviewed,
+            reason: "\"\u{1}".repeat(512),
+        })
+        .collect();
+    let state = commit(&state, &reviews(escaped), DecisionKind::Review);
+    let unreviewed = filter(&[], &[Unreviewed]);
+    let mut page = query(&state, &unreviewed);
+    let mut listed = 0;
+    loop {
+        assert!(serde_json::to_vec(&page).unwrap().len() < 1_048_576);
+        listed += page.items.len();
+        let Some(cursor) = page.next_cursor else {
+            break;
+        };
+        let mut next = unreviewed.clone();
+        next.page_cursor = Some(cursor);
+        page = query(&state, &next);
+    }
+    assert_eq!(listed, 500);
 }

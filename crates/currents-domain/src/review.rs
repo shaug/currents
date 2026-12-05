@@ -124,6 +124,7 @@ impl ReviewEngine {
         let (page, next_cursor) = pager.page(
             items,
             |(key, _)| json!(key),
+            |(_, review)| serde_json::to_vec(review).map_or(usize::MAX, |bytes| bytes.len()),
             |(_, review)| {
                 listed = review.targets.len().saturating_add(listed);
                 listed <= PAGE_TARGETS
