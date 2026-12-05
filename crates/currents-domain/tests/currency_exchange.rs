@@ -22,9 +22,10 @@ use currents_types::{
     associations::AssociationRevisionV1,
     errors::{EngineError, ErrorClass},
     evidence::{
-        AddressedParseProductV1, BalanceFacetKindV1, BalanceKindV1, CaptureBatch, ImportContext,
-        ImportRowIds, MovementFacetV1, ObservationKind, ObservationVersionV1, ParseProductV1,
-        RatesProfile, RelationshipKind, SourceAliasV1, SourceIdentityV1,
+        AddressedParseProductV1, BalanceFacetKindV1, BalanceKindV1, CaptureBatch,
+        EvidenceAllocationV1, ImportContext, ImportRowIds, MovementFacetV1, ObservationKind,
+        ObservationVersionV1, ParseProductV1, RatesProfile, RelationshipKind, SourceAliasV1,
+        SourceIdentityV1,
     },
     fx::{
         FxBasisV1, FxExchangeV1, FxFeesV1, FxQuoteV1, FxRateV1, FxRatesV1, FxRequestV1,
@@ -2239,17 +2240,53 @@ fn cur_023_transfer_in_other_currency_stays_unknown() {
     let state = household(world(), eur_cents(10_000));
     let mut state = eur_rate(&state, "1.10", "2026-11-29", 8000);
     // EU, which converts, sends 100.00 EUR on 2026-11-12, and checking A
-    // receives 108.00 USD. Neither balance shows whether it holds its leg.
-    let leg = |n: u32, account: u32, movement: Amount| {
+    // receives 108.00 USD. S1 reports A's receipt as row 7753 on
+    // 2026-11-10, so A's balance that day holds it. EU's balance does not
+    // show whether it holds its leg.
+    let leg = |n: u32, account: u32, movement: Amount, allocations| {
         AuthoritativeRecordV1::FinancialLeg(FinancialLegV1 {
             id: id::<LegId>(n),
             event_id: id(7759),
             account_id: account_id(account),
             movement,
-            allocations: vec![],
+            allocations,
             effective: date("2026-11-12"),
             posting: date("2026-11-12"),
         })
+    };
+    let row = vec![
+        AuthoritativeRecordV1::ObservationVersion(ObservationVersionV1 {
+            id: id(7753),
+            revision: RevisionV1::first(id(7753)),
+            source: s1(),
+            original_ids: vec!["row:7753".into()],
+            sanitized_representation: "synthetic".into(),
+            reported_fields: vec![],
+            temporal: date("2026-11-10"),
+            semantic_kind: ObservationKind::Movement,
+            tombstone_of: None,
+            content_digest: Digest([0; 32]),
+        }),
+        AuthoritativeRecordV1::AddressedParseProduct(AddressedParseProductV1 {
+            id: id(7754),
+            product: ParseProductV1 {
+                source_version_id: id(7753),
+                parser_id: "synthetic".into(),
+                parser_version: "1".into(),
+                facets: vec![MovementFacetV1 {
+                    lineage_key: id(7755),
+                    kind: ObservationKind::Movement,
+                    amount: SourceValue::Known(usd_cents(10_800)),
+                    temporal: date("2026-11-10"),
+                }],
+            },
+            balance_kinds: vec![],
+        }),
+    ];
+    let line = EvidenceAllocationV1 {
+        observation: id(7753),
+        facet: id(7755),
+        amount: usd_cents(10_800),
     };
     let transfer = AssociationRevisionV1 {
         id: id(7752),
@@ -2270,11 +2307,15 @@ fn cur_023_transfer_in_other_currency_stays_unknown() {
         },
     };
     let plan = DecisionPlan {
-        records: vec![
-            leg(7750, E, eur_cents(-10_000)),
-            leg(7751, A, usd_cents(10_800)),
-            AuthoritativeRecordV1::AssociationRevision(transfer),
-        ],
+        records: [
+            row,
+            vec![
+                leg(7750, E, eur_cents(-10_000), vec![]),
+                leg(7751, A, usd_cents(10_800), vec![line]),
+                AuthoritativeRecordV1::AssociationRevision(transfer),
+            ],
+        ]
+        .concat(),
         invalidations: vec![],
         accounting: AccountingIntent::NoEffect(NoEffectV1 {
             reason: "synthetic".into(),
@@ -2293,8 +2334,9 @@ fn cur_023_transfer_in_other_currency_stays_unknown() {
     );
     assert_eq!(response.conversions.len(), 1);
 
-    // With EU owned one half, the transfer crosses the household boundary,
-    // and what the household gained or lost is unknown for the same reason.
+    // With EU owned one half, the transfer crosses the household boundary.
+    // A's balance holds it and EU's may not, so it is listed, and what the
+    // household gained or lost is unknown for the same reason.
     adopt(&mut state, |state, r| {
         let share = |n: u32, denominator: i64| OwnershipV1 {
             account_id: account_id(n),
