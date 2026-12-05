@@ -93080,12 +93080,18 @@
                             "maximum": 4294967295,
                             "minimum": 0,
                             "type": "integer"
+                          },
+                          "ownership_effects": {
+                            "maximum": 4294967295,
+                            "minimum": 0,
+                            "type": "integer"
                           }
                         },
                         "required": [
                           "component",
                           "assertions",
-                          "manual_assertions"
+                          "manual_assertions",
+                          "ownership_effects"
                         ],
                         "type": "object"
                       },
@@ -143472,12 +143478,18 @@
                                     "maximum": 4294967295,
                                     "minimum": 0,
                                     "type": "integer"
+                                  },
+                                  "ownership_effects": {
+                                    "maximum": 4294967295,
+                                    "minimum": 0,
+                                    "type": "integer"
                                   }
                                 },
                                 "required": [
                                   "component",
                                   "assertions",
-                                  "manual_assertions"
+                                  "manual_assertions",
+                                  "ownership_effects"
                                 ],
                                 "type": "object"
                               },

@@ -735,6 +735,18 @@ fn source(connection: u32) -> SourceIdentityV1 {
 /// observation `n`, its product `n + 1`, its facet `n + 2` and its receipt
 /// `n + 3`. C's alias for the connection binds it.
 fn report(n: u32, connection: u32, value: &str, day: &str) -> Vec<AuthoritativeRecordV1> {
+    report_of(n, "C", connection, value, day)
+}
+
+/// `report`'s balance on component `name`, whose alias for the connection
+/// is `"{name}-{connection}"`.
+fn report_of(
+    n: u32,
+    name: &str,
+    connection: u32,
+    value: &str,
+    day: &str,
+) -> Vec<AuthoritativeRecordV1> {
     let facet = id(n + 2);
     vec![
         AuthoritativeRecordV1::ImportReceipt(
@@ -756,7 +768,7 @@ fn report(n: u32, connection: u32, value: &str, day: &str) -> Vec<AuthoritativeR
             id: id(n),
             revision: RevisionV1::first(id(n)),
             source: source(connection),
-            original_ids: vec![format!("C-{connection}")],
+            original_ids: vec![format!("{name}-{connection}")],
             sanitized_representation: "synthetic".into(),
             reported_fields: vec![],
             temporal: date(day),
@@ -1572,44 +1584,81 @@ fn adopt_perimeter(state: &mut DomainState, value: SourceValue<Vec<OwnershipV1>>
 /// Recognize a leg of `movement` on account `n` on `day` from movement
 /// observation `base`, against the expense account, and return it.
 fn recognize(state: &mut DomainState, base: u32, n: u32, movement: Amount, day: &str) -> LegId {
+    publish(state, movement_row(base, movement, day));
+    let (leg, plan) = adoption(state, base, n, movement, day);
+    apply(state, &plan);
+    leg
+}
+
+/// What `recognize` commits, planned against `state` without changing it:
+/// the movement row, then the adoption. A test that builds a long history
+/// plans each leg against a state without the others and commits the
+/// records together, so the history costs time in proportion to its
+/// length.
+fn recognition(
+    state: &DomainState,
+    base: u32,
+    n: u32,
+    movement: Amount,
+    day: &str,
+) -> (LegId, Vec<AuthoritativeRecordV1>) {
+    let mut records = movement_row(base, movement, day);
+    let mut planned = state.clone();
+    publish(&mut planned, records.clone());
+    let (leg, plan) = adoption(&planned, base, n, movement, day);
+    records.extend(plan.records);
+    (leg, records)
+}
+
+/// Movement observation `base` of `movement` on `day`, its parse product
+/// `base + 1` and its facet `base + 2`.
+fn movement_row(base: u32, movement: Amount, day: &str) -> Vec<AuthoritativeRecordV1> {
+    vec![
+        AuthoritativeRecordV1::ObservationVersion(ObservationVersionV1 {
+            id: id(base),
+            revision: RevisionV1::first(id(base)),
+            source: source(102),
+            original_ids: vec![format!("row:{base}")],
+            sanitized_representation: "synthetic".into(),
+            reported_fields: vec![],
+            temporal: date(day),
+            semantic_kind: ObservationKind::Movement,
+            tombstone_of: None,
+            content_digest: Digest([0; 32]),
+        }),
+        AuthoritativeRecordV1::AddressedParseProduct(AddressedParseProductV1 {
+            id: id(base + 1),
+            product: ParseProductV1 {
+                source_version_id: id(base),
+                parser_id: "synthetic".into(),
+                parser_version: "1".into(),
+                facets: vec![MovementFacetV1 {
+                    lineage_key: id(base + 2),
+                    kind: ObservationKind::Movement,
+                    amount: SourceValue::Known(movement),
+                    temporal: date(day),
+                }],
+            },
+            balance_kinds: vec![],
+        }),
+    ]
+}
+
+/// The adoption of `movement_row(base, movement, day)` as a leg on account `n`,
+/// planned against `state`, which holds the row, and the leg's ID.
+fn adoption(
+    state: &DomainState,
+    base: u32,
+    n: u32,
+    movement: Amount,
+    day: &str,
+) -> (LegId, DecisionPlan) {
     let binding = SourceFacetBindingV1 {
         observation: id(base),
         parse_product: id(base + 1),
         facet: id(base + 2),
         amount: movement,
     };
-    publish(
-        state,
-        vec![
-            AuthoritativeRecordV1::ObservationVersion(ObservationVersionV1 {
-                id: id(base),
-                revision: RevisionV1::first(id(base)),
-                source: source(102),
-                original_ids: vec![format!("row:{base}")],
-                sanitized_representation: "synthetic".into(),
-                reported_fields: vec![],
-                temporal: date(day),
-                semantic_kind: ObservationKind::Movement,
-                tombstone_of: None,
-                content_digest: Digest([0; 32]),
-            }),
-            AuthoritativeRecordV1::AddressedParseProduct(AddressedParseProductV1 {
-                id: id(base + 1),
-                product: ParseProductV1 {
-                    source_version_id: id(base),
-                    parser_id: "synthetic".into(),
-                    parser_version: "1".into(),
-                    facets: vec![MovementFacetV1 {
-                        lineage_key: binding.facet,
-                        kind: ObservationKind::Movement,
-                        amount: SourceValue::Known(movement),
-                        temporal: date(day),
-                    }],
-                },
-                balance_kinds: vec![],
-            }),
-        ],
-    );
     let mut request = posted(binding, base + 10, 30);
     for item in &mut request.legs {
         item.leg.account_id = account(n);
@@ -1624,9 +1673,7 @@ fn recognize(state: &mut DomainState, base: u32, n: u32, movement: Amount, day: 
         posting.posting = date(day);
     }
     let leg = request.legs[0].leg.id;
-    let plan = RecognitionEngine::adopt(state, &request).unwrap();
-    apply(state, &plan);
-    leg
+    (leg, RecognitionEngine::adopt(state, &request).unwrap())
 }
 
 /// The fixture transfer from C to account `to`: a sending leg on C and a
@@ -1638,29 +1685,116 @@ fn transfer(state: &mut DomainState, to: u32, received: u32, association: u32) {
     let day = fixture["on"].as_str().unwrap();
     let sent = recognize(state, SENT, C, usd(&format!("-{value}")), day);
     let receipt = recognize(state, received, to, usd(value), day);
-    publish(
-        state,
-        vec![AuthoritativeRecordV1::AssociationRevision(
-            AssociationRevisionV1 {
-                id: id(association),
-                revision: RevisionV1::first(id(association)),
-                kind: RelationshipKind::Transfer,
-                legs: vec![sent, receipt],
-                allocations: vec![],
-                captured_allocations: vec![],
-                recognitions: vec![],
-                residuals: vec![usd("0")],
-                superseded_adoptions: vec![],
-                survivor: None,
-                retired_recognitions: vec![],
-                interpretation: interpretation(),
-                governing_policy: PolicyReferenceV1 {
-                    identity: id(104),
-                    version: 1,
-                },
-            },
-        )],
-    );
+    publish(state, vec![linked(association, sent, receipt)]);
+}
+
+/// Transfer association `n` from leg `sent` to leg `received`.
+fn linked(n: u32, sent: LegId, received: LegId) -> AuthoritativeRecordV1 {
+    AuthoritativeRecordV1::AssociationRevision(AssociationRevisionV1 {
+        id: id(n),
+        revision: RevisionV1::first(id(n)),
+        kind: RelationshipKind::Transfer,
+        legs: vec![sent, received],
+        allocations: vec![],
+        captured_allocations: vec![],
+        recognitions: vec![],
+        residuals: vec![usd("0")],
+        superseded_adoptions: vec![],
+        survivor: None,
+        retired_recognitions: vec![],
+        interpretation: interpretation(),
+        governing_policy: PolicyReferenceV1 {
+            identity: id(104),
+            version: 1,
+        },
+    })
+}
+
+/// The connection of every movement row that `recognize` reads.
+const ROWS: u32 = 102;
+
+/// Give component `name`, owned at `share`, the alias `"{name}-102"` for
+/// the movement rows' connection, as catalog revision `n + 3` of its
+/// account `n`.
+fn aliased(state: &mut DomainState, name: &str, share: Fraction) {
+    let n = named(name);
+    let current = CatalogEngine::current(state, component(n)).unwrap();
+    let mut request = catalog();
+    request.revision_id = id(n + 3);
+    request.prior_revision = Some(current.id);
+    request.catalog = current.catalog;
+    request.catalog.aliases.push(SourceAliasV1 {
+        source: source(ROWS),
+        original_id: format!("{name}-{ROWS}"),
+    });
+    request.ownership = OwnershipV1 {
+        account_id: account(n),
+        share,
+    };
+    request.origin = current.origin;
+    let plan = CatalogEngine::set(state, &request).unwrap();
+    apply(state, &plan);
+}
+
+/// The movement rows' balance of `value` USD on component `name` as of
+/// `day`, as `report_of` numbers it, with receipt `n + 4`, which reports
+/// complete posting-date coverage through `day`. That coverage lets the
+/// balance exclude a leg dated after it.
+fn covered_report(n: u32, name: &str, value: &str, day: &str) -> Vec<AuthoritativeRecordV1> {
+    let mut records = report_of(n, name, ROWS, value, day);
+    records.push(AuthoritativeRecordV1::ImportReceipt(
+        serde_json::from_value(json!({
+            "id": id::<RecordId>(n + 4),
+            "source": source(ROWS),
+            "adapter_version": "synthetic/1",
+            "parser_version": "1",
+            "requested_coverage": [],
+            "reported_coverage": [{
+                "scope": {"start": null, "end": day, "basis": "Posting"},
+                "status": "Complete"
+            }],
+            "received_time": "2026-11-27T00:00:00Z",
+            "result": "Complete",
+            "cursor": {"state": "Absent"},
+            "contents": []
+        }))
+        .unwrap(),
+    ));
+    records
+}
+
+/// Record the owner's observation `n` of component `name`'s `value` USD
+/// at `share` as of `day`.
+fn observed(state: &mut DomainState, n: u32, name: &str, value: &str, share: Fraction, day: &str) {
+    let mut request = house(n);
+    request.component = component(named(name));
+    request.amount = usd(value);
+    request.as_of = date(day);
+    request.ownership_share = SourceValue::Known(share);
+    record(state, &request);
+}
+
+/// Each component's unlisted ownership effects.
+fn unlisted_effects(response: &PositionResponseV1) -> Vec<(ComponentId, u32)> {
+    response
+        .unlisted
+        .iter()
+        .map(|u| (u.component, u.ownership_effects))
+        .collect()
+}
+
+/// The fixture transfer from C to J, as the position lists it: half the
+/// 1,000.00 leaves the household.
+fn c_to_j() -> OwnershipEffectV1 {
+    OwnershipEffectV1 {
+        association: id(C_TO_J),
+        sending: component(C),
+        receiving: component(J),
+        amount: usd("1000.00"),
+        sending_share: owned_share(1, 1),
+        receiving_share: owned_share(1, 2),
+        household_change: SourceValue::Known(usd("-500.00")),
+    }
 }
 
 fn owned_share(numerator: i64, denominator: i64) -> Fraction {
@@ -1745,35 +1879,38 @@ fn cur_024_3_boundary_transfer_classified() {
     transfer(&mut state, J, TO_J, C_TO_J);
 
     // Before the transfer, C's 10,000.00 and half of J's 4,000.00 count,
-    // and neither balance holds the transfer yet.
+    // and neither balance holds the transfer yet, so it is neither listed
+    // nor counted.
     let response = position_on(&state, &[C, J], before);
     assert_eq!(response.aggregate, exact("12000.00"));
     assert!(response.ownership_effects.is_empty());
+    assert_eq!(
+        unlisted_effects(&response),
+        vec![(component(C), 0), (component(J), 0)]
+    );
 
     // After it, C holds 9,000.00 and half of J's 5,000.00 counts: half the
-    // 1,000.00 left the household.
+    // 1,000.00 left the household. Both balances hold the transfer, so C
+    // counts it and nothing lists it.
     let response = position_on(&state, &[C, J], after);
     assert_eq!(response.aggregate, exact("11500.00"));
+    assert!(response.ownership_effects.is_empty());
     assert_eq!(
-        response.ownership_effects,
-        vec![OwnershipEffectV1 {
-            association: id(C_TO_J),
-            sending: component(C),
-            receiving: component(J),
-            amount: usd("1000.00"),
-            sending_share: owned_share(1, 1),
-            receiving_share: owned_share(1, 2),
-            household_change: SourceValue::Known(usd("-500.00")),
-        }]
+        unlisted_effects(&response),
+        vec![(component(C), 1), (component(J), 0)]
     );
 
     // The same transfer from C to B, both owned 1/1, stays inside the
-    // household.
+    // household and adds no count.
     let mut state = owned_world();
     transfer(&mut state, B, TO_B, C_TO_B);
     let response = position_on(&state, &[C, B], after);
     assert_eq!(response.aggregate, exact("10000.00"));
     assert!(response.ownership_effects.is_empty());
+    assert_eq!(
+        unlisted_effects(&response),
+        vec![(component(C), 0), (component(B), 0)]
+    );
 
     // A perimeter that writes C's whole share as 2/2 still gives both the
     // same share.
@@ -1784,6 +1921,136 @@ fn cur_024_3_boundary_transfer_classified() {
     let response = position_on(&state, &[C, B], after);
     assert_eq!(response.aggregate, exact("10000.00"));
     assert!(response.ownership_effects.is_empty());
+}
+
+#[test]
+fn cur_024_3_completed_transfers_are_counted() {
+    let fixture = ownership()["transfer"].clone();
+    let day = fixture["on"].as_str().unwrap();
+    let after = fixture["after"].as_str().unwrap();
+    let world = owned_world();
+    let mut state = world.clone();
+    // C sends J 2.00 500 times, 1,000.00 in all, each a transfer of its own.
+    // Each transfer's legs and association commit together, 100 transfers
+    // at a time.
+    let transfers: Vec<_> = (0..500)
+        .map(|k| {
+            let base = 100_000 + 40 * k;
+            let (sent, mut records) = recognition(&world, base, C, usd("-2.00"), day);
+            let (received, receipt) = recognition(&world, base + 20, J, usd("2.00"), day);
+            records.extend(receipt);
+            records.push(linked(200_000 + k, sent, received));
+            records
+        })
+        .collect();
+    for chunk in transfers.chunks(100) {
+        publish(&mut state, chunk.concat());
+    }
+
+    // Both balances hold every transfer, so the aggregate is the one
+    // 1,000.00 transfer's, nothing is listed, and C counts all 500.
+    let response = position_on(&state, &[C, J], after);
+    assert_eq!(response.aggregate, exact("11500.00"));
+    assert!(response.ownership_effects.is_empty());
+    assert_eq!(
+        unlisted_effects(&response),
+        vec![(component(C), 500), (component(J), 0)]
+    );
+}
+
+#[test]
+fn cur_024_3_transfer_in_flight_is_listed() {
+    let fixture = ownership()["transfer"].clone();
+    let before = fixture["before"].as_str().unwrap();
+    let after = fixture["after"].as_str().unwrap();
+    let mut state = owned_world();
+    aliased(&mut state, "C", owned_share(1, 1));
+    aliased(&mut state, "J", owned_share(1, 2));
+    transfer(&mut state, J, TO_J, C_TO_J);
+    // C's balance is dated after the transfer, so it includes the sending
+    // leg. J's is dated before it, and its source reports every posting
+    // through that date, so it excludes the receiving leg.
+    publish(&mut state, report_of(9100, "C", ROWS, "9000.00", after));
+    publish(&mut state, covered_report(9200, "J", "4000.00", before));
+
+    // The funds are in flight: the transfer is listed and not counted. Both
+    // balances are selected, and the 1,000.00 J does not hold yet counts at
+    // J's half share.
+    let response = position_on(&state, &[C, J], after);
+    assert_eq!(response.selected_basis, vec![id(9100), id(9200)]);
+    assert_eq!(response.aggregate, exact("11500.00"));
+    assert_eq!(response.ownership_effects, vec![c_to_j()]);
+    assert_eq!(
+        unlisted_effects(&response),
+        vec![(component(C), 0), (component(J), 0)]
+    );
+
+    // Before the transfer, C's balance is its anchor, and neither balance
+    // holds the transfer yet: it is neither listed nor counted.
+    let response = position_on(&state, &[C, J], before);
+    assert!(response.ownership_effects.is_empty());
+    assert_eq!(
+        unlisted_effects(&response),
+        vec![(component(C), 0), (component(J), 0)]
+    );
+}
+
+#[test]
+fn cur_024_3_unknown_memberships_are_counted() {
+    let fixture = ownership()["transfer"].clone();
+    let before = fixture["before"].as_str().unwrap();
+    let after = fixture["after"].as_str().unwrap();
+
+    // The owner observes both C and J after the transfer. A manual
+    // observation never shows which legs it holds, so both legs are
+    // unknown alike: C counts the transfer and nothing lists it.
+    let mut state = owned_world();
+    transfer(&mut state, J, TO_J, C_TO_J);
+    observed(&mut state, 9400, "C", "9000.00", owned_share(1, 1), after);
+    observed(&mut state, 9401, "J", "5000.00", owned_share(1, 2), after);
+    let response = position_on(&state, &[C, J], after);
+    assert_eq!(response.selected_basis, vec![id(9400), id(9401)]);
+    assert!(matches!(response.aggregate, AggregateV1::Range { .. }));
+    assert!(response.ownership_effects.is_empty());
+    assert_eq!(
+        unlisted_effects(&response),
+        vec![(component(C), 1), (component(J), 0)]
+    );
+
+    // C's balance before the transfer excludes the sending leg, and J's
+    // observation leaves the receiving leg unknown: the transfer is listed.
+    let mut state = owned_world();
+    aliased(&mut state, "C", owned_share(1, 1));
+    transfer(&mut state, J, TO_J, C_TO_J);
+    publish(&mut state, covered_report(9100, "C", "10000.00", before));
+    observed(&mut state, 9401, "J", "5000.00", owned_share(1, 2), after);
+    let response = position_on(&state, &[C, J], after);
+    assert_eq!(response.selected_basis, vec![id(9100), id(9401)]);
+    assert_eq!(response.ownership_effects, vec![c_to_j()]);
+    assert_eq!(
+        unlisted_effects(&response),
+        vec![(component(C), 0), (component(J), 0)]
+    );
+}
+
+#[test]
+fn cur_024_3_counts_need_both_components() {
+    let after = ownership()["transfer"]["after"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let mut state = owned_world();
+    transfer(&mut state, J, TO_J, C_TO_J);
+
+    // C counts the transfer only beside J, the component it reaches.
+    let both = position_on(&state, &[C, J], &after);
+    assert_eq!(
+        unlisted_effects(&both),
+        vec![(component(C), 1), (component(J), 0)]
+    );
+    let alone = position_on(&state, &[C], &after);
+    assert!(alone.ownership_effects.is_empty());
+    assert_eq!(unlisted_effects(&alone), vec![(component(C), 0)]);
 }
 
 /// Loan M, interest expense I, fee expense F and interest income G, from

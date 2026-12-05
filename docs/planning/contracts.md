@@ -1091,7 +1091,7 @@ service's authorization, approval, retry and stale-head rules.
 PositionEngine::query(state:&DomainState,basis:&ReadBasis,scope:&AccountScope)->Result<PositionResponseV1,EngineError>
 PositionAssertionV1 { id, component, amount, kind:BalanceKindV1, as_of, source }
 ManualAssertionV1 { id, component, amount:Amount, as_of:TemporalValue, method, ownership_share:SourceValue<Fraction> }
-UnlistedEvidenceV1 { component, assertions:u32, manual_assertions:u32 }
+UnlistedEvidenceV1 { component, assertions:u32, manual_assertions:u32, ownership_effects:u32 }
 MovementSummaryV1 { account, component, count:u32, net_movement:SourceValue<Amount> }
 MissingInputV1 = ambiguous_alias | incompatible_balance_kind | unknown_balance_kind | incompatible_unit | unknown_as_of | unknown_amount | conflict | manual_conflict | unknown_opening | missing_date_mapping | unresolved_loan_payment
 ```
@@ -1174,8 +1174,10 @@ bind that has a known amount, whose as-of is unknown or does not start after
 the requested date ends, and that `assertions` does not list; a version with
 several balance facets counts each. Its `manual_assertions` counts each
 current observation of the component dated on or before the requested date
-that `manual_assertions` does not list. A count past `u32::MAX` refuses with
-`PrecisionOrOverflow`.
+that `manual_assertions` does not list. Its `ownership_effects` counts each
+pair the component sends that `ownership_effects` does not list because both
+legs' memberships agree and are not both excluded. A count past `u32::MAX`
+refuses with `PrecisionOrOverflow`.
 
 `selected_basis` lists the selected observation version IDs and manual
 observation IDs in ID order.
@@ -1567,8 +1569,11 @@ in revision ID order. It pairs each sending leg with each receiving leg, as
 the transfer rules above define them, when both legs are on components that
 count or that their total represents, those components hold the funds in
 different counted amounts, and their governing shares differ. A pair adds
-one entry unless both legs' memberships are excluded, because then no
-counted amount holds the transfer yet. An entry holds:
+one entry only when its two legs' memberships differ, because then the two
+counted amounts may hold the transfer differently. A pair whose legs are
+both included or both unknown adds no entry, and the sending component's
+`unlisted` entry counts it. A pair whose legs are both excluded adds
+neither, because no counted amount holds the transfer yet. An entry holds:
 
 - `association`: the current revision's ID;
 - `sending` and `receiving`: the two legs' components;
@@ -1584,9 +1589,9 @@ counted amount holds the transfer yet. An entry holds:
   component holds the leg (ruling G8 on #32), or either product has no exact
   decimal at a scale of 18 or less.
 
-A transfer between components at equal shares adds no entry, and without a
-reporting currency or a known perimeter nothing counts, so the list is
-empty.
+A transfer between components at equal shares adds no entry and no count,
+and without a reporting currency or a known perimeter nothing counts, so the
+list is empty and every count is zero.
 
 ### CUR-018 position explanation checkpoint
 
@@ -1605,12 +1610,13 @@ end or another date basis. It never answers from another commit.
 
 A position page is one scoped query of at most 256 components, and every
 page names the caller's basis (ruling G10 on #27). Each component's
-assertions, unlisted counts, selection, labels, coverage, discrepancies,
-anchored balance, movements and pending legs are the same whether it is
-queried alone or with others at the same basis, and its explanation names
-the same selection and labels. There is no
-position cursor. A commit between two pages leaves the later page at their
-basis.
+assertions, unlisted assertion and manual observation counts, selection,
+labels, coverage, discrepancies, anchored balance, movements and pending
+legs are the same whether it is queried alone or with others at the same
+basis, and its explanation names the same selection and labels. Its
+unlisted ownership effects count only pairs whose other component the query
+also names. There is no position cursor. A commit between two pages leaves
+the later page at their basis.
 
 `basis` is the caller's basis and `roots` is the component. `nodes` lists,
 in ID order:
