@@ -22,7 +22,7 @@ use currents_types::{
         OrganizationAssignmentV1, OrganizationRecordV1, OrganizationSourceV1, RuleDefinitionV1,
         RuleGrantV1,
     },
-    planning::{CommitmentV1, OccurrenceMatchV1, PlannedLegV1, ScenarioV1},
+    planning::{CommitmentV1, ForecastAssumptionV1, OccurrenceMatchV1, PlannedLegV1, ScenarioV1},
     policy::{DatasetDefinitionV1, DatasetPolicyV1, PolicyReferenceV1},
     recognition::{AccountCatalogRevisionV1, ActivityStatusV1, SourceFacetBindingV1},
     records::{AuthoritativeRecordV1, RevisionV1},
@@ -697,6 +697,14 @@ pub(crate) fn describe(record: &AuthoritativeRecordV1) -> Result<Metadata, Engin
         AuthoritativeRecordV1::Scenario(scenario) => {
             m.revision(ScenarioV1::KIND, scenario.id, &scenario.revision)?;
         }
+        AuthoritativeRecordV1::ForecastAssumption(assumption) => {
+            m.revision(
+                ForecastAssumptionV1::KIND,
+                assumption.id,
+                &assumption.revision,
+            )?;
+            m.interpretation(&assumption.provenance);
+        }
         AuthoritativeRecordV1::OccurrenceMatch(matched) => m.occurrence_match(matched),
         AuthoritativeRecordV1::ForecastRun(run) => {
             let request = &run.request;
@@ -709,8 +717,8 @@ pub(crate) fn describe(record: &AuthoritativeRecordV1) -> Result<Metadata, Engin
             }
             for version in &request.assumption_versions {
                 m.reference(
-                    &["Assumption"],
-                    scoped(run.id, version.id),
+                    &["ForecastAssumptionVersion"],
+                    version.identity,
                     Some(version.version),
                 );
             }
@@ -727,11 +735,10 @@ pub(crate) fn describe(record: &AuthoritativeRecordV1) -> Result<Metadata, Engin
                 m.planned_legs(&occurrence.legs, occurrence.key.commitment_id);
             }
             for assumption in &expanded.assumptions {
-                m.define(
-                    "Assumption",
-                    scoped(run.id, assumption.id),
-                    assumption.version,
-                    false,
+                m.reference(
+                    &[ForecastAssumptionV1::KIND],
+                    assumption.id,
+                    Some(assumption.revision.version),
                 );
                 m.interpretation(&assumption.provenance);
             }
@@ -893,6 +900,7 @@ mod tests {
             DatasetPolicyV1::KIND,
             UnitCatalogV1::KIND,
             ScenarioV1::KIND,
+            ForecastAssumptionV1::KIND,
             OrganizationRecordV1::KIND,
             OrganizationAssignmentV1::KIND,
             RuleDefinitionV1::KIND,
