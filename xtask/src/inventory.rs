@@ -680,6 +680,8 @@ pub(crate) const SUITES: &[Suite] = &[
             "cur_017_1_offsetting_omissions",
             "cur_017_1_complete_coverage_is_proposed",
             "cur_017_activity_explicit_exclusion",
+            "cur_017_activity_exclusion_reads_live_legs",
+            "cur_017_activity_counts_sibling_allocations",
             "cur_017_activity_needs_complete_interval",
             "cur_017_activity_scope_and_basis",
             "cur_017_activity_digest_ignores_posting_ids",
@@ -723,7 +725,18 @@ pub(crate) const SUITES: &[Suite] = &[
         &[
             "cur_017_storage_checks_dependency_kinds",
             "cur_017_identity_correction_keeps_claims_current",
+            "cur_017_route_records_claim",
+            "cur_017_route_confirms_and_disputes",
+            "cur_017_route_refusals",
+            "cur_017_route_names_relationship_accounts",
         ],
+    ),
+    Suite::exact(
+        "CUR-017",
+        "currents-protocol",
+        "route_commands",
+        "cur_017",
+        &["cur_017_wire_vectors_round_trip"],
     ),
     Suite::exact(
         "CUR-018",

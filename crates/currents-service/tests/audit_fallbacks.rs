@@ -3,7 +3,9 @@
 //! of each routed kind and answers each position read under `Traced`, which
 //! records each case that runs the full recognition audit instead.
 use currents_acquisition::{capture::BoundedEvidence, parse::FileParser};
-use currents_domain::{audit_trail::AuditTrail, recognition::RecognitionEngine};
+use currents_domain::{
+    audit_trail::AuditTrail, recognition::RecognitionEngine, reconciliation::ReconciliationEngine,
+};
 use currents_planning::calendar::CalendarEngine;
 use currents_protocol::{
     CommandBodyV1, ExplainQueryV1, OperationV1, PositionQueryV1, QueryV1, decode,
@@ -20,7 +22,7 @@ use currents_types::{
         ImportContext, ImportFormat, ImportRowIds, ObservationKind, ParserProfile,
         RelationshipKind, SourceIdentityV1,
     },
-    ids::{AccountId, CommitSeq, DatasetId, Fraction, Seconds},
+    ids::{AccountId, CommitSeq, DatasetId, Fraction, RecordId, Seconds},
     ledger::{AccountClass, NormalSign, UnitDefinition, UnitKind},
     organization::{
         LegValueRequestV1, LegValueV1, OrganizationChangeV1, OrganizationFieldV1,
@@ -35,9 +37,13 @@ use currents_types::{
         AccountOriginV1, ActivityAdoptionV1, ActivityRequestV1, CatalogRequestV1, ControlRoleV1,
         InternalAccountV1, PendingExpiryV1,
     },
+    reconciliation::{
+        ConfirmReconciliationV1, DisputeReconciliationV1, ReconciliationClaimV1,
+        ReconciliationKindV1, ReconciliationRequestV1,
+    },
     records::RevisionV1,
     state::DomainState,
-    time::{DateBasis, DateScope, ReadBasis, SourceValue},
+    time::{DateBasis, DateScope, ReadBasis, SourceValue, TemporalValue},
 };
 use std::{
     collections::BTreeSet,
@@ -76,8 +82,6 @@ const FULL_AUDIT: &[(&str, &str)] = &[(
 const UNROUTED: &[&str] = &[
     "AdoptInterpretation",
     "SetReviewDisposition",
-    "EvaluateReconciliation",
-    "ConfirmReconciliation",
     "SetOccurrenceMatch",
     "SaveForecast",
     "QueryHistory",
@@ -464,6 +468,49 @@ fn read_basis(through: CommitSeq) -> ReadBasis {
     .unwrap()
 }
 
+/// A `kind` claim request at `w`'s head naming `evidence`: on C over
+/// November by effective date for an Activity claim, and over no accounts or
+/// interval for a Relationship claim.
+fn claim(
+    w: &World,
+    kind: ReconciliationKindV1,
+    evidence: Vec<RecordId>,
+) -> ReconciliationRequestV1 {
+    let activity = kind == ReconciliationKindV1::Activity;
+    let day = |day: &str| match fixture::date(day) {
+        TemporalValue::Date { civil, .. } if activity => Some(civil),
+        _ => None,
+    };
+    ReconciliationRequestV1 {
+        kind,
+        scope: AccountScope {
+            accounts: if activity { vec![account(C)] } else { vec![] },
+            components: vec![],
+        },
+        cutoffs: DateScope {
+            start: day("2026-11-01"),
+            end: day("2026-11-30"),
+            basis: DateBasis::Effective,
+        },
+        evidence,
+        exclusions: vec![],
+        basis: read_basis(w.f.state().through()),
+    }
+}
+
+/// Previews and commits the claim `request` evaluates as the case `key`,
+/// and returns it.
+async fn record(
+    w: &mut World,
+    key: &str,
+    request: ReconciliationRequestV1,
+) -> ReconciliationClaimV1 {
+    let claim = ReconciliationEngine::evaluate(&w.f.state(), &request).unwrap();
+    w.sample_commit(key, OperationV1::EvaluateReconciliation(request))
+        .await;
+    claim
+}
+
 /// A first revision of the bootstrap policy that sets a freshness threshold
 /// for the CSV connection at `head`.
 fn freshness(head: CommitSeq) -> OperationV1 {
@@ -646,6 +693,7 @@ async fn only_named_cases_run_the_full_audit() {
         FAMILY,
         &[(Q, 0, SECA_UNIT, T), (Q2, 1, SECA_UNIT, T)],
     );
+    let transfer_revision = family.revision.id;
     w.sample_commit(
         "AssociateLegs@head/transfer",
         OperationV1::AssociateLegs(family),
@@ -659,6 +707,41 @@ async fn only_named_cases_run_the_full_audit() {
         w.sample_commit(&format!("{kind}@head"), golden(kind)).await;
     }
     w.sample("CorrectSplit@head", golden("CorrectSplit")).await;
+
+    // A partial Activity claim on C, which the owner disputes, and the
+    // settled transfer's Relationship claim, which the owner confirms.
+    let activity = claim(&w, ReconciliationKindV1::Activity, vec![]);
+    let partial = record(&mut w, "EvaluateReconciliation@head", activity).await;
+    let dispute = DisputeReconciliationV1 {
+        claim: partial.id,
+        digest: partial.dependency_digest,
+        reason: "synthetic statement omits a refund".into(),
+    };
+    w.sample(
+        "DisputeReconciliation@head",
+        OperationV1::DisputeReconciliation(dispute),
+    )
+    .await;
+    let relationship = claim(
+        &w,
+        ReconciliationKindV1::Relationship,
+        vec![transfer_revision.into()],
+    );
+    let settled = record(
+        &mut w,
+        "EvaluateReconciliation@head/relationship",
+        relationship,
+    )
+    .await;
+    let confirm = ConfirmReconciliationV1 {
+        claim: settled.id,
+        digest: settled.dependency_digest,
+    };
+    w.sample(
+        "ConfirmReconciliation@head",
+        OperationV1::ConfirmReconciliation(confirm),
+    )
+    .await;
 
     // The duplicate merge, a commitment, a policy revision, a forecast
     // assumption and a scenario.

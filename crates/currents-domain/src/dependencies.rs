@@ -26,10 +26,7 @@ use currents_types::{
         AccountId, CommitSeq, Digest, LegId, ObservationId, ReceiptId, RecognitionId, RecordId,
         SegmentId,
     },
-    ledger::{
-        AccountComponentV1, AccountingSegmentV1, FinancialLegV1, RecognitionKind, RecognitionV1,
-        UnitKind,
-    },
+    ledger::{AccountComponentV1, AccountingSegmentV1, FinancialLegV1, RecognitionKind, UnitKind},
     recognition::OpeningBasisV1,
     reconciliation::{ClaimReasonV1, EvidenceLineV1, ReconciliationClaimV1, ReconciliationKindV1},
     records::AuthoritativeRecordV1,
@@ -243,30 +240,9 @@ pub(crate) fn current_index(state: &DomainState) -> Result<&AccountingIndex, Eng
     Ok(index)
 }
 
-/// Every leg of a live Activity recognition, in leg order. A recognition is
-/// live until the accounting index records its reversal. The index must be
-/// current with the state.
-pub(crate) fn live_legs(state: &DomainState) -> Result<Vec<&FinancialLegV1>, EngineError> {
-    let index = current_index(state)?;
-    let mut legs = BTreeMap::<LegId, &FinancialLegV1>::new();
-    for recognition in state.records().of::<RecognitionV1>() {
-        if recognition.kind != RecognitionKind::Activity || index.reversed.contains(&recognition.id)
-        {
-            continue;
-        }
-        for id in &recognition.leg_ids {
-            let Some(leg) = state.records().find(*id) else {
-                return Err(incomplete());
-            };
-            legs.insert(*id, leg);
-        }
-    }
-    Ok(legs.into_values().collect())
-}
-
-/// Whether `leg` is live: a live Activity recognition lists it, as
-/// `live_legs` reads it. `reversed` holds the recognitions the current index
-/// records as reversed.
+/// Whether `leg` is live: a live Activity recognition lists it. A
+/// recognition is live until the accounting index records its reversal.
+/// `reversed` holds the recognitions the current index records as reversed.
 fn live(state: &DomainState, reversed: &BTreeSet<RecognitionId>, leg: &FinancialLegV1) -> bool {
     state
         .records()
@@ -274,8 +250,8 @@ fn live(state: &DomainState, reversed: &BTreeSet<RecognitionId>, leg: &Financial
         .any(|r| r.kind == RecognitionKind::Activity && !reversed.contains(&r.id))
 }
 
-/// The live legs on `account`, in leg order: what `live_legs` holds there,
-/// read through the legs on the account alone.
+/// The live legs on `account`, in leg order, read through the legs on the
+/// account alone. The index must be current with the state.
 pub(crate) fn live_legs_on(
     state: &DomainState,
     account: AccountId,
@@ -320,6 +296,39 @@ pub(crate) fn balance_legs<'s>(
     };
     let unmapped = on_account.iter().copied().filter(|leg| scope.unmapped(leg));
     with_allocating(state, scope, added.into_iter().chain(unmapped))
+}
+
+/// The live leg `id` names, if it names one.
+pub(crate) fn live_leg(
+    state: &DomainState,
+    id: RecordId,
+) -> Result<Option<&FinancialLegV1>, EngineError> {
+    let reversed = &current_index(state)?.reversed;
+    Ok(match state.records().get(&id) {
+        Some(AuthoritativeRecordV1::FinancialLeg(leg)) if live(state, reversed, leg) => Some(leg),
+        _ => None,
+    })
+}
+
+/// `legs` and every live leg that allocates an observation one of them
+/// allocates, in leg order. An Activity comparison reads these siblings to
+/// find a line identity allocated more than once.
+pub(crate) fn with_siblings<'s>(
+    state: &'s DomainState,
+    legs: &[&'s FinancialLegV1],
+) -> Result<Vec<&'s FinancialLegV1>, EngineError> {
+    let reversed = &current_index(state)?.reversed;
+    let mut all: BTreeMap<LegId, &FinancialLegV1> = legs.iter().map(|leg| (leg.id, *leg)).collect();
+    for leg in legs {
+        for allocation in &leg.allocations {
+            for sibling in state.records().allocating(allocation.observation) {
+                if live(state, reversed, sibling) {
+                    all.insert(sibling.id, sibling);
+                }
+            }
+        }
+    }
+    Ok(all.into_values().collect())
 }
 
 /// `legs` and every live leg that allocates a record `scope` names, in leg
