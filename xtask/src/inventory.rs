@@ -860,6 +860,28 @@ pub(crate) const SUITES: &[Suite] = &[
         ],
     ),
     Suite::exact(
+        "CUR-019",
+        "currents-service",
+        "route_commands",
+        "cur_019",
+        &[
+            "cur_019_route_sets_organization",
+            "cur_019_route_preserve_skips_held_legs",
+            "cur_019_route_lists_party_changes",
+            "cur_019_route_sets_rule_and_grant",
+            "cur_019_route_rule_skips_owner_values",
+            "cur_019_route_lists_rule_conflicts",
+            "cur_019_route_refusals",
+        ],
+    ),
+    Suite::exact(
+        "CUR-019",
+        "currents-protocol",
+        "route_commands",
+        "cur_019",
+        &["cur_019_wire_vectors_round_trip"],
+    ),
+    Suite::exact(
         "CUR-021",
         "currents-domain",
         "securities",

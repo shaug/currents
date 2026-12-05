@@ -2,11 +2,13 @@
 //! wire commands: CUR-021 and CUR-022 security, position, trade, basis, lot
 //! transfer, split and split correction commands, CUR-023 currency
 //! exchanges, with the rates and holdings imports beside them, and CUR-024
-//! manual observations and loan payments (ruling G2 on #33).
+//! manual observations and loan payments (ruling G2 on #33), and CUR-019
+//! organization changes, rules and rule grants.
 use currents_acquisition::{capture::BoundedEvidence, parse::FileParser};
 use currents_domain::investments::InvestmentEngine;
+use currents_domain::organization::{OrganizationEngine, OrganizationTierV1, ResolvedFieldV1};
 use currents_protocol::{
-    CommandBodyV1, OperationV1, PositionQueryV1, QueryOutputV1, QueryV1, RequestContext,
+    CommandBodyV1, OperationV1, PositionQueryV1, PreviewV1, QueryOutputV1, QueryV1, RequestContext,
 };
 // The lifecycle support names the service crate this way.
 use currents_service::{self as service_api, CommandPlanner, DomainPlanner, ImportEvidence};
@@ -16,17 +18,28 @@ use currents_types::{
     errors::{EngineError, ErrorClass},
     evidence::{
         CaptureBatch, HoldingsProfile, ImportContext, ImportFormat, ImportRowIds, ObservationKind,
-        ParserProfile, RatesProfile, SourceIdentityV1,
+        ParserProfile, RatesProfile, ReportedFieldV1, SourceIdentityV1,
     },
     fx::FxStatusV1,
-    ids::{AccountId, CommitSeq, DatasetId, Digest, Fraction, RecognitionId, RecordId, UnitId},
+    ids::{
+        AccountId, CommitSeq, DatasetId, Digest, Fraction, LegId, RecognitionId, RecordId,
+        RuleGrantId, UnitId,
+    },
     ledger::{AccountClass, DecisionKind, NormalSign, UnitDefinition, UnitKind},
     manual::ManualPositionV1,
     measure::Money,
+    organization::{
+        AssignedValueV1, LegValueRequestV1, LegValueV1, OrganizationAssignmentV1,
+        OrganizationChangeV1, OrganizationFieldV1, OrganizationKindV1, OrganizationRecordV1,
+        OrganizationSourceV1, OrganizationValueV1, OverrideActionV1, RuleGrantV1, RuleSourceV1,
+        ValueChangeV1,
+    },
     policy::{OwnershipV1, PolicyReferenceV1},
     queries::{AccountScope, AggregateObstructionV1, AggregateV1, PositionResponseV1},
-    recognition::{AccountOriginV1, CatalogRequestV1, ControlRoleV1, InternalAccountV1},
-    records::AuthoritativeRecordV1,
+    recognition::{
+        AccountOriginV1, CatalogRequestV1, ControlRoleV1, InternalAccountV1, SourceFacetBindingV1,
+    },
+    records::{AuthoritativeRecordV1, RevisionV1},
     results::{CommandResultV1, CommandState, NativeHead},
     state::{DomainState, Records},
     time::{SourceValue, TemporalValue},
@@ -41,6 +54,8 @@ mod counting;
 #[path = "../../currents-domain/tests/support/recognition.rs"]
 #[allow(dead_code)]
 mod fixture;
+#[path = "../../currents-domain/tests/support/refusal.rs"]
+mod refusal;
 #[path = "support/replay.rs"]
 #[allow(dead_code)]
 mod replay;
@@ -56,6 +71,7 @@ mod support_financial;
 #[allow(dead_code)]
 mod transfer_fixtures;
 use counting::Counting;
+use refusal::refuses;
 use support_financial::*;
 
 /// The bank row that pays the loan: observation `PAID`, its parse product
@@ -957,4 +973,391 @@ async fn cur_022_wire_investment_commands() {
         assert_eq!(held.carrying.amount(), expected);
     }
     replays_identically(f, &path).await;
+}
+
+/// CUR-019: checking account C holds purchases L1 and L2, adopted from
+/// observations O1 and O2 against the fixture's expense account E1, with no
+/// organization values. O2 reports the description "Corner Cafe". Each leg
+/// is its purchase's ID plus one.
+const O1: u32 = 8000;
+const O2: u32 = 8010;
+const L1: u32 = 8050;
+const L2: u32 = 8100;
+const E1: u32 = 30;
+/// Party P and category K, which the golden organization change records,
+/// category K2, party P2 and its alias A2. The golden rule R1 sets K on C
+/// under golden grant G, and R2 sets K2 on C. `REVOKED` revokes G.
+const PARTY: u32 = 600;
+const DINING: u32 = 610;
+const GROCERIES: u32 = 611;
+const CAFE: u32 = 620;
+const CAFE_ALIAS: u32 = 621;
+const R1: u32 = 660;
+const R2: u32 = 661;
+const GRANT: u32 = 670;
+const REVOKED: u32 = 671;
+
+fn leg(purchase: u32) -> LegId {
+    fixture::id(purchase + 1)
+}
+
+/// The service, from a genesis that retains O1 and O2, with the fixture's
+/// accounts declared and L1 and L2 adopted.
+async fn purchases(dir: &tempfile::TempDir) -> support::Fixture {
+    let evidence = [
+        (O1, "synthetic purchase one"),
+        (O2, "synthetic purchase two"),
+    ];
+    let (mut f, _) = bootstrap_genesis(
+        &dir.path().join("cur019.db"),
+        &evidence.map(|(n, text)| RetainedEvidence {
+            n,
+            value: -96,
+            day: "2026-11-01",
+            kind: ObservationKind::Movement,
+            text,
+        }),
+        |n, observation, _| {
+            if n == O2 {
+                observation.reported_fields.push(ReportedFieldV1 {
+                    name: "description".into(),
+                    value: SourceValue::Known("Corner Cafe".into()),
+                });
+            }
+        },
+        Arc::new(DomainPlanner),
+        &[],
+    )
+    .await;
+    declare_template(&mut f, &fixture::monetary_state()).await;
+    for (n, (purchase, observation)) in (19_000..).zip([(L1, O1), (L2, O2)]) {
+        let binding = SourceFacetBindingV1 {
+            observation: fixture::id(observation),
+            parse_product: fixture::id(observation + 1),
+            facet: fixture::id(900),
+            amount: fixture::amount(-96),
+        };
+        let request = fixture::posted(binding, purchase, E1);
+        submit(&mut f, n, OperationV1::AdoptActivity(request)).await;
+    }
+    f
+}
+
+/// The first version of definition `n` of `kind`, named `text`.
+fn definition(n: u32, kind: OrganizationKindV1, text: &str) -> OrganizationRecordV1 {
+    OrganizationRecordV1 {
+        id: fixture::id(n),
+        revision: RevisionV1::first(fixture::id(n)),
+        kind,
+        text: text.into(),
+    }
+}
+
+fn category(n: u32, text: &str) -> OrganizationRecordV1 {
+    definition(n, OrganizationKindV1::Category { parent: None }, text)
+}
+
+/// An owner change that records `records` and sets nothing.
+fn records(records: Vec<OrganizationRecordV1>) -> OperationV1 {
+    OperationV1::SetOrganization(OrganizationChangeV1 {
+        records,
+        values: vec![],
+    })
+}
+
+/// An owner change that sets category `to` on `purchases`' legs.
+fn categorize(purchases: &[u32], to: u32, action: OverrideActionV1) -> LegValueRequestV1 {
+    LegValueRequestV1 {
+        field: OrganizationFieldV1::Category,
+        legs: purchases.iter().map(|&p| leg(p)).collect(),
+        change: ValueChangeV1::Set {
+            value: LegValueV1::Definition(fixture::id(to)),
+            action,
+        },
+        adopts: None,
+    }
+}
+
+/// The skipped, party-change and conflicting purchases a preview lists.
+type Lists<'a> = [&'a [u32]; 3];
+const NONE: Lists = [&[], &[], &[]];
+
+/// Previews `operation` as command `n`, checks that the preview names
+/// `accounts` for an `Organization` decision and lists `lists`, then commits
+/// it under an `Organization` decision with a null policy. Returns the
+/// preview.
+async fn organize(
+    f: &mut support::Fixture,
+    n: u128,
+    operation: OperationV1,
+    accounts: &[u32],
+    lists: Lists<'_>,
+) -> PreviewV1 {
+    let body = body(f, n, operation).await;
+    let preview = f.service.preview(f.ctx(), body.clone()).await.unwrap();
+    let accounts: Vec<AccountId> = accounts.iter().map(|&n| account(n)).collect();
+    assert_eq!(preview.approval_scope.accounts, accounts);
+    assert_eq!(preview.effects.accounts, accounts);
+    assert_eq!(preview.approval_scope.operation, DecisionKind::Organization);
+    let legs = |purchases: &[u32]| purchases.iter().map(|&p| leg(p)).collect::<Vec<_>>();
+    assert_eq!(
+        [&preview.skipped, &preview.party_changes, &preview.conflicts].map(Vec::clone),
+        lists.map(legs)
+    );
+    let result = f
+        .service
+        .submit(f.ctx(), body.clone(), f.approval(&body))
+        .await
+        .unwrap();
+    assert_eq!(result.state, CommandState::Committed);
+    assert_eq!(result.effects, preview.effects);
+    f.assert_decided(body.command_id, DecisionKind::Organization, None);
+    preview
+}
+
+/// The category assignments on `purchase`'s leg.
+fn assignments(state: &DomainState, purchase: u32) -> Vec<OrganizationAssignmentV1> {
+    let on_leg = |a: &&OrganizationAssignmentV1| {
+        a.field == OrganizationFieldV1::Category && a.legs == [leg(purchase)]
+    };
+    let records = state.records();
+    records
+        .of::<OrganizationAssignmentV1>()
+        .filter(on_leg)
+        .cloned()
+        .collect()
+}
+
+/// The rule-sourced category assignments on `purchase`'s leg.
+fn ruled(state: &DomainState, purchase: u32) -> Vec<(RuleSourceV1, AssignedValueV1)> {
+    assignments(state, purchase)
+        .into_iter()
+        .filter_map(|a| match (a.source, a.change) {
+            (OrganizationSourceV1::Rule(source), ValueChangeV1::Set { value, .. }) => {
+                Some((source, value))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+/// The category `purchase`'s leg resolves to, and its tier.
+fn resolved(state: &DomainState, purchase: u32) -> ResolvedFieldV1 {
+    let resolver = OrganizationEngine::resolver(state);
+    OrganizationEngine::resolve(&resolver, leg(purchase), OrganizationFieldV1::Category).unwrap()
+}
+
+fn known(tier: OrganizationTierV1, category: u32, state: &DomainState, purchase: u32) -> bool {
+    matches!(resolved(state, purchase), ResolvedFieldV1::Known { tier: t, value: OrganizationValueV1::Reference(v), .. }
+        if t == tier && v == fixture::id(category))
+}
+
+#[tokio::test]
+async fn cur_019_route_sets_organization() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut f = purchases(&dir).await;
+    let preview = organize(&mut f, 19_100, golden("SetOrganization"), &[C], NONE).await;
+
+    let state = f.state();
+    let [assignment] = assignments(&state, L1).try_into().unwrap();
+    assert_eq!(assignment.source, OrganizationSourceV1::Owner);
+    let mut expected = vec![
+        fixture::id::<RecordId>(PARTY),
+        fixture::id(DINING),
+        assignment.id.into(),
+    ];
+    expected.sort();
+    let mut listed = preview.effects.records.clone();
+    listed.sort();
+    assert_eq!(listed, expected);
+    assert!(known(OrganizationTierV1::Owner, DINING, &state, L1));
+    replays_identically(f, &dir.path().join("cur019.db")).await;
+}
+
+#[tokio::test]
+async fn cur_019_route_preserve_skips_held_legs() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut f = purchases(&dir).await;
+    organize(&mut f, 19_100, golden("SetOrganization"), &[C], NONE).await;
+
+    let preserve = OperationV1::SetOrganization(OrganizationChangeV1 {
+        records: vec![category(GROCERIES, "Synthetic groceries")],
+        values: vec![categorize(&[L1, L2], GROCERIES, OverrideActionV1::Preserve)],
+    });
+    let preview = organize(&mut f, 19_101, preserve, &[C], [&[L1], &[], &[]]).await;
+    // The preview lists K2 and one assignment, on L2.
+    assert_eq!(preview.effects.records.len(), 2);
+    let state = f.state();
+    assert!(known(OrganizationTierV1::Owner, DINING, &state, L1));
+    assert!(known(OrganizationTierV1::Owner, GROCERIES, &state, L2));
+}
+
+#[tokio::test]
+async fn cur_019_route_lists_party_changes() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut f = purchases(&dir).await;
+    let alias = OrganizationKindV1::Alias {
+        party: fixture::id(CAFE),
+    };
+    let aliased = records(vec![
+        definition(CAFE, OrganizationKindV1::Party, "Synthetic corner cafe"),
+        definition(CAFE_ALIAS, alias, "Corner Cafe"),
+    ]);
+    organize(&mut f, 19_100, aliased, &[C], [&[], &[L2], &[]]).await;
+}
+
+#[tokio::test]
+async fn cur_019_route_sets_rule_and_grant() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut f = purchases(&dir).await;
+    let dining = records(vec![category(DINING, "Synthetic dining")]);
+    organize(&mut f, 19_100, dining, &[], NONE).await;
+
+    organize(&mut f, 19_101, golden("SetRule"), &[C], NONE).await;
+    let state = f.state();
+    for purchase in [L1, L2] {
+        let source = RuleSourceV1 {
+            rule: fixture::id(R1),
+            version: 1,
+            grant: None,
+        };
+        let value = AssignedValueV1::Definition(fixture::id(DINING));
+        assert_eq!(ruled(&state, purchase), [(source, value)]);
+        assert!(known(
+            OrganizationTierV1::AccountRule,
+            DINING,
+            &state,
+            purchase
+        ));
+    }
+
+    let OperationV1::SetRuleGrant(grant) = golden("SetRuleGrant") else {
+        panic!("a rule grant")
+    };
+    organize(
+        &mut f,
+        19_102,
+        OperationV1::SetRuleGrant(grant.clone()),
+        &[C],
+        NONE,
+    )
+    .await;
+    let revoked = RuleGrantV1 {
+        id: fixture::id(REVOKED),
+        revision: grant.revision.after(grant.id).unwrap(),
+        ..grant
+    };
+    organize(
+        &mut f,
+        19_103,
+        OperationV1::SetRuleGrant(revoked),
+        &[C],
+        NONE,
+    )
+    .await;
+    let state = f.state();
+    let grants = state.records().of::<RuleGrantV1>().count();
+    assert_eq!(grants, 2);
+    assert!(
+        state
+            .records()
+            .find(fixture::id::<RuleGrantId>(GRANT))
+            .is_some()
+    );
+    replays_identically(f, &dir.path().join("cur019.db")).await;
+}
+
+#[tokio::test]
+async fn cur_019_route_rule_skips_owner_values() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut f = purchases(&dir).await;
+    let owned = OperationV1::SetOrganization(OrganizationChangeV1 {
+        records: vec![
+            category(DINING, "Synthetic dining"),
+            category(GROCERIES, "Synthetic groceries"),
+        ],
+        values: vec![categorize(&[L1], GROCERIES, OverrideActionV1::Replace)],
+    });
+    organize(&mut f, 19_100, owned, &[C], NONE).await;
+
+    organize(&mut f, 19_101, golden("SetRule"), &[C], [&[L1], &[], &[]]).await;
+    let state = f.state();
+    assert!(ruled(&state, L1).is_empty());
+    assert_eq!(ruled(&state, L2).len(), 1);
+    assert!(known(OrganizationTierV1::Owner, GROCERIES, &state, L1));
+    assert!(known(OrganizationTierV1::AccountRule, DINING, &state, L2));
+}
+
+#[tokio::test]
+async fn cur_019_route_lists_rule_conflicts() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut f = purchases(&dir).await;
+    let definitions = records(vec![
+        category(DINING, "Synthetic dining"),
+        category(GROCERIES, "Synthetic groceries"),
+    ]);
+    organize(&mut f, 19_100, definitions, &[], NONE).await;
+    organize(&mut f, 19_101, golden("SetRule"), &[C], NONE).await;
+
+    let OperationV1::SetRule(mut second) = golden("SetRule") else {
+        panic!("a rule")
+    };
+    second.id = fixture::id(R2);
+    second.revision = RevisionV1::first(second.id);
+    second.adopted_value = fixture::id(GROCERIES);
+    let conflicts: Lists = [&[], &[], &[L1, L2]];
+    let preview = organize(
+        &mut f,
+        19_102,
+        OperationV1::SetRule(second),
+        &[C],
+        conflicts,
+    )
+    .await;
+    // The plan holds R2's version alone.
+    assert_eq!(preview.effects.records, [fixture::id::<RecordId>(R2)]);
+    let state = f.state();
+    for purchase in [L1, L2] {
+        assert_eq!(ruled(&state, purchase).len(), 1);
+    }
+}
+
+#[tokio::test]
+async fn cur_019_route_refusals() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut f = purchases(&dir).await;
+    let dining = records(vec![category(DINING, "Synthetic dining")]);
+    organize(&mut f, 19_100, dining, &[], NONE).await;
+    organize(&mut f, 19_101, golden("SetRule"), &[C], NONE).await;
+
+    let OperationV1::SetRuleGrant(mut unrecorded) = golden("SetRuleGrant") else {
+        panic!("a rule grant")
+    };
+    unrecorded.rule_version = 2;
+    let clear = LegValueRequestV1 {
+        change: ValueChangeV1::Clear,
+        ..categorize(&[L1], DINING, OverrideActionV1::Replace)
+    };
+    let head = f.prefix().await.through;
+    for (n, operation, field) in [
+        (19_200, records(vec![]), "values"),
+        (
+            19_201,
+            OperationV1::SetOrganization(OrganizationChangeV1 {
+                records: vec![],
+                values: vec![clear],
+            }),
+            "values.change",
+        ),
+        (
+            19_202,
+            OperationV1::SetRuleGrant(unrecorded),
+            "rule_version",
+        ),
+    ] {
+        let body = body(&f, n, operation).await;
+        let refused = refuses(f.service.preview(f.ctx(), body).await, field);
+        assert_eq!(refused.class, ErrorClass::InvalidReference);
+        assert_eq!(f.prefix().await.through, head);
+    }
 }
