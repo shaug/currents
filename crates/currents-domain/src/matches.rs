@@ -19,6 +19,7 @@ use currents_types::{
     state::DomainState,
     time::{Date, DateBasis},
 };
+use std::collections::BTreeMap;
 
 pub struct MatchEngine;
 
@@ -236,35 +237,75 @@ impl MatchEngine {
 
 /// Each match that is not invalidated and whose economic leg is not
 /// released, with that leg's lifecycle, in ID order. A match on a pending leg
-/// that a posted adoption replaced is carried to the posted leg.
+/// that a posted adoption replaced is carried to the posted leg. It allocates
+/// the posted amount when it allocated the whole pending leg or more than the
+/// posted leg moves, and its own amount otherwise, capped at what earlier
+/// carried matches leave of the posted leg.
 fn active(state: &DomainState) -> Result<Vec<(OccurrenceMatchV1, Lifecycle)>, EngineError> {
     let mut active = vec![];
+    let mut used: BTreeMap<LegId, Amount> = BTreeMap::new();
     for m in state.records().of::<OccurrenceMatchV1>() {
         if state.invalidated().contains_key(&m.id.into()) {
             continue;
         }
-        match lifecycle(state, m.economic_leg)? {
-            Lifecycle::Released => {
-                if let Some(carried) = carried(state, m)? {
-                    active.push((carried, Lifecycle::Posted));
-                }
-            }
-            lifecycle => active.push((m.clone(), lifecycle)),
+        let lifecycle = lifecycle(state, m.economic_leg)?;
+        if lifecycle != Lifecycle::Released {
+            active.push((m.clone(), lifecycle));
+            continue;
         }
+        let Some((held, leg)) = carried(state, m)? else {
+            continue;
+        };
+        let wanted = if m.amount == held.movement || past(leg.movement, m.amount)?.is_some() {
+            leg.movement
+        } else {
+            m.amount
+        };
+        let prior = used
+            .get(&leg.id)
+            .copied()
+            .unwrap_or(Amount::zero(leg.movement.unit_id()));
+        let left = leg.movement.checked_add(&prior.checked_neg()?, "amount")?;
+        if left.coefficient().signum() != leg.movement.coefficient().signum() {
+            continue;
+        }
+        let amount = match past(left, wanted)? {
+            Some(_) => left,
+            None => wanted,
+        };
+        used.insert(leg.id, prior.checked_add(&amount, "amount")?);
+        let carried = OccurrenceMatchV1 {
+            economic_leg: leg.id,
+            amount,
+            pending: false,
+            ..m.clone()
+        };
+        active.push((carried, Lifecycle::Posted));
     }
     Ok(active)
 }
 
-/// `m`, a match on a released pending leg, moved to the posted leg that
-/// replaced it: the one live leg on the same account of the posted adoption
-/// that names the pending adoption as its prior. It allocates the posted
-/// amount when it allocated the whole pending leg or more than the posted leg
-/// moves, and its own amount otherwise. An expired hold, or a posted
-/// adoption with no such leg or several, carries nothing.
-fn carried(
+/// The leg a match allocates now: its own, or the posted leg it is carried
+/// to. `None` when the match consumes nothing.
+pub(crate) fn matched_leg(
     state: &DomainState,
     m: &OccurrenceMatchV1,
-) -> Result<Option<OccurrenceMatchV1>, EngineError> {
+) -> Result<Option<LegId>, EngineError> {
+    Ok(match lifecycle(state, m.economic_leg)? {
+        Lifecycle::Released => carried(state, m)?.map(|(_, leg)| leg.id),
+        _ => Some(m.economic_leg),
+    })
+}
+
+/// The pending leg of `m`, a match on a released leg, and the posted leg
+/// that replaced it: the one live leg on the same account and in the same
+/// direction of a posted adoption that names the pending adoption as its
+/// prior. An expired hold carries nothing, nor does a posted adoption with no
+/// such leg or several.
+fn carried<'s>(
+    state: &'s DomainState,
+    m: &OccurrenceMatchV1,
+) -> Result<Option<(&'s FinancialLegV1, &'s FinancialLegV1)>, EngineError> {
     let records = state.records();
     let Some(held) = records.find(m.economic_leg) else {
         return Ok(None);
@@ -278,31 +319,26 @@ fn carried(
     if (records.of::<PendingExpiryV1>()).any(|e| e.pending_adoption == hold.id) {
         return Ok(None);
     }
-    let Some(posted) = adoptions().find(|a| a.prior_pending() == Some(hold.id)) else {
-        return Ok(None);
-    };
-    let mut legs = (posted.legs.iter())
-        .filter_map(|id| records.find(*id))
-        .filter(|leg: &&FinancialLegV1| leg.account_id == held.account_id);
-    let (Some(leg), None) = (legs.next(), legs.next()) else {
-        return Ok(None);
-    };
-    if lifecycle(state, leg.id)? != Lifecycle::Posted
-        || leg.movement.coefficient().signum() != m.amount.coefficient().signum()
-    {
-        return Ok(None);
+    let sign = m.amount.coefficient().signum();
+    for posted in adoptions().filter(|a| a.prior_pending() == Some(hold.id)) {
+        let mut legs = vec![];
+        for id in &posted.legs {
+            let Some(leg) = records.find(*id) else {
+                continue;
+            };
+            let leg: &FinancialLegV1 = leg;
+            if leg.account_id == held.account_id
+                && leg.movement.coefficient().signum() == sign
+                && lifecycle(state, leg.id)? == Lifecycle::Posted
+            {
+                legs.push(leg);
+            }
+        }
+        if let [leg] = legs.as_slice() {
+            return Ok(Some((held, *leg)));
+        }
     }
-    let amount = if m.amount == held.movement || past(leg.movement, m.amount)?.is_some() {
-        leg.movement
-    } else {
-        m.amount
-    };
-    Ok(Some(OccurrenceMatchV1 {
-        economic_leg: leg.id,
-        amount,
-        pending: false,
-        ..m.clone()
-    }))
+    Ok(None)
 }
 
 /// The lifecycle of `leg` in `state`, whose accounting index must be current.

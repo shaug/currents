@@ -93,9 +93,21 @@ fn matched(state: &DomainState, m: &OccurrenceMatchV1, o: &OccurrenceV1) -> Doma
 /// A posted `value` USD on `on` dated `day` from evidence `n`; its leg is
 /// `n + 11`.
 fn post(state: &DomainState, n: u32, on: u32, value: i128, day: &str) -> DomainState {
+    posting(state, n, on, value, day, None)
+}
+/// `post`, consuming pending adoption `prior_pending` when given.
+fn posting(
+    state: &DomainState,
+    n: u32,
+    on: u32,
+    value: i128,
+    day: &str,
+    prior_pending: Option<u32>,
+) -> DomainState {
     let mut state = state.clone();
     let source = dated(&mut state, n, value, day, ObservationKind::Movement);
     let mut request = posted(source, n + 10, EXPENSE);
+    request.movement_mut().prior_pending = prior_pending.map(id);
     at(&mut request, day);
     request.legs[0].leg.account_id = account(on);
     request.terms_mut().postings[0].account_id = account(on);
@@ -335,6 +347,28 @@ fn cur_026_3() {
         parts(&remains(&state, &expiring, 0, &start)),
         [0, 0, 0, 0, -100, 0]
     );
+    // A hold of 80 split over two bills posts at 60. The carried matches
+    // keep to the 60, in match order.
+    let state = hold(&state, 8500, CHECKING, -80, "2026-11-09");
+    let first = bill(5, "2026-11-09", nominal(-100));
+    let second = bill(6, "2026-11-09", nominal(-100));
+    let mut state = state;
+    for (n, o) in [(9205, &first), (9206, &second)] {
+        let half = OccurrenceMatchV1 {
+            pending: true,
+            ..allocation(n, o, 8511, -40)
+        };
+        state = matched(&state, &half, o);
+    }
+    let state = posting(&state, 8600, CHECKING, -60, "2026-11-09", Some(8510));
+    assert_eq!(
+        parts(&remains(&state, &first, 0, &start)),
+        [0, -40, 0, 0, -60, 0]
+    );
+    assert_eq!(
+        parts(&remains(&state, &second, 0, &start)),
+        [0, -20, 0, 0, -80, 0]
+    );
 }
 
 #[test]
@@ -411,27 +445,55 @@ fn cur_026_correction_invalidates_match() {
     assert!(!plan.invalidations.contains(&id(9201)));
     // Correcting the date retires the leg and invalidates its match in the
     // same commit, which reopens the expectation.
-    let source = binding_of(&state, CARD_PURCHASE);
-    let mut adoption = posted(source, 8710, EXPENSE);
+    let state = redated(&state, 8710, None);
+    assert!(state.invalidated().contains_key(&id(9201)));
+    assert_eq!(
+        parts(&remains(&state, &charge, 0, &start)),
+        [0, 0, 0, 0, -96, 0]
+    );
+    // So does correcting a purchase whose hold the match named, even when
+    // the replacement adoption sorts before the purchase.
+    let (state, source) = card_source();
+    let state = hold(&state, 8000, CARD, -96, "2026-11-02");
+    let held = OccurrenceMatchV1 {
+        pending: true,
+        ..allocation(9201, &charge, 8011, -96)
+    };
+    let state = matched(&state, &held, &charge);
+    let state = bought(&state, source, Some(id(8010)));
+    assert_eq!(
+        parts(&remains(&state, &charge, 0, &start)),
+        [0, -96, 0, 0, 0, 0]
+    );
+    let state = redated(&state, 7710, Some(8010));
+    assert!(state.invalidated().contains_key(&id(9201)));
+    assert_eq!(
+        parts(&remains(&state, &charge, 0, &start)),
+        [0, 0, 0, 0, -96, 0]
+    );
+}
+
+/// The card purchase's state after a correction that moves it to 2026-11-02
+/// with a fresh adoption `n`, which consumes `prior_pending` when given. The
+/// plan invalidates match 9201.
+fn redated(state: &DomainState, n: u32, prior_pending: Option<u32>) -> DomainState {
+    let source = binding_of(state, CARD_PURCHASE);
+    let mut adoption = posted(source, n, EXPENSE);
     adoption.legs[0].leg.account_id = account(CARD);
     adoption.terms_mut().postings[0].account_id = account(CARD);
+    adoption.movement_mut().prior_pending = prior_pending.map(id);
     at(&mut adoption, "2026-11-02");
-    let redated = CorrectionV1 {
+    let request = CorrectionV1 {
         active_recognition: recognition(CARD_PURCHASE + 13),
         replacement: vec![recognized(&adoption)],
         remapping: vec![],
         reason: "Correct the purchase's date".into(),
     };
     let Ok(CorrectionPreviewV1::Ready(plan)) =
-        CorrectionEngine::replace_legs(&state, id(8790), &redated, &adoption)
+        CorrectionEngine::replace_legs(state, id(8790), &request, &adoption)
     else {
         panic!("expected a ready plan")
     };
     assert!(plan.invalidations.contains(&id(9201)));
-    let state = admitted(&state, &plan);
-    assert!(state.invalidated().contains_key(&id(9201)));
-    assert_eq!(
-        parts(&remains(&state, &charge, 0, &start)),
-        [0, 0, 0, 0, -96, 0]
-    );
+    admitted(state, &plan)
 }
