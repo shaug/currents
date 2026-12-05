@@ -48,8 +48,11 @@ use currents_protocol::{
 use currents_types::{
     amount::Amount,
     errors::ErrorClass,
-    ids::{CommitSeq, Count, Fraction, Ordinal, Seconds, UnitId},
-    queries::{AggregateObstructionV1, AggregateV1, MissingInputV1},
+    ids::{CommitSeq, ComponentId, Count, Fraction, Ordinal, Seconds, UnitId},
+    queries::{
+        AggregateComponentV1, AggregateObstructionV1, AggregateV1, MissingInputV1,
+        UnlistedEvidenceV1,
+    },
     records::{AuthoritativeRecordV1, DecisionEnvelopeV1},
     time::{SourceValue, TemporalValue},
 };
@@ -172,12 +175,28 @@ fn strict_bounds() {
         response.missing_inputs,
         vec![MissingInputV1::UnknownOpening]
     );
+    let component: ComponentId =
+        serde_json::from_value(json!("00000000-0000-0000-0000-000000000002")).unwrap();
     assert_eq!(
         response.aggregate,
         AggregateV1::Indeterminate {
-            components: vec![],
+            components: vec![AggregateComponentV1 {
+                component,
+                amount: SourceValue::Missing,
+                evidence: vec![],
+            }],
             obstructions: vec![AggregateObstructionV1::UnknownOpening],
         }
+    );
+    // The component's unlisted counts include its ownership effects.
+    assert_eq!(
+        response.unlisted,
+        vec![UnlistedEvidenceV1 {
+            component,
+            assertions: 0,
+            manual_assertions: 0,
+            ownership_effects: 0,
+        }]
     );
     assert_eq!(serde_json::to_value(position).unwrap(), specified);
     let outputs: Value = serde_json::from_str(&fixture("query-outputs.json")).unwrap();

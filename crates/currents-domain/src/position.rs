@@ -828,6 +828,8 @@ impl PositionEngine {
                 component: *component,
                 assertions: count(hidden)?,
                 manual_assertions: count(current.len().saturating_sub(manual_pool.len()))?,
+                // The household's transfers fill this in below.
+                ownership_effects: 0,
             });
             // Labels, coverage and discrepancies describe the selection and
             // never change it.
@@ -938,6 +940,10 @@ impl PositionEngine {
             candidates.insert(*component, reading.candidates);
         }
         let household = aggregation::aggregate(state, policy, day, evaluated, found)?;
+        for entry in &mut unlisted {
+            let effects = household.unlisted_effects.get(&entry.component);
+            entry.ownership_effects = count(effects.copied().unwrap_or(0))?;
+        }
         let response = PositionResponseV1 {
             basis: basis.clone(),
             scope: scope.clone(),

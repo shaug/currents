@@ -811,24 +811,28 @@ fn transfers(
     Ok(Some((low, high)))
 }
 
-/// Each current transfer that moves funds between two counted components at
+/// The transfers that move funds between two counted components at
 /// different shares, with what the household gained or lost (ruling G5 on
-/// #33). Each sending leg pairs with each receiving leg on another counted
-/// amount. The pair's amount is the receiving leg's movement when the
-/// transfer has one sending leg, else the sending leg's outflow when it has
-/// one receiving leg; with several of each, pairing would need owned-share
-/// allocations, so the transfer lists nothing. A pair that both balances
-/// exclude has not reached the total yet. The entries never change the
-/// total.
+/// #33), and how many more each sending component has. Each sending leg
+/// pairs with each receiving leg on another counted amount. The pair's
+/// amount is the receiving leg's movement when the transfer has one sending
+/// leg, else the sending leg's outflow when it has one receiving leg; with
+/// several of each, pairing would need owned-share allocations, so the
+/// transfer adds nothing. A pair is listed only while its two counted
+/// amounts hold it differently, so the list stays bounded as history
+/// grows. A pair that both amounts hold alike is counted under its sending
+/// component, unless both exclude it: then it has not reached the total
+/// yet. The entries never change the total.
 fn ownership_effects(
     state: &DomainState,
     day: Date,
     currency: UnitId,
     counted: &BTreeMap<AccountId, Counted<'_>>,
-) -> Result<Vec<OwnershipEffectV1>, EngineError> {
+) -> Result<(Vec<OwnershipEffectV1>, BTreeMap<ComponentId, usize>), EngineError> {
     let mut effects = Vec::new();
+    let mut unlisted = BTreeMap::new();
     if counted.is_empty() {
-        return Ok(effects);
+        return Ok((effects, unlisted));
     }
     for head in &transfer_heads(state) {
         let (sending, receiving): (Vec<_>, Vec<_>) = moving_legs(state, head)?
@@ -851,10 +855,11 @@ fn ownership_effects(
                     (_, 1) => sent.movement.checked_neg()?,
                     _ => continue,
                 };
-                let excluded = |leg: &FinancialLegV1, c: &Counted<'_>| {
-                    member(state, day, head, leg, c.basis).map(|m| m == Member::Excluded)
-                };
-                if excluded(sent, from)? && excluded(received, to)? {
+                let holds = member(state, day, head, sent, from.basis)?;
+                if holds == member(state, day, head, received, to.basis)? {
+                    if holds != Member::Excluded {
+                        *unlisted.entry(from.component).or_default() += 1;
+                    }
                     continue;
                 }
                 // A leg in another currency, which a converted component can
@@ -880,7 +885,7 @@ fn ownership_effects(
             }
         }
     }
-    Ok(effects)
+    Ok((effects, unlisted))
 }
 
 /// The household aggregate and what it reads besides the components'
@@ -889,6 +894,9 @@ pub(crate) struct Household {
     pub(crate) aggregate: AggregateV1,
     pub(crate) conversions: Vec<ConversionV1>,
     pub(crate) ownership_effects: Vec<OwnershipEffectV1>,
+    /// How many ownership effects each sending component has that
+    /// `ownership_effects` does not list.
+    pub(crate) unlisted_effects: BTreeMap<ComponentId, usize>,
     pub(crate) valuations: Vec<HoldingValuationV1>,
 }
 
@@ -1034,10 +1042,12 @@ pub(crate) fn aggregate(
             },
             conversions,
             ownership_effects: Vec::new(),
+            unlisted_effects: BTreeMap::new(),
             valuations,
         });
     };
-    let ownership_effects = ownership_effects(state, day, reporting.id, &counted)?;
+    let (ownership_effects, unlisted_effects) =
+        ownership_effects(state, day, reporting.id, &counted)?;
     let adjusted = transfers(state, day, &reporting, &counted)?;
     let aggregate = match adjusted {
         Some((low, high)) if omitted.is_empty() => {
@@ -1076,6 +1086,7 @@ pub(crate) fn aggregate(
         aggregate,
         conversions,
         ownership_effects,
+        unlisted_effects,
         valuations,
     })
 }
