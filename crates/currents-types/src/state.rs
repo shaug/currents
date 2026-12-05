@@ -225,8 +225,8 @@ kinds!(
 /// observation version, the adoptions with an opening, the records that bind
 /// each facet, the observation versions with each source and original ID,
 /// the import receipts from each source, the legs on each account, the legs
-/// that allocate each observation and the recognitions that list each leg.
-/// Every read keeps ID order, so the records of one kind come in the order a
+/// that allocate each observation, the recognitions that list each leg and
+/// the organization assignments that hold each leg. Every read keeps ID order, so the records of one kind come in the order a
 /// scan of every record gives them.
 ///
 /// `insert` and `remove` keep the index current. A record borrowed for
@@ -253,6 +253,7 @@ struct Index {
     legs: BTreeMap<AccountId, BTreeSet<RecordId>>,
     allocating: BTreeMap<RecordId, BTreeSet<RecordId>>,
     listing: BTreeMap<LegId, BTreeSet<RecordId>>,
+    assignments: BTreeMap<LegId, BTreeSet<RecordId>>,
 }
 /// The identity and version of a record on the shared revision shape.
 fn revision(record: &AuthoritativeRecordV1) -> Option<(RecordId, u32)> {
@@ -343,6 +344,12 @@ fn listed_legs(record: &AuthoritativeRecordV1) -> &[LegId] {
         _ => &[],
     }
 }
+fn assigned_legs(record: &AuthoritativeRecordV1) -> &[LegId] {
+    match record {
+        AuthoritativeRecordV1::OrganizationAssignment(a) => &a.legs,
+        _ => &[],
+    }
+}
 fn drop_id<K: Ord>(index: &mut BTreeMap<K, BTreeSet<RecordId>>, key: K, id: RecordId) {
     if let btree_map::Entry::Occupied(mut ids) = index.entry(key) {
         ids.get_mut().remove(&id);
@@ -385,6 +392,9 @@ impl Index {
         for leg in listed_legs(record) {
             self.listing.entry(*leg).or_default().insert(id);
         }
+        for leg in assigned_legs(record) {
+            self.assignments.entry(*leg).or_default().insert(id);
+        }
     }
     fn remove(&mut self, id: RecordId, record: &AuthoritativeRecordV1) {
         drop_id(&mut self.kinds, record.kind(), id);
@@ -417,6 +427,9 @@ impl Index {
         }
         for leg in listed_legs(record) {
             drop_id(&mut self.listing, *leg, id);
+        }
+        for leg in assigned_legs(record) {
+            drop_id(&mut self.assignments, *leg, id);
         }
     }
 }
@@ -595,6 +608,15 @@ impl Records {
     pub fn listing(&self, leg: LegId) -> impl DoubleEndedIterator<Item = &RecognitionV1> + Clone {
         self.listed(self.index().listing.get(&leg))
             .filter_map(|(_, record)| RecognitionV1::of(record))
+    }
+    /// Every organization assignment that holds `leg`, with the ID it is
+    /// stored under, in ID order.
+    pub fn assignments_on(
+        &self,
+        leg: LegId,
+    ) -> impl DoubleEndedIterator<Item = (RecordId, &OrganizationAssignmentV1)> + Clone {
+        self.listed(self.index().assignments.get(&leg))
+            .filter_map(|(id, record)| Some((id, OrganizationAssignmentV1::of(record)?)))
     }
     /// Store `record` under its own ID and return the record it replaces.
     pub fn insert(&mut self, record: AuthoritativeRecordV1) -> Option<AuthoritativeRecordV1> {
