@@ -7,15 +7,15 @@ use crate::{
     evidence::{AddressedParseProductV1, ImportReceiptV1, ObservationVersionV1, SourceIdentityV1},
     fx::{FxExchangeV1, FxRatesV1},
     ids::{
-        AccountAliasId, AccountId, AdoptionId, AssignmentId, AssociationId, CaptureId,
-        CatalogRevisionId, ClaimDispositionId, ClaimId, CommitSeq, CommitmentId, ComponentId,
-        CorporateActionId, CorrectionRevisionId, DatasetId, DatasetPolicyId, DatePolicyId,
-        DecisionId, Digest, DisposalBasisId, EventId, ExpiryId, FacetId, ForecastRunId,
-        FxExchangeId, FxRatesId, Id, LegId, LoanPaymentId, LotTransferId, ManifestId,
-        ManualObservationId, ObservationId, OccurrenceMatchId, OrganizationId, ParseProductId,
-        PolicyRevisionId, PositionId, ProposalId, ReceiptId, RecognitionId, RecordId, ReemissionId,
-        ReinvestmentId, RelationshipParseId, ReviewId, RuleGrantId, RuleId, ScenarioId, SecurityId,
-        SegmentId, SnapshotId, SplitCorrectionId, TradeId, UnitCatalogId,
+        AccountAliasId, AccountId, AdoptionId, AssignmentId, AssociationId, AssumptionId,
+        CaptureId, CatalogRevisionId, ClaimDispositionId, ClaimId, CommitSeq, CommitmentId,
+        ComponentId, CorporateActionId, CorrectionRevisionId, DatasetId, DatasetPolicyId,
+        DatePolicyId, DecisionId, Digest, DisposalBasisId, EventId, ExpiryId, FacetId,
+        ForecastRunId, FxExchangeId, FxRatesId, Id, LegId, LoanPaymentId, LotTransferId,
+        ManifestId, ManualObservationId, ObservationId, OccurrenceMatchId, OrganizationId,
+        ParseProductId, PolicyRevisionId, PositionId, ProposalId, ReceiptId, RecognitionId,
+        RecordId, ReemissionId, ReinvestmentId, RelationshipParseId, ReviewId, RuleGrantId, RuleId,
+        ScenarioId, SecurityId, SegmentId, SnapshotId, SplitCorrectionId, TradeId, UnitCatalogId,
     },
     investments::{
         CorporateActionV1, DisposalBasisV1, HoldingsSnapshotV1, LotTransferV1, PositionV1,
@@ -31,7 +31,7 @@ use crate::{
         OrganizationAssignmentV1, OrganizationProposalV1, OrganizationRecordV1, RuleDefinitionV1,
         RuleGrantV1,
     },
-    planning::{CommitmentV1, ForecastRunV1, OccurrenceMatchV1, ScenarioV1},
+    planning::{CommitmentV1, ForecastAssumptionV1, ForecastRunV1, OccurrenceMatchV1, ScenarioV1},
     policy::{DatasetDefinitionV1, DatasetPolicyRevisionV1, DatasetPolicyV1},
     recognition::{AccountCatalogRevisionV1, ActivityAdoptionV1, PendingExpiryV1},
     reconciliation::{ReconciliationClaimV1, ReconciliationDispositionV1, ReconciliationStatus},
@@ -90,6 +90,11 @@ impl Revised for UnitCatalogV1 {
 }
 impl Revised for ScenarioV1 {
     fn revision(&self) -> &RevisionV1<ScenarioId> {
+        &self.revision
+    }
+}
+impl Revised for ForecastAssumptionV1 {
+    fn revision(&self) -> &RevisionV1<AssumptionId> {
         &self.revision
     }
 }
@@ -187,6 +192,7 @@ kinds!(
     Commitment(CommitmentV1, CommitmentId),
     OccurrenceMatch(OccurrenceMatchV1, OccurrenceMatchId),
     Scenario(ScenarioV1, ScenarioId),
+    ForecastAssumption(ForecastAssumptionV1, AssumptionId),
     ForecastRun(ForecastRunV1, ForecastRunId),
     AccountCatalogRevision(AccountCatalogRevisionV1, CatalogRevisionId),
     ActivityAdoption(ActivityAdoptionV1, AdoptionId),
@@ -259,6 +265,7 @@ fn revision(record: &AuthoritativeRecordV1) -> Option<(RecordId, u32)> {
         .or_else(|| of::<DatasetPolicyV1>(record))
         .or_else(|| of::<UnitCatalogV1>(record))
         .or_else(|| of::<ScenarioV1>(record))
+        .or_else(|| of::<ForecastAssumptionV1>(record))
         .or_else(|| of::<OrganizationRecordV1>(record))
         .or_else(|| of::<OrganizationAssignmentV1>(record))
         .or_else(|| of::<RuleDefinitionV1>(record))

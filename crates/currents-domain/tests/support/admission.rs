@@ -299,6 +299,8 @@ pub fn clears(state: &DomainState, c: &Candidate) -> bool {
             R::RelationshipCapture(_) | R::RelationshipParseRevision(_) => !associated,
             R::Commitment(_)
             | R::OccurrenceMatch(_)
+            | R::Scenario(_)
+            | R::ForecastAssumption(_)
             | R::ImportReceipt(_)
             | R::ObservationVersion(_)
             | R::FinancialEvent(_)
@@ -346,7 +348,7 @@ pub fn clears(state: &DomainState, c: &Candidate) -> bool {
             // A commit carries its decisions beside its records.
             R::Decision(_) => false,
             // Replay refuses these kinds.
-            R::Scenario(_) | R::ForecastRun(_) => false,
+            R::ForecastRun(_) => false,
         })
 }
 

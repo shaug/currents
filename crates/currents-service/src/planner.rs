@@ -8,7 +8,11 @@ use currents_domain::investments::{BasisEngine, InvestmentEngine};
 use currents_domain::matches::MatchEngine;
 use currents_domain::policy::PolicyEngine;
 use currents_domain::position::PositionEngine;
-use currents_planning::{calendar::CalendarEngine, commitments::CommitmentEngine};
+use currents_planning::{
+    calendar::CalendarEngine,
+    commitments::CommitmentEngine,
+    scenarios::{AssumptionEngine, ScenarioEngine},
+};
 use currents_protocol::{
     ApprovalScopeV1, CommandBodyV1, OperationV1, QueryOutputV1, QueryResponseV1, QueryV1,
 };
@@ -16,8 +20,9 @@ use currents_storage::Writer;
 use currents_types::{
     accounting::FrozenNativeOperationV1,
     errors::{EngineError, ErrorClass},
-    ids::{CommandId, Id},
+    ids::{AccountId, CommandId, Id},
     ledger::DecisionKind,
+    planning::CommitmentV1,
     policy::SetDatasetPolicyV1,
     records::AuthoritativeRecordV1,
     results::EffectsV1,
@@ -141,6 +146,12 @@ impl CommandPlanner for DomainPlanner {
                 let occurrence = crate::replay::match_occurrence(state, m, calendar)?;
                 (MatchEngine::set(state, m, &occurrence)?, Planning, None)
             }
+            OperationV1::SetScenario(scenario) => {
+                (ScenarioEngine::set(state, scenario)?, Planning, None)
+            }
+            OperationV1::SetForecastAssumption(assumption) => {
+                (AssumptionEngine::set(state, assumption)?, Planning, None)
+            }
             // A policy revision changes no accounting. The preview names the
             // account of each component whose position changes at a basis
             // the request's changes adopt (ruling G8 on #27).
@@ -207,12 +218,7 @@ impl CommandPlanner for DomainPlanner {
                 AuthoritativeRecordV1::Commitment(commitment) => {
                     let prior = state.records().current(commitment.revision.identity);
                     for c in std::iter::once(commitment).chain(prior) {
-                        accounts.extend(
-                            c.legs
-                                .iter()
-                                .chain(c.exceptions.iter().flat_map(|e| e.action.legs()))
-                                .map(|leg| leg.account_id),
-                        );
+                        accounts.extend(commitment_accounts(c));
                     }
                 }
                 // A match's economic leg is on its planned leg's account.
@@ -221,6 +227,21 @@ impl CommandPlanner for DomainPlanner {
                         return Err(EngineError::refused("economic_leg").naming(m.id));
                     };
                     accounts.push(leg.account_id);
+                }
+                AuthoritativeRecordV1::ForecastAssumption(a) => accounts.push(a.account),
+                // A scenario names the accounts of the current revisions of
+                // its commitments and assumptions.
+                AuthoritativeRecordV1::Scenario(scenario) => {
+                    let records = state.records();
+                    for c in scenario
+                        .commitments
+                        .iter()
+                        .filter_map(|c| records.current(*c))
+                    {
+                        accounts.extend(commitment_accounts(c));
+                    }
+                    let assumptions = scenario.assumptions.iter();
+                    accounts.extend(assumptions.filter_map(|a| Some(records.current(*a)?.account)));
                 }
                 AuthoritativeRecordV1::PendingExpiry(expiry) => {
                     let Some(pending) = state.records().find(expiry.pending_adoption) else {
@@ -319,4 +340,11 @@ fn adopted_bases(request: &SetDatasetPolicyV1) -> Vec<&ReadBasis> {
         }
     }
     bases
+}
+
+/// The account of each leg and exception leg of `commitment`.
+fn commitment_accounts(commitment: &CommitmentV1) -> impl Iterator<Item = AccountId> + '_ {
+    (commitment.legs.iter())
+        .chain(commitment.exceptions.iter().flat_map(|e| e.action.legs()))
+        .map(|leg| leg.account_id)
 }

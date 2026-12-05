@@ -1,5 +1,8 @@
 //! Pure commitment decisions and explicit series retirement, never journal writes.
-use crate::calendar::{CalendarEngine, nominal, validate};
+use crate::{
+    calendar::{CalendarEngine, nominal, validate},
+    follows,
+};
 use currents_types::{
     errors::EngineError,
     ids::RecordId,
@@ -217,16 +220,9 @@ fn validate_revision(prior: Option<&CommitmentV1>, c: &CommitmentV1) -> Result<(
         return Err(EngineError::refused("start"));
     }
     let refused = |field| Err(EngineError::refused(field));
-    // The first revision is the commitment's identity; each later one
-    // replaces the revision one version before it.
+    follows(prior.map(|p| (p.id.into(), &p.revision)), c.id, &c.revision)?;
     let Some(p) = prior else {
-        return if c.revision.identity != c.id {
-            refused("revision.identity")
-        } else if c.revision.prior.is_some() {
-            refused("revision.prior")
-        } else if c.revision.version != 1 {
-            refused("revision.version")
-        } else if c.series_generation != 1 {
+        return if c.series_generation != 1 {
             refused("series_generation")
         } else if c.supersession.is_some() {
             refused("supersession")
@@ -234,20 +230,6 @@ fn validate_revision(prior: Option<&CommitmentV1>, c: &CommitmentV1) -> Result<(
             Ok(())
         };
     };
-    if c.revision.identity != p.revision.identity {
-        return refused("revision.identity");
-    }
-    if c.revision.prior != Some(p.id) || c.id == p.id {
-        return refused("revision.prior");
-    }
-    if c.revision.version
-        != p.revision
-            .version
-            .checked_add(1)
-            .ok_or_else(EngineError::precision)?
-    {
-        return refused("revision.version");
-    }
     if c.recurrence == p.recurrence {
         if c.series_generation != p.series_generation {
             return refused("series_generation");

@@ -22,7 +22,7 @@ use currents_types::{
     },
     ids::{AccountId, CommitSeq, DatasetId, Fraction, Seconds},
     ledger::{AccountClass, NormalSign, UnitDefinition, UnitKind},
-    planning::{PlanningAmountsV1, StartingInclusionV1},
+    planning::{ForecastAssumptionV1, PlanningAmountsV1, ScenarioV1, StartingInclusionV1},
     policy::{
         FreshnessSourceV1, FreshnessThresholdV1, OwnershipV1, PolicyChangeV1, SetDatasetPolicyV1,
     },
@@ -394,13 +394,48 @@ fn occurrence_match(pending: &ActivityRequestV1) -> OperationV1 {
     let OperationV1::SetOccurrenceMatch(mut m) = golden("SetOccurrenceMatch") else {
         panic!("a match")
     };
-    m.id = fixture::id(9710);
+    m.id = fixture::id(9730);
     m.occurrence.commitment_id = fixture::id(9700);
     m.planned_leg = fixture::id(9701);
     m.economic_leg = pending.legs[0].leg.id;
     m.amount = fixture::amount(-96);
     m.inclusion = StartingInclusionV1::Unknown;
     OperationV1::SetOccurrenceMatch(m)
+}
+
+/// A first forecast assumption on C, with the golden commitment's amounts
+/// and provenance.
+fn assumption() -> OperationV1 {
+    let OperationV1::SetCommitment(c) = commitment() else {
+        panic!("a commitment")
+    };
+    let id = fixture::id(9710);
+    OperationV1::SetForecastAssumption(ForecastAssumptionV1 {
+        id,
+        revision: RevisionV1::first(id),
+        account: account(C),
+        category: None,
+        dates: DateScope {
+            start: None,
+            end: None,
+            basis: DateBasis::Effective,
+        },
+        exclusions: vec![],
+        amounts: c.amounts,
+        provenance: c.provenance,
+    })
+}
+
+/// A first scenario at `through` that names no commitment or assumption.
+fn scenario(through: CommitSeq) -> OperationV1 {
+    let id = fixture::id(9720);
+    OperationV1::SetScenario(ScenarioV1 {
+        id,
+        revision: RevisionV1::first(id),
+        basis: read_basis(through),
+        commitments: vec![],
+        assumptions: vec![],
+    })
 }
 
 /// The basis through `through`, on 15 November 2026.
@@ -613,7 +648,8 @@ async fn only_named_cases_run_the_full_audit() {
     }
     w.sample("CorrectSplit@head", golden("CorrectSplit")).await;
 
-    // The duplicate merge, a commitment, a match and a policy revision.
+    // The duplicate merge, a commitment, a match, a policy revision, a
+    // forecast assumption and a scenario.
     let [first, second] = duplicates.as_slice() else {
         panic!("two duplicates")
     };
@@ -624,6 +660,8 @@ async fn only_named_cases_run_the_full_audit() {
         .await;
     let head = w.f.state().through();
     w.sample("SetDatasetPolicy@head", freshness(head)).await;
+    w.sample("SetForecastAssumption@head", assumption()).await;
+    w.sample("SetScenario@head", scenario(head)).await;
 
     // Position reads at the head and one commit before it. No correction
     // revision lies between them, so the earlier read has a trail too.
