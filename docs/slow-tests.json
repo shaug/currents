@@ -94,17 +94,17 @@
     {
       "test": "currents-acquisition/financekit_route cur_044_no_account_probe",
       "limit_seconds": 70,
-      "reason": "Starts `cargo xtask`, so it waits for the nested xtask build whenever it starts before another test has finished that build. It took 30.4 s at most (macOS) in the 20 main CI runs from 46496365194 to 46635117487."
+      "reason": "Starts `cargo xtask`, so it waits for the nested xtask build whenever it starts before another test has finished that build. It took 30.4 s at most (macOS) in the 20 main CI runs from 46496365194 to 46635117487, and 11.7 s at most (MSRV) in PR CI run 47478509004."
     },
     {
       "test": "currents-acquisition/financekit_route cur_044_1",
       "limit_seconds": 70,
-      "reason": "Starts `cargo xtask`, so it waits for the nested xtask build whenever it starts before another test has finished that build. It took 18.1 s at most (MSRV) in the 20 main CI runs from 46496365194 to 46635117487."
+      "reason": "Starts `cargo xtask`, so it waits for the nested xtask build whenever it starts before another test has finished that build. It took 18.1 s at most (MSRV) in the 20 main CI runs from 46496365194 to 46635117487, and 4.7 s at most (MSRV) in PR CI run 47478509004."
     },
     {
       "test": "currents-acquisition/financekit_route cur_044_4",
       "limit_seconds": 70,
-      "reason": "Starts `cargo xtask`, so it waits for the nested xtask build whenever it starts before another test has finished that build. It took 19.3 s at most (MSRV) in the 20 main CI runs from 46496365194 to 46635117487."
+      "reason": "Starts `cargo xtask`, so it waits for the nested xtask build whenever it starts before another test has finished that build. It took 19.3 s at most (MSRV) in the 20 main CI runs from 46496365194 to 46635117487, and 12.4 s at most (MSRV) in PR CI run 47478509004."
     },
     {
       "test": "currents-ffi/native_platform cur_004_ticket_dispatches_native_qualification",
