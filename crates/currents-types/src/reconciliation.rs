@@ -132,3 +132,10 @@ dto!(ConfirmReconciliationV1 {
     claim: ClaimId,
     digest: Digest
 });
+// An owner's dispute of one claim at the digest the claim recorded, with the
+// owner's reason.
+dto!(DisputeReconciliationV1 {
+    claim: ClaimId,
+    digest: Digest,
+    reason: String
+});
