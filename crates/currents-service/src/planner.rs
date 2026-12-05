@@ -421,6 +421,9 @@ impl CommandPlanner for DomainPlanner {
                     Some(trail),
                 )?)
             }
+            QueryV1::QueryClaim(read) => {
+                QueryOutputV1::Claim(ReconciliationEngine::read(state, &read.basis, read.claim)?)
+            }
             _ => return Err(EngineError::version()),
         };
         Ok(QueryResponseV1 {

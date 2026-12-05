@@ -247,6 +247,7 @@ impl HostGrants for Host {
             QueryV1::QueryReview(review) => (review.filter.targets.clone(), &[]),
             QueryV1::QueryHistory(history) => (vec![], &history.filter.accounts),
             QueryV1::RunForecast(_) => (vec![], &[]),
+            QueryV1::QueryClaim(read) => (vec![read.claim.into()], &[]),
         };
         if self.unrelated.load(Ordering::SeqCst)
             || !accounts.is_empty()
