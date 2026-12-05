@@ -2,8 +2,8 @@
 //! and the command routes that record, confirm and dispute them.
 use currents_accounting::AccountingAdapter;
 use currents_domain::correction::CorrectionEngine;
-use currents_domain::reconciliation::{ClaimApplicabilityV1, ReconciliationEngine};
-use currents_protocol::{CommandBodyV1, OperationV1};
+use currents_domain::reconciliation::ReconciliationEngine;
+use currents_protocol::{CommandBodyV1, OperationV1, QueryOutputV1, QueryV1};
 use currents_service as service_api;
 use currents_storage::{CommitControl, CommitFailure, PreparedCommit, UncheckedBasis};
 use currents_types::{
@@ -15,15 +15,16 @@ use currents_types::{
     },
     ledger::{CorrectionV1, DecisionKind},
     reconciliation::{
-        ClaimDispositionV1, ConfirmReconciliationV1, DisputeReconciliationV1,
-        ReconciliationClaimV1, ReconciliationKindV1, ReconciliationRequestV1, ReconciliationStatus,
+        ClaimApplicabilityV1, ClaimDispositionV1, ClaimQueryV1, ConfirmReconciliationV1,
+        DisputeReconciliationV1, ReconciliationClaimV1, ReconciliationKindV1,
+        ReconciliationRequestV1, ReconciliationStatus,
     },
     records::AuthoritativeRecordV1,
     results::{
         AccountingIntent, CommandResultV1, CommandState, DecisionPlan, EffectsV1, NoEffectV1,
     },
     state::DomainState,
-    time::{Date, DateBasis, DateScope, TemporalValue},
+    time::{Date, DateBasis, DateScope, ReadBasis, TemporalValue},
 };
 use std::path::Path;
 use std::sync::Arc;
@@ -640,5 +641,61 @@ async fn cur_017_route_names_relationship_accounts() {
     let preview = f.service.preview(f.ctx(), body).await.unwrap();
     assert_eq!(preview.effects.accounts, accounts);
     assert_eq!(preview.approval_scope.accounts, accounts);
+    f.service.close().await.unwrap();
+}
+
+#[tokio::test]
+async fn cur_017_service_reads_claim() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("reads-claim.db");
+    let mut f = covered_purchase(&path).await;
+    f.host
+        .every_record
+        .store(true, std::sync::atomic::Ordering::SeqCst);
+
+    // P is the Proposed October claim, which the owner then confirms.
+    let request = october(&f.state());
+    let p = ReconciliationEngine::evaluate(&f.state(), &request).unwrap();
+    let operation = OperationV1::EvaluateReconciliation(request);
+    let recorded = route(&mut f, 56_400, operation, p.id.into()).await;
+    let plan = ReconciliationEngine::confirm(&f.state(), p.id, p.dependency_digest).unwrap();
+    let confirm = OperationV1::ConfirmReconciliation(ConfirmReconciliationV1 {
+        claim: p.id,
+        digest: p.dependency_digest,
+    });
+    route(&mut f, 56_401, confirm, disposition_id(&plan)).await;
+
+    let state = f.state();
+    let head = state.through();
+    let at = |through_commit| ReadBasis {
+        through_commit,
+        ..p.basis.clone()
+    };
+    let query = |through| {
+        QueryV1::QueryClaim(ClaimQueryV1 {
+            basis: at(through),
+            claim: p.id,
+        })
+    };
+    let response = f.service.query(f.ctx(), query(head)).await.unwrap();
+    let expected = ReconciliationEngine::read(&state, &at(head), p.id).unwrap();
+    assert_eq!(expected.status, ReconciliationStatus::ConfirmedForScope);
+    assert_eq!(response.processed_head, head);
+    assert_eq!(response.output, QueryOutputV1::Claim(expected));
+
+    // At P's own commit the claim reads as it was there.
+    let commit = recorded.commit.unwrap();
+    let response = f.service.query(f.ctx(), query(commit)).await.unwrap();
+    let QueryOutputV1::Claim(earlier) = response.output else {
+        panic!("a claim read");
+    };
+    assert_eq!(earlier.claim, p);
+    assert_eq!(earlier.status, ReconciliationStatus::Proposed);
+    assert_eq!(earlier.applicability, ClaimApplicabilityV1::Current);
+    assert_eq!(earlier.disposition, None);
+
+    let past = CommitSeq(head.0 + 1);
+    let error = f.service.query(f.ctx(), query(past)).await.unwrap_err();
+    assert_eq!(error.class, ErrorClass::StaleBasis);
     f.service.close().await.unwrap();
 }

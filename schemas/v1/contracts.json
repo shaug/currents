@@ -99033,6 +99033,701 @@
                 "value"
               ],
               "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "kind": {
+                  "const": "Claim"
+                },
+                "value": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "applicability": {
+                      "oneOf": [
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "kind": {
+                              "const": "Current"
+                            }
+                          },
+                          "required": [
+                            "kind"
+                          ],
+                          "type": "object"
+                        },
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "kind": {
+                              "const": "Invalidated"
+                            },
+                            "value": {
+                              "items": {
+                                "enum": [
+                                  "ScopeActivity",
+                                  "EvidenceRevision",
+                                  "AccountMapping",
+                                  "Coverage",
+                                  "Anchor",
+                                  "Relationship",
+                                  "RetiredDependency"
+                                ],
+                                "type": "string"
+                              },
+                              "maxItems": 16384,
+                              "type": "array"
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "value"
+                          ],
+                          "type": "object"
+                        }
+                      ]
+                    },
+                    "claim": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "accounting_dependencies": {
+                          "items": {
+                            "format": "uuid",
+                            "not": {
+                              "const": "00000000-0000-0000-0000-000000000000"
+                            },
+                            "type": "string"
+                          },
+                          "maxItems": 16384,
+                          "type": "array"
+                        },
+                        "basis": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "dataset_id": {
+                              "format": "uuid",
+                              "not": {
+                                "const": "00000000-0000-0000-0000-000000000000"
+                              },
+                              "type": "string"
+                            },
+                            "effective_scope": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "basis": {
+                                  "enum": [
+                                    "Effective",
+                                    "Posting"
+                                  ],
+                                  "type": "string"
+                                },
+                                "end": {
+                                  "format": "date",
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
+                                },
+                                "start": {
+                                  "format": "date",
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "start",
+                                "end",
+                                "basis"
+                              ],
+                              "type": "object"
+                            },
+                            "evaluation_instant": {
+                              "format": "date-time",
+                              "type": "string"
+                            },
+                            "query_semantics_version": {
+                              "maximum": 4294967295,
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "selection_policy_version": {
+                              "maximum": 4294967295,
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "through_commit": {
+                              "maxLength": 20,
+                              "pattern": "^(0|[1-9][0-9]{0,19})$",
+                              "type": "string"
+                            },
+                            "unit_catalog_version": {
+                              "maximum": 4294967295,
+                              "minimum": 0,
+                              "type": "integer"
+                            }
+                          },
+                          "required": [
+                            "dataset_id",
+                            "through_commit",
+                            "effective_scope",
+                            "evaluation_instant",
+                            "query_semantics_version",
+                            "selection_policy_version",
+                            "unit_catalog_version"
+                          ],
+                          "type": "object"
+                        },
+                        "cutoffs": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "basis": {
+                              "enum": [
+                                "Effective",
+                                "Posting"
+                              ],
+                              "type": "string"
+                            },
+                            "end": {
+                              "format": "date",
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "start": {
+                              "format": "date",
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "start",
+                            "end",
+                            "basis"
+                          ],
+                          "type": "object"
+                        },
+                        "decision_dependencies": {
+                          "items": {
+                            "format": "uuid",
+                            "not": {
+                              "const": "00000000-0000-0000-0000-000000000000"
+                            },
+                            "type": "string"
+                          },
+                          "maxItems": 16384,
+                          "type": "array"
+                        },
+                        "dependency_digest": {
+                          "pattern": "^[0-9a-f]{64}$",
+                          "type": "string"
+                        },
+                        "differences": {
+                          "items": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "coefficient": {
+                                "maxLength": 40,
+                                "pattern": "^-?(0|[1-9][0-9]{0,38})$",
+                                "type": "string"
+                              },
+                              "scale": {
+                                "maximum": 18,
+                                "minimum": 0,
+                                "type": "integer"
+                              },
+                              "unit_id": {
+                                "format": "uuid",
+                                "not": {
+                                  "const": "00000000-0000-0000-0000-000000000000"
+                                },
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "coefficient",
+                              "scale",
+                              "unit_id"
+                            ],
+                            "type": "object"
+                          },
+                          "maxItems": 16384,
+                          "type": "array"
+                        },
+                        "evidence_dependencies": {
+                          "items": {
+                            "format": "uuid",
+                            "not": {
+                              "const": "00000000-0000-0000-0000-000000000000"
+                            },
+                            "type": "string"
+                          },
+                          "maxItems": 16384,
+                          "type": "array"
+                        },
+                        "exclusions": {
+                          "items": {
+                            "format": "uuid",
+                            "not": {
+                              "const": "00000000-0000-0000-0000-000000000000"
+                            },
+                            "type": "string"
+                          },
+                          "maxItems": 16384,
+                          "type": "array"
+                        },
+                        "id": {
+                          "format": "uuid",
+                          "not": {
+                            "const": "00000000-0000-0000-0000-000000000000"
+                          },
+                          "type": "string"
+                        },
+                        "kind": {
+                          "enum": [
+                            "Balance",
+                            "Activity",
+                            "Relationship",
+                            "Holdings"
+                          ],
+                          "type": "string"
+                        },
+                        "matched_allocations": {
+                          "items": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "amount": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "coefficient": {
+                                    "maxLength": 40,
+                                    "pattern": "^-?(0|[1-9][0-9]{0,38})$",
+                                    "type": "string"
+                                  },
+                                  "scale": {
+                                    "maximum": 18,
+                                    "minimum": 0,
+                                    "type": "integer"
+                                  },
+                                  "unit_id": {
+                                    "format": "uuid",
+                                    "not": {
+                                      "const": "00000000-0000-0000-0000-000000000000"
+                                    },
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "coefficient",
+                                  "scale",
+                                  "unit_id"
+                                ],
+                                "type": "object"
+                              },
+                              "facet": {
+                                "format": "uuid",
+                                "not": {
+                                  "const": "00000000-0000-0000-0000-000000000000"
+                                },
+                                "type": "string"
+                              },
+                              "observation": {
+                                "format": "uuid",
+                                "not": {
+                                  "const": "00000000-0000-0000-0000-000000000000"
+                                },
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "observation",
+                              "facet",
+                              "amount"
+                            ],
+                            "type": "object"
+                          },
+                          "maxItems": 16384,
+                          "type": "array"
+                        },
+                        "reason": {
+                          "maxLength": 1048576,
+                          "type": "string"
+                        },
+                        "reasons": {
+                          "items": {
+                            "oneOf": [
+                              {
+                                "enum": [
+                                  "UnknownOpening",
+                                  "IncompleteInterval",
+                                  "IncompatibleBalanceKinds",
+                                  "MissingDateMapping",
+                                  "UnexplainedResidual",
+                                  "UnknownClosing",
+                                  "CircularAnchor",
+                                  "UnknownBalanceKind",
+                                  "IncompatibleUnits",
+                                  "IncompatibleBoundary",
+                                  "JournalQuantityUnavailable"
+                                ],
+                                "type": "string"
+                              },
+                              {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "MissingAllocation": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "facet": {
+                                        "format": "uuid",
+                                        "not": {
+                                          "const": "00000000-0000-0000-0000-000000000000"
+                                        },
+                                        "type": "string"
+                                      },
+                                      "observation": {
+                                        "format": "uuid",
+                                        "not": {
+                                          "const": "00000000-0000-0000-0000-000000000000"
+                                        },
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "observation",
+                                      "facet"
+                                    ],
+                                    "type": "object"
+                                  }
+                                },
+                                "required": [
+                                  "MissingAllocation"
+                                ],
+                                "type": "object"
+                              },
+                              {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "UnexpectedAllocation": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "facet": {
+                                        "format": "uuid",
+                                        "not": {
+                                          "const": "00000000-0000-0000-0000-000000000000"
+                                        },
+                                        "type": "string"
+                                      },
+                                      "observation": {
+                                        "format": "uuid",
+                                        "not": {
+                                          "const": "00000000-0000-0000-0000-000000000000"
+                                        },
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "observation",
+                                      "facet"
+                                    ],
+                                    "type": "object"
+                                  }
+                                },
+                                "required": [
+                                  "UnexpectedAllocation"
+                                ],
+                                "type": "object"
+                              },
+                              {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "RepeatedIdentity": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "facet": {
+                                        "format": "uuid",
+                                        "not": {
+                                          "const": "00000000-0000-0000-0000-000000000000"
+                                        },
+                                        "type": "string"
+                                      },
+                                      "observation": {
+                                        "format": "uuid",
+                                        "not": {
+                                          "const": "00000000-0000-0000-0000-000000000000"
+                                        },
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "observation",
+                                      "facet"
+                                    ],
+                                    "type": "object"
+                                  }
+                                },
+                                "required": [
+                                  "RepeatedIdentity"
+                                ],
+                                "type": "object"
+                              },
+                              {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "DifferentTerms": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "facet": {
+                                        "format": "uuid",
+                                        "not": {
+                                          "const": "00000000-0000-0000-0000-000000000000"
+                                        },
+                                        "type": "string"
+                                      },
+                                      "observation": {
+                                        "format": "uuid",
+                                        "not": {
+                                          "const": "00000000-0000-0000-0000-000000000000"
+                                        },
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "observation",
+                                      "facet"
+                                    ],
+                                    "type": "object"
+                                  }
+                                },
+                                "required": [
+                                  "DifferentTerms"
+                                ],
+                                "type": "object"
+                              },
+                              {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "UnsupportedLeg": {
+                                    "format": "uuid",
+                                    "not": {
+                                      "const": "00000000-0000-0000-0000-000000000000"
+                                    },
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "UnsupportedLeg"
+                                ],
+                                "type": "object"
+                              },
+                              {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "QuantityMismatch": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "journal": {
+                                        "additionalProperties": false,
+                                        "properties": {
+                                          "coefficient": {
+                                            "maxLength": 40,
+                                            "pattern": "^-?(0|[1-9][0-9]{0,38})$",
+                                            "type": "string"
+                                          },
+                                          "scale": {
+                                            "maximum": 18,
+                                            "minimum": 0,
+                                            "type": "integer"
+                                          },
+                                          "unit_id": {
+                                            "format": "uuid",
+                                            "not": {
+                                              "const": "00000000-0000-0000-0000-000000000000"
+                                            },
+                                            "type": "string"
+                                          }
+                                        },
+                                        "required": [
+                                          "coefficient",
+                                          "scale",
+                                          "unit_id"
+                                        ],
+                                        "type": "object"
+                                      },
+                                      "source": {
+                                        "additionalProperties": false,
+                                        "properties": {
+                                          "coefficient": {
+                                            "maxLength": 40,
+                                            "pattern": "^-?(0|[1-9][0-9]{0,38})$",
+                                            "type": "string"
+                                          },
+                                          "scale": {
+                                            "maximum": 18,
+                                            "minimum": 0,
+                                            "type": "integer"
+                                          },
+                                          "unit_id": {
+                                            "format": "uuid",
+                                            "not": {
+                                              "const": "00000000-0000-0000-0000-000000000000"
+                                            },
+                                            "type": "string"
+                                          }
+                                        },
+                                        "required": [
+                                          "coefficient",
+                                          "scale",
+                                          "unit_id"
+                                        ],
+                                        "type": "object"
+                                      }
+                                    },
+                                    "required": [
+                                      "source",
+                                      "journal"
+                                    ],
+                                    "type": "object"
+                                  }
+                                },
+                                "required": [
+                                  "QuantityMismatch"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          },
+                          "maxItems": 16384,
+                          "type": "array"
+                        },
+                        "scope": {
+                          "items": {
+                            "format": "uuid",
+                            "not": {
+                              "const": "00000000-0000-0000-0000-000000000000"
+                            },
+                            "type": "string"
+                          },
+                          "maxItems": 16384,
+                          "type": "array"
+                        },
+                        "status": {
+                          "enum": [
+                            "Proposed",
+                            "PartiallySupported",
+                            "ConfirmedForScope",
+                            "Disputed",
+                            "Superseded"
+                          ],
+                          "type": "string"
+                        },
+                        "unit": {
+                          "format": "uuid",
+                          "not": {
+                            "const": "00000000-0000-0000-0000-000000000000"
+                          },
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "kind",
+                        "basis",
+                        "scope",
+                        "unit",
+                        "cutoffs",
+                        "evidence_dependencies",
+                        "decision_dependencies",
+                        "accounting_dependencies",
+                        "dependency_digest",
+                        "matched_allocations",
+                        "differences",
+                        "exclusions",
+                        "status",
+                        "reasons",
+                        "reason"
+                      ],
+                      "type": "object"
+                    },
+                    "disposition": {
+                      "anyOf": [
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "claim": {
+                              "format": "uuid",
+                              "not": {
+                                "const": "00000000-0000-0000-0000-000000000000"
+                              },
+                              "type": "string"
+                            },
+                            "dependency_digest": {
+                              "pattern": "^[0-9a-f]{64}$",
+                              "type": "string"
+                            },
+                            "disposition": {
+                              "enum": [
+                                "ConfirmedForScope",
+                                "Disputed"
+                              ],
+                              "type": "string"
+                            },
+                            "id": {
+                              "format": "uuid",
+                              "not": {
+                                "const": "00000000-0000-0000-0000-000000000000"
+                              },
+                              "type": "string"
+                            },
+                            "reason": {
+                              "maxLength": 1048576,
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "claim",
+                            "dependency_digest",
+                            "disposition",
+                            "reason"
+                          ],
+                          "type": "object"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "status": {
+                      "enum": [
+                        "Proposed",
+                        "PartiallySupported",
+                        "ConfirmedForScope",
+                        "Disputed",
+                        "Superseded"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "claim",
+                    "status",
+                    "applicability",
+                    "disposition"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "kind",
+                "value"
+              ],
+              "type": "object"
             }
           ]
         },
@@ -99796,6 +100491,114 @@
                 "commitment_versions",
                 "assumption_versions",
                 "scenario"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "kind",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "QueryClaim"
+            },
+            "value": {
+              "additionalProperties": false,
+              "properties": {
+                "basis": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "dataset_id": {
+                      "format": "uuid",
+                      "not": {
+                        "const": "00000000-0000-0000-0000-000000000000"
+                      },
+                      "type": "string"
+                    },
+                    "effective_scope": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "basis": {
+                          "enum": [
+                            "Effective",
+                            "Posting"
+                          ],
+                          "type": "string"
+                        },
+                        "end": {
+                          "format": "date",
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "start": {
+                          "format": "date",
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "start",
+                        "end",
+                        "basis"
+                      ],
+                      "type": "object"
+                    },
+                    "evaluation_instant": {
+                      "format": "date-time",
+                      "type": "string"
+                    },
+                    "query_semantics_version": {
+                      "maximum": 4294967295,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "selection_policy_version": {
+                      "maximum": 4294967295,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "through_commit": {
+                      "maxLength": 20,
+                      "pattern": "^(0|[1-9][0-9]{0,19})$",
+                      "type": "string"
+                    },
+                    "unit_catalog_version": {
+                      "maximum": 4294967295,
+                      "minimum": 0,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "dataset_id",
+                    "through_commit",
+                    "effective_scope",
+                    "evaluation_instant",
+                    "query_semantics_version",
+                    "selection_policy_version",
+                    "unit_catalog_version"
+                  ],
+                  "type": "object"
+                },
+                "claim": {
+                  "format": "uuid",
+                  "not": {
+                    "const": "00000000-0000-0000-0000-000000000000"
+                  },
+                  "type": "string"
+                }
+              },
+              "required": [
+                "basis",
+                "claim"
               ],
               "type": "object"
             }
@@ -143339,6 +144142,114 @@
                     "value"
                   ],
                   "type": "object"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "kind": {
+                      "const": "QueryClaim"
+                    },
+                    "value": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "basis": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "dataset_id": {
+                              "format": "uuid",
+                              "not": {
+                                "const": "00000000-0000-0000-0000-000000000000"
+                              },
+                              "type": "string"
+                            },
+                            "effective_scope": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "basis": {
+                                  "enum": [
+                                    "Effective",
+                                    "Posting"
+                                  ],
+                                  "type": "string"
+                                },
+                                "end": {
+                                  "format": "date",
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
+                                },
+                                "start": {
+                                  "format": "date",
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "start",
+                                "end",
+                                "basis"
+                              ],
+                              "type": "object"
+                            },
+                            "evaluation_instant": {
+                              "format": "date-time",
+                              "type": "string"
+                            },
+                            "query_semantics_version": {
+                              "maximum": 4294967295,
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "selection_policy_version": {
+                              "maximum": 4294967295,
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "through_commit": {
+                              "maxLength": 20,
+                              "pattern": "^(0|[1-9][0-9]{0,19})$",
+                              "type": "string"
+                            },
+                            "unit_catalog_version": {
+                              "maximum": 4294967295,
+                              "minimum": 0,
+                              "type": "integer"
+                            }
+                          },
+                          "required": [
+                            "dataset_id",
+                            "through_commit",
+                            "effective_scope",
+                            "evaluation_instant",
+                            "query_semantics_version",
+                            "selection_policy_version",
+                            "unit_catalog_version"
+                          ],
+                          "type": "object"
+                        },
+                        "claim": {
+                          "format": "uuid",
+                          "not": {
+                            "const": "00000000-0000-0000-0000-000000000000"
+                          },
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "basis",
+                        "claim"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "value"
+                  ],
+                  "type": "object"
                 }
               ]
             }
@@ -151577,6 +152488,701 @@
                             "calendar_data",
                             "algorithm_version",
                             "outputs"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "kind",
+                        "value"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "kind": {
+                          "const": "Claim"
+                        },
+                        "value": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "applicability": {
+                              "oneOf": [
+                                {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "kind": {
+                                      "const": "Current"
+                                    }
+                                  },
+                                  "required": [
+                                    "kind"
+                                  ],
+                                  "type": "object"
+                                },
+                                {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "kind": {
+                                      "const": "Invalidated"
+                                    },
+                                    "value": {
+                                      "items": {
+                                        "enum": [
+                                          "ScopeActivity",
+                                          "EvidenceRevision",
+                                          "AccountMapping",
+                                          "Coverage",
+                                          "Anchor",
+                                          "Relationship",
+                                          "RetiredDependency"
+                                        ],
+                                        "type": "string"
+                                      },
+                                      "maxItems": 16384,
+                                      "type": "array"
+                                    }
+                                  },
+                                  "required": [
+                                    "kind",
+                                    "value"
+                                  ],
+                                  "type": "object"
+                                }
+                              ]
+                            },
+                            "claim": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "accounting_dependencies": {
+                                  "items": {
+                                    "format": "uuid",
+                                    "not": {
+                                      "const": "00000000-0000-0000-0000-000000000000"
+                                    },
+                                    "type": "string"
+                                  },
+                                  "maxItems": 16384,
+                                  "type": "array"
+                                },
+                                "basis": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "dataset_id": {
+                                      "format": "uuid",
+                                      "not": {
+                                        "const": "00000000-0000-0000-0000-000000000000"
+                                      },
+                                      "type": "string"
+                                    },
+                                    "effective_scope": {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "basis": {
+                                          "enum": [
+                                            "Effective",
+                                            "Posting"
+                                          ],
+                                          "type": "string"
+                                        },
+                                        "end": {
+                                          "format": "date",
+                                          "type": [
+                                            "string",
+                                            "null"
+                                          ]
+                                        },
+                                        "start": {
+                                          "format": "date",
+                                          "type": [
+                                            "string",
+                                            "null"
+                                          ]
+                                        }
+                                      },
+                                      "required": [
+                                        "start",
+                                        "end",
+                                        "basis"
+                                      ],
+                                      "type": "object"
+                                    },
+                                    "evaluation_instant": {
+                                      "format": "date-time",
+                                      "type": "string"
+                                    },
+                                    "query_semantics_version": {
+                                      "maximum": 4294967295,
+                                      "minimum": 0,
+                                      "type": "integer"
+                                    },
+                                    "selection_policy_version": {
+                                      "maximum": 4294967295,
+                                      "minimum": 0,
+                                      "type": "integer"
+                                    },
+                                    "through_commit": {
+                                      "maxLength": 20,
+                                      "pattern": "^(0|[1-9][0-9]{0,19})$",
+                                      "type": "string"
+                                    },
+                                    "unit_catalog_version": {
+                                      "maximum": 4294967295,
+                                      "minimum": 0,
+                                      "type": "integer"
+                                    }
+                                  },
+                                  "required": [
+                                    "dataset_id",
+                                    "through_commit",
+                                    "effective_scope",
+                                    "evaluation_instant",
+                                    "query_semantics_version",
+                                    "selection_policy_version",
+                                    "unit_catalog_version"
+                                  ],
+                                  "type": "object"
+                                },
+                                "cutoffs": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "basis": {
+                                      "enum": [
+                                        "Effective",
+                                        "Posting"
+                                      ],
+                                      "type": "string"
+                                    },
+                                    "end": {
+                                      "format": "date",
+                                      "type": [
+                                        "string",
+                                        "null"
+                                      ]
+                                    },
+                                    "start": {
+                                      "format": "date",
+                                      "type": [
+                                        "string",
+                                        "null"
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "start",
+                                    "end",
+                                    "basis"
+                                  ],
+                                  "type": "object"
+                                },
+                                "decision_dependencies": {
+                                  "items": {
+                                    "format": "uuid",
+                                    "not": {
+                                      "const": "00000000-0000-0000-0000-000000000000"
+                                    },
+                                    "type": "string"
+                                  },
+                                  "maxItems": 16384,
+                                  "type": "array"
+                                },
+                                "dependency_digest": {
+                                  "pattern": "^[0-9a-f]{64}$",
+                                  "type": "string"
+                                },
+                                "differences": {
+                                  "items": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "coefficient": {
+                                        "maxLength": 40,
+                                        "pattern": "^-?(0|[1-9][0-9]{0,38})$",
+                                        "type": "string"
+                                      },
+                                      "scale": {
+                                        "maximum": 18,
+                                        "minimum": 0,
+                                        "type": "integer"
+                                      },
+                                      "unit_id": {
+                                        "format": "uuid",
+                                        "not": {
+                                          "const": "00000000-0000-0000-0000-000000000000"
+                                        },
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "coefficient",
+                                      "scale",
+                                      "unit_id"
+                                    ],
+                                    "type": "object"
+                                  },
+                                  "maxItems": 16384,
+                                  "type": "array"
+                                },
+                                "evidence_dependencies": {
+                                  "items": {
+                                    "format": "uuid",
+                                    "not": {
+                                      "const": "00000000-0000-0000-0000-000000000000"
+                                    },
+                                    "type": "string"
+                                  },
+                                  "maxItems": 16384,
+                                  "type": "array"
+                                },
+                                "exclusions": {
+                                  "items": {
+                                    "format": "uuid",
+                                    "not": {
+                                      "const": "00000000-0000-0000-0000-000000000000"
+                                    },
+                                    "type": "string"
+                                  },
+                                  "maxItems": 16384,
+                                  "type": "array"
+                                },
+                                "id": {
+                                  "format": "uuid",
+                                  "not": {
+                                    "const": "00000000-0000-0000-0000-000000000000"
+                                  },
+                                  "type": "string"
+                                },
+                                "kind": {
+                                  "enum": [
+                                    "Balance",
+                                    "Activity",
+                                    "Relationship",
+                                    "Holdings"
+                                  ],
+                                  "type": "string"
+                                },
+                                "matched_allocations": {
+                                  "items": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "amount": {
+                                        "additionalProperties": false,
+                                        "properties": {
+                                          "coefficient": {
+                                            "maxLength": 40,
+                                            "pattern": "^-?(0|[1-9][0-9]{0,38})$",
+                                            "type": "string"
+                                          },
+                                          "scale": {
+                                            "maximum": 18,
+                                            "minimum": 0,
+                                            "type": "integer"
+                                          },
+                                          "unit_id": {
+                                            "format": "uuid",
+                                            "not": {
+                                              "const": "00000000-0000-0000-0000-000000000000"
+                                            },
+                                            "type": "string"
+                                          }
+                                        },
+                                        "required": [
+                                          "coefficient",
+                                          "scale",
+                                          "unit_id"
+                                        ],
+                                        "type": "object"
+                                      },
+                                      "facet": {
+                                        "format": "uuid",
+                                        "not": {
+                                          "const": "00000000-0000-0000-0000-000000000000"
+                                        },
+                                        "type": "string"
+                                      },
+                                      "observation": {
+                                        "format": "uuid",
+                                        "not": {
+                                          "const": "00000000-0000-0000-0000-000000000000"
+                                        },
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "observation",
+                                      "facet",
+                                      "amount"
+                                    ],
+                                    "type": "object"
+                                  },
+                                  "maxItems": 16384,
+                                  "type": "array"
+                                },
+                                "reason": {
+                                  "maxLength": 1048576,
+                                  "type": "string"
+                                },
+                                "reasons": {
+                                  "items": {
+                                    "oneOf": [
+                                      {
+                                        "enum": [
+                                          "UnknownOpening",
+                                          "IncompleteInterval",
+                                          "IncompatibleBalanceKinds",
+                                          "MissingDateMapping",
+                                          "UnexplainedResidual",
+                                          "UnknownClosing",
+                                          "CircularAnchor",
+                                          "UnknownBalanceKind",
+                                          "IncompatibleUnits",
+                                          "IncompatibleBoundary",
+                                          "JournalQuantityUnavailable"
+                                        ],
+                                        "type": "string"
+                                      },
+                                      {
+                                        "additionalProperties": false,
+                                        "properties": {
+                                          "MissingAllocation": {
+                                            "additionalProperties": false,
+                                            "properties": {
+                                              "facet": {
+                                                "format": "uuid",
+                                                "not": {
+                                                  "const": "00000000-0000-0000-0000-000000000000"
+                                                },
+                                                "type": "string"
+                                              },
+                                              "observation": {
+                                                "format": "uuid",
+                                                "not": {
+                                                  "const": "00000000-0000-0000-0000-000000000000"
+                                                },
+                                                "type": "string"
+                                              }
+                                            },
+                                            "required": [
+                                              "observation",
+                                              "facet"
+                                            ],
+                                            "type": "object"
+                                          }
+                                        },
+                                        "required": [
+                                          "MissingAllocation"
+                                        ],
+                                        "type": "object"
+                                      },
+                                      {
+                                        "additionalProperties": false,
+                                        "properties": {
+                                          "UnexpectedAllocation": {
+                                            "additionalProperties": false,
+                                            "properties": {
+                                              "facet": {
+                                                "format": "uuid",
+                                                "not": {
+                                                  "const": "00000000-0000-0000-0000-000000000000"
+                                                },
+                                                "type": "string"
+                                              },
+                                              "observation": {
+                                                "format": "uuid",
+                                                "not": {
+                                                  "const": "00000000-0000-0000-0000-000000000000"
+                                                },
+                                                "type": "string"
+                                              }
+                                            },
+                                            "required": [
+                                              "observation",
+                                              "facet"
+                                            ],
+                                            "type": "object"
+                                          }
+                                        },
+                                        "required": [
+                                          "UnexpectedAllocation"
+                                        ],
+                                        "type": "object"
+                                      },
+                                      {
+                                        "additionalProperties": false,
+                                        "properties": {
+                                          "RepeatedIdentity": {
+                                            "additionalProperties": false,
+                                            "properties": {
+                                              "facet": {
+                                                "format": "uuid",
+                                                "not": {
+                                                  "const": "00000000-0000-0000-0000-000000000000"
+                                                },
+                                                "type": "string"
+                                              },
+                                              "observation": {
+                                                "format": "uuid",
+                                                "not": {
+                                                  "const": "00000000-0000-0000-0000-000000000000"
+                                                },
+                                                "type": "string"
+                                              }
+                                            },
+                                            "required": [
+                                              "observation",
+                                              "facet"
+                                            ],
+                                            "type": "object"
+                                          }
+                                        },
+                                        "required": [
+                                          "RepeatedIdentity"
+                                        ],
+                                        "type": "object"
+                                      },
+                                      {
+                                        "additionalProperties": false,
+                                        "properties": {
+                                          "DifferentTerms": {
+                                            "additionalProperties": false,
+                                            "properties": {
+                                              "facet": {
+                                                "format": "uuid",
+                                                "not": {
+                                                  "const": "00000000-0000-0000-0000-000000000000"
+                                                },
+                                                "type": "string"
+                                              },
+                                              "observation": {
+                                                "format": "uuid",
+                                                "not": {
+                                                  "const": "00000000-0000-0000-0000-000000000000"
+                                                },
+                                                "type": "string"
+                                              }
+                                            },
+                                            "required": [
+                                              "observation",
+                                              "facet"
+                                            ],
+                                            "type": "object"
+                                          }
+                                        },
+                                        "required": [
+                                          "DifferentTerms"
+                                        ],
+                                        "type": "object"
+                                      },
+                                      {
+                                        "additionalProperties": false,
+                                        "properties": {
+                                          "UnsupportedLeg": {
+                                            "format": "uuid",
+                                            "not": {
+                                              "const": "00000000-0000-0000-0000-000000000000"
+                                            },
+                                            "type": "string"
+                                          }
+                                        },
+                                        "required": [
+                                          "UnsupportedLeg"
+                                        ],
+                                        "type": "object"
+                                      },
+                                      {
+                                        "additionalProperties": false,
+                                        "properties": {
+                                          "QuantityMismatch": {
+                                            "additionalProperties": false,
+                                            "properties": {
+                                              "journal": {
+                                                "additionalProperties": false,
+                                                "properties": {
+                                                  "coefficient": {
+                                                    "maxLength": 40,
+                                                    "pattern": "^-?(0|[1-9][0-9]{0,38})$",
+                                                    "type": "string"
+                                                  },
+                                                  "scale": {
+                                                    "maximum": 18,
+                                                    "minimum": 0,
+                                                    "type": "integer"
+                                                  },
+                                                  "unit_id": {
+                                                    "format": "uuid",
+                                                    "not": {
+                                                      "const": "00000000-0000-0000-0000-000000000000"
+                                                    },
+                                                    "type": "string"
+                                                  }
+                                                },
+                                                "required": [
+                                                  "coefficient",
+                                                  "scale",
+                                                  "unit_id"
+                                                ],
+                                                "type": "object"
+                                              },
+                                              "source": {
+                                                "additionalProperties": false,
+                                                "properties": {
+                                                  "coefficient": {
+                                                    "maxLength": 40,
+                                                    "pattern": "^-?(0|[1-9][0-9]{0,38})$",
+                                                    "type": "string"
+                                                  },
+                                                  "scale": {
+                                                    "maximum": 18,
+                                                    "minimum": 0,
+                                                    "type": "integer"
+                                                  },
+                                                  "unit_id": {
+                                                    "format": "uuid",
+                                                    "not": {
+                                                      "const": "00000000-0000-0000-0000-000000000000"
+                                                    },
+                                                    "type": "string"
+                                                  }
+                                                },
+                                                "required": [
+                                                  "coefficient",
+                                                  "scale",
+                                                  "unit_id"
+                                                ],
+                                                "type": "object"
+                                              }
+                                            },
+                                            "required": [
+                                              "source",
+                                              "journal"
+                                            ],
+                                            "type": "object"
+                                          }
+                                        },
+                                        "required": [
+                                          "QuantityMismatch"
+                                        ],
+                                        "type": "object"
+                                      }
+                                    ]
+                                  },
+                                  "maxItems": 16384,
+                                  "type": "array"
+                                },
+                                "scope": {
+                                  "items": {
+                                    "format": "uuid",
+                                    "not": {
+                                      "const": "00000000-0000-0000-0000-000000000000"
+                                    },
+                                    "type": "string"
+                                  },
+                                  "maxItems": 16384,
+                                  "type": "array"
+                                },
+                                "status": {
+                                  "enum": [
+                                    "Proposed",
+                                    "PartiallySupported",
+                                    "ConfirmedForScope",
+                                    "Disputed",
+                                    "Superseded"
+                                  ],
+                                  "type": "string"
+                                },
+                                "unit": {
+                                  "format": "uuid",
+                                  "not": {
+                                    "const": "00000000-0000-0000-0000-000000000000"
+                                  },
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "id",
+                                "kind",
+                                "basis",
+                                "scope",
+                                "unit",
+                                "cutoffs",
+                                "evidence_dependencies",
+                                "decision_dependencies",
+                                "accounting_dependencies",
+                                "dependency_digest",
+                                "matched_allocations",
+                                "differences",
+                                "exclusions",
+                                "status",
+                                "reasons",
+                                "reason"
+                              ],
+                              "type": "object"
+                            },
+                            "disposition": {
+                              "anyOf": [
+                                {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "claim": {
+                                      "format": "uuid",
+                                      "not": {
+                                        "const": "00000000-0000-0000-0000-000000000000"
+                                      },
+                                      "type": "string"
+                                    },
+                                    "dependency_digest": {
+                                      "pattern": "^[0-9a-f]{64}$",
+                                      "type": "string"
+                                    },
+                                    "disposition": {
+                                      "enum": [
+                                        "ConfirmedForScope",
+                                        "Disputed"
+                                      ],
+                                      "type": "string"
+                                    },
+                                    "id": {
+                                      "format": "uuid",
+                                      "not": {
+                                        "const": "00000000-0000-0000-0000-000000000000"
+                                      },
+                                      "type": "string"
+                                    },
+                                    "reason": {
+                                      "maxLength": 1048576,
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "id",
+                                    "claim",
+                                    "dependency_digest",
+                                    "disposition",
+                                    "reason"
+                                  ],
+                                  "type": "object"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "status": {
+                              "enum": [
+                                "Proposed",
+                                "PartiallySupported",
+                                "ConfirmedForScope",
+                                "Disputed",
+                                "Superseded"
+                              ],
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "claim",
+                            "status",
+                            "applicability",
+                            "disposition"
                           ],
                           "type": "object"
                         }

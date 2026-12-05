@@ -39,7 +39,7 @@ use currents_types::{
         InternalAccountV1, PendingExpiryV1,
     },
     reconciliation::{
-        ConfirmReconciliationV1, DisputeReconciliationV1, ReconciliationClaimV1,
+        ClaimQueryV1, ConfirmReconciliationV1, DisputeReconciliationV1, ReconciliationClaimV1,
         ReconciliationKindV1, ReconciliationRequestV1,
     },
     records::RevisionV1,
@@ -791,7 +791,7 @@ async fn only_named_cases_run_the_full_audit() {
     w.sample("SetForecastAssumption@head", assumption()).await;
     w.sample("SetScenario@head", scenario(head)).await;
 
-    // Position reads at the head and one commit before it. No correction
+    // Position and claim reads at the head and one commit before it. No correction
     // revision lies between them, so the earlier read has a trail too.
     let state = w.f.state();
     let earlier = CommitSeq(head.0 - 1);
@@ -812,6 +812,11 @@ async fn only_named_cases_run_the_full_audit() {
             component,
         });
         w.query(&format!("Explain@{basis}"), explain).await;
+        let claim = QueryV1::QueryClaim(ClaimQueryV1 {
+            basis: read_basis(through),
+            claim: partial.id,
+        });
+        w.query(&format!("QueryClaim@{basis}"), claim).await;
     }
 
     // Every fixture kind has a sample or is refused as unrouted.

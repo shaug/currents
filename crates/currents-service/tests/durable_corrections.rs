@@ -1,9 +1,8 @@
 //! CUR-016 corrections against an actual committed and replayed accounting prefix.
-use currents_domain::reconciliation::{
-    ClaimApplicabilityV1, InvalidationReasonV1, ReconciliationEngine,
-};
+use currents_domain::reconciliation::ReconciliationEngine;
 use currents_domain::segments::{SegmentEngine, SegmentPreviewV1};
 use currents_service as service_api;
+use currents_types::reconciliation::{ClaimApplicabilityV1, InvalidationReasonV1};
 use currents_types::segments::{
     MovementBackfillV1, SegmentBackfillV1, SegmentReplacementV1, TransferJoinV1,
 };

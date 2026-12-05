@@ -13,9 +13,10 @@ use currents_domain::{
     },
     position::PositionEngine,
     recognition::RecognitionEngine,
-    reconciliation::{ClaimApplicabilityV1, InvalidationReasonV1, ReconciliationEngine},
+    reconciliation::ReconciliationEngine,
     segments::SegmentEngine,
 };
+use currents_types::reconciliation::{ClaimApplicabilityV1, InvalidationReasonV1};
 use currents_types::segments::{
     MovementBackfillV1, ReemissionV1, SegmentBackfillV1, SegmentReplacementV1,
 };

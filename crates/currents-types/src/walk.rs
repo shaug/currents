@@ -19,7 +19,10 @@ use crate::{
     policy::{FreshnessSourceV1, PolicyChangeV1, PolicySettingV1},
     queries::AggregateV1,
     recognition::{AccountOriginV1, ActivityStatusV1},
-    reconciliation::{ClaimReasonV1, EvidenceLineV1, QuantityMismatchV1},
+    reconciliation::{
+        ClaimApplicabilityV1, ClaimReasonV1, EvidenceLineV1, InvalidationReasonV1,
+        QuantityMismatchV1,
+    },
     time::{DateScope, ReadBasis, RecordedInstant, SourceValue, TemporalValue},
 };
 
@@ -170,6 +173,12 @@ impl Walk for ClaimReasonV1 {
             | Self::JournalQuantityUnavailable => {}
         }
     }
+}
+impl Walk for ClaimApplicabilityV1 {
+    fn walk(&self, _: &mut dyn Walker) {}
+}
+impl Walk for InvalidationReasonV1 {
+    fn walk(&self, _: &mut dyn Walker) {}
 }
 impl Walk for RecognitionCorrectionRemapV1 {
     fn walk(&self, walker: &mut dyn Walker) {
