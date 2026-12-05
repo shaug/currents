@@ -158,17 +158,9 @@ fn cur_026_1() {
         [0, 0, -80, 0, -20, 0]
     );
     let state = bought(&state, source, Some(id(8010)));
-    // Posting releases the pending match until the posted leg replaces it.
-    assert_eq!(
-        parts(&remains(&state, &charge, 0, &before)),
-        [0, 0, 0, 0, -100, 0]
-    );
-    let posted = allocation(9202, &charge, CARD_PURCHASE + 11, -96);
-    let plan = MatchEngine::set(&state, &posted, &charge).unwrap();
-    assert_eq!(plan.invalidations, [id::<RecordId>(9201)]);
-    let state = admitted(&state, &plan);
-    // A starting balance before the charge applies 96 once; one that holds
-    // it applies nothing more. Neither reaches 176.
+    // Posting carries the match to the posted 96. A starting balance before
+    // the charge applies 96 once; one that holds it applies nothing more.
+    // Neither reaches 176.
     let excluding = boundary(BalanceKindV1::Posted, "2026-11-02");
     assert_eq!(
         parts(&remains(&state, &charge, 0, &excluding)),
@@ -178,6 +170,23 @@ fn cur_026_1() {
     assert_eq!(
         parts(&remains(&state, &charge, 0, &including)),
         [-96, 0, 0, 0, -4, 0]
+    );
+    // A match on the posted leg is the carried allocation's next version.
+    let posted = allocation(9202, &charge, CARD_PURCHASE + 11, -90);
+    refuses(
+        MatchEngine::set(&state, &posted, &charge),
+        "allocation_version",
+    );
+    let revised = OccurrenceMatchV1 {
+        allocation_version: 2,
+        ..posted
+    };
+    let plan = MatchEngine::set(&state, &revised, &charge).unwrap();
+    assert_eq!(plan.invalidations, [id::<RecordId>(9201)]);
+    let state = admitted(&state, &plan);
+    assert_eq!(
+        parts(&remains(&state, &charge, 0, &excluding)),
+        [0, -90, 0, 0, -10, 0]
     );
     // The released pending leg can take no new match.
     let again = OccurrenceMatchV1 {

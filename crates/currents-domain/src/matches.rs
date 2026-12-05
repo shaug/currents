@@ -31,7 +31,7 @@ enum Lifecycle {
     /// has consumed that adoption.
     Pending,
     /// Neither: the leg was reversed, expired or replaced by a posted leg.
-    /// Its matches no longer consume anything.
+    /// Its matches consume nothing, except those a posted leg carries.
     Released,
 }
 
@@ -73,14 +73,13 @@ pub struct Consumption {
 
 impl MatchEngine {
     /// Plan one match. `occurrence` is the occurrence the service resolves
-    /// for `m.occurrence` from the commitment's revisions. The economic leg
-    /// must be live and on the planned leg's account, and the allocation must
-    /// share its unit and direction. All active matches on the leg together
-    /// cannot allocate more than the leg moves. A match with the same
-    /// occurrence, planned leg and economic leg is the allocation's next
-    /// version and invalidates the one before it. A posted leg's match also
-    /// invalidates each match of the same planned leg on a pending leg that
-    /// the posted adoption replaced. A stored match decides no starting
+    /// from the commitment's revisions, and the match must name its key. The
+    /// economic leg must be live and on the planned leg's account, and the
+    /// allocation must share its unit and direction. All active matches on
+    /// the leg together cannot allocate more than the leg moves. A match with
+    /// the same occurrence, planned leg and economic leg is the allocation's
+    /// next version and invalidates the one before it, including a pending
+    /// match that the posted leg carries. A stored match decides no starting
     /// inclusion, so `inclusion` must be `Unknown`.
     pub fn set(
         state: &DomainState,
@@ -91,7 +90,7 @@ impl MatchEngine {
         if state.records().contains_key(&id) {
             return Err(EngineError::refused("id").naming(id));
         }
-        if occurrence.key.commitment_id != m.occurrence.commitment_id {
+        if occurrence.key != m.occurrence {
             return Err(EngineError::refused("occurrence"));
         }
         if m.inclusion != StartingInclusionV1::Unknown {
@@ -120,7 +119,7 @@ impl MatchEngine {
             return Err(EngineError::refused("amount"));
         }
         let active = active(state)?;
-        let prior = active.iter().map(|(a, _)| *a).find(|a| {
+        let prior = active.iter().map(|(a, _)| a).find(|a| {
             a.occurrence == m.occurrence
                 && a.planned_leg == m.planned_leg
                 && a.economic_leg == m.economic_leg
@@ -138,23 +137,9 @@ impl MatchEngine {
         if past(leg.movement, allocated)?.is_some() {
             return Err(EngineError::refused("amount"));
         }
-        let mut invalidations: Vec<RecordId> = prior.map(|p| p.id.into()).into_iter().collect();
-        let replaced = match lifecycle {
-            Lifecycle::Posted => replaced_pending_legs(state, leg.id),
-            _ => vec![],
-        };
-        for a in state.records().of::<OccurrenceMatchV1>() {
-            if a.occurrence == m.occurrence
-                && a.planned_leg == m.planned_leg
-                && replaced.contains(&a.economic_leg)
-                && !state.invalidated().contains_key(&a.id.into())
-            {
-                invalidations.push(a.id.into());
-            }
-        }
         Ok(DecisionPlan {
             records: vec![AuthoritativeRecordV1::OccurrenceMatch(m.clone())],
-            invalidations,
+            invalidations: prior.map(|p| p.id.into()).into_iter().collect(),
             accounting: AccountingIntent::NoEffect(NoEffectV1 {
                 reason: "An occurrence match changes planning expectations only".into(),
             }),
@@ -163,6 +148,7 @@ impl MatchEngine {
 
     /// The starting-balance inclusion map at `boundary`: each active match,
     /// in ID order, with `pending` and `inclusion` decided for it there. A
+    /// pending match that a posted leg carries names that leg and amount. A
     /// posted or statement balance holds the posted legs dated on or before
     /// its day and no pending leg. An available balance may already hold a
     /// pending leg dated by then, so that leg's inclusion is unknown. A leg
@@ -192,7 +178,7 @@ impl MatchEngine {
             map.push(OccurrenceMatchV1 {
                 pending,
                 inclusion,
-                ..m.clone()
+                ..m
             });
         }
         Ok(map)
@@ -249,19 +235,74 @@ impl MatchEngine {
 }
 
 /// Each match that is not invalidated and whose economic leg is not
-/// released, with that leg's lifecycle, in ID order.
-fn active(state: &DomainState) -> Result<Vec<(&OccurrenceMatchV1, Lifecycle)>, EngineError> {
+/// released, with that leg's lifecycle, in ID order. A match on a pending leg
+/// that a posted adoption replaced is carried to the posted leg.
+fn active(state: &DomainState) -> Result<Vec<(OccurrenceMatchV1, Lifecycle)>, EngineError> {
     let mut active = vec![];
     for m in state.records().of::<OccurrenceMatchV1>() {
         if state.invalidated().contains_key(&m.id.into()) {
             continue;
         }
-        let lifecycle = lifecycle(state, m.economic_leg)?;
-        if lifecycle != Lifecycle::Released {
-            active.push((m, lifecycle));
+        match lifecycle(state, m.economic_leg)? {
+            Lifecycle::Released => {
+                if let Some(carried) = carried(state, m)? {
+                    active.push((carried, Lifecycle::Posted));
+                }
+            }
+            lifecycle => active.push((m.clone(), lifecycle)),
         }
     }
     Ok(active)
+}
+
+/// `m`, a match on a released pending leg, moved to the posted leg that
+/// replaced it: the one live leg on the same account of the posted adoption
+/// that names the pending adoption as its prior. It allocates the posted
+/// amount when it allocated the whole pending leg or more than the posted leg
+/// moves, and its own amount otherwise. An expired hold, or a posted
+/// adoption with no such leg or several, carries nothing.
+fn carried(
+    state: &DomainState,
+    m: &OccurrenceMatchV1,
+) -> Result<Option<OccurrenceMatchV1>, EngineError> {
+    let records = state.records();
+    let Some(held) = records.find(m.economic_leg) else {
+        return Ok(None);
+    };
+    let held: &FinancialLegV1 = held;
+    let adoptions = || records.of::<ActivityAdoptionV1>();
+    let Some(hold) = adoptions().find(|a| a.status.is_pending() && a.legs.contains(&held.id))
+    else {
+        return Ok(None);
+    };
+    if (records.of::<PendingExpiryV1>()).any(|e| e.pending_adoption == hold.id) {
+        return Ok(None);
+    }
+    let Some(posted) = adoptions().find(|a| a.prior_pending() == Some(hold.id)) else {
+        return Ok(None);
+    };
+    let mut legs = (posted.legs.iter())
+        .filter_map(|id| records.find(*id))
+        .filter(|leg: &&FinancialLegV1| leg.account_id == held.account_id);
+    let (Some(leg), None) = (legs.next(), legs.next()) else {
+        return Ok(None);
+    };
+    if lifecycle(state, leg.id)? != Lifecycle::Posted
+        || leg.movement.coefficient().signum() != m.amount.coefficient().signum()
+    {
+        return Ok(None);
+    }
+    let amount = if m.amount == held.movement || past(leg.movement, m.amount)?.is_some() {
+        leg.movement
+    } else {
+        m.amount
+    };
+    Ok(Some(OccurrenceMatchV1 {
+        economic_leg: leg.id,
+        amount,
+        pending: false,
+        ..m.clone()
+    }))
 }
 
 /// The lifecycle of `leg` in `state`, whose accounting index must be current.
@@ -284,17 +325,6 @@ fn lifecycle(state: &DomainState, leg: LegId) -> Result<Lifecycle, EngineError> 
 fn consumed(state: &DomainState, id: AdoptionId) -> bool {
     (state.records().of::<PendingExpiryV1>()).any(|e| e.pending_adoption == id)
         || (state.records().of::<ActivityAdoptionV1>()).any(|a| a.prior_pending() == Some(id))
-}
-
-/// The legs of the pending adoption that the posted adoption of `leg`
-/// replaced, if it replaced one.
-fn replaced_pending_legs(state: &DomainState, leg: LegId) -> Vec<LegId> {
-    let records = state.records();
-    (records.of::<ActivityAdoptionV1>())
-        .find(|a| a.posted().is_some() && a.legs.contains(&leg))
-        .and_then(ActivityAdoptionV1::prior_pending)
-        .and_then(|id| records.find(id))
-        .map_or_else(Vec::new, |a: &ActivityAdoptionV1| a.legs.clone())
 }
 
 /// A planned leg's base amount: its nominal amount, or a range's base.
