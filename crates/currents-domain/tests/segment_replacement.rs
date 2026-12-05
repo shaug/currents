@@ -16,7 +16,7 @@ use currents_types::{
     associations::AssociationRequestV1,
     errors::ErrorClass,
     evidence::{EvidenceAllocationV1, ObservationKind},
-    ids::{Count, LegId, RecordId, UnitId},
+    ids::{Count, LegId, RecordId, ReemissionId, UnitId},
     ledger::RecognitionV1,
     organization::OrganizationKindV1,
     planning::{CivilDateV1, ForecastStartingPositionV1},
@@ -40,6 +40,9 @@ mod association_fixtures;
 #[path = "support/transfers.rs"]
 mod transfers;
 use admission::{admit, invalidating, planned, refused_commit, rejected};
+#[path = "support/refusal.rs"]
+mod refusal;
+use refusal::refuses;
 
 #[path = "support/corrections.rs"]
 #[allow(dead_code)]
@@ -748,6 +751,22 @@ fn cur_016_1_partial_or_changed_reemission_refused() {
     let before = snapshot(&state);
     let result = SegmentEngine::replace(&state, &request);
     assert!(result.is_err(), "unrelated family: {result:?}");
+    assert_eq!(snapshot(&state), before);
+}
+
+#[test]
+fn cur_016_reemission_refuses_held_posting_ids() {
+    let mut state = with_transfer();
+    let mut request = cross_account(&mut state, 4300);
+    ready(&state, &request);
+    // The re-emission's ID is a posting ID the accounting index holds.
+    let held = state.records().find(recognition(OLD_OPENING)).unwrap().postings[0].id;
+    request.movements_mut().reemissions[0].id = ReemissionId::new(held.uuid()).unwrap();
+    let before = snapshot(&state);
+    refuses(
+        SegmentEngine::replace(&state, &request),
+        "backfill.reemissions",
+    );
     assert_eq!(snapshot(&state), before);
 }
 

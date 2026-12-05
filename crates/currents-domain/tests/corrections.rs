@@ -8,7 +8,7 @@ use currents_types::{
     accounting::{AccountingBatchV1, FrozenEntryV1, FrozenNativeOperationV1},
     errors::{EngineError, ErrorClass},
     evidence::{EvidenceAllocationV1, ObservationKind},
-    ids::{LegId, ObservationId, RecordId},
+    ids::{CorrectionRevisionId, LegId, ObservationId, RecordId},
     ledger::{
         PostingV1, RecognitionCorrectionRemapV1, RecognitionCorrectionRevisionV1,
         ReplacedAdoptionV1, ReplacedLegsV1,
@@ -32,6 +32,9 @@ mod admission;
 #[allow(dead_code)]
 mod transfers;
 use admission::{admit, invalidating, planned, refused_commit, rejected};
+#[path = "support/refusal.rs"]
+mod refusal;
+use refusal::refuses;
 
 #[path = "support/corrections.rs"]
 #[allow(dead_code)]
@@ -144,6 +147,31 @@ fn cur_016_unsupported_dependents_still_refuse() {
     let state = recorded(&state, vec![AuthoritativeRecordV1::Review(review)]);
     assert!(SegmentEngine::replace(&state, &request).is_ok());
     CorrectionEngine::correct_durable(&state, id(4300), &correction).unwrap();
+}
+
+#[test]
+fn cur_016_correction_refuses_held_posting_ids() {
+    use currents_domain::correction::CorrectionEngine;
+    let state = purchase(&unanchored(), 4100, "2026-10-15");
+    let state = purchase(&state, 4500, "2026-10-20");
+    let held = state.records().find(recognition(4513)).unwrap().postings[0].id;
+    let request = identity_correction(&state, 4113, 4200);
+    let before = snapshot(&state);
+    // The revision ID is a posting ID the accounting index holds.
+    let revision = CorrectionRevisionId::new(held.uuid()).unwrap();
+    refuses(
+        CorrectionEngine::correct_durable(&state, revision, &request),
+        "replacement",
+    );
+    // The replacement reuses a held posting ID.
+    let mut reused = request.clone();
+    reused.replacement[0].postings[0].id = held;
+    refuses(
+        CorrectionEngine::correct_durable(&state, id(4300), &reused),
+        "replacement.postings",
+    );
+    assert_eq!(snapshot(&state), before);
+    CorrectionEngine::correct_durable(&state, id(4300), &request).unwrap();
 }
 
 /// A pending card authorization `n` for `source` on `day`.
