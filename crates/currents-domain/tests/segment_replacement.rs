@@ -42,7 +42,7 @@ mod transfers;
 use admission::{admit, invalidating, planned, refused_commit, rejected};
 #[path = "support/refusal.rs"]
 mod refusal;
-use refusal::refuses;
+use refusal::{Refusal, refuses};
 
 #[path = "support/corrections.rs"]
 #[allow(dead_code)]
@@ -176,7 +176,7 @@ fn cur_016_2_overlapping_active_segments_rejected() {
 
     // The replaced segment is no longer active: a second replacement is refused.
     let before = snapshot(&replaced);
-    assert!(SegmentEngine::replace(&replaced, &other).is_err());
+    refuses(SegmentEngine::replace(&replaced, &other), "prior_segment");
     assert_eq!(snapshot(&replaced), before);
     // History cannot add a second successor to the same prior segment.
     let fork = invalidating(
@@ -191,7 +191,10 @@ fn cur_016_2_overlapping_active_segments_rejected() {
     let mut own = request.clone();
     own.opening.opening_mut().segment_id = id(OLD_SEGMENT);
     let before = snapshot(&state);
-    assert!(SegmentEngine::replace(&state, &own).is_err());
+    refuses(
+        SegmentEngine::replace(&state, &own),
+        "opening.status.kind.segment_id",
+    );
     assert_eq!(snapshot(&state), before);
     let mut records = plan.records.clone();
     for record in &mut records {
@@ -221,28 +224,28 @@ fn cur_016_2_overlapping_active_segments_rejected() {
 
 #[test]
 fn cur_016_replacement_rejects_bad_drafts() {
-    let refuse = |change: &dyn Fn(&mut DomainState, &mut SegmentReplacementV1)| {
+    let refuse = |refusal: Refusal,
+                  change: &dyn Fn(&mut DomainState, &mut SegmentReplacementV1)| {
         let mut state = anchored();
         let mut request = replacement(&mut state, 3400, "2026-10-30", &[(-100, "2026-10-31")]);
         ready(&state, &request);
         change(&mut state, &mut request);
         let before = snapshot(&state);
-        let result = SegmentEngine::replace(&state, &request);
-        assert!(result.is_err(), "expected a refusal: {result:?}");
+        refuses(SegmentEngine::replace(&state, &request), refusal);
         assert_eq!(snapshot(&state), before);
     };
     // Backfill dated after the old cutoff, or at the new one.
     for day in ["2026-11-02", "2026-10-30"] {
-        refuse(&|state, request| {
+        refuse("backfill.movements".into(), &|state, request| {
             *request = replacement(state, 3400, "2026-10-30", &[(-100, day)]);
         });
     }
     // Moving the opening to a later cutoff is outside this leaf.
-    refuse(&|state, request| {
+    refuse("opening.status.kind.cutoff".into(), &|state, request| {
         *request = replacement(state, 3200, "2026-11-02", &[]);
     });
     // Backfill in another unit.
-    refuse(&|_, request| {
+    refuse("amount".into(), &|_, request| {
         let other = id::<UnitId>(2);
         let draft = &mut request.movements_mut().movements[0];
         let leg = &mut draft.legs[0];
@@ -254,15 +257,17 @@ fn cur_016_replacement_rejects_bad_drafts() {
         }
     });
     // Backfill whose movement evidence is not retained.
-    refuse(&|state, _| {
+    refuse(ErrorClass::IncompleteBasis.into(), &|state, _| {
         state.records_mut().remove(&id(3100));
         state.records_mut().remove(&id(3101));
     });
     // Approved accounts must be exactly the accounts the plan touches.
-    refuse(&|_, request| {
+    refuse("approved_accounts".into(), &|_, request| {
         request.approved_accounts.retain(|a| *a != account(EXPENSE));
     });
-    refuse(&|_, request| request.approved_accounts.push(account(40)));
+    refuse("approved_accounts".into(), &|_, request| {
+        request.approved_accounts.push(account(40))
+    });
 }
 
 #[test]
@@ -305,9 +310,9 @@ fn cur_016_replay_readmits_only_the_exact_plan() {
     // itself refuses each one, and so does the whole replay.
     let native = |batch: AccountingBatchV1| {
         let batch = rebound(batch);
-        assert!(
-            AccountingAdapter::verify_correspondence(&good.commit, &batch, index, state.records())
-                .is_err()
+        refuses(
+            AccountingAdapter::verify_correspondence(&good.commit, &batch, index, state.records()),
+            ErrorClass::InvalidReference,
         );
         rejected(
             &state,
@@ -370,7 +375,10 @@ fn cur_016_replacement_refuses_cross_account_and_dependents() {
     draft.terms_mut().postings[1].account_id = account(60);
     request.approved_accounts = vec![account(10), account(EQUITY), account(60)];
     let before = snapshot(&state);
-    assert!(SegmentEngine::replace(&state, &request).is_err());
+    refuses(
+        SegmentEngine::replace(&state, &request),
+        ErrorClass::UnsupportedVersion,
+    );
     assert_eq!(snapshot(&state), before);
 
     // An organization record, review record or forecast run that names the
@@ -412,7 +420,10 @@ fn cur_016_replacement_refuses_cross_account_and_dependents() {
         ready(&state, &request);
         state.records_mut().insert(dependent);
         let before = snapshot(&state);
-        assert!(SegmentEngine::replace(&state, &request).is_err());
+        refuses(
+            SegmentEngine::replace(&state, &request),
+            ErrorClass::UnsupportedVersion,
+        );
         assert_eq!(snapshot(&state), before);
     }
 }
@@ -437,7 +448,10 @@ fn with_transfer() -> DomainState {
     let rows = transfers::cross_account_rows();
     let capture = association_fixtures::retained_relationships(&mut state, 1500, rows.clone());
     let both = transfers::clearing_family(capture, &rows, 1600, &[(10, 0), (C, 1)]);
-    assert!(IdentityEngine::associate(&state, &both).is_err());
+    refuses(
+        IdentityEngine::associate(&state, &both),
+        ErrorClass::IncompleteBasis,
+    );
     associated(
         &state,
         &transfers::clearing_family(capture, &rows, 1600, &[(C, 1)]),
@@ -586,7 +600,10 @@ fn cur_016_1_post_cutoff_activity_untouched() {
             .push(transfers::reemission(&state, original, base));
         named.approved_accounts.extend(extra.map(account));
         let before = snapshot(&state);
-        assert!(SegmentEngine::replace(&state, &named).is_err());
+        refuses(
+            SegmentEngine::replace(&state, &named),
+            "backfill.reemissions",
+        );
         assert_eq!(snapshot(&state), before);
     }
     // So is joining the backfilled send to the later transfer instead.
@@ -688,54 +705,62 @@ fn cur_016_1_old_inclusion_map_moves() {
 
 #[test]
 fn cur_016_1_partial_or_changed_reemission_refused() {
-    let refuse = |name: &str, change: &dyn Fn(&DomainState, &mut SegmentReplacementV1)| {
+    let refuse = |refusal: Refusal, change: &dyn Fn(&DomainState, &mut SegmentReplacementV1)| {
         let mut state = with_transfer();
         let mut request = cross_account(&mut state, 4300);
         ready(&state, &request);
         change(&state, &mut request);
         let before = snapshot(&state);
-        let result = SegmentEngine::replace(&state, &request);
-        assert!(result.is_err(), "{name}: {result:?}");
+        refuses(SegmentEngine::replace(&state, &request), refusal);
         assert_eq!(snapshot(&state), before);
     };
     fn again(request: &mut SegmentReplacementV1) -> &mut RecognitionV1 {
         &mut request.movements_mut().reemissions[0].replacement
     }
-    refuse("changed amount", &|_, request| {
+    // Changed amount.
+    refuse(ErrorClass::UnsupportedVersion.into(), &|_, request| {
         let postings = &mut again(request).postings;
         postings[0].amount = shifted(postings[0].amount, 1);
         postings[1].amount = shifted(postings[1].amount, -1);
     });
-    refuse("changed date", &|_, request| {
+    // Changed date.
+    refuse(ErrorClass::UnsupportedVersion.into(), &|_, request| {
         for posting in &mut again(request).postings {
             posting.effective = date("2026-11-03");
         }
     });
-    refuse("changed account", &|_, request| {
+    // Changed account.
+    refuse(ErrorClass::UnsupportedVersion.into(), &|_, request| {
         again(request).postings[0].account_id = account(OTHER);
         request.approved_accounts.push(account(OTHER));
     });
-    refuse("only some postings", &|_, request| {
+    // Only some postings.
+    refuse(ErrorClass::UnsupportedVersion.into(), &|_, request| {
         again(request).postings.pop();
     });
-    refuse("approved accounts without C", &|_, request| {
+    // Approved accounts without C.
+    refuse("approved_accounts".into(), &|_, request| {
         request.approved_accounts.retain(|a| *a != account(C));
     });
-    refuse("the transfer named twice", &|state, request| {
+    // The transfer named twice.
+    refuse("backfill.reemissions".into(), &|state, request| {
         request
             .movements_mut()
             .reemissions
             .push(transfers::reemission(state, RECEIPT, 3700));
     });
-    refuse("the transfer left out", &|_, request| {
+    // The transfer left out.
+    refuse("backfill.reemissions".into(), &|_, request| {
         request.movements_mut().reemissions.clear();
         request.approved_accounts.retain(|a| *a != account(C));
     });
     // The send's relationship evidence, not the request, places it in a family.
-    refuse("evidence from another transfer", &|_, request| {
+    // Evidence from another transfer.
+    refuse("backfill.transfers".into(), &|_, request| {
         request.movements_mut().transfers[0].source = transfers::row_fact(id(1501), "later-send-a");
     });
-    refuse("the counterpart's own evidence", &|_, request| {
+    // The counterpart's own evidence.
+    refuse("backfill.transfers".into(), &|_, request| {
         request.movements_mut().transfers[0].source = transfers::row_fact(id(1501), "receipt-c");
     });
 
@@ -749,8 +774,10 @@ fn cur_016_1_partial_or_changed_reemission_refused() {
     request.movements_mut().transfers[0].prior_revision = id(1750);
     request.movements_mut().reemissions = vec![transfers::reemission(&state, 1710, 3700)];
     let before = snapshot(&state);
-    let result = SegmentEngine::replace(&state, &request);
-    assert!(result.is_err(), "unrelated family: {result:?}");
+    refuses(
+        SegmentEngine::replace(&state, &request),
+        "backfill.transfers",
+    );
     assert_eq!(snapshot(&state), before);
 }
 
@@ -760,7 +787,12 @@ fn cur_016_reemission_refuses_held_posting_ids() {
     let mut request = cross_account(&mut state, 4300);
     ready(&state, &request);
     // The re-emission's ID is a posting ID the accounting index holds.
-    let held = state.records().find(recognition(OLD_OPENING)).unwrap().postings[0].id;
+    let held = state
+        .records()
+        .find(recognition(OLD_OPENING))
+        .unwrap()
+        .postings[0]
+        .id;
     request.movements_mut().reemissions[0].id = ReemissionId::new(held.uuid()).unwrap();
     let before = snapshot(&state);
     refuses(
@@ -842,9 +874,9 @@ fn cur_016_1_cross_account_replay() {
     }
     let other = rebound(other);
     let index = replaced.accounting().unwrap();
-    assert!(
-        AccountingAdapter::verify_correspondence(&good.commit, &other, index, state.records())
-            .is_err()
+    refuses(
+        AccountingAdapter::verify_correspondence(&good.commit, &other, index, state.records()),
+        ErrorClass::InvalidReference,
     );
     rejected(
         &state,
