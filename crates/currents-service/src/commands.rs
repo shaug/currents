@@ -30,6 +30,9 @@ pub struct CommandPlan {
     pub skipped: Vec<LegId>,
     pub party_changes: Vec<LegId>,
     pub conflicts: Vec<LegId>,
+    /// The legs a rule adoption returns to the owner, which the service
+    /// reports in the owner's `rule_runs`. The history stores none of them.
+    pub proposals: Vec<LegId>,
     pub decision_id: DecisionId,
     pub manifest_id: ManifestId,
     pub policy: Option<PolicyReferenceV1>,

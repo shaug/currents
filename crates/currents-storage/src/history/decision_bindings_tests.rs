@@ -34,6 +34,7 @@ fn input(prior: u64) -> HistoryAppend {
                 invalidations: vec![],
             },
             health: vec![],
+            rule_runs: vec![],
         },
         staged: vec![],
     }

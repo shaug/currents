@@ -46859,6 +46859,47 @@
                 "value"
               ],
               "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "kind": {
+                  "const": "AdoptRuleValues"
+                },
+                "value": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "legs": {
+                      "items": {
+                        "format": "uuid",
+                        "not": {
+                          "const": "00000000-0000-0000-0000-000000000000"
+                        },
+                        "type": "string"
+                      },
+                      "maxItems": 16384,
+                      "type": "array"
+                    },
+                    "rule": {
+                      "format": "uuid",
+                      "not": {
+                        "const": "00000000-0000-0000-0000-000000000000"
+                      },
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "rule",
+                    "legs"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "kind",
+                "value"
+              ],
+              "type": "object"
             }
           ]
         },
@@ -46996,6 +47037,106 @@
           "maxItems": 16384,
           "type": "array"
         },
+        "rule_runs": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "adopted": {
+                "items": {
+                  "format": "uuid",
+                  "not": {
+                    "const": "00000000-0000-0000-0000-000000000000"
+                  },
+                  "type": "string"
+                },
+                "maxItems": 16384,
+                "type": "array"
+              },
+              "command_id": {
+                "anyOf": [
+                  {
+                    "format": "uuid",
+                    "not": {
+                      "const": "00000000-0000-0000-0000-000000000000"
+                    },
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "commit": {
+                "anyOf": [
+                  {
+                    "maxLength": 20,
+                    "pattern": "^(0|[1-9][0-9]{0,19})$",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "error": {
+                "anyOf": [
+                  {
+                    "enum": [
+                      "unauthorized",
+                      "locked",
+                      "unsupported_version",
+                      "stale_basis",
+                      "invalid_reference",
+                      "duplicate_recognition",
+                      "allocation_conflict",
+                      "unbalanced",
+                      "precision_or_overflow",
+                      "incomplete_basis",
+                      "integrity_failure",
+                      "storage_failure",
+                      "canceled",
+                      "result_unknown",
+                      "response_too_large"
+                    ],
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "proposals": {
+                "items": {
+                  "format": "uuid",
+                  "not": {
+                    "const": "00000000-0000-0000-0000-000000000000"
+                  },
+                  "type": "string"
+                },
+                "maxItems": 16384,
+                "type": "array"
+              },
+              "rule": {
+                "format": "uuid",
+                "not": {
+                  "const": "00000000-0000-0000-0000-000000000000"
+                },
+                "type": "string"
+              }
+            },
+            "required": [
+              "rule",
+              "command_id",
+              "commit",
+              "adopted",
+              "proposals",
+              "error"
+            ],
+            "type": "object"
+          },
+          "maxItems": 16384,
+          "type": "array"
+        },
         "state": {
           "enum": [
             "Committed",
@@ -47012,7 +47153,8 @@
         "state",
         "commit",
         "effects",
-        "health"
+        "health",
+        "rule_runs"
       ],
       "type": "object"
     },
@@ -67890,6 +68032,106 @@
               "maxItems": 16384,
               "type": "array"
             },
+            "rule_runs": {
+              "items": {
+                "additionalProperties": false,
+                "properties": {
+                  "adopted": {
+                    "items": {
+                      "format": "uuid",
+                      "not": {
+                        "const": "00000000-0000-0000-0000-000000000000"
+                      },
+                      "type": "string"
+                    },
+                    "maxItems": 16384,
+                    "type": "array"
+                  },
+                  "command_id": {
+                    "anyOf": [
+                      {
+                        "format": "uuid",
+                        "not": {
+                          "const": "00000000-0000-0000-0000-000000000000"
+                        },
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "commit": {
+                    "anyOf": [
+                      {
+                        "maxLength": 20,
+                        "pattern": "^(0|[1-9][0-9]{0,19})$",
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "error": {
+                    "anyOf": [
+                      {
+                        "enum": [
+                          "unauthorized",
+                          "locked",
+                          "unsupported_version",
+                          "stale_basis",
+                          "invalid_reference",
+                          "duplicate_recognition",
+                          "allocation_conflict",
+                          "unbalanced",
+                          "precision_or_overflow",
+                          "incomplete_basis",
+                          "integrity_failure",
+                          "storage_failure",
+                          "canceled",
+                          "result_unknown",
+                          "response_too_large"
+                        ],
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "proposals": {
+                    "items": {
+                      "format": "uuid",
+                      "not": {
+                        "const": "00000000-0000-0000-0000-000000000000"
+                      },
+                      "type": "string"
+                    },
+                    "maxItems": 16384,
+                    "type": "array"
+                  },
+                  "rule": {
+                    "format": "uuid",
+                    "not": {
+                      "const": "00000000-0000-0000-0000-000000000000"
+                    },
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "rule",
+                  "command_id",
+                  "commit",
+                  "adopted",
+                  "proposals",
+                  "error"
+                ],
+                "type": "object"
+              },
+              "maxItems": 16384,
+              "type": "array"
+            },
             "state": {
               "enum": [
                 "Committed",
@@ -67906,7 +68148,8 @@
             "state",
             "commit",
             "effects",
-            "health"
+            "health",
+            "rule_runs"
           ],
           "type": "object"
         },
@@ -121074,6 +121317,47 @@
                         "value"
                       ],
                       "type": "object"
+                    },
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "kind": {
+                          "const": "AdoptRuleValues"
+                        },
+                        "value": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "legs": {
+                              "items": {
+                                "format": "uuid",
+                                "not": {
+                                  "const": "00000000-0000-0000-0000-000000000000"
+                                },
+                                "type": "string"
+                              },
+                              "maxItems": 16384,
+                              "type": "array"
+                            },
+                            "rule": {
+                              "format": "uuid",
+                              "not": {
+                                "const": "00000000-0000-0000-0000-000000000000"
+                              },
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "rule",
+                            "legs"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "kind",
+                        "value"
+                      ],
+                      "type": "object"
                     }
                   ]
                 },
@@ -142106,6 +142390,47 @@
                             "value"
                           ],
                           "type": "object"
+                        },
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "kind": {
+                              "const": "AdoptRuleValues"
+                            },
+                            "value": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "legs": {
+                                  "items": {
+                                    "format": "uuid",
+                                    "not": {
+                                      "const": "00000000-0000-0000-0000-000000000000"
+                                    },
+                                    "type": "string"
+                                  },
+                                  "maxItems": 16384,
+                                  "type": "array"
+                                },
+                                "rule": {
+                                  "format": "uuid",
+                                  "not": {
+                                    "const": "00000000-0000-0000-0000-000000000000"
+                                  },
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "rule",
+                                "legs"
+                              ],
+                              "type": "object"
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "value"
+                          ],
+                          "type": "object"
                         }
                       ]
                     },
@@ -143373,6 +143698,106 @@
                   "maxItems": 16384,
                   "type": "array"
                 },
+                "rule_runs": {
+                  "items": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "adopted": {
+                        "items": {
+                          "format": "uuid",
+                          "not": {
+                            "const": "00000000-0000-0000-0000-000000000000"
+                          },
+                          "type": "string"
+                        },
+                        "maxItems": 16384,
+                        "type": "array"
+                      },
+                      "command_id": {
+                        "anyOf": [
+                          {
+                            "format": "uuid",
+                            "not": {
+                              "const": "00000000-0000-0000-0000-000000000000"
+                            },
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "commit": {
+                        "anyOf": [
+                          {
+                            "maxLength": 20,
+                            "pattern": "^(0|[1-9][0-9]{0,19})$",
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "error": {
+                        "anyOf": [
+                          {
+                            "enum": [
+                              "unauthorized",
+                              "locked",
+                              "unsupported_version",
+                              "stale_basis",
+                              "invalid_reference",
+                              "duplicate_recognition",
+                              "allocation_conflict",
+                              "unbalanced",
+                              "precision_or_overflow",
+                              "incomplete_basis",
+                              "integrity_failure",
+                              "storage_failure",
+                              "canceled",
+                              "result_unknown",
+                              "response_too_large"
+                            ],
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "proposals": {
+                        "items": {
+                          "format": "uuid",
+                          "not": {
+                            "const": "00000000-0000-0000-0000-000000000000"
+                          },
+                          "type": "string"
+                        },
+                        "maxItems": 16384,
+                        "type": "array"
+                      },
+                      "rule": {
+                        "format": "uuid",
+                        "not": {
+                          "const": "00000000-0000-0000-0000-000000000000"
+                        },
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "rule",
+                      "command_id",
+                      "commit",
+                      "adopted",
+                      "proposals",
+                      "error"
+                    ],
+                    "type": "object"
+                  },
+                  "maxItems": 16384,
+                  "type": "array"
+                },
                 "state": {
                   "enum": [
                     "Committed",
@@ -143389,7 +143814,8 @@
                 "state",
                 "commit",
                 "effects",
-                "health"
+                "health",
+                "rule_runs"
               ],
               "type": "object"
             }

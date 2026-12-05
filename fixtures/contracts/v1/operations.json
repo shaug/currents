@@ -1807,5 +1807,18 @@
       }
     },
     "protocol_version": 1
+  },
+  {
+    "command_id": "00000000-0000-0000-0000-000000000001",
+    "dataset_id": "00000000-0000-0000-0000-000000000001",
+    "expected_head": "1",
+    "operation": {
+      "kind": "AdoptRuleValues",
+      "value": {
+        "legs": [],
+        "rule": "00000000-0000-0000-0000-000000000001"
+      }
+    },
+    "protocol_version": 1
   }
 ]

@@ -149,6 +149,7 @@ fn frozen_commit(
                 invalidations: vec![],
             },
             health: vec![],
+            rule_runs: vec![],
         },
         digest: Digest([0; 32]),
     };
@@ -504,6 +505,7 @@ fn result(n: u64) -> CommandResultV1 {
             invalidations: vec![],
         },
         health: vec![],
+        rule_runs: vec![],
     }
 }
 async fn persist(

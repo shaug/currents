@@ -320,6 +320,7 @@ async fn bootstrap(path: &Path) -> (Fixture, NativeHead) {
                         invalidations: vec![],
                     },
                     health: vec![],
+                    rule_runs: vec![],
                 },
             },
             AccountingAdapter::prepare_closure(&batch).unwrap(),
