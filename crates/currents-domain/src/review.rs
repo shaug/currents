@@ -125,7 +125,7 @@ impl ReviewEngine {
             items,
             |(key, _)| json!(key),
             |(_, review)| {
-                listed += review.targets.len();
+                listed = review.targets.len().saturating_add(listed);
                 listed <= PAGE_TARGETS
             },
         )?;
