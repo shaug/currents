@@ -1565,11 +1565,11 @@ in revision ID order. It pairs each sending leg with each receiving leg, as
 the transfer rules above define them, when both legs are on components that
 count or that their total represents, those components hold the funds in
 different counted amounts, and their governing shares differ. A pair adds
-one entry only when its two legs' memberships differ, so the funds are in
-flight between the two counted amounts. A pair whose legs are both included
-or both unknown adds no entry, and the sending component's `unlisted` entry
-counts it. A pair whose legs are both excluded adds neither, because no
-counted amount holds the transfer yet. An entry holds:
+one entry only when its two legs' memberships differ, because then the two
+counted amounts may hold the transfer differently. A pair whose legs are
+both included or both unknown adds no entry, and the sending component's
+`unlisted` entry counts it. A pair whose legs are both excluded adds
+neither, because no counted amount holds the transfer yet. An entry holds:
 
 - `association`: the current revision's ID;
 - `sending` and `receiving`: the two legs' components;
