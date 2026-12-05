@@ -14,7 +14,7 @@
   },
   "concurrency": {
     "group": "pr-checks-${{ github.ref }}",
-    "cancel-in-progress": true
+    "cancel-in-progress": "${{ github.event_name == 'pull_request' }}"
   },
   "jobs": {
     "quality": {
@@ -86,7 +86,7 @@
         },
         {
           "name": "Test quality orchestration",
-          "run": "PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tools -p test_pr_quality.py"
+          "run": "PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tools -p test_pr_quality.py\nPYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tools -p test_native_supplemental.py\nPYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tools -p test_native_canonical.py"
         },
         {
           "name": "Run quality checks",
@@ -136,6 +136,7 @@
         }
       ],
       "strategy": {
+        "fail-fast": false,
         "matrix": {
           "include": [
             {
@@ -205,6 +206,7 @@
         }
       ],
       "strategy": {
+        "fail-fast": false,
         "matrix": {
           "shard": [
             1,

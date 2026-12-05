@@ -129,15 +129,17 @@ review for CODEOWNERS paths. Only a separately authorized administrator applies
 the ruleset, after verifying the names on a real PR. Hosted checks must execute;
 zero checks is not green.
 
-The `ci.yml` workflow is read-only on pull_request, push to main and
+The quality gate applies actionlint and the rules that follow to every file in
+`.github/workflows`, and every file name there must end in `.yml`. Each workflow
+is read-only, uses no secrets, triggers only on pull_request, push and
 workflow_dispatch, checks out without persisted credentials, and uses only
-commit-pinned checkout and cache actions. The cache holds only the `doubleentry`
-job's pass markers. `ci.yml` has no artifact uploads and no release/signing/OIDC
-secrets. The non-required `native-supplemental.yml` runs only on pull requests
-that change native paths and on manual dispatch, and uploads its report with
-`actions/upload-artifact` at a fixed commit SHA. Workflow JSON is the YAML
-subset accepted by GitHub/actionlint and parsed without YAML ambiguities by the
-local policy gate. Do not add a privileged trigger or secret-bearing job here.
+actions at a commit that `tools/versions.lock.json` lists. The `ci.yml` workflow
+uses checkout and cache actions. The cache holds only the `doubleentry` job's
+pass markers. Only the non-required `native-supplemental.yml` uploads artifacts,
+with `actions/upload-artifact`; it runs only on pull requests that change native
+paths and on manual dispatch. Workflow JSON is the YAML subset accepted by
+GitHub/actionlint and parsed without YAML ambiguities by the local policy gate.
+Do not add a privileged trigger or secret-bearing job here.
 
 ## Dependency and policy updates
 
