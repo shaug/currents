@@ -163,14 +163,13 @@ fn visit(
 ) -> Result<Vec<Visit>, EngineError> {
     let tier = tier_of(&rule.scope);
     let value = adoptable(rule.field, rule.adopted_value);
-    // A correction retired these legs; no value can be set on them.
-    let retired = crate::dependents::retired_legs(state);
     let mut visits = Vec::new();
     for leg in legs {
-        if retired.contains(&leg) {
+        // No value can be set on a leg a correction retired.
+        if crate::dependents::retired(state, leg) {
             continue;
         }
-        let adopted = resolver.rules.adopted(family, leg, rule.field);
+        let adopted = resolver.adopted(family, leg, rule.field);
         if adopted.is_none() && !resolver.matches(leg, rule)? {
             continue;
         }
@@ -583,52 +582,32 @@ pub(crate) fn validate(
     }
 }
 
-/// Indexes of rule versions and rule assignments in one set of records.
+/// Indexes of rule versions in one set of records.
 pub(crate) struct RuleIndex<'a> {
     /// Each rule's current version, by the rule's identity.
     latest: BTreeMap<RuleId, &'a RuleDefinitionV1>,
     /// Each version's record ID, by rule identity and version.
     versions: BTreeMap<(RuleId, u32), RuleId>,
-    /// Each current rule assignment, by leg, field and rule ID.
-    adoptions: BTreeMap<(LegId, u8, RuleId), &'a OrganizationAssignmentV1>,
 }
 
 impl<'a> RuleIndex<'a> {
     pub(crate) fn new(records: Overlay<'a>) -> Self {
         let definitions = records.of::<RuleDefinitionV1>();
-        let assignments = records.of::<OrganizationAssignmentV1>();
-        let superseded: BTreeSet<RecordId> = definitions
+        let superseded: BTreeSet<RuleId> = definitions
             .clone()
-            .filter_map(|r| r.revision.prior.map(RecordId::from))
-            .chain(
-                assignments
-                    .clone()
-                    .filter_map(|a| a.revision.prior.map(RecordId::from)),
-            )
+            .filter_map(|r| r.revision.prior)
             .collect();
         let mut index = Self {
             latest: BTreeMap::new(),
             versions: BTreeMap::new(),
-            adoptions: BTreeMap::new(),
         };
         for rule in definitions {
             let identity = rule.revision.identity;
             index
                 .versions
                 .insert((identity, rule.revision.version), rule.id);
-            if !superseded.contains(&rule.id.into()) {
+            if !superseded.contains(&rule.id) {
                 index.latest.insert(identity, rule);
-            }
-        }
-        for a in assignments {
-            if let OrganizationSourceV1::Rule(source) = &a.source
-                && !superseded.contains(&a.id.into())
-            {
-                for leg in &a.legs {
-                    index
-                        .adoptions
-                        .insert((*leg, a.field as u8, source.rule), a);
-                }
             }
         }
         index
@@ -638,7 +617,9 @@ impl<'a> RuleIndex<'a> {
     pub(crate) fn latest(&self, rule: RuleId) -> Option<&'a RuleDefinitionV1> {
         self.latest.get(&rule).copied()
     }
+}
 
+impl<'a> Resolver<'a> {
     /// `rule`'s current assignment of `field` on `leg`.
     pub(crate) fn adopted(
         &self,
@@ -646,11 +627,12 @@ impl<'a> RuleIndex<'a> {
         leg: LegId,
         field: OrganizationFieldV1,
     ) -> Option<&'a OrganizationAssignmentV1> {
-        self.adoptions.get(&(leg, field as u8, rule)).copied()
+        let current = self.holding.current(leg, field);
+        current.into_iter().rev().find(
+            |a| matches!(&a.source, OrganizationSourceV1::Rule(source) if source.rule == rule),
+        )
     }
-}
 
-impl Resolver<'_> {
     /// Whether `rule` matches `leg`: the leg is in the rule's scope, and one
     /// observation it binds reports every predicate field exactly.
     pub(crate) fn matches(&self, leg: LegId, rule: &RuleDefinitionV1) -> Result<bool, EngineError> {
@@ -697,7 +679,7 @@ pub(crate) fn tier(
     let (record, observations) = resolver.observations(leg)?;
     let mut candidates: Vec<(u32, AssignedValueV1, Vec<RecordId>)> = Vec::new();
     for (rule, latest) in rules {
-        if let Some(a) = resolver.rules.adopted(*rule, leg, field) {
+        if let Some(a) = resolver.adopted(*rule, leg, field) {
             let OrganizationSourceV1::Rule(source) = &a.source else {
                 return Err(EngineError::refused("source").naming(a.id));
             };
