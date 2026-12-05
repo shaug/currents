@@ -3,16 +3,20 @@
 A command's preview and its submit each cost at most 1.5 times as much at
 50,000 records of the benchmark household as at 5,000, and a position query
 runs no full recognition audit. The benchmark's `commands` mode checks the
-bound for imports and adoptions, and
+bound for imports, adoptions and owner category assignments, and
 `crates/currents-service/tests/audit_fallbacks.rs` fails when a routed command
 or a position read runs the full audit without a named reason.
 
 Full replay costs about the same per commit at every position in a household
 history, so its total grows linearly with the history. In the benchmark's
-50,059-record history of imports, adoptions, pending holds, loan payments,
-renames, estimates, policy revisions, trades and exchanges, a commit in the
-last tenth costs at most 1.5 times as much user CPU as one in the second, and
-the recognition and identity audits after a commit take under 0.04 ms at any
+50,026-record history of imports, adoptions, pending holds, loan payments,
+renames, estimates, policy revisions, trades, exchanges and owner category
+assignments, a commit in the last tenth costs at most 1.5 times as much user
+CPU as one in the second. The check of an organization commit reads only the
+legs and fields it sets, so `ReplayEngine::apply` takes under 0.05 ms per
+commit at any point in that history
+([organization measured on 2026-12-05](#organization-measured-on-2026-12-05)).
+The recognition and identity audits after a commit take under 0.04 ms at any
 point in the history ([measured on 2026-12-01](#measured-on-2026-12-01)).
 `recover_into` replays a 50,000-record history of imports, adoptions, trades
 and exchanges in under 3 minutes of user CPU and holds 140 MiB at its peak
@@ -25,7 +29,10 @@ that holds one replays in time that grows faster than the history
 
 After startup, a preview or a submit of an import or an adoption costs at most
 1.3 times as much at 50,000 records as at 5,000
-([commands measured on 2026-12-01](#commands-measured-on-2026-12-01)). A
+([commands measured on 2026-12-01](#commands-measured-on-2026-12-01)). An
+owner category assignment's submit costs at most 1.1 times as much at 50,000
+records as at 5,000, and its preview at most 1.4 times
+([organization measured on 2026-12-05](#organization-measured-on-2026-12-05)). A
 dataset policy submit costs at most 1.5 times as much at 50,000 records as at
 5,000. Its preview answers each component's position twice, so it grows with
 the legs of the accounts that have a daily feed
@@ -75,12 +82,17 @@ month and occasional euro spending. The other kinds come at these rates:
   the house's value.
 - Each quarter the owner records an estimate of the car's value and revises
   the freshness thresholds for both estimates.
+- After each command that writes legs, the owner puts one of three spending
+  categories on each of its legs in one more command. Before the first
+  import, the owner defines the categories, a dataset rule that sets the
+  first one on every leg a synthetic row reports, and a standing grant for
+  that rule on the cards. The owner's category replaces the rule's.
 
-That is about 21,000 records and 3,600 commits a year. The 50,059-record
-history runs from 2016-01-01 to 2018-05-15. It holds 1,115 holds, 1,074
-posted purchases that consume a hold, 39 expiries, 58 loan payments, 29
-renames, 39 estimates and 10 policy revisions, beside 2,612 other posted
-adoptions, 87 trades and 57 exchanges.
+That is about 27,600 records and 5,700 commits a year. The 50,026-record
+history runs from 2016-01-01 to 2017-10-23. It holds 853 holds, 819 posted
+purchases that consume a hold, 32 expiries, 44 loan payments, 22 renames, 30
+estimates and 8 policy revisions, beside 2,003 other posted adoptions, 66
+trades and 44 exchanges, and 3,983 owner category assignments.
 
 With `--statements KIB`, each account instead imports one statement a month:
 a file of the month's rows, and a statement document of `KIB` kibibytes as
@@ -102,14 +114,14 @@ an owner's client calls, round by round: `Service::preview` and
 `Service::submit` of an import of one card purchase into the first checking
 account, the same two calls for its adoption, `Service::query` of that
 account's position and of checking 2's, `Service::query` of the first
-account's position at the commit before the round's import, and the same two
-calls for a
-`SetDatasetPolicy` command. That command revises the freshness thresholds of
-the house's and the car's estimates, as the history's quarterly revisions do,
-with its basis at the head. Even rounds adopt the purchase as a pending hold,
-and odd rounds post it against a spending category and consume the hold. It
-prints the median of each call in milliseconds. Each round adds about a dozen
-records to the history.
+account's position at the commit before the round's import, the same two calls
+for a `SetOrganization` command that puts a category on the adopted leg, and
+the same two calls for a `SetDatasetPolicy` command. That command revises the
+freshness thresholds of the house's and the car's estimates, as the history's
+quarterly revisions do, with its basis at the head. Even rounds adopt the
+purchase as a pending hold, and odd rounds post it against a spending category
+and consume the hold. It prints the median of each call in milliseconds. Each
+round adds about 15 records to the history.
 
 ```text
 cargo run --release --locked -p currents-service --example replay_benchmark -- \
@@ -168,12 +180,12 @@ verified each commit in the destination.
 ## Measured on 2026-12-01
 
 These runs compared commit 6804bb6, whose audit trail does not cover renames,
-estimates, loan payments or policy revisions, with commit 3c89ecc, whose
-trail covers every kind the benchmark writes. Both were built in release
-mode and replayed the 50,059-record history above on the same machine. Each
-pair of `phases` runs ran side by side on separate copies of the store, so
-both commits saw the same load. The load average was 25 to 90 during the
-first pair and 17 to 104 during the second.
+estimates, loan payments or policy revisions, with commit 3c89ecc, whose trail
+covers every kind the benchmark writes. Both were built in release mode and
+replayed the 50,059-record history above, without its organization commands,
+on the same machine. Each pair of `phases` runs ran side by side on separate
+copies of the store, so both commits saw the same load. The load average was
+25 to 90 during the first pair and 17 to 104 during the second.
 
 At both commits, a commit in the last tenth costs at most 1.5 times as much
 user CPU as one in the second. User CPU per commit, in milliseconds:
@@ -200,11 +212,12 @@ instead of 60.5 s in the second.
 These runs compared main at 298523b, with the `commands` mode added, and
 commit 75eb7f7, whose service keeps its audit trail, never copies its
 projection, and plans adoptions and expiries and answers position queries
-through the trail. Both were built in release mode on the same machine and
-ran 40 rounds on the 5,038- and 50,059-record stores of the history above.
-The first pair of runs put both commits side by side with the load average
-between 15 and 38. Three more runs of 75eb7f7 had the load average between 6
-and 30; the table gives the median of their three medians.
+through the trail. Both were built in release mode on the same machine and ran
+40 rounds on the 5,038- and 50,059-record stores of the history above, without
+its organization commands. The first pair of runs put both commits side by
+side with the load average between 15 and 38. Three more runs of 75eb7f7 had
+the load average between 6 and 30; the table gives the median of their three
+medians.
 
 | Median, ms | 298523b, 5,038 | 298523b, 50,059 | 75eb7f7, 5,038 | 75eb7f7, 50,059 | 75eb7f7, 50,059 / 5,038 |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -226,12 +239,13 @@ about 60% of the query and `balances` about 20%.
 
 These runs compared main at f5fd692, with the `commands` mode's second query
 added, and commit 856ffd7, whose position query reads the live legs on each
-named account through a record index instead of collecting every live leg,
-and no longer loops over every observation version. The second query reads
-checking 2, which has no activity in the history. Both commits were built in release mode
-and ran 100 rounds side by side on the 5,038- and 50,059-record stores of the
-history above, with the load average between 15 and 37. A first pair of runs,
-with the load average between 24 and 42, gave the same picture.
+named account through a record index instead of collecting every live leg, and
+no longer loops over every observation version. The second query reads
+checking 2, which has no activity in the history. Both commits were built in
+release mode and ran 100 rounds side by side on the 5,038- and 50,059-record
+stores of the history above, without its organization commands, with the load
+average between 15 and 37. A first pair of runs, with the load average between
+24 and 42, gave the same picture.
 
 | Median, ms | f5fd692, 5,038 | f5fd692, 50,059 | 856ffd7, 5,038 | 856ffd7, 50,059 |
 | --- | ---: | ---: | ---: | ---: |
@@ -254,9 +268,9 @@ submits a dataset policy revision in each round. That commit plans the
 revision once and reads pending adoptions from the service's trail when it
 answers each component's position for the preview. It also clears the policy
 revision's commit with the trail. The commit was built in release mode and ran
-40 rounds on the 5,038- and 50,059-record stores of the history above, one
-size after the other, three times. The load average was between 8 and 69. The
-table gives the median of the three medians.
+40 rounds on the 5,038- and 50,059-record stores of the history above, without
+its organization commands, one size after the other, three times. The load
+average was between 8 and 69. The table gives the median of the three medians.
 
 | Median, ms | 5,038 | 50,059 | 50,059 / 5,038 |
 | --- | ---: | ---: | ---: |
@@ -284,10 +298,10 @@ checking 0's position at the commit before each round's import, and commit
 70020096, whose service answers that query with the trail that
 `AuditTrail::at` gives for the earlier commit. At 0f4071c1 the head's trail
 does not describe the earlier state, so the query runs the full recognition
-audit. Both commits were built in release mode and ran 40 rounds on the
-5,038- and 50,059-record stores of the history above, one run after the
-other, three times. The load average was between 5 and 71. The table gives
-the median of the three medians.
+audit. Both commits were built in release mode and ran 40 rounds on the 5,038-
+and 50,059-record stores of the history above, without its organization
+commands, one run after the other, three times. The load average was between 5
+and 71. The table gives the median of the three medians.
 
 | Median, ms | 0f4071c1, 5,038 | 0f4071c1, 50,059 | 70020096, 5,038 | 70020096, 50,059 |
 | --- | ---: | ---: | ---: | ---: |
@@ -299,3 +313,41 @@ takes about 0.55 ms at 50,059 records, so nearly all of the remaining 32 ms
 goes to `DomainState::at`, which copies the records and the accounting index
 through the earlier commit. That copy grows with the history, and so does the
 query. The other calls of each round cost the same at both commits.
+
+## Organization measured on 2026-12-05
+
+These runs compared main at be6d7223, whose organization checks read every
+recognition and every assignment in history, with commit 41129fc2, whose
+checks read only the legs and fields each commit sets. Both were built in
+release mode with the benchmark above, and both ran on the 5,087- and
+50,026-record stores of the history above. Each `commands` run put both
+commits side by side for 40 rounds, three times, with the load average
+between 7 and 40. The table gives the median of the three medians.
+
+| Median, ms | be6d7223, 5,087 | be6d7223, 50,026 | 41129fc2, 5,087 | 41129fc2, 50,026 | 41129fc2, 50,026 / 5,087 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Import preview | 0.15 | 0.19 | 0.15 | 0.20 | 1.33 |
+| Import submit | 4.63 | 4.72 | 4.64 | 4.86 | 1.05 |
+| Assignment preview | 0.27 | 2.54 | 0.11 | 0.15 | 1.36 |
+| Assignment submit | 2.52 | 3.68 | 2.42 | 2.66 | 1.10 |
+
+One pair of `phases` runs then replayed the 50,026-record store side by
+side, with the load average between 7 and 23. User CPU and
+`ReplayEngine::apply` per commit, in milliseconds:
+
+| Tenth | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | Last / second |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| be6d7223, user CPU | 3.22 | 3.43 | 3.45 | 3.89 | 4.16 | 5.90 | 6.29 | 4.68 | 4.77 | 4.64 | 1.35 |
+| 41129fc2, user CPU | 3.40 | 3.42 | 3.87 | 3.90 | 4.14 | 5.49 | 5.66 | 4.36 | 4.40 | 4.22 | 1.23 |
+| be6d7223, apply | 0.036 | 0.071 | 0.101 | 0.135 | 0.217 | 0.353 | 0.418 | 0.328 | 0.390 | 0.450 | 6.34 |
+| 41129fc2, apply | 0.023 | 0.024 | 0.023 | 0.023 | 0.032 | 0.046 | 0.046 | 0.030 | 0.032 | 0.033 | 1.38 |
+
+At be6d7223, each assignment preview and each replayed organization commit
+read every recognition and every assignment. The preview cost 9.4 times as
+much at 50,026 records as at 5,087, and apply grew with the history. At
+41129fc2, both read only the legs the change sets, and apply stays under
+0.05 ms per commit. Storage takes nearly all of a submit at both commits, so
+the submit grows less than the preview. The import preview grows by 0.05 ms at
+both commits. The sixth and seventh tenths ran
+during a rise in the machine's load, which slowed reading and the rebuild
+for both commits alike.
