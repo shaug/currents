@@ -1,5 +1,5 @@
-//! Position, history, explanation and review query outputs, and the history
-//! and review filters.
+//! Position, history, explanation, review and report query outputs, and the
+//! history and review filters and the report request.
 use crate::schema::Schema;
 use crate::{
     amount::Amount,
@@ -13,7 +13,7 @@ use crate::{
     reconciliation::ClaimReasonV1,
     records::{ReviewDisposition, ReviewRecordV1},
     tagged,
-    time::{DateScope, ReadBasis, SourceValue, TemporalValue},
+    time::{DateBasis, DateScope, ReadBasis, SourceValue, TemporalValue},
 };
 
 // C09 outputs preserve known movements, anchoring and uncertainty independently.
@@ -202,6 +202,58 @@ dto!(IncompleteBucketV1 { accounts:Vec<AccountId>, scope:DateScope, missing_inpu
 // One page of a history query: the lists its listing names are filled and
 // every other list is empty (C09).
 dto!(HistoryResponseV1 { basis:ReadBasis, items:Vec<HistoryItemV1>, unknown_date_bucket:Vec<HistoryItemV1>, incomplete_buckets:Vec<IncompleteBucketV1>, balances:Vec<PositionAssertionV1>, manual_observations:Vec<ManualAssertionV1>, ownership_effects:Vec<OwnershipEffectV1>, next_cursor:Option<String> });
+// What a report sums: spending and income by party or by category, or cash
+// flow by account (C09, CUR-020 reports).
+choices!(ReportKindV1 {
+    SpendingByParty,
+    SpendingByCategory,
+    CashFlowByAccount
+});
+// A report of `kind` over `accounts`, every account when empty, for the
+// legs whose civil date on `dates.basis` falls inside `dates`, which needs
+// both bounds. `page_cursor` is the `next_cursor` of the page before.
+dto!(ReportRequestV1 { kind:ReportKindV1, accounts:Vec<AccountId>, dates:DateScope, page_cursor:Option<String> });
+// How a report counts amounts. `WholeLegPerUnit` sums each leg's whole
+// amount in its own unit, with no currency conversion and no ownership
+// share.
+choices!(ReportAmountBasisV1 { WholeLegPerUnit });
+// What a report read: its accounts in ID order, the date basis of its range
+// and how it counts amounts.
+dto!(ReportDisclosureV1 { accounts:Vec<AccountId>, date_basis:DateBasis, amounts:ReportAmountBasisV1 });
+/// The group of a report row: a resolved party or category, an account, a
+/// value that names no definition, or no value.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(tag = "kind", content = "value", deny_unknown_fields)]
+pub enum ReportGroupV1 {
+    Party(OrganizationId),
+    Category(OrganizationId),
+    Account(AccountId),
+    Unresolved,
+    Unknown,
+}
+impl Schema for ReportGroupV1 {
+    fn schema() -> serde_json::Value {
+        let held = |kind: &str, value: serde_json::Value| serde_json::json!({"type":"object","additionalProperties":false,"required":["kind","value"],"properties":{"kind":{"const":kind},"value":value}});
+        let bare = |kind: &str| serde_json::json!({"type":"object","additionalProperties":false,"required":["kind"],"properties":{"kind":{"const":kind}}});
+        serde_json::json!({"oneOf":[
+            held("Party", OrganizationId::schema()),
+            held("Category", OrganizationId::schema()),
+            held("Account", AccountId::schema()),
+            bare("Unresolved"),
+            bare("Unknown"),
+        ]})
+    }
+}
+// One group's legs in one unit: the sum of their negative amounts, of their
+// positive amounts, of both, and how many legs add to the row.
+dto!(ReportRowV1 {
+    group: ReportGroupV1,
+    outflow: Amount,
+    inflow: Amount,
+    net: Amount,
+    legs: u32
+});
+dto!(ReportResponseV1 { basis:ReadBasis, disclosure:ReportDisclosureV1, rows:Vec<ReportRowV1>, unknown_date:Vec<ReportRowV1>, incomplete_buckets:Vec<IncompleteBucketV1>, next_cursor:Option<String> });
 choices!(ExplanationNodeKindV1 {
     Evidence,
     Decision,

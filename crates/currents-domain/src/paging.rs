@@ -25,6 +25,7 @@ pub enum Listing {
     Balances,
     ManualObservations,
     OwnershipEffects,
+    Report,
 }
 
 impl Listing {
@@ -35,6 +36,7 @@ impl Listing {
             Self::Balances => "Balances",
             Self::ManualObservations => "ManualObservations",
             Self::OwnershipEffects => "OwnershipEffects",
+            Self::Report => "Report",
         }
     }
 }

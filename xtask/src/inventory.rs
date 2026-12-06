@@ -968,6 +968,9 @@ pub(crate) const SUITES: &[Suite] = &[
             "cur_020_4_manual_observations_listing",
             "cur_020_4_ownership_effects_listing",
             "cur_020_4_listing_refusals",
+            "cur_020_2_report_semantics",
+            "cur_020_3_unknown_buckets",
+            "cur_020_12_report_paging",
             "cur_020_9_new_counterparty",
             "cur_020_9_amount_threshold",
             "cur_020_9_suspected_duplicate",
@@ -985,6 +988,7 @@ pub(crate) const SUITES: &[Suite] = &[
             "cur_020_10_refund_route",
             "cur_020_review_scope_names_target_accounts",
             "cur_020_review_refuses_dataset_target",
+            "cur_020_11_report_route",
         ],
     ),
     Suite::exact(
