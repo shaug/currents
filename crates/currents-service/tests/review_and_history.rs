@@ -89,6 +89,9 @@ async fn cur_020_5_review_route() {
         filter: ReviewFilterV1 {
             targets: vec![leg],
             dispositions: vec![],
+            new_counterparty: false,
+            min_amount: None,
+            suspected_duplicate: false,
             page_cursor: None,
         },
     });

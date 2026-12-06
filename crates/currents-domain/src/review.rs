@@ -1,18 +1,23 @@
 //! Review dispositions (C09): the record that sets one on its targets, the
 //! record that governs each target, and the paged review inbox, which lists
-//! the governing records and the live legs no record names.
+//! the governing records and the live legs no record names, and narrows
+//! them by the filter's leg tests.
+use crate::activity_predicate::civil_date;
 use crate::dependencies::{current_index, live};
+use crate::organization::{OrganizationEngine, ResolvedFieldV1};
 use crate::paging::{Listing, Pager};
 use currents_types::{
+    amount::Amount,
     errors::EngineError,
-    ids::{RecordId, ReviewId},
+    ids::{AccountId, OrganizationId, RecordId, ReviewId, UnitId},
     ledger::FinancialLegV1,
+    organization::{OrganizationFieldV1, OrganizationValueV1},
     queries::{ReviewFilterV1, ReviewItemV1, ReviewResponseV1, UnreviewedActivityV1},
     records::{AuthoritativeRecordV1, ReviewDisposition, ReviewRecordV1},
     requests::ReviewDispositionV1,
     results::{AccountingIntent, DecisionPlan, NoEffectV1},
     state::DomainState,
-    time::ReadBasis,
+    time::{DateBasis, ReadBasis},
 };
 use serde_json::json;
 use std::collections::{BTreeMap, BTreeSet};
@@ -23,6 +28,8 @@ const MAX_TARGETS: usize = 1_000;
 const MAX_REASON: usize = 1_024;
 /// A review page ends before its records' targets pass this many in total.
 const PAGE_TARGETS: usize = 1_000;
+/// The most days between the effective dates of two suspected duplicates.
+const DUPLICATE_DAYS: u32 = 3;
 
 pub struct ReviewEngine;
 
@@ -90,7 +97,9 @@ impl ReviewEngine {
     /// be `state`'s commit. A governing record is listed whole and sorts by
     /// the smallest target it governs; a live leg that no record names is
     /// listed as unreviewed activity and sorts by its ID. On a tie, records
-    /// come first, in review ID order.
+    /// come first, in review ID order. A target passes the filter when
+    /// `targets` and `dispositions` select it and, when the filter sets a
+    /// leg test, it is a live leg that passes every test it sets.
     pub fn query(
         state: &DomainState,
         basis: &ReadBasis,
@@ -98,6 +107,9 @@ impl ReviewEngine {
     ) -> Result<ReviewResponseV1, EngineError> {
         if basis.through_commit != state.through() {
             return Err(crate::dependencies::stale());
+        }
+        if filter.min_amount.is_some_and(|min| min.coefficient() <= 0) {
+            return Err(EngineError::refused("min_amount"));
         }
         let unpaged = ReviewFilterV1 {
             page_cursor: None,
@@ -109,10 +121,18 @@ impl ReviewEngine {
             .map(serde_json::from_value)
             .transpose()
             .map_err(|_| EngineError::refused("page_cursor"))?;
+        let reversed = &current_index(state)?.reversed;
+        let legs: Vec<&FinancialLegV1> = state
+            .records()
+            .of::<FinancialLegV1>()
+            .filter(|leg| live(state, reversed, leg))
+            .collect();
+        let passing = passing(state, &legs, filter)?;
         let targets: BTreeSet<_> = filter.targets.iter().collect();
         let selected = |target: &RecordId, disposition: ReviewDisposition| {
             (targets.is_empty() || targets.contains(target))
                 && (filter.dispositions.is_empty() || filter.dispositions.contains(&disposition))
+                && passing.as_ref().is_none_or(|p| p.contains(target))
         };
         // Each governing record's smallest governed target, and whether
         // it governs a selected target. Targets arrive in ID order.
@@ -129,15 +149,11 @@ impl ReviewEngine {
                 let key = (smallest, false, Some(review.id));
                 (key, ReviewItemV1::Recorded(review.clone()))
             });
-        let reversed = &current_index(state)?.reversed;
-        let unreviewed = state
-            .records()
-            .of::<FinancialLegV1>()
+        let unreviewed = legs
+            .iter()
             .filter(|leg| {
                 let target = RecordId::from(leg.id);
-                !governing.contains_key(&target)
-                    && selected(&target, ReviewDisposition::Unreviewed)
-                    && live(state, reversed, leg)
+                !governing.contains_key(&target) && selected(&target, ReviewDisposition::Unreviewed)
             })
             .map(|leg| {
                 let key = (leg.id.into(), true, None);
@@ -179,3 +195,101 @@ impl ReviewEngine {
 /// An inbox item's sort key: its target, whether it is unreviewed activity,
 /// and a record's review ID.
 type Key = (RecordId, bool, Option<ReviewId>);
+
+/// The live legs among `legs` that pass every leg test `filter` sets, or
+/// `None` when it sets none.
+fn passing(
+    state: &DomainState,
+    legs: &[&FinancialLegV1],
+    filter: &ReviewFilterV1,
+) -> Result<Option<BTreeSet<RecordId>>, EngineError> {
+    let mut tests = Vec::new();
+    if filter.new_counterparty {
+        tests.push(first_of_party(state, legs)?);
+    }
+    if let Some(min) = &filter.min_amount {
+        let large = legs
+            .iter()
+            .filter(|leg| leg.movement.unit_id() == min.unit_id() && at_least(&leg.movement, min));
+        tests.push(large.map(|leg| leg.id.into()).collect());
+    }
+    if filter.suspected_duplicate {
+        tests.push(duplicates(legs));
+    }
+    Ok(tests
+        .into_iter()
+        .reduce(|all, next| all.intersection(&next).copied().collect()))
+}
+
+/// Whether the absolute value of `movement` is at least `threshold`, a
+/// positive amount in the same unit.
+fn at_least(movement: &Amount, threshold: &Amount) -> bool {
+    let scale = movement.scale().max(threshold.scale());
+    // One amount is already at `scale`, so only the other can overflow, and
+    // an amount that `i128` cannot hold at `scale` is the larger.
+    match (
+        movement.coefficient_at(scale),
+        threshold.coefficient_at(scale),
+    ) {
+        (Ok(movement), Ok(threshold)) => movement.unsigned_abs() >= threshold.unsigned_abs(),
+        (movement, _) => movement.is_err(),
+    }
+}
+
+/// The legs among `legs` with a new counterparty: for each party, the leg
+/// that resolves to it with the earliest civil effective date, the smaller
+/// leg ID breaking a tie. A leg whose party is unknown, in conflict or
+/// text, or whose effective date is not a civil date, takes no part.
+fn first_of_party(
+    state: &DomainState,
+    legs: &[&FinancialLegV1],
+) -> Result<BTreeSet<RecordId>, EngineError> {
+    let resolver = OrganizationEngine::resolver(state);
+    let mut first = BTreeMap::<OrganizationId, (_, _)>::new();
+    for leg in legs {
+        let Some(day) = civil_date(DateBasis::Effective, &leg.effective, &leg.posting) else {
+            continue;
+        };
+        let party = OrganizationEngine::resolve(&resolver, leg.id, OrganizationFieldV1::Party)?;
+        if let ResolvedFieldV1::Known {
+            value: OrganizationValueV1::Reference(party),
+            ..
+        } = party
+        {
+            let earliest = first.entry(party).or_insert((day, leg.id));
+            *earliest = (*earliest).min((day, leg.id));
+        }
+    }
+    Ok(first.into_values().map(|(_, leg)| leg.into()).collect())
+}
+
+/// The legs among `legs` that look like duplicates: each shares its account
+/// and exact movement with a leg of another event whose civil effective
+/// date is at most `DUPLICATE_DAYS` from its own. A leg whose effective
+/// date is not a civil date takes no part.
+fn duplicates(legs: &[&FinancialLegV1]) -> BTreeSet<RecordId> {
+    // Amounts carry no trailing zeros, so equal amounts have equal parts.
+    let mut groups = BTreeMap::<(AccountId, UnitId, i128, u8), Vec<_>>::new();
+    for leg in legs {
+        if let Some(day) = civil_date(DateBasis::Effective, &leg.effective, &leg.posting) {
+            let m = &leg.movement;
+            let key = (leg.account_id, m.unit_id(), m.coefficient(), m.scale());
+            groups.entry(key).or_default().push((day, *leg));
+        }
+    }
+    let mut found = BTreeSet::new();
+    for group in groups.values_mut() {
+        group.sort_by_key(|(day, leg)| (*day, leg.id));
+        for (i, (day, leg)) in group.iter().enumerate() {
+            let later = group.iter().skip(i.saturating_add(1));
+            let near = later.take_while(|(other, _)| {
+                other.to_julian_day().abs_diff(day.to_julian_day()) <= DUPLICATE_DAYS
+            });
+            for (_, other) in near.filter(|(_, other)| other.event_id != leg.event_id) {
+                found.insert(leg.id.into());
+                found.insert(other.id.into());
+            }
+        }
+    }
+    found
+}

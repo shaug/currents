@@ -633,6 +633,9 @@ impl Fixture {
             filter: ReviewFilterV1 {
                 targets,
                 dispositions: vec![],
+                new_counterparty: false,
+                min_amount: None,
+                suspected_duplicate: false,
                 page_cursor: None,
             },
         })

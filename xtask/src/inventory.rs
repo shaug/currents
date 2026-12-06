@@ -326,6 +326,7 @@ pub(crate) const GATES: &[Gate] = &[
             "fixtures/planning/forecast/inputs.json",
             "fixtures/planning/forecast/horizons.json",
             "fixtures/planning/forecast/base-run.json",
+            "fixtures/planning/forecast/household.json",
         ],
     ),
     Gate::suites("CUR-044", &[]),
@@ -964,6 +965,10 @@ pub(crate) const SUITES: &[Suite] = &[
             "cur_020_2_report_semantics",
             "cur_020_3_unknown_buckets",
             "cur_020_12_report_paging",
+            "cur_020_9_new_counterparty",
+            "cur_020_9_amount_threshold",
+            "cur_020_9_suspected_duplicate",
+            "cur_020_9_filters_combine",
         ],
     ),
     Suite::exact(
@@ -1297,7 +1302,13 @@ pub(crate) const SUITES: &[Suite] = &[
         "currents-planning",
         "household_forecasts",
         "",
-        &["cur_027_4", "cur_027_base_run"],
+        &[
+            "cur_027_4",
+            "cur_027_base_run",
+            "cur_027_1",
+            "cur_027_2",
+            "cur_027_card_payment_rule",
+        ],
     ),
     Suite::exact(
         "CUR-044",

@@ -170,8 +170,10 @@ dto!(PositionResponseV1 { basis:ReadBasis, scope:AccountScope, assertions:Vec<Po
 dto!(HistoryFilterV1 { accounts:Vec<AccountId>, parties:Vec<OrganizationId>, categories:Vec<OrganizationId>, tags:Vec<OrganizationId>, dates:DateScope, page_cursor:Option<String> });
 // The inbox items a review query selects: those whose target is in
 // `targets` with a disposition in `dispositions`. An empty list leaves its
-// field open. `page_cursor` is the `next_cursor` of the page before (C09).
-dto!(ReviewFilterV1 { targets:Vec<RecordId>, dispositions:Vec<ReviewDisposition>, page_cursor:Option<String> });
+// field open. `new_counterparty`, `min_amount` and `suspected_duplicate`,
+// when set, keep only items with a live leg that passes each test.
+// `page_cursor` is the `next_cursor` of the page before (C09).
+dto!(ReviewFilterV1 { targets:Vec<RecordId>, dispositions:Vec<ReviewDisposition>, new_counterparty:bool, min_amount:Option<Amount>, suspected_duplicate:bool, page_cursor:Option<String> });
 // A live leg that no review record names, with the leg's own account,
 // amount and dates (C09).
 dto!(UnreviewedActivityV1 {

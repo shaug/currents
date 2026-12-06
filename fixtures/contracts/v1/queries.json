@@ -88,7 +88,10 @@
       },
       "filter": {
         "dispositions": [],
+        "min_amount": null,
+        "new_counterparty": false,
         "page_cursor": null,
+        "suspected_duplicate": false,
         "targets": []
       }
     }
