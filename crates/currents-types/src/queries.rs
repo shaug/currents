@@ -134,7 +134,7 @@ choices!(HoldingQuantitySourceV1 {
 // `reported` is the market value the latest snapshot listing the position
 // reports. It is shown and never counted.
 dto!(HoldingValuationV1 { component:ComponentId, position:PositionId, quantity:Quantity, source:HoldingQuantitySourceV1, price:Option<ObservationId>, value:Option<Money>, remainder:Option<Money>, reported:Option<Money> });
-// An input a position query lacks (C09).
+// An input a position or history query lacks (C09).
 codes!(MissingInputV1 {
     AmbiguousAlias = "ambiguous_alias",
     IncompatibleBalanceKind = "incompatible_balance_kind",
@@ -147,6 +147,7 @@ codes!(MissingInputV1 {
     UnknownOpening = "unknown_opening",
     MissingDateMapping = "missing_date_mapping",
     UnresolvedLoanPayment = "unresolved_loan_payment",
+    IncompleteCoverage = "incomplete_coverage",
 });
 // How many of a component's balances, current manual observations on or
 // before the requested date, and ownership effects it sends the position

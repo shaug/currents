@@ -1,13 +1,17 @@
 //! CUR-020 review and history: review dispositions, the record that
-//! governs each target and the paged review query, and owner refund links
-//! through the public association route, replay and audits. Each test
+//! governs each target and the paged review query, the filtered and paged
+//! history register, and owner refund links through the public association
+//! route, replay and audits. Each test
 //! builds its state in memory and opens no service.
 use ReviewDisposition::{Flagged, Reviewed, Unreviewed};
 use currents_accounting::AccountingAdapter;
 use currents_domain::{
     associations::IdentityEngine,
     audit_trail::AuditTrail,
+    catalog::CatalogEngine,
     correction::{CorrectionEngine, CorrectionPreviewV1},
+    history::HistoryEngine,
+    organization::OrganizationEngine,
     position::PositionEngine,
     recognition::RecognitionEngine,
     reconciliation::ReconciliationEngine,
@@ -19,13 +23,24 @@ use currents_types::{
     amount::Amount,
     associations::{AssociationRequestV1, AssociationRevisionV1},
     errors::ErrorClass,
-    evidence::{ObservationKind, RelationshipKind},
+    evidence::{
+        CoverageStatus, CoverageV1, ImportReceiptV1, ImportResult, ObservationKind,
+        RelationshipKind, SourceAliasV1, SourceIdentityV1,
+    },
     ids::{AccountId, ClaimId, LegId, RecordId, ReviewId, UnitId},
     ledger::{
-        AccountClass, CorrectionV1, DecisionKind, NormalSign, UnitCatalogV1, UnitDefinition,
-        UnitKind,
+        AccountClass, AuthorityKind, CorrectionV1, DecisionKind, NormalSign, UnitCatalogV1,
+        UnitDefinition, UnitKind,
     },
-    queries::{AccountScope, ReviewFilterV1, ReviewResponseV1},
+    organization::{
+        CategoryPortionV1, LegValueRequestV1, LegValueV1, OrganizationAssignmentV1,
+        OrganizationChangeV1, OrganizationFieldV1, OrganizationKindV1, OrganizationRecordV1,
+        OverrideActionV1, ValueChangeV1,
+    },
+    queries::{
+        AccountScope, HistoryFilterV1, HistoryResponseV1, IncompleteBucketV1, MissingInputV1,
+        ReviewFilterV1, ReviewResponseV1,
+    },
     recognition::{ControlRoleV1, SourceFacetBindingV1},
     reconciliation::{ReconciliationKindV1, ReconciliationRequestV1},
     records::{AuthoritativeRecordV1, ReviewDisposition, ReviewRecordV1, RevisionV1},
@@ -751,4 +766,456 @@ fn cur_020_7_review_paging() {
         page = query(&state, &next);
     }
     assert_eq!(listed, 500);
+}
+
+// The history register's accounts beside `accounts()`: COVERED, whose
+// catalog aliases the synthetic source.
+const COVERED: u32 = 85;
+// Party P, categories Groceries and Household, and tags Travel and Flights
+// (under Travel).
+const P: u32 = 610;
+const GROCERIES: u32 = 611;
+const HOUSEHOLD: u32 = 612;
+const TRAVEL: u32 = 613;
+const FLIGHTS: u32 = 614;
+// The register's movements on CARD: a −100.00 USD split, a −50.00 USD
+// tagged purchase and a −20.00 USD purchase from P, each on 2026-11-05.
+const SPLIT: u32 = 6000;
+const TAGGED: u32 = 6020;
+const FROM_P: u32 = 6040;
+// The first evidence number of the bulk movements on CARD_2, which step by
+// 20.
+const BULK: u32 = 100_000;
+
+/// The synthetic source every fixture observation comes from.
+fn synthetic() -> SourceIdentityV1 {
+    SourceIdentityV1 {
+        source: "synthetic".into(),
+        connection_id: id(102),
+        device_id: None,
+    }
+}
+
+/// `accounts()` with COVERED, an asset account whose catalog aliases the
+/// synthetic source.
+fn registered() -> DomainState {
+    let mut state = accounts();
+    let mut request = fixture::catalog();
+    request.revision_id = id(COVERED + 2);
+    request.catalog.component_id = id(COVERED + 1);
+    request.catalog.account_id = account(COVERED);
+    request.ownership.account_id = account(COVERED);
+    request.catalog.aliases = vec![SourceAliasV1 {
+        source: synthetic(),
+        original_id: "covered".into(),
+    }];
+    let plan = CatalogEngine::set(&state, &request).unwrap();
+    fixture::apply(&mut state, &plan);
+    state.accounting_mut().unwrap().accounts.insert(
+        account(COVERED),
+        NativeAccountMappingV1 {
+            account_id: account(COVERED),
+            unit_id: id(1),
+            account_class: AccountClass::Asset,
+            path: format!("Currents:A{}", id::<RecordId>(COVERED).uuid().simple()),
+        },
+    );
+    state
+}
+
+/// `state` after one commit that recognizes one event with a −1 USD leg on
+/// CARD_2 for each `(n, effective)`, against the expense account. Leg `n`
+/// is movement `n`'s, and an absent date is unknown. One recognition keeps
+/// the commit cheap to admit.
+fn bulk(state: &DomainState, movements: &[(u32, Option<String>)]) -> DomainState {
+    let mut state = state.clone();
+    let bindings: Vec<_> = movements
+        .iter()
+        .map(|(n, _)| dated(&mut state, *n, -1, "2026-11-05", ObservationKind::Movement))
+        .collect();
+    let first = movements[0].0;
+    let mut request = posted(bindings[0].clone(), first + 10, EXPENSE);
+    let template = request.legs[0].clone();
+    request.legs.clear();
+    for ((n, day), binding) in movements.iter().zip(bindings) {
+        let mut adopted = template.clone();
+        adopted.leg.id = leg(*n);
+        adopted.leg.account_id = account(CARD_2);
+        adopted.leg.movement = binding.amount;
+        adopted.leg.allocations[0].observation = binding.observation;
+        adopted.leg.allocations[0].amount = binding.amount;
+        adopted.leg.effective = match day {
+            Some(day) => fixture::date(day),
+            None => {
+                serde_json::from_value(json!({"kind":"Unknown","original_text":"later"})).unwrap()
+            }
+        };
+        adopted.sources = vec![binding];
+        request.legs.push(adopted);
+    }
+    request.event.legs = request.legs.iter().map(|l| l.leg.id).collect();
+    let total = fixture::amount(-i128::try_from(movements.len()).unwrap());
+    let postings = &mut request.terms_mut().postings;
+    postings[0].account_id = account(CARD_2);
+    postings[0].amount = total;
+    postings[1].amount = total.checked_neg().unwrap();
+    let plan = RecognitionEngine::adopt(&state, &request).unwrap();
+    commit(&state, &plan, DecisionKind::Recognition)
+}
+
+/// `state` after committing the owner's organization `change`.
+fn organized(state: &DomainState, change: OrganizationChangeV1) -> DomainState {
+    let preview = OrganizationEngine::set(state, &change, AuthorityKind::Owner, None).unwrap();
+    commit(state, &preview.plan, DecisionKind::Organization)
+}
+
+/// The owner's `value` for `field` on movement `n`'s leg.
+fn valued(field: OrganizationFieldV1, n: u32, value: LegValueV1) -> LegValueRequestV1 {
+    LegValueRequestV1 {
+        field,
+        legs: vec![leg(n)],
+        change: ValueChangeV1::Set {
+            value,
+            action: OverrideActionV1::Replace,
+        },
+        adopts: None,
+    }
+}
+
+/// Definition `n` of `kind` named `text`.
+fn define(n: u32, kind: OrganizationKindV1, text: &str) -> OrganizationRecordV1 {
+    OrganizationRecordV1 {
+        id: id(n),
+        revision: RevisionV1::first(id(n)),
+        kind,
+        text: text.into(),
+    }
+}
+
+/// Import receipt `n` from the synthetic source, committed, reporting
+/// coverage of `start` through `end` by effective date with `status`.
+fn imported(
+    state: &DomainState,
+    n: u32,
+    start: &str,
+    end: &str,
+    status: CoverageStatus,
+) -> DomainState {
+    let reported = vec![CoverageV1 {
+        scope: DateScope {
+            start: Some(civil(start)),
+            end: Some(civil(end)),
+            basis: DateBasis::Effective,
+        },
+        status,
+    }];
+    let receipt = ImportReceiptV1 {
+        id: id(n),
+        source: synthetic(),
+        adapter_version: "synthetic-file/1".into(),
+        parser_version: "1".into(),
+        requested_coverage: reported.clone(),
+        reported_coverage: reported,
+        received_time: serde_json::from_value(json!("2026-12-01T00:00:00Z")).unwrap(),
+        result: ImportResult::Complete,
+        cursor: SourceValue::Absent,
+        contents: vec![],
+    };
+    let plan = DecisionPlan {
+        records: vec![AuthoritativeRecordV1::ImportReceipt(receipt)],
+        invalidations: vec![],
+        accounting: AccountingIntent::NoEffect(NoEffectV1 {
+            reason: "Import a statement".into(),
+        }),
+    };
+    commit(state, &plan, DecisionKind::Interpretation)
+}
+
+/// A filter on `accounts` from `start` through `end` by effective date.
+fn register(accounts: &[u32], start: Option<&str>, end: Option<&str>) -> HistoryFilterV1 {
+    HistoryFilterV1 {
+        accounts: accounts.iter().map(|n| account(*n)).collect(),
+        parties: vec![],
+        categories: vec![],
+        tags: vec![],
+        dates: DateScope {
+            start: start.map(civil),
+            end: end.map(civil),
+            basis: DateBasis::Effective,
+        },
+        page_cursor: None,
+    }
+}
+
+fn history(state: &DomainState, filter: &HistoryFilterV1) -> HistoryResponseV1 {
+    HistoryEngine::query(state, &read_basis(state), filter).unwrap()
+}
+
+/// Every page of `filter` at `state`, following the cursors.
+fn pages(state: &DomainState, filter: &HistoryFilterV1) -> Vec<HistoryResponseV1> {
+    let mut pages = vec![history(state, filter)];
+    while let Some(cursor) = pages.last().unwrap().next_cursor.clone() {
+        let mut next = filter.clone();
+        next.page_cursor = Some(cursor);
+        pages.push(history(state, &next));
+    }
+    pages
+}
+
+/// The legs and amounts a page lists, dated legs first.
+fn listed_legs(page: &HistoryResponseV1) -> Vec<(LegId, SourceValue<Amount>)> {
+    (page.items.iter().chain(&page.unknown_date_bucket))
+        .map(|item| (item.leg, item.amount.clone()))
+        .collect()
+}
+
+#[test]
+fn cur_020_4_scoped_history() {
+    // 1,201 dated movements on CARD_2 in three commits: 499 in October and
+    // 702 in November, with dates out of leg ID order.
+    let day = |i: u32| match i {
+        0..499 => format!("2026-10-{:02}", 1 + (i * 7) % 31),
+        _ => format!("2026-11-{:02}", 1 + (i * 11) % 30),
+    };
+    let mut state = registered();
+    for chunk in (0..1_201u32).collect::<Vec<_>>().chunks(401) {
+        let movements: Vec<_> = chunk
+            .iter()
+            .map(|&i| (BULK + i * 20, Some(day(i))))
+            .collect();
+        state = bulk(&state, &movements);
+    }
+
+    // Three pages of 500, 500 and 201 at the query's basis list each leg
+    // once, by date and then leg ID.
+    let all = register(&[CARD_2], None, None);
+    let before = pages(&state, &all);
+    let sizes: Vec<usize> = before.iter().map(|p| p.items.len()).collect();
+    assert_eq!(sizes, [500, 500, 201]);
+    assert!(before.iter().all(|p| p.basis == read_basis(&state)));
+    let keys: Vec<(String, LegId)> = (before.iter().flat_map(|p| &p.items))
+        .map(|item| (format!("{:?}", item.effective), item.leg))
+        .collect();
+    let mut expected: Vec<(String, LegId)> = (0..1_201u32)
+        .map(|i| (format!("{:?}", fixture::date(&day(i))), leg(BULK + i * 20)))
+        .collect();
+    expected.sort();
+    assert_eq!(keys, expected);
+    assert!(before.iter().all(|p| p.unknown_date_bucket.is_empty()));
+
+    // A commit after the first page, which adds an earlier leg and two legs
+    // with unknown dates, moves no later page at that basis. The later state
+    // refuses the first basis and its cursor.
+    let at_first = state.clone();
+    let later = bulk(
+        &state,
+        &[
+            (BULK + 30_000, Some("2026-09-01".into())),
+            (BULK + 30_020, None),
+            (BULK + 30_040, None),
+        ],
+    );
+    assert_eq!(pages(&at_first, &all), before);
+    let mut second = all.clone();
+    second.page_cursor = before[0].next_cursor.clone();
+    refuses(
+        HistoryEngine::query(&later, &read_basis(&at_first), &second),
+        ErrorClass::StaleBasis,
+    );
+    refuses(
+        HistoryEngine::query(&later, &read_basis(&later), &second),
+        "page_cursor",
+    );
+
+    // Legs with no effective date pass every other filter and follow the
+    // dated legs in the unknown-date bucket: 499 October legs and 2
+    // unknown-date legs fill one page and spill one bucket leg onto the
+    // next.
+    let state = later;
+    let october = register(&[CARD_2], Some("2026-10-01"), Some("2026-10-31"));
+    let october_pages = pages(&state, &october);
+    let shape: Vec<(usize, usize)> = october_pages
+        .iter()
+        .map(|p| (p.items.len(), p.unknown_date_bucket.len()))
+        .collect();
+    assert_eq!(shape, [(499, 1), (0, 1)]);
+    let bucket: Vec<LegId> = (october_pages.iter().flat_map(|p| &p.unknown_date_bucket))
+        .map(|item| item.leg)
+        .collect();
+    assert_eq!(bucket, [leg(BULK + 30_020), leg(BULK + 30_040)]);
+
+    // A −100.00 USD leg split −60.00 to Groceries and −40.00 to Household,
+    // a −50.00 USD leg tagged Travel and its child Flights, and a −20.00 USD
+    // leg from P, all on CARD.
+    let mut state = organized(
+        &state,
+        OrganizationChangeV1 {
+            records: vec![
+                define(P, OrganizationKindV1::Party, "Corner Market"),
+                define(
+                    GROCERIES,
+                    OrganizationKindV1::Category { parent: None },
+                    "Groceries",
+                ),
+                define(
+                    HOUSEHOLD,
+                    OrganizationKindV1::Category { parent: None },
+                    "Household",
+                ),
+                define(TRAVEL, OrganizationKindV1::Tag { parent: None }, "Travel"),
+                define(
+                    FLIGHTS,
+                    OrganizationKindV1::Tag {
+                        parent: Some(id(TRAVEL)),
+                    },
+                    "Flights",
+                ),
+            ],
+            values: vec![],
+        },
+    );
+    for (n, cents) in [(SPLIT, -10_000), (TAGGED, -5_000), (FROM_P, -2_000)] {
+        state = movement(&state, n, cents, CARD, EXPENSE);
+    }
+    let portion = |category: u32, cents: i128| CategoryPortionV1 {
+        category: id(category),
+        amount: usd(cents),
+    };
+    let state = organized(
+        &state,
+        OrganizationChangeV1 {
+            records: vec![],
+            values: vec![
+                valued(
+                    OrganizationFieldV1::Category,
+                    SPLIT,
+                    LegValueV1::Amounts(vec![
+                        portion(GROCERIES, -6_000),
+                        portion(HOUSEHOLD, -4_000),
+                    ]),
+                ),
+                valued(
+                    OrganizationFieldV1::Tag,
+                    TAGGED,
+                    LegValueV1::Tags(vec![id(TRAVEL), id(FLIGHTS)]),
+                ),
+                valued(
+                    OrganizationFieldV1::Party,
+                    FROM_P,
+                    LegValueV1::Definition(id(P)),
+                ),
+            ],
+        },
+    );
+    let known = |cents: i128| SourceValue::Known(usd(cents));
+    let card = register(&[CARD], None, None);
+    let filtered = |change: &dyn Fn(&mut HistoryFilterV1)| {
+        let mut filter = card.clone();
+        change(&mut filter);
+        let page = history(&state, &filter);
+        assert_eq!(page.next_cursor, None);
+        listed_legs(&page)
+    };
+    // A split lists the exact sum of its portions under the named
+    // categories, and its whole amount under no category filter.
+    assert_eq!(
+        filtered(&|f| f.categories = vec![id(GROCERIES)]),
+        [(leg(SPLIT), known(-6_000))]
+    );
+    assert_eq!(
+        filtered(&|f| f.categories = vec![id(GROCERIES), id(HOUSEHOLD)]),
+        [(leg(SPLIT), known(-10_000))]
+    );
+    let everything = filtered(&|_| {});
+    assert!(everything.contains(&(leg(SPLIT), known(-10_000))));
+    assert_eq!(everything.len(), 3);
+    // A leg tagged with a tag and its child is listed once, whole.
+    assert_eq!(
+        filtered(&|f| f.tags = vec![id(TRAVEL)]),
+        [(leg(TAGGED), known(-5_000))]
+    );
+    assert_eq!(
+        filtered(&|f| f.parties = vec![id(P)]),
+        [(leg(FROM_P), known(-2_000))]
+    );
+    // An item names the records behind its organization and the observation
+    // its allocation names.
+    let tagged = history(&state, &card)
+        .items
+        .into_iter()
+        .find(|item| item.leg == leg(TAGGED))
+        .unwrap();
+    let assignment: Vec<RecordId> = state
+        .records()
+        .of::<OrganizationAssignmentV1>()
+        .filter(|a| a.legs == [leg(TAGGED)])
+        .map(|a| a.id.into())
+        .collect();
+    assert_eq!(tagged.organization, assignment);
+    assert_eq!(tagged.evidence, [id::<RecordId>(TAGGED)]);
+
+    // A December receipt reports COVERED complete. Its empty December has
+    // no items and no incomplete bucket; CARD's December, which no receipt
+    // covers, and a range with no end each answer one bucket.
+    let state = imported(
+        &state,
+        8000,
+        "2026-12-01",
+        "2026-12-31",
+        CoverageStatus::Complete,
+    );
+    let december = |accounts: &[u32], end: Option<&str>| {
+        history(&state, &register(accounts, Some("2026-12-01"), end))
+    };
+    let covered = december(&[COVERED], Some("2026-12-31"));
+    assert!(covered.items.is_empty() && covered.unknown_date_bucket.is_empty());
+    assert_eq!(covered.incomplete_buckets, []);
+    let bucket = |n: u32, end: Option<&str>| IncompleteBucketV1 {
+        accounts: vec![account(n)],
+        scope: register(&[], Some("2026-12-01"), end).dates,
+        missing_inputs: vec![MissingInputV1::IncompleteCoverage],
+    };
+    let uncovered = december(&[CARD], Some("2026-12-31"));
+    assert!(uncovered.items.is_empty());
+    assert_eq!(
+        uncovered.incomplete_buckets,
+        [bucket(CARD, Some("2026-12-31"))]
+    );
+    assert_eq!(
+        december(&[COVERED], None).incomplete_buckets,
+        [bucket(COVERED, None)]
+    );
+    // A later partial receipt from the same source contradicts the
+    // coverage.
+    let state = imported(
+        &state,
+        8010,
+        "2026-12-15",
+        "2026-12-20",
+        CoverageStatus::Partial,
+    );
+    let contradicted = history(
+        &state,
+        &register(&[COVERED], Some("2026-12-01"), Some("2026-12-31")),
+    );
+    assert_eq!(
+        contradicted.incomplete_buckets,
+        [bucket(COVERED, Some("2026-12-31"))]
+    );
+
+    // A filter ID that names nothing of its kind is refused naming the
+    // field and the ID.
+    let mut unknown = card.clone();
+    unknown.parties = vec![id(9_999)];
+    let refused = refuses(
+        HistoryEngine::query(&state, &read_basis(&state), &unknown),
+        "parties",
+    );
+    assert_eq!(refused.affected_scope, [id::<RecordId>(9_999)]);
+    let mut category_as_party = card.clone();
+    category_as_party.parties = vec![id(GROCERIES)];
+    refuses(
+        HistoryEngine::query(&state, &read_basis(&state), &category_as_party),
+        "parties",
+    );
 }

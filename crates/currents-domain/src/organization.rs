@@ -433,7 +433,7 @@ fn weights(ratios: &[CategoryRatioV1], field: &'static str) -> Result<Vec<i128>,
 
 /// `root` and every definition whose parent chain, read through each
 /// definition's current revision, reaches it, by identity.
-fn descendants(records: &Records, root: OrganizationId) -> BTreeSet<OrganizationId> {
+pub(crate) fn descendants(records: &Records, root: OrganizationId) -> BTreeSet<OrganizationId> {
     // Each definition's current parent, by identity.
     let parents: BTreeMap<OrganizationId, OrganizationId> = records
         .of::<OrganizationRecordV1>()
