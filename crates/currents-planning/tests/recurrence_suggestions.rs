@@ -13,9 +13,9 @@ use currents_types::{
     ids::{AssumptionId, Id, LegId, OrganizationId},
     measure::Money,
     planning::{
-        CadenceV1, CivilDateV1, ExpandedForecastInputsV1, ForecastOutputV1, ForecastRequestV1,
-        ForecastVariantV1, PlanningAmountsV1, RecurrenceInputsV1, RecurrenceProposalV1,
-        VariableAssumptionV1, VariableDayV1, VariableRateInputsV1,
+        AssumptionActualV1, CadenceV1, CivilDateV1, ExpandedForecastInputsV1, ForecastOutputV1,
+        ForecastRequestV1, ForecastVariantV1, PlanningAmountsV1, RecurrenceInputsV1,
+        RecurrenceProposalV1, VariableAssumptionV1, VariableDayV1, VariableRateInputsV1,
     },
     time::SourceValue,
 };
@@ -354,6 +354,27 @@ fn cur_028_2() {
     let spending: Vec<_> = (base.spending.iter()).map(|s| s.amount.clone()).collect();
     assert_eq!(spending, [known(46_638)]);
     assert_eq!(balance(&base, "2026-04-01"), known(453_362));
+
+    // A +20.00 refund on 20 March consumes none of the day's share: the
+    // share stays whole, the refund is all variance, and spending does not
+    // change. The balance moves by the refund less both shares.
+    let mut refunded = inputs.clone();
+    refunded.assumption_actuals.push(AssumptionActualV1 {
+        assumption: id(GROCERIES),
+        leg: id(802),
+        date: date("2026-03-20"),
+        amount: cents(2000),
+    });
+    let with_refund = output(&request, &refunded, Base);
+    let twentieth = days_of(&with_refund, GROCERIES)[19];
+    assert_eq!(twentieth.date, date("2026-03-20"));
+    assert_eq!(
+        (twentieth.actual, twentieth.residual, twentieth.variance),
+        (cents(2000), cents(-1000), cents(2000))
+    );
+    assert_eq!(with_refund.spending, base.spending);
+    assert_eq!(balance(&with_refund, "2026-03-19"), known(467_700));
+    assert_eq!(balance(&with_refund, "2026-03-20"), known(468_600));
 
     // Criterion 5: the range's low bound in Downside and its high bound in
     // Upside.

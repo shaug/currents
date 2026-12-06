@@ -683,7 +683,8 @@ type Move = (AccountId, Date, Amount);
 
 /// Each assumption's days in `variant`, in assumption and date order, and
 /// the moves they add to their accounts: each actual on its own date and
-/// each day's residual. A day after its account's `as_of`, on or before the
+/// each day's residual. An actual in the other direction from the share
+/// consumes none of it and is all variance. A day after its account's `as_of`, on or before the
 /// horizon's last day and inside the assumption's dates gets its share of
 /// the month. An assumption whose account has no starting position spreads
 /// nothing. One in another unit than its account's starting amount or one of
@@ -736,7 +737,13 @@ fn allocate(
                 for x in actuals.iter().filter(|x| x.date.0 == day) {
                     actual = actual.checked_add(&x.amount, "assumption_actuals")?;
                 }
-                let residual = rest(share, actual)?;
+                // Only spending in the share's direction consumes it; an
+                // inflow such as a refund leaves the share whole.
+                let residual = if actual.coefficient().signum() == share.coefficient().signum() {
+                    rest(share, actual)?
+                } else {
+                    share
+                };
                 let consumed = share.checked_add(&residual.checked_neg()?, "assumptions")?;
                 let variance = actual.checked_add(&consumed.checked_neg()?, "assumptions")?;
                 if residual.coefficient() != 0 {
