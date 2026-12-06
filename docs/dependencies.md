@@ -101,7 +101,7 @@ Normal, build and target-specific direct dependencies are checked; dev dependenc
 are excluded. The allowed pure-crate library set is explicit. Future library
 additions require a reviewed rule update, not a broad network/platform exemption.
 
-The SQLx family is pinned to 0.9.0 and libsqlite3-sys to 0.37.0. Mac builds use
+The SQLx family is pinned to 0.9.1 and libsqlite3-sys to 0.37.0. Mac builds use
 bundled SQLCipher with system Apple crypto; Linux builds select bundled SQLCipher
 with vendored OpenSSL. Build lanes reject known SQLite/OpenSSL provider environment
 overrides instead of silently accepting a different native library. The selected
