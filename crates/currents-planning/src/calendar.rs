@@ -25,6 +25,7 @@ pub enum ConversionPolicy {
     Later,
 }
 /// Holds verified bytes, not the process or OS timezone database.
+#[derive(Clone)]
 pub struct CalendarEngine {
     zone: TimeZone,
     data: ForecastCalendarDataV1,

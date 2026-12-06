@@ -323,6 +323,8 @@ pub(crate) const GATES: &[Gate] = &[
         &[
             "crates/currents-planning/src/forecast.rs",
             "crates/currents-planning/tests/household_forecasts.rs",
+            "crates/currents-service/src/forecast_inputs.rs",
+            "crates/currents-service/tests/household_forecasts.rs",
             "fixtures/planning/forecast/inputs.json",
             "fixtures/planning/forecast/horizons.json",
             "fixtures/planning/forecast/base-run.json",
@@ -1283,6 +1285,13 @@ pub(crate) const SUITES: &[Suite] = &[
         "household_forecasts",
         "",
         &["cur_027_4", "cur_027_base_run"],
+    ),
+    Suite::exact(
+        "CUR-027",
+        "currents-service",
+        "household_forecasts",
+        "",
+        &["cur_027_route_replay_run", "cur_027_run_before_recovery"],
     ),
     Suite::exact(
         "CUR-044",

@@ -12,6 +12,7 @@ use currents_types::{
         AccountId, ClientId, CommandId, DatasetId, DecisionId, GrantId, InstanceId, LegId,
         ManifestId, SessionId,
     },
+    planning::ForecastRequestV1,
     policy::PolicyReferenceV1,
     results::{DecisionPlan, DomainCommitV1, EffectsV1},
     state::DomainState,
@@ -95,6 +96,19 @@ pub trait CommandPlanner: Send + Sync {
         state: &DomainState,
         trail: &AuditTrail,
     ) -> Result<QueryResponseV1, EngineError>;
+    /// Answer a `RunForecast` of `request` from `state`, the state at its
+    /// basis. `calendars` holds the calendar of each commitment revision the
+    /// request names, which the service restores from the bytes its history
+    /// retains. A planner without forecasts refuses them.
+    fn forecast(
+        &self,
+        _request: &ForecastRequestV1,
+        _state: &DomainState,
+        _trail: &AuditTrail,
+        _calendars: &[CalendarEngine],
+    ) -> Result<QueryResponseV1, EngineError> {
+        Err(EngineError::version())
+    }
 }
 #[derive(Clone)]
 pub struct ApprovalChallenge {

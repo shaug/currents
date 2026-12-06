@@ -1,0 +1,290 @@
+//! A forecast run's inputs, which the service gathers from its verified state
+//! at the request's basis (C12). Gathering only reads the engines; it changes
+//! none of their rules.
+use currents_domain::{
+    audit_trail::AuditTrail,
+    catalog::CatalogEngine,
+    matches::{MatchEngine, StartingBoundary},
+    position::PositionEngine,
+};
+use currents_planning::{
+    calendar::CalendarEngine,
+    commitments::{CommitmentEngine, resolve_occurrence},
+};
+use currents_types::{
+    amount::Amount,
+    errors::{EngineError, ErrorClass},
+    evidence::BalanceKindV1,
+    ids::{AccountId, RecordId},
+    ledger::{AccountComponentV1, FinancialLegV1, NormalSign},
+    measure::Money,
+    planning::{
+        CivilDateV1, CommitmentV1, ExpandedForecastInputsV1, ForecastAssumptionV1,
+        ForecastCalendarDataV1, ForecastMonthsV1, ForecastRequestV1, ForecastStartingPositionV1,
+        OccurrenceKeyV1, PlannedLegConsumptionV1, StartingUncertaintyKindV1,
+    },
+    queries::{AccountScope, AggregateObstructionV1, AggregateV1, MissingInputV1},
+    records::RevisionV1,
+    state::DomainState,
+    time::{Date, DateBasis, SourceValue, TemporalValue},
+};
+use std::collections::BTreeSet;
+
+/// The calendar data of each commitment revision `request` names that
+/// `state` holds, once each. The service restores these calendars before it
+/// plans the run.
+pub(crate) fn calendars(
+    state: &DomainState,
+    request: &ForecastRequestV1,
+) -> Vec<ForecastCalendarDataV1> {
+    let mut wanted: Vec<ForecastCalendarDataV1> = vec![];
+    for v in &request.commitment_versions {
+        let mut revisions = state.records().revisions(v.identity);
+        if let Some(c) = revisions.find(|c| c.revision.version == v.version)
+            && !wanted.contains(&c.calendar_data)
+        {
+            wanted.push((*c.calendar_data).clone());
+        }
+    }
+    wanted
+}
+
+/// The inputs of `request` from `state`, the state at its basis, which
+/// `trail` describes. `calendars` holds the calendar of each commitment
+/// revision the request names, which the service restores.
+pub(crate) fn gather(
+    request: &ForecastRequestV1,
+    state: &DomainState,
+    trail: &AuditTrail,
+    calendars: &[CalendarEngine],
+) -> Result<ExpandedForecastInputsV1, EngineError> {
+    let records = state.records();
+    let scenario = (records.current(request.scenario))
+        .ok_or_else(|| EngineError::refused("scenario"))?
+        .clone();
+    let mut histories: Vec<Vec<&CommitmentV1>> = vec![];
+    for v in &request.commitment_versions {
+        let history = named(records.revisions(v.identity), v.version, |c| &c.revision)
+            .filter(|_| scenario.commitments.contains(&v.identity))
+            .ok_or_else(|| EngineError::refused("commitment_versions").naming(v.identity))?;
+        histories.push(history);
+    }
+    let mut assumptions: Vec<ForecastAssumptionV1> = vec![];
+    for v in &request.assumption_versions {
+        let history = named(records.revisions(v.identity), v.version, |a| &a.revision)
+            .filter(|_| scenario.assumptions.contains(&v.identity))
+            .ok_or_else(|| EngineError::refused("assumption_versions").naming(v.identity))?;
+        assumptions.extend(history.last().map(|a| (*a).clone()));
+    }
+    // No position exists yet for a day after the requested date.
+    if (request.basis.effective_scope.end).is_some_and(|end| request.start.0 > end) {
+        return Err(EngineError::refused("start"));
+    }
+
+    let months = match request.months {
+        ForecastMonthsV1::One => 1,
+        ForecastMonthsV1::Three => 3,
+        ForecastMonthsV1::Twelve => 12,
+    };
+    let mut commitments = vec![];
+    let mut occurrences = vec![];
+    for history in &histories {
+        let Some(revision) = history.last() else {
+            continue;
+        };
+        let calendar = (calendars.iter())
+            .find(|c| c.calendar_data() == *revision.calendar_data)
+            .cloned()
+            .ok_or_else(|| crate::admission::error(ErrorClass::IntegrityFailure))?;
+        let expanded = CommitmentEngine::new(calendar).expand_history(
+            history.iter().copied(),
+            request.start.0,
+            months,
+        )?;
+        occurrences.extend(expanded);
+        commitments.push((*revision).clone());
+    }
+
+    let mut accounts: BTreeSet<AccountId> = (assumptions.iter()).map(|a| a.account).collect();
+    for c in &commitments {
+        let exception_legs = c.exceptions.iter().flat_map(|e| e.action.legs());
+        accounts.extend(c.legs.iter().chain(exception_legs).map(|l| l.account_id));
+    }
+    let mut starting_positions = vec![];
+    for account in accounts {
+        starting_positions.extend(starting(state, trail, request, account)?);
+    }
+    let mut matches: Vec<_> = (starting_positions.iter())
+        .flat_map(|p| p.inclusion_map.iter().cloned())
+        .collect();
+    matches.sort_by_key(|m| m.id);
+
+    let mut consumptions = vec![];
+    for o in &occurrences {
+        for leg in &o.legs {
+            let Some(p) = (starting_positions.iter()).find(|p| p.account == leg.account_id) else {
+                continue;
+            };
+            let c = MatchEngine::consume(o, leg.id, &p.inclusion_map, p.as_of.0)?;
+            consumptions.push(PlannedLegConsumptionV1 {
+                occurrence: o.key.clone(),
+                planned_leg: leg.id,
+                expected: c.expected,
+                included: c.included,
+                applied: c.applied,
+                pending: c.pending,
+                unknown: c.unknown,
+                residual: c.residual,
+                variance: c.variance,
+                overdue: c.overdue,
+            });
+        }
+    }
+    Ok(ExpandedForecastInputsV1 {
+        scenario,
+        commitments,
+        occurrences,
+        assumptions,
+        starting_positions,
+        matches,
+        consumptions,
+    })
+}
+
+/// The revisions of one identity up to and including `version`, oldest
+/// first, or `None` when no revision has that version.
+fn named<'a, R: 'a, I: Copy>(
+    revisions: impl Iterator<Item = &'a R>,
+    version: u32,
+    revision: impl Fn(&R) -> &RevisionV1<I>,
+) -> Option<Vec<&'a R>> {
+    let history: Vec<&R> = revisions
+        .take_while(|r| revision(r).version <= version)
+        .collect();
+    let found = (history.last()).is_some_and(|r| revision(r).version == version);
+    found.then_some(history)
+}
+
+/// The starting position of `account` from its own position query at the
+/// request's basis, or `None` when the account has neither a selected
+/// posted or statement balance nor an anchored balance. A query of one
+/// account lists only that account's missing inputs and obstructions.
+fn starting(
+    state: &DomainState,
+    trail: &AuditTrail,
+    request: &ForecastRequestV1,
+    account: AccountId,
+) -> Result<Option<ForecastStartingPositionV1>, EngineError> {
+    use BalanceKindV1::{Posted, Statement};
+    let scope = AccountScope {
+        accounts: vec![account],
+        components: vec![],
+    };
+    let position = PositionEngine::query_traced(state, &request.basis, &scope, Some(trail))?;
+    let component = (state.records().of::<AccountComponentV1>())
+        .find(|c| c.account_id == account)
+        .ok_or_else(|| EngineError::refused("scope"))?;
+    let sign = CatalogEngine::current(state, component.id)?
+        .catalog
+        .normal_sign;
+    let selected = |id: RecordId| position.selected_basis.contains(&id);
+    // The selected source balance with the latest civil as-of date.
+    let source = (position.assertions.iter())
+        .filter(|a| matches!(a.kind, Posted | Statement) && selected(a.id.into()))
+        .filter_map(|a| civil(&a.as_of).map(|day| (day, a)))
+        .max_by_key(|(day, _)| *day);
+    let (amount, boundary, selected_basis) = if let Some((as_of, a)) = source {
+        // A source reports a credit-normal balance as the amount owed, and
+        // planned legs move in journal sign.
+        let amount = match sign {
+            NormalSign::Debit => a.amount,
+            NormalSign::Credit => a.amount.checked_neg()?,
+        };
+        let boundary = StartingBoundary {
+            kind: a.kind,
+            as_of,
+            basis: DateBasis::Posting,
+        };
+        let basis = position.selected_basis.clone();
+        (SourceValue::Known(amount), boundary, basis)
+    } else if let Some(anchored) = position.anchored_balance.first()
+        && let Some(as_of) = civil(&anchored.through)
+    {
+        // An anchored balance is in journal sign already and holds the legs
+        // dated by their effective date.
+        let boundary = StartingBoundary {
+            kind: Posted,
+            as_of,
+            basis: DateBasis::Effective,
+        };
+        (
+            anchored.amount.clone(),
+            boundary,
+            anchored.dependencies.clone(),
+        )
+    } else {
+        return Ok(None);
+    };
+
+    let mut uncertainty = vec![];
+    let blocking = [
+        MissingInputV1::Conflict,
+        MissingInputV1::ManualConflict,
+        MissingInputV1::UnresolvedLoanPayment,
+    ];
+    if source.is_none() && (position.missing_inputs.iter()).any(|code| blocking.contains(code)) {
+        uncertainty.push(StartingUncertaintyKindV1::UnknownAmount);
+    }
+    let obstructions = match &position.aggregate {
+        AggregateV1::KnownSubtotal { obstructions, .. }
+        | AggregateV1::Indeterminate { obstructions, .. } => obstructions.as_slice(),
+        AggregateV1::Exact(_) | AggregateV1::Range { .. } => &[],
+    };
+    if obstructions.contains(&AggregateObstructionV1::UnknownOwnership) {
+        uncertainty.push(StartingUncertaintyKindV1::UnknownOwnership);
+    }
+    if (request.basis.effective_scope.end).is_some_and(|day| boundary.as_of < day) {
+        uncertainty.push(StartingUncertaintyKindV1::BoundaryBeforeStart);
+    }
+
+    let key =
+        |k: &OccurrenceKeyV1| resolve_occurrence(state.records().revisions(k.commitment_id), k);
+    let on_account = |m: &currents_types::planning::OccurrenceMatchV1| {
+        let leg: Option<&FinancialLegV1> = state.records().find(m.economic_leg);
+        leg.is_some_and(|l| l.account_id == account)
+    };
+    let inclusion_map = MatchEngine::inclusion_map(state, &boundary, &key)?
+        .into_iter()
+        .filter(on_account)
+        .collect();
+    Ok(Some(ForecastStartingPositionV1 {
+        account,
+        as_of: CivilDateV1(boundary.as_of),
+        amount: money(amount)?,
+        selected_basis,
+        inclusion_map,
+        uncertainty,
+    }))
+}
+
+/// The civil date `time` names, if it names one.
+fn civil(time: &TemporalValue) -> Option<Date> {
+    match time {
+        TemporalValue::Date { civil, .. } => Some(*civil),
+        _ => None,
+    }
+}
+
+/// `amount` as money, or the same unknown or missing value.
+fn money(amount: SourceValue<Amount>) -> Result<SourceValue<Money>, EngineError> {
+    Ok(match amount {
+        SourceValue::Known(a) => {
+            SourceValue::Known(Money::new(a.coefficient(), a.scale(), a.unit_id())?)
+        }
+        SourceValue::Missing => SourceValue::Missing,
+        SourceValue::Unknown => SourceValue::Unknown,
+        SourceValue::Null => SourceValue::Null,
+        SourceValue::Absent => SourceValue::Absent,
+        SourceValue::Deleted => SourceValue::Deleted,
+    })
+}
