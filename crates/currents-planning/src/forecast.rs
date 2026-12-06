@@ -720,11 +720,15 @@ fn allocate(
             continue;
         }
         let exponent = exponent(inputs, unit)?;
+        // An actual the starting amount does not hold but that is dated on
+        // or before `as_of`, such as a pending leg, moves on the day after
+        // and consumes no share, because its day has none.
+        let as_of = account.position.as_of.0;
+        let after = as_of.next_day().ok_or_else(EngineError::precision)?;
         let mut added = vec![];
         for x in &actuals {
-            added.push((x.date.0, x.amount));
+            added.push((x.date.0.max(after), x.amount));
         }
-        let as_of = account.position.as_of.0;
         let mut month = Some(first.replace_day(1).map_err(|_| EngineError::precision())?);
         while let Some(day_one) = month.filter(|d| d <= end) {
             let shares = daily_shares(monthly, exponent, day_one)?;

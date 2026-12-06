@@ -19,6 +19,7 @@ use currents_types::{
     },
     ids::{AssumptionId, CommitmentId, LegId, Ordinal, OrganizationId},
     ledger::{AuthorityKind, DecisionKind, InterpretationV1},
+    measure::Money,
     organization::{
         LegValueRequestV1, LegValueV1, OrganizationChangeV1, OrganizationFieldV1,
         OrganizationKindV1, OrganizationRecordV1, OverrideActionV1, ValueChangeV1,
@@ -77,9 +78,10 @@ const TRANSFER_LEG: u32 = 2001;
 const COMMITMENT: u32 = 9700;
 const PARTY: u32 = 9900;
 const CATEGORY: u32 = 9910;
-/// The genesis observation of checking's posted balance of 1000 USD on
-/// 31 August.
+/// The genesis observations of checking's posted balances of 1000 USD on
+/// 31 August and 900 USD on 10 October.
 const BALANCE: u32 = 8800;
+const LATER_BALANCE: u32 = 8810;
 
 /// The leg of movement `n`, which its adoption `n + 100` holds.
 fn leg(n: u32) -> LegId {
@@ -104,8 +106,8 @@ fn golden(kind: &str) -> OperationV1 {
 /// A service whose checking account holds the movements, a transfer, a
 /// refund link, a monthly commitment that matches the September leg, party
 /// P on the monthly legs and the category on every movement and the
-/// transfer leg. A receipt covers September through November, and a posted
-/// balance gives checking a starting position on 31 August.
+/// transfer leg. A receipt covers September through November, and posted
+/// balances give checking starting positions on 31 August and 10 October.
 async fn world(path: &std::path::Path) -> support::Fixture {
     let mut evidence: Vec<_> = (MOVEMENTS.iter())
         .map(|&(n, value, day)| RetainedEvidence {
@@ -116,18 +118,23 @@ async fn world(path: &std::path::Path) -> support::Fixture {
             text: "synthetic checking activity",
         })
         .collect();
-    evidence.push(RetainedEvidence {
-        n: BALANCE,
-        value: 1000,
-        day: "2026-08-31",
-        kind: ObservationKind::Balance,
-        text: "synthetic checking balance",
-    });
+    for (n, value, day) in [
+        (BALANCE, 1000, "2026-08-31"),
+        (LATER_BALANCE, 900, "2026-10-10"),
+    ] {
+        evidence.push(RetainedEvidence {
+            n,
+            value,
+            day,
+            kind: ObservationKind::Balance,
+            text: "synthetic checking balance",
+        });
+    }
     let (mut f, _) = bootstrap_genesis_in(
         path,
         &evidence,
         |n, _, product| {
-            if n == BALANCE {
+            if [BALANCE, LATER_BALANCE].contains(&n) {
                 product.balance_kinds = vec![BalanceFacetKindV1 {
                     facet: product.product.facets[0].lineage_key,
                     kind: BalanceKindV1::Posted,
@@ -537,33 +544,42 @@ async fn cur_028_2_gathered() {
         assumptions: vec![id],
     };
     submit(&mut f, 61_001, OperationV1::SetScenario(scenario)).await;
-    let request = ForecastRequestV1 {
-        basis: november(&f),
-        start: CivilDateV1(civil("2026-09-01")),
-        months: ForecastMonthsV1::Three,
-        commitment_versions: vec![CommitmentVersionV1 {
-            identity: fixture::id(COMMITMENT),
-            version: 1,
-        }],
-        assumption_versions: vec![AssumptionVersionV1 {
-            identity: id,
-            version: 1,
-        }],
-        scenario: fixture::id(9960),
+    // The run from `start` at a basis through `end`, and checking's
+    // starting position in it.
+    let forecast = async |start: &str, end: &str, months| {
+        let mut basis = november(&f);
+        basis.effective_scope.end = Some(civil(end));
+        let request = ForecastRequestV1 {
+            basis,
+            start: CivilDateV1(civil(start)),
+            months,
+            commitment_versions: vec![CommitmentVersionV1 {
+                identity: fixture::id(COMMITMENT),
+                version: 1,
+            }],
+            assumption_versions: vec![AssumptionVersionV1 {
+                identity: id,
+                version: 1,
+            }],
+            scenario: fixture::id(9960),
+        };
+        let response = (f.service.query(f.ctx(), QueryV1::RunForecast(request)))
+            .await
+            .unwrap();
+        let QueryOutputV1::Forecast(run) = response.output else {
+            panic!("a forecast")
+        };
+        let [position] = run.expanded_inputs.starting_positions.as_slice() else {
+            panic!("one starting position: {run:?}")
+        };
+        let as_of = position.as_of;
+        (run, as_of)
     };
-    let response = f
-        .service
-        .query(f.ctx(), QueryV1::RunForecast(request))
-        .await
-        .unwrap();
-    let QueryOutputV1::Forecast(run) = response.output else {
-        panic!("a forecast")
-    };
+
+    // Through 30 September, the position is the 31 August balance.
+    let (run, as_of) = forecast("2026-09-01", "2026-09-30", ForecastMonthsV1::Three).await;
+    assert_eq!(as_of, CivilDateV1(civil("2026-08-31")));
     let inputs = &run.expanded_inputs;
-    let [position] = inputs.starting_positions.as_slice() else {
-        panic!("one starting position: {inputs:?}")
-    };
-    assert_eq!(position.as_of, CivilDateV1(civil("2026-08-31")));
 
     // The pending October leg, the November leg and the purchase are the
     // assumption's actuals. September's matched leg, the transfer leg and
@@ -575,5 +591,32 @@ async fn cur_028_2_gathered() {
         assert!(!gathered.contains(&left_out), "{left_out:?}");
     }
     assert!(inputs.unclassified_legs.is_empty());
+
+    // From the 10 October balance, which holds no pending leg, the pending
+    // October leg dated 5 October is still an actual. It moves the balance
+    // on 11 October and consumes none of that day's share.
+    let (run, as_of) = forecast("2026-10-11", "2026-11-30", ForecastMonthsV1::One).await;
+    assert_eq!(as_of, CivilDateV1(civil("2026-10-10")));
+    let october = &run.expanded_inputs.assumption_actuals[0];
+    assert_eq!(
+        (october.leg, october.date),
+        (leg(OCTOBER), CivilDateV1(civil("2026-10-05")))
+    );
+    let base = &run.outputs[0];
+    let first = (base.variable_days.iter())
+        .find(|d| d.date == CivilDateV1(civil("2026-10-11")))
+        .unwrap();
+    assert_eq!(first.actual, fixture::amount(0));
+    let balance = |day: &str| {
+        let b = (base.daily_balances.iter())
+            .find(|b| b.date == CivilDateV1(civil(day)))
+            .unwrap();
+        b.amount.clone()
+    };
+    // 900 less the −50 pending leg and the day's −1.61 share: −50 over
+    // October's 31 days gives the first nine days −1.62 and the rest −1.61.
+    let unit = fixture::dollars(1).unit_id();
+    let eleventh = SourceValue::Known(Money::new(84_839, 2, unit).unwrap());
+    assert_eq!(balance("2026-10-11"), eleventh);
     f.service.close().await.unwrap();
 }

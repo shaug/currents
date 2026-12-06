@@ -376,6 +376,26 @@ fn cur_028_2() {
     assert_eq!(balance(&with_refund, "2026-03-19"), known(467_700));
     assert_eq!(balance(&with_refund, "2026-03-20"), known(468_600));
 
+    // A −7.00 pending actual dated 27 February, which the starting amount
+    // does not hold, moves the balance on 1 March and consumes none of that
+    // day's share.
+    let mut pending = inputs.clone();
+    pending.assumption_actuals.insert(
+        0,
+        AssumptionActualV1 {
+            assumption: id(GROCERIES),
+            leg: id(803),
+            date: date("2026-02-27"),
+            amount: cents(-700),
+        },
+    );
+    let with_pending = output(&request, &pending, Base);
+    let first = days_of(&with_pending, GROCERIES)[0];
+    assert_eq!(first.date, date("2026-03-01"));
+    assert_eq!((first.actual, first.residual), (cents(0), cents(-1000)));
+    assert_eq!(balance(&base, "2026-03-01"), known(498_900));
+    assert_eq!(balance(&with_pending, "2026-03-01"), known(498_200));
+
     // Criterion 5: the range's low bound in Downside and its high bound in
     // Upside.
     for (variant, daily) in [(Downside, -2000), (Upside, -500)] {
