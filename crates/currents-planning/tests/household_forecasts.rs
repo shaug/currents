@@ -378,6 +378,26 @@ fn cur_027_1() {
     assert_eq!(error.class, ErrorClass::InvalidReference);
     assert_eq!(error.affected_scope, [id(TRANSFER)]);
 
+    // A leg that repeats its commitment's rule settles in the commitment's
+    // range, as expansion resolves both: the Saturday utilities bill moves
+    // to Monday under next-weekday, and a shared window stays the window.
+    let mut repeated = inputs.clone();
+    for (earliest, latest, base_day, downside_day) in [
+        ("2024-02-12", "2024-02-12", "2024-02-12", "2024-02-12"),
+        ("2024-02-08", "2024-02-12", "2024-02-10", "2024-02-08"),
+    ] {
+        let range = SettlementRangeV1 {
+            earliest: date(earliest),
+            latest: date(latest),
+        };
+        let utilities = &mut repeated.occurrences[1];
+        utilities.settlement_range = range.clone();
+        utilities.legs[0].settlement = SettlementRuleV1::Range(range);
+        let [base, downside, _] = variants(&request, &repeated);
+        assert!(moves(&base, CHECKING).contains(&moved(base_day, -500)));
+        assert!(moves(&downside, CHECKING).contains(&moved(downside_day, -600)));
+    }
+
     // Criterion 2: the downside takes the larger expense on its earliest day
     // and the smaller income on its latest, and lowers checking and savings.
     assert_eq!(

@@ -116,9 +116,9 @@ fn check(
 }
 
 /// Refuses a transfer or card payment whose legs' base amounts do not sum
-/// to zero or whose receiving leg can settle before its sending leg, and a
-/// statement-balance payment without exactly one sending and one receiving
-/// leg.
+/// to zero or whose receiving leg's range starts before its sending leg's
+/// ends, and a statement-balance payment without exactly one sending and one
+/// receiving leg.
 fn check_transfers(inputs: &ExpandedForecastInputsV1) -> Result<(), EngineError> {
     use CommitmentKindV1::{CardPayment, Transfer};
     for c in &inputs.commitments {
@@ -150,7 +150,7 @@ fn check_transfers(inputs: &ExpandedForecastInputsV1) -> Result<(), EngineError>
         }
         for r in o.legs.iter().filter(|l| sign(l) > 0) {
             for s in o.legs.iter().filter(|l| sign(l) < 0) {
-                if own_range(o, r).0 < own_range(o, s).1 {
+                if leg_range(o, r).0 < leg_range(o, s).1 {
                     return Err(EngineError::refused("commitments").naming(c.id));
                 }
             }
@@ -187,47 +187,24 @@ fn amount(amounts: &PlanningAmountsV1, variant: ForecastVariantV1) -> Amount {
     }
 }
 
-/// A leg's own settlement range, which expansion resolves, or its
-/// occurrence's due date when the leg holds no range.
-fn own_range(o: &OccurrenceV1, leg: &PlannedLegV1) -> (Date, Date) {
+/// A leg's settlement range: its own, which expansion resolves, unless that
+/// is just its due date, in which case its occurrence's. A leg that repeats
+/// its commitment's rule therefore settles in the commitment's range.
+fn leg_range(o: &OccurrenceV1, leg: &PlannedLegV1) -> (Date, Date) {
+    let due = o.due_date.0;
     match &leg.settlement {
-        SettlementRuleV1::Range(r) => (r.earliest.0, r.latest.0),
-        _ => (o.due_date.0, o.due_date.0),
+        SettlementRuleV1::Range(r) if (r.earliest.0, r.latest.0) != (due, due) => {
+            (r.earliest.0, r.latest.0)
+        }
+        _ => (o.settlement_range.earliest.0, o.settlement_range.latest.0),
     }
 }
 
-/// The days from `from` to `to`.
-fn days_between(from: Date, to: Date) -> Result<i32, EngineError> {
-    (to.to_julian_day())
-        .checked_sub(from.to_julian_day())
-        .ok_or_else(EngineError::precision)
-}
-
-/// `date` moved by `days`.
-fn shift(date: Date, days: i32) -> Result<Date, EngineError> {
-    (date.to_julian_day().checked_add(days))
-        .and_then(|day| Date::from_julian_day(day).ok())
-        .ok_or_else(EngineError::precision)
-}
-
-/// A leg's earliest, base and latest dates: its occurrence's, each moved by
-/// the leg's own offset from the due date. The base date is the due date
-/// clamped into the occurrence's settlement range, moved by the leg's offset
-/// nearest zero.
-fn leg_dates(o: &OccurrenceV1, leg: &PlannedLegV1) -> Result<(Date, Date, Date), EngineError> {
-    let due = o.due_date.0;
-    let range = &o.settlement_range;
-    let (from, to) = own_range(o, leg);
-    let (early, late) = (days_between(due, from)?, days_between(due, to)?);
-    let base = shift(
-        due.max(range.earliest.0).min(range.latest.0),
-        0.max(early).min(late),
-    )?;
-    Ok((
-        shift(range.earliest.0, early)?,
-        base,
-        shift(range.latest.0, late)?,
-    ))
+/// A leg's earliest, base and latest dates. The base date is the due date
+/// clamped into the leg's range.
+fn leg_dates(o: &OccurrenceV1, leg: &PlannedLegV1) -> (Date, Date, Date) {
+    let (earliest, latest) = leg_range(o, leg);
+    (earliest, o.due_date.0.max(earliest).min(latest), latest)
 }
 
 /// The key of one planned leg of one occurrence.
@@ -258,7 +235,7 @@ fn planned(
             Expense | Income | CardPurchase
         );
         for leg in &o.legs {
-            let (earliest, base, latest) = leg_dates(o, leg)?;
+            let (earliest, base, latest) = leg_dates(o, leg);
             let date = match (external, variant, sign(leg)) {
                 (true, Downside, -1) | (true, Upside, 1) => earliest,
                 (true, Downside, 1) | (true, Upside, -1) => latest,
