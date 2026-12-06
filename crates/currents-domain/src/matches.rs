@@ -33,7 +33,7 @@ pub type ActiveKey<'a> =
 
 /// Where an economic leg stands in its lifecycle now.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Lifecycle {
+pub(crate) enum Lifecycle {
     /// A live Activity recognition lists the leg.
     Posted,
     /// A pending adoption lists the leg, and no expiry or posted adoption
@@ -474,6 +474,25 @@ pub(crate) fn matched_legs(
     })
 }
 
+/// The commitment of each active match, by each leg the match allocates now.
+/// `key` gives each stored occurrence key's active key.
+pub(crate) fn commitments_by_leg(
+    state: &DomainState,
+    key: ActiveKey<'_>,
+) -> Result<BTreeMap<LegId, BTreeSet<CommitmentId>>, EngineError> {
+    let mut by_leg: BTreeMap<LegId, BTreeSet<CommitmentId>> = BTreeMap::new();
+    let stored = state.records().of::<OccurrenceMatchV1>();
+    for (m, _) in active(state, key, stored)? {
+        for leg in matched_legs(state, &m)? {
+            by_leg
+                .entry(leg)
+                .or_default()
+                .insert(m.occurrence.commitment_id);
+        }
+    }
+    Ok(by_leg)
+}
+
 /// The hold leg `leg`, the leg of a match whose amount has sign `sign`, and
 /// the live legs on the hold's account and in that direction of every posted
 /// adoption that names the hold's adoption as its prior. `None` when the leg
@@ -567,7 +586,7 @@ fn hold_legs_on_account(state: &DomainState, leg: &FinancialLegV1) -> usize {
 }
 
 /// The lifecycle of `leg` in `state`, whose accounting index must be current.
-fn lifecycle(state: &DomainState, leg: LegId) -> Result<Lifecycle, EngineError> {
+pub(crate) fn lifecycle(state: &DomainState, leg: LegId) -> Result<Lifecycle, EngineError> {
     let reversed = &current_index(state)?.reversed;
     let records = state.records();
     if (records.listing(leg))
