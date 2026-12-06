@@ -13320,6 +13320,68 @@
                 "expanded_inputs": {
                   "additionalProperties": false,
                   "properties": {
+                    "assumption_actuals": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "amount": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "coefficient": {
+                                "maxLength": 40,
+                                "pattern": "^-?(0|[1-9][0-9]{0,38})$",
+                                "type": "string"
+                              },
+                              "scale": {
+                                "maximum": 18,
+                                "minimum": 0,
+                                "type": "integer"
+                              },
+                              "unit_id": {
+                                "format": "uuid",
+                                "not": {
+                                  "const": "00000000-0000-0000-0000-000000000000"
+                                },
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "coefficient",
+                              "scale",
+                              "unit_id"
+                            ],
+                            "type": "object"
+                          },
+                          "assumption": {
+                            "format": "uuid",
+                            "not": {
+                              "const": "00000000-0000-0000-0000-000000000000"
+                            },
+                            "type": "string"
+                          },
+                          "date": {
+                            "format": "date",
+                            "type": "string"
+                          },
+                          "leg": {
+                            "format": "uuid",
+                            "not": {
+                              "const": "00000000-0000-0000-0000-000000000000"
+                            },
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "assumption",
+                          "leg",
+                          "date",
+                          "amount"
+                        ],
+                        "type": "object"
+                      },
+                      "maxItems": 16384,
+                      "type": "array"
+                    },
                     "assumptions": {
                       "items": {
                         "additionalProperties": false,
@@ -16284,6 +16346,108 @@
                       },
                       "maxItems": 16384,
                       "type": "array"
+                    },
+                    "unclassified_legs": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "account": {
+                            "format": "uuid",
+                            "not": {
+                              "const": "00000000-0000-0000-0000-000000000000"
+                            },
+                            "type": "string"
+                          },
+                          "amount": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "coefficient": {
+                                "maxLength": 40,
+                                "pattern": "^-?(0|[1-9][0-9]{0,38})$",
+                                "type": "string"
+                              },
+                              "scale": {
+                                "maximum": 18,
+                                "minimum": 0,
+                                "type": "integer"
+                              },
+                              "unit_id": {
+                                "format": "uuid",
+                                "not": {
+                                  "const": "00000000-0000-0000-0000-000000000000"
+                                },
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "coefficient",
+                              "scale",
+                              "unit_id"
+                            ],
+                            "type": "object"
+                          },
+                          "date": {
+                            "format": "date",
+                            "type": "string"
+                          },
+                          "leg": {
+                            "format": "uuid",
+                            "not": {
+                              "const": "00000000-0000-0000-0000-000000000000"
+                            },
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "account",
+                          "leg",
+                          "date",
+                          "amount"
+                        ],
+                        "type": "object"
+                      },
+                      "maxItems": 16384,
+                      "type": "array"
+                    },
+                    "units": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "exponent": {
+                            "maximum": 18,
+                            "minimum": 0,
+                            "type": "integer"
+                          },
+                          "id": {
+                            "format": "uuid",
+                            "not": {
+                              "const": "00000000-0000-0000-0000-000000000000"
+                            },
+                            "type": "string"
+                          },
+                          "kind": {
+                            "enum": [
+                              "Currency",
+                              "Security",
+                              "Analytical"
+                            ],
+                            "type": "string"
+                          },
+                          "native_code": {
+                            "pattern": "^[A-Z0-9]{1,16}$",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "exponent",
+                          "native_code",
+                          "kind"
+                        ],
+                        "type": "object"
+                      },
+                      "maxItems": 16384,
+                      "type": "array"
                     }
                   },
                   "required": [
@@ -16293,7 +16457,10 @@
                     "assumptions",
                     "starting_positions",
                     "matches",
-                    "consumptions"
+                    "consumptions",
+                    "assumption_actuals",
+                    "unclassified_legs",
+                    "units"
                   ],
                   "type": "object"
                 },
@@ -17210,6 +17377,181 @@
                         "maxItems": 16384,
                         "type": "array"
                       },
+                      "variable_days": {
+                        "items": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "account": {
+                              "format": "uuid",
+                              "not": {
+                                "const": "00000000-0000-0000-0000-000000000000"
+                              },
+                              "type": "string"
+                            },
+                            "actual": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "coefficient": {
+                                  "maxLength": 40,
+                                  "pattern": "^-?(0|[1-9][0-9]{0,38})$",
+                                  "type": "string"
+                                },
+                                "scale": {
+                                  "maximum": 18,
+                                  "minimum": 0,
+                                  "type": "integer"
+                                },
+                                "unit_id": {
+                                  "format": "uuid",
+                                  "not": {
+                                    "const": "00000000-0000-0000-0000-000000000000"
+                                  },
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "coefficient",
+                                "scale",
+                                "unit_id"
+                              ],
+                              "type": "object"
+                            },
+                            "assumption": {
+                              "format": "uuid",
+                              "not": {
+                                "const": "00000000-0000-0000-0000-000000000000"
+                              },
+                              "type": "string"
+                            },
+                            "category": {
+                              "anyOf": [
+                                {
+                                  "format": "uuid",
+                                  "not": {
+                                    "const": "00000000-0000-0000-0000-000000000000"
+                                  },
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "date": {
+                              "format": "date",
+                              "type": "string"
+                            },
+                            "residual": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "coefficient": {
+                                  "maxLength": 40,
+                                  "pattern": "^-?(0|[1-9][0-9]{0,38})$",
+                                  "type": "string"
+                                },
+                                "scale": {
+                                  "maximum": 18,
+                                  "minimum": 0,
+                                  "type": "integer"
+                                },
+                                "unit_id": {
+                                  "format": "uuid",
+                                  "not": {
+                                    "const": "00000000-0000-0000-0000-000000000000"
+                                  },
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "coefficient",
+                                "scale",
+                                "unit_id"
+                              ],
+                              "type": "object"
+                            },
+                            "share": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "coefficient": {
+                                  "maxLength": 40,
+                                  "pattern": "^-?(0|[1-9][0-9]{0,38})$",
+                                  "type": "string"
+                                },
+                                "scale": {
+                                  "maximum": 18,
+                                  "minimum": 0,
+                                  "type": "integer"
+                                },
+                                "unit_id": {
+                                  "format": "uuid",
+                                  "not": {
+                                    "const": "00000000-0000-0000-0000-000000000000"
+                                  },
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "coefficient",
+                                "scale",
+                                "unit_id"
+                              ],
+                              "type": "object"
+                            },
+                            "variance": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "coefficient": {
+                                  "maxLength": 40,
+                                  "pattern": "^-?(0|[1-9][0-9]{0,38})$",
+                                  "type": "string"
+                                },
+                                "scale": {
+                                  "maximum": 18,
+                                  "minimum": 0,
+                                  "type": "integer"
+                                },
+                                "unit_id": {
+                                  "format": "uuid",
+                                  "not": {
+                                    "const": "00000000-0000-0000-0000-000000000000"
+                                  },
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "coefficient",
+                                "scale",
+                                "unit_id"
+                              ],
+                              "type": "object"
+                            }
+                          },
+                          "required": [
+                            "assumption",
+                            "account",
+                            "category",
+                            "date",
+                            "share",
+                            "actual",
+                            "residual",
+                            "variance"
+                          ],
+                          "type": "object"
+                        },
+                        "maxItems": 16384,
+                        "type": "array"
+                      },
+                      "variable_warnings": {
+                        "items": {
+                          "format": "uuid",
+                          "not": {
+                            "const": "00000000-0000-0000-0000-000000000000"
+                          },
+                          "type": "string"
+                        },
+                        "maxItems": 16384,
+                        "type": "array"
+                      },
                       "variant": {
                         "enum": [
                           "Base",
@@ -17234,7 +17576,9 @@
                       "unknown_principal",
                       "derived_payments",
                       "spending",
-                      "opposite_accounts"
+                      "opposite_accounts",
+                      "variable_days",
+                      "variable_warnings"
                     ],
                     "type": "object"
                   },
@@ -30414,6 +30758,68 @@
                     "expanded_inputs": {
                       "additionalProperties": false,
                       "properties": {
+                        "assumption_actuals": {
+                          "items": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "amount": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "coefficient": {
+                                    "maxLength": 40,
+                                    "pattern": "^-?(0|[1-9][0-9]{0,38})$",
+                                    "type": "string"
+                                  },
+                                  "scale": {
+                                    "maximum": 18,
+                                    "minimum": 0,
+                                    "type": "integer"
+                                  },
+                                  "unit_id": {
+                                    "format": "uuid",
+                                    "not": {
+                                      "const": "00000000-0000-0000-0000-000000000000"
+                                    },
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "coefficient",
+                                  "scale",
+                                  "unit_id"
+                                ],
+                                "type": "object"
+                              },
+                              "assumption": {
+                                "format": "uuid",
+                                "not": {
+                                  "const": "00000000-0000-0000-0000-000000000000"
+                                },
+                                "type": "string"
+                              },
+                              "date": {
+                                "format": "date",
+                                "type": "string"
+                              },
+                              "leg": {
+                                "format": "uuid",
+                                "not": {
+                                  "const": "00000000-0000-0000-0000-000000000000"
+                                },
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "assumption",
+                              "leg",
+                              "date",
+                              "amount"
+                            ],
+                            "type": "object"
+                          },
+                          "maxItems": 16384,
+                          "type": "array"
+                        },
                         "assumptions": {
                           "items": {
                             "additionalProperties": false,
@@ -33378,6 +33784,108 @@
                           },
                           "maxItems": 16384,
                           "type": "array"
+                        },
+                        "unclassified_legs": {
+                          "items": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "account": {
+                                "format": "uuid",
+                                "not": {
+                                  "const": "00000000-0000-0000-0000-000000000000"
+                                },
+                                "type": "string"
+                              },
+                              "amount": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "coefficient": {
+                                    "maxLength": 40,
+                                    "pattern": "^-?(0|[1-9][0-9]{0,38})$",
+                                    "type": "string"
+                                  },
+                                  "scale": {
+                                    "maximum": 18,
+                                    "minimum": 0,
+                                    "type": "integer"
+                                  },
+                                  "unit_id": {
+                                    "format": "uuid",
+                                    "not": {
+                                      "const": "00000000-0000-0000-0000-000000000000"
+                                    },
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "coefficient",
+                                  "scale",
+                                  "unit_id"
+                                ],
+                                "type": "object"
+                              },
+                              "date": {
+                                "format": "date",
+                                "type": "string"
+                              },
+                              "leg": {
+                                "format": "uuid",
+                                "not": {
+                                  "const": "00000000-0000-0000-0000-000000000000"
+                                },
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "account",
+                              "leg",
+                              "date",
+                              "amount"
+                            ],
+                            "type": "object"
+                          },
+                          "maxItems": 16384,
+                          "type": "array"
+                        },
+                        "units": {
+                          "items": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "exponent": {
+                                "maximum": 18,
+                                "minimum": 0,
+                                "type": "integer"
+                              },
+                              "id": {
+                                "format": "uuid",
+                                "not": {
+                                  "const": "00000000-0000-0000-0000-000000000000"
+                                },
+                                "type": "string"
+                              },
+                              "kind": {
+                                "enum": [
+                                  "Currency",
+                                  "Security",
+                                  "Analytical"
+                                ],
+                                "type": "string"
+                              },
+                              "native_code": {
+                                "pattern": "^[A-Z0-9]{1,16}$",
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "exponent",
+                              "native_code",
+                              "kind"
+                            ],
+                            "type": "object"
+                          },
+                          "maxItems": 16384,
+                          "type": "array"
                         }
                       },
                       "required": [
@@ -33387,7 +33895,10 @@
                         "assumptions",
                         "starting_positions",
                         "matches",
-                        "consumptions"
+                        "consumptions",
+                        "assumption_actuals",
+                        "unclassified_legs",
+                        "units"
                       ],
                       "type": "object"
                     },
@@ -34304,6 +34815,181 @@
                             "maxItems": 16384,
                             "type": "array"
                           },
+                          "variable_days": {
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "account": {
+                                  "format": "uuid",
+                                  "not": {
+                                    "const": "00000000-0000-0000-0000-000000000000"
+                                  },
+                                  "type": "string"
+                                },
+                                "actual": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "coefficient": {
+                                      "maxLength": 40,
+                                      "pattern": "^-?(0|[1-9][0-9]{0,38})$",
+                                      "type": "string"
+                                    },
+                                    "scale": {
+                                      "maximum": 18,
+                                      "minimum": 0,
+                                      "type": "integer"
+                                    },
+                                    "unit_id": {
+                                      "format": "uuid",
+                                      "not": {
+                                        "const": "00000000-0000-0000-0000-000000000000"
+                                      },
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "coefficient",
+                                    "scale",
+                                    "unit_id"
+                                  ],
+                                  "type": "object"
+                                },
+                                "assumption": {
+                                  "format": "uuid",
+                                  "not": {
+                                    "const": "00000000-0000-0000-0000-000000000000"
+                                  },
+                                  "type": "string"
+                                },
+                                "category": {
+                                  "anyOf": [
+                                    {
+                                      "format": "uuid",
+                                      "not": {
+                                        "const": "00000000-0000-0000-0000-000000000000"
+                                      },
+                                      "type": "string"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "date": {
+                                  "format": "date",
+                                  "type": "string"
+                                },
+                                "residual": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "coefficient": {
+                                      "maxLength": 40,
+                                      "pattern": "^-?(0|[1-9][0-9]{0,38})$",
+                                      "type": "string"
+                                    },
+                                    "scale": {
+                                      "maximum": 18,
+                                      "minimum": 0,
+                                      "type": "integer"
+                                    },
+                                    "unit_id": {
+                                      "format": "uuid",
+                                      "not": {
+                                        "const": "00000000-0000-0000-0000-000000000000"
+                                      },
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "coefficient",
+                                    "scale",
+                                    "unit_id"
+                                  ],
+                                  "type": "object"
+                                },
+                                "share": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "coefficient": {
+                                      "maxLength": 40,
+                                      "pattern": "^-?(0|[1-9][0-9]{0,38})$",
+                                      "type": "string"
+                                    },
+                                    "scale": {
+                                      "maximum": 18,
+                                      "minimum": 0,
+                                      "type": "integer"
+                                    },
+                                    "unit_id": {
+                                      "format": "uuid",
+                                      "not": {
+                                        "const": "00000000-0000-0000-0000-000000000000"
+                                      },
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "coefficient",
+                                    "scale",
+                                    "unit_id"
+                                  ],
+                                  "type": "object"
+                                },
+                                "variance": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "coefficient": {
+                                      "maxLength": 40,
+                                      "pattern": "^-?(0|[1-9][0-9]{0,38})$",
+                                      "type": "string"
+                                    },
+                                    "scale": {
+                                      "maximum": 18,
+                                      "minimum": 0,
+                                      "type": "integer"
+                                    },
+                                    "unit_id": {
+                                      "format": "uuid",
+                                      "not": {
+                                        "const": "00000000-0000-0000-0000-000000000000"
+                                      },
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "coefficient",
+                                    "scale",
+                                    "unit_id"
+                                  ],
+                                  "type": "object"
+                                }
+                              },
+                              "required": [
+                                "assumption",
+                                "account",
+                                "category",
+                                "date",
+                                "share",
+                                "actual",
+                                "residual",
+                                "variance"
+                              ],
+                              "type": "object"
+                            },
+                            "maxItems": 16384,
+                            "type": "array"
+                          },
+                          "variable_warnings": {
+                            "items": {
+                              "format": "uuid",
+                              "not": {
+                                "const": "00000000-0000-0000-0000-000000000000"
+                              },
+                              "type": "string"
+                            },
+                            "maxItems": 16384,
+                            "type": "array"
+                          },
                           "variant": {
                             "enum": [
                               "Base",
@@ -34328,7 +35014,9 @@
                           "unknown_principal",
                           "derived_payments",
                           "spending",
-                          "opposite_accounts"
+                          "opposite_accounts",
+                          "variable_days",
+                          "variable_warnings"
                         ],
                         "type": "object"
                       },
@@ -65046,6 +65734,68 @@
                       "expanded_inputs": {
                         "additionalProperties": false,
                         "properties": {
+                          "assumption_actuals": {
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "amount": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "coefficient": {
+                                      "maxLength": 40,
+                                      "pattern": "^-?(0|[1-9][0-9]{0,38})$",
+                                      "type": "string"
+                                    },
+                                    "scale": {
+                                      "maximum": 18,
+                                      "minimum": 0,
+                                      "type": "integer"
+                                    },
+                                    "unit_id": {
+                                      "format": "uuid",
+                                      "not": {
+                                        "const": "00000000-0000-0000-0000-000000000000"
+                                      },
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "coefficient",
+                                    "scale",
+                                    "unit_id"
+                                  ],
+                                  "type": "object"
+                                },
+                                "assumption": {
+                                  "format": "uuid",
+                                  "not": {
+                                    "const": "00000000-0000-0000-0000-000000000000"
+                                  },
+                                  "type": "string"
+                                },
+                                "date": {
+                                  "format": "date",
+                                  "type": "string"
+                                },
+                                "leg": {
+                                  "format": "uuid",
+                                  "not": {
+                                    "const": "00000000-0000-0000-0000-000000000000"
+                                  },
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "assumption",
+                                "leg",
+                                "date",
+                                "amount"
+                              ],
+                              "type": "object"
+                            },
+                            "maxItems": 16384,
+                            "type": "array"
+                          },
                           "assumptions": {
                             "items": {
                               "additionalProperties": false,
@@ -68010,6 +68760,108 @@
                             },
                             "maxItems": 16384,
                             "type": "array"
+                          },
+                          "unclassified_legs": {
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "account": {
+                                  "format": "uuid",
+                                  "not": {
+                                    "const": "00000000-0000-0000-0000-000000000000"
+                                  },
+                                  "type": "string"
+                                },
+                                "amount": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "coefficient": {
+                                      "maxLength": 40,
+                                      "pattern": "^-?(0|[1-9][0-9]{0,38})$",
+                                      "type": "string"
+                                    },
+                                    "scale": {
+                                      "maximum": 18,
+                                      "minimum": 0,
+                                      "type": "integer"
+                                    },
+                                    "unit_id": {
+                                      "format": "uuid",
+                                      "not": {
+                                        "const": "00000000-0000-0000-0000-000000000000"
+                                      },
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "coefficient",
+                                    "scale",
+                                    "unit_id"
+                                  ],
+                                  "type": "object"
+                                },
+                                "date": {
+                                  "format": "date",
+                                  "type": "string"
+                                },
+                                "leg": {
+                                  "format": "uuid",
+                                  "not": {
+                                    "const": "00000000-0000-0000-0000-000000000000"
+                                  },
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "account",
+                                "leg",
+                                "date",
+                                "amount"
+                              ],
+                              "type": "object"
+                            },
+                            "maxItems": 16384,
+                            "type": "array"
+                          },
+                          "units": {
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "exponent": {
+                                  "maximum": 18,
+                                  "minimum": 0,
+                                  "type": "integer"
+                                },
+                                "id": {
+                                  "format": "uuid",
+                                  "not": {
+                                    "const": "00000000-0000-0000-0000-000000000000"
+                                  },
+                                  "type": "string"
+                                },
+                                "kind": {
+                                  "enum": [
+                                    "Currency",
+                                    "Security",
+                                    "Analytical"
+                                  ],
+                                  "type": "string"
+                                },
+                                "native_code": {
+                                  "pattern": "^[A-Z0-9]{1,16}$",
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "id",
+                                "exponent",
+                                "native_code",
+                                "kind"
+                              ],
+                              "type": "object"
+                            },
+                            "maxItems": 16384,
+                            "type": "array"
                           }
                         },
                         "required": [
@@ -68019,7 +68871,10 @@
                           "assumptions",
                           "starting_positions",
                           "matches",
-                          "consumptions"
+                          "consumptions",
+                          "assumption_actuals",
+                          "unclassified_legs",
+                          "units"
                         ],
                         "type": "object"
                       },
@@ -68936,6 +69791,181 @@
                               "maxItems": 16384,
                               "type": "array"
                             },
+                            "variable_days": {
+                              "items": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "account": {
+                                    "format": "uuid",
+                                    "not": {
+                                      "const": "00000000-0000-0000-0000-000000000000"
+                                    },
+                                    "type": "string"
+                                  },
+                                  "actual": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "coefficient": {
+                                        "maxLength": 40,
+                                        "pattern": "^-?(0|[1-9][0-9]{0,38})$",
+                                        "type": "string"
+                                      },
+                                      "scale": {
+                                        "maximum": 18,
+                                        "minimum": 0,
+                                        "type": "integer"
+                                      },
+                                      "unit_id": {
+                                        "format": "uuid",
+                                        "not": {
+                                          "const": "00000000-0000-0000-0000-000000000000"
+                                        },
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "coefficient",
+                                      "scale",
+                                      "unit_id"
+                                    ],
+                                    "type": "object"
+                                  },
+                                  "assumption": {
+                                    "format": "uuid",
+                                    "not": {
+                                      "const": "00000000-0000-0000-0000-000000000000"
+                                    },
+                                    "type": "string"
+                                  },
+                                  "category": {
+                                    "anyOf": [
+                                      {
+                                        "format": "uuid",
+                                        "not": {
+                                          "const": "00000000-0000-0000-0000-000000000000"
+                                        },
+                                        "type": "string"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "date": {
+                                    "format": "date",
+                                    "type": "string"
+                                  },
+                                  "residual": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "coefficient": {
+                                        "maxLength": 40,
+                                        "pattern": "^-?(0|[1-9][0-9]{0,38})$",
+                                        "type": "string"
+                                      },
+                                      "scale": {
+                                        "maximum": 18,
+                                        "minimum": 0,
+                                        "type": "integer"
+                                      },
+                                      "unit_id": {
+                                        "format": "uuid",
+                                        "not": {
+                                          "const": "00000000-0000-0000-0000-000000000000"
+                                        },
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "coefficient",
+                                      "scale",
+                                      "unit_id"
+                                    ],
+                                    "type": "object"
+                                  },
+                                  "share": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "coefficient": {
+                                        "maxLength": 40,
+                                        "pattern": "^-?(0|[1-9][0-9]{0,38})$",
+                                        "type": "string"
+                                      },
+                                      "scale": {
+                                        "maximum": 18,
+                                        "minimum": 0,
+                                        "type": "integer"
+                                      },
+                                      "unit_id": {
+                                        "format": "uuid",
+                                        "not": {
+                                          "const": "00000000-0000-0000-0000-000000000000"
+                                        },
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "coefficient",
+                                      "scale",
+                                      "unit_id"
+                                    ],
+                                    "type": "object"
+                                  },
+                                  "variance": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "coefficient": {
+                                        "maxLength": 40,
+                                        "pattern": "^-?(0|[1-9][0-9]{0,38})$",
+                                        "type": "string"
+                                      },
+                                      "scale": {
+                                        "maximum": 18,
+                                        "minimum": 0,
+                                        "type": "integer"
+                                      },
+                                      "unit_id": {
+                                        "format": "uuid",
+                                        "not": {
+                                          "const": "00000000-0000-0000-0000-000000000000"
+                                        },
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "coefficient",
+                                      "scale",
+                                      "unit_id"
+                                    ],
+                                    "type": "object"
+                                  }
+                                },
+                                "required": [
+                                  "assumption",
+                                  "account",
+                                  "category",
+                                  "date",
+                                  "share",
+                                  "actual",
+                                  "residual",
+                                  "variance"
+                                ],
+                                "type": "object"
+                              },
+                              "maxItems": 16384,
+                              "type": "array"
+                            },
+                            "variable_warnings": {
+                              "items": {
+                                "format": "uuid",
+                                "not": {
+                                  "const": "00000000-0000-0000-0000-000000000000"
+                                },
+                                "type": "string"
+                              },
+                              "maxItems": 16384,
+                              "type": "array"
+                            },
                             "variant": {
                               "enum": [
                                 "Base",
@@ -68960,7 +69990,9 @@
                             "unknown_principal",
                             "derived_payments",
                             "spending",
-                            "opposite_accounts"
+                            "opposite_accounts",
+                            "variable_days",
+                            "variable_warnings"
                           ],
                           "type": "object"
                         },
@@ -84895,6 +85927,68 @@
                       "expanded_inputs": {
                         "additionalProperties": false,
                         "properties": {
+                          "assumption_actuals": {
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "amount": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "coefficient": {
+                                      "maxLength": 40,
+                                      "pattern": "^-?(0|[1-9][0-9]{0,38})$",
+                                      "type": "string"
+                                    },
+                                    "scale": {
+                                      "maximum": 18,
+                                      "minimum": 0,
+                                      "type": "integer"
+                                    },
+                                    "unit_id": {
+                                      "format": "uuid",
+                                      "not": {
+                                        "const": "00000000-0000-0000-0000-000000000000"
+                                      },
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "coefficient",
+                                    "scale",
+                                    "unit_id"
+                                  ],
+                                  "type": "object"
+                                },
+                                "assumption": {
+                                  "format": "uuid",
+                                  "not": {
+                                    "const": "00000000-0000-0000-0000-000000000000"
+                                  },
+                                  "type": "string"
+                                },
+                                "date": {
+                                  "format": "date",
+                                  "type": "string"
+                                },
+                                "leg": {
+                                  "format": "uuid",
+                                  "not": {
+                                    "const": "00000000-0000-0000-0000-000000000000"
+                                  },
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "assumption",
+                                "leg",
+                                "date",
+                                "amount"
+                              ],
+                              "type": "object"
+                            },
+                            "maxItems": 16384,
+                            "type": "array"
+                          },
                           "assumptions": {
                             "items": {
                               "additionalProperties": false,
@@ -87859,6 +88953,108 @@
                             },
                             "maxItems": 16384,
                             "type": "array"
+                          },
+                          "unclassified_legs": {
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "account": {
+                                  "format": "uuid",
+                                  "not": {
+                                    "const": "00000000-0000-0000-0000-000000000000"
+                                  },
+                                  "type": "string"
+                                },
+                                "amount": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "coefficient": {
+                                      "maxLength": 40,
+                                      "pattern": "^-?(0|[1-9][0-9]{0,38})$",
+                                      "type": "string"
+                                    },
+                                    "scale": {
+                                      "maximum": 18,
+                                      "minimum": 0,
+                                      "type": "integer"
+                                    },
+                                    "unit_id": {
+                                      "format": "uuid",
+                                      "not": {
+                                        "const": "00000000-0000-0000-0000-000000000000"
+                                      },
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "coefficient",
+                                    "scale",
+                                    "unit_id"
+                                  ],
+                                  "type": "object"
+                                },
+                                "date": {
+                                  "format": "date",
+                                  "type": "string"
+                                },
+                                "leg": {
+                                  "format": "uuid",
+                                  "not": {
+                                    "const": "00000000-0000-0000-0000-000000000000"
+                                  },
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "account",
+                                "leg",
+                                "date",
+                                "amount"
+                              ],
+                              "type": "object"
+                            },
+                            "maxItems": 16384,
+                            "type": "array"
+                          },
+                          "units": {
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "exponent": {
+                                  "maximum": 18,
+                                  "minimum": 0,
+                                  "type": "integer"
+                                },
+                                "id": {
+                                  "format": "uuid",
+                                  "not": {
+                                    "const": "00000000-0000-0000-0000-000000000000"
+                                  },
+                                  "type": "string"
+                                },
+                                "kind": {
+                                  "enum": [
+                                    "Currency",
+                                    "Security",
+                                    "Analytical"
+                                  ],
+                                  "type": "string"
+                                },
+                                "native_code": {
+                                  "pattern": "^[A-Z0-9]{1,16}$",
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "id",
+                                "exponent",
+                                "native_code",
+                                "kind"
+                              ],
+                              "type": "object"
+                            },
+                            "maxItems": 16384,
+                            "type": "array"
                           }
                         },
                         "required": [
@@ -87868,7 +89064,10 @@
                           "assumptions",
                           "starting_positions",
                           "matches",
-                          "consumptions"
+                          "consumptions",
+                          "assumption_actuals",
+                          "unclassified_legs",
+                          "units"
                         ],
                         "type": "object"
                       },
@@ -88785,6 +89984,181 @@
                               "maxItems": 16384,
                               "type": "array"
                             },
+                            "variable_days": {
+                              "items": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "account": {
+                                    "format": "uuid",
+                                    "not": {
+                                      "const": "00000000-0000-0000-0000-000000000000"
+                                    },
+                                    "type": "string"
+                                  },
+                                  "actual": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "coefficient": {
+                                        "maxLength": 40,
+                                        "pattern": "^-?(0|[1-9][0-9]{0,38})$",
+                                        "type": "string"
+                                      },
+                                      "scale": {
+                                        "maximum": 18,
+                                        "minimum": 0,
+                                        "type": "integer"
+                                      },
+                                      "unit_id": {
+                                        "format": "uuid",
+                                        "not": {
+                                          "const": "00000000-0000-0000-0000-000000000000"
+                                        },
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "coefficient",
+                                      "scale",
+                                      "unit_id"
+                                    ],
+                                    "type": "object"
+                                  },
+                                  "assumption": {
+                                    "format": "uuid",
+                                    "not": {
+                                      "const": "00000000-0000-0000-0000-000000000000"
+                                    },
+                                    "type": "string"
+                                  },
+                                  "category": {
+                                    "anyOf": [
+                                      {
+                                        "format": "uuid",
+                                        "not": {
+                                          "const": "00000000-0000-0000-0000-000000000000"
+                                        },
+                                        "type": "string"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "date": {
+                                    "format": "date",
+                                    "type": "string"
+                                  },
+                                  "residual": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "coefficient": {
+                                        "maxLength": 40,
+                                        "pattern": "^-?(0|[1-9][0-9]{0,38})$",
+                                        "type": "string"
+                                      },
+                                      "scale": {
+                                        "maximum": 18,
+                                        "minimum": 0,
+                                        "type": "integer"
+                                      },
+                                      "unit_id": {
+                                        "format": "uuid",
+                                        "not": {
+                                          "const": "00000000-0000-0000-0000-000000000000"
+                                        },
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "coefficient",
+                                      "scale",
+                                      "unit_id"
+                                    ],
+                                    "type": "object"
+                                  },
+                                  "share": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "coefficient": {
+                                        "maxLength": 40,
+                                        "pattern": "^-?(0|[1-9][0-9]{0,38})$",
+                                        "type": "string"
+                                      },
+                                      "scale": {
+                                        "maximum": 18,
+                                        "minimum": 0,
+                                        "type": "integer"
+                                      },
+                                      "unit_id": {
+                                        "format": "uuid",
+                                        "not": {
+                                          "const": "00000000-0000-0000-0000-000000000000"
+                                        },
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "coefficient",
+                                      "scale",
+                                      "unit_id"
+                                    ],
+                                    "type": "object"
+                                  },
+                                  "variance": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "coefficient": {
+                                        "maxLength": 40,
+                                        "pattern": "^-?(0|[1-9][0-9]{0,38})$",
+                                        "type": "string"
+                                      },
+                                      "scale": {
+                                        "maximum": 18,
+                                        "minimum": 0,
+                                        "type": "integer"
+                                      },
+                                      "unit_id": {
+                                        "format": "uuid",
+                                        "not": {
+                                          "const": "00000000-0000-0000-0000-000000000000"
+                                        },
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "coefficient",
+                                      "scale",
+                                      "unit_id"
+                                    ],
+                                    "type": "object"
+                                  }
+                                },
+                                "required": [
+                                  "assumption",
+                                  "account",
+                                  "category",
+                                  "date",
+                                  "share",
+                                  "actual",
+                                  "residual",
+                                  "variance"
+                                ],
+                                "type": "object"
+                              },
+                              "maxItems": 16384,
+                              "type": "array"
+                            },
+                            "variable_warnings": {
+                              "items": {
+                                "format": "uuid",
+                                "not": {
+                                  "const": "00000000-0000-0000-0000-000000000000"
+                                },
+                                "type": "string"
+                              },
+                              "maxItems": 16384,
+                              "type": "array"
+                            },
                             "variant": {
                               "enum": [
                                 "Base",
@@ -88809,7 +90183,9 @@
                             "unknown_principal",
                             "derived_payments",
                             "spending",
-                            "opposite_accounts"
+                            "opposite_accounts",
+                            "variable_days",
+                            "variable_warnings"
                           ],
                           "type": "object"
                         },
@@ -108255,6 +109631,68 @@
                     "expanded_inputs": {
                       "additionalProperties": false,
                       "properties": {
+                        "assumption_actuals": {
+                          "items": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "amount": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "coefficient": {
+                                    "maxLength": 40,
+                                    "pattern": "^-?(0|[1-9][0-9]{0,38})$",
+                                    "type": "string"
+                                  },
+                                  "scale": {
+                                    "maximum": 18,
+                                    "minimum": 0,
+                                    "type": "integer"
+                                  },
+                                  "unit_id": {
+                                    "format": "uuid",
+                                    "not": {
+                                      "const": "00000000-0000-0000-0000-000000000000"
+                                    },
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "coefficient",
+                                  "scale",
+                                  "unit_id"
+                                ],
+                                "type": "object"
+                              },
+                              "assumption": {
+                                "format": "uuid",
+                                "not": {
+                                  "const": "00000000-0000-0000-0000-000000000000"
+                                },
+                                "type": "string"
+                              },
+                              "date": {
+                                "format": "date",
+                                "type": "string"
+                              },
+                              "leg": {
+                                "format": "uuid",
+                                "not": {
+                                  "const": "00000000-0000-0000-0000-000000000000"
+                                },
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "assumption",
+                              "leg",
+                              "date",
+                              "amount"
+                            ],
+                            "type": "object"
+                          },
+                          "maxItems": 16384,
+                          "type": "array"
+                        },
                         "assumptions": {
                           "items": {
                             "additionalProperties": false,
@@ -111219,6 +112657,108 @@
                           },
                           "maxItems": 16384,
                           "type": "array"
+                        },
+                        "unclassified_legs": {
+                          "items": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "account": {
+                                "format": "uuid",
+                                "not": {
+                                  "const": "00000000-0000-0000-0000-000000000000"
+                                },
+                                "type": "string"
+                              },
+                              "amount": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "coefficient": {
+                                    "maxLength": 40,
+                                    "pattern": "^-?(0|[1-9][0-9]{0,38})$",
+                                    "type": "string"
+                                  },
+                                  "scale": {
+                                    "maximum": 18,
+                                    "minimum": 0,
+                                    "type": "integer"
+                                  },
+                                  "unit_id": {
+                                    "format": "uuid",
+                                    "not": {
+                                      "const": "00000000-0000-0000-0000-000000000000"
+                                    },
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "coefficient",
+                                  "scale",
+                                  "unit_id"
+                                ],
+                                "type": "object"
+                              },
+                              "date": {
+                                "format": "date",
+                                "type": "string"
+                              },
+                              "leg": {
+                                "format": "uuid",
+                                "not": {
+                                  "const": "00000000-0000-0000-0000-000000000000"
+                                },
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "account",
+                              "leg",
+                              "date",
+                              "amount"
+                            ],
+                            "type": "object"
+                          },
+                          "maxItems": 16384,
+                          "type": "array"
+                        },
+                        "units": {
+                          "items": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "exponent": {
+                                "maximum": 18,
+                                "minimum": 0,
+                                "type": "integer"
+                              },
+                              "id": {
+                                "format": "uuid",
+                                "not": {
+                                  "const": "00000000-0000-0000-0000-000000000000"
+                                },
+                                "type": "string"
+                              },
+                              "kind": {
+                                "enum": [
+                                  "Currency",
+                                  "Security",
+                                  "Analytical"
+                                ],
+                                "type": "string"
+                              },
+                              "native_code": {
+                                "pattern": "^[A-Z0-9]{1,16}$",
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "exponent",
+                              "native_code",
+                              "kind"
+                            ],
+                            "type": "object"
+                          },
+                          "maxItems": 16384,
+                          "type": "array"
                         }
                       },
                       "required": [
@@ -111228,7 +112768,10 @@
                         "assumptions",
                         "starting_positions",
                         "matches",
-                        "consumptions"
+                        "consumptions",
+                        "assumption_actuals",
+                        "unclassified_legs",
+                        "units"
                       ],
                       "type": "object"
                     },
@@ -112145,6 +113688,181 @@
                             "maxItems": 16384,
                             "type": "array"
                           },
+                          "variable_days": {
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "account": {
+                                  "format": "uuid",
+                                  "not": {
+                                    "const": "00000000-0000-0000-0000-000000000000"
+                                  },
+                                  "type": "string"
+                                },
+                                "actual": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "coefficient": {
+                                      "maxLength": 40,
+                                      "pattern": "^-?(0|[1-9][0-9]{0,38})$",
+                                      "type": "string"
+                                    },
+                                    "scale": {
+                                      "maximum": 18,
+                                      "minimum": 0,
+                                      "type": "integer"
+                                    },
+                                    "unit_id": {
+                                      "format": "uuid",
+                                      "not": {
+                                        "const": "00000000-0000-0000-0000-000000000000"
+                                      },
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "coefficient",
+                                    "scale",
+                                    "unit_id"
+                                  ],
+                                  "type": "object"
+                                },
+                                "assumption": {
+                                  "format": "uuid",
+                                  "not": {
+                                    "const": "00000000-0000-0000-0000-000000000000"
+                                  },
+                                  "type": "string"
+                                },
+                                "category": {
+                                  "anyOf": [
+                                    {
+                                      "format": "uuid",
+                                      "not": {
+                                        "const": "00000000-0000-0000-0000-000000000000"
+                                      },
+                                      "type": "string"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "date": {
+                                  "format": "date",
+                                  "type": "string"
+                                },
+                                "residual": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "coefficient": {
+                                      "maxLength": 40,
+                                      "pattern": "^-?(0|[1-9][0-9]{0,38})$",
+                                      "type": "string"
+                                    },
+                                    "scale": {
+                                      "maximum": 18,
+                                      "minimum": 0,
+                                      "type": "integer"
+                                    },
+                                    "unit_id": {
+                                      "format": "uuid",
+                                      "not": {
+                                        "const": "00000000-0000-0000-0000-000000000000"
+                                      },
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "coefficient",
+                                    "scale",
+                                    "unit_id"
+                                  ],
+                                  "type": "object"
+                                },
+                                "share": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "coefficient": {
+                                      "maxLength": 40,
+                                      "pattern": "^-?(0|[1-9][0-9]{0,38})$",
+                                      "type": "string"
+                                    },
+                                    "scale": {
+                                      "maximum": 18,
+                                      "minimum": 0,
+                                      "type": "integer"
+                                    },
+                                    "unit_id": {
+                                      "format": "uuid",
+                                      "not": {
+                                        "const": "00000000-0000-0000-0000-000000000000"
+                                      },
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "coefficient",
+                                    "scale",
+                                    "unit_id"
+                                  ],
+                                  "type": "object"
+                                },
+                                "variance": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "coefficient": {
+                                      "maxLength": 40,
+                                      "pattern": "^-?(0|[1-9][0-9]{0,38})$",
+                                      "type": "string"
+                                    },
+                                    "scale": {
+                                      "maximum": 18,
+                                      "minimum": 0,
+                                      "type": "integer"
+                                    },
+                                    "unit_id": {
+                                      "format": "uuid",
+                                      "not": {
+                                        "const": "00000000-0000-0000-0000-000000000000"
+                                      },
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "coefficient",
+                                    "scale",
+                                    "unit_id"
+                                  ],
+                                  "type": "object"
+                                }
+                              },
+                              "required": [
+                                "assumption",
+                                "account",
+                                "category",
+                                "date",
+                                "share",
+                                "actual",
+                                "residual",
+                                "variance"
+                              ],
+                              "type": "object"
+                            },
+                            "maxItems": 16384,
+                            "type": "array"
+                          },
+                          "variable_warnings": {
+                            "items": {
+                              "format": "uuid",
+                              "not": {
+                                "const": "00000000-0000-0000-0000-000000000000"
+                              },
+                              "type": "string"
+                            },
+                            "maxItems": 16384,
+                            "type": "array"
+                          },
                           "variant": {
                             "enum": [
                               "Base",
@@ -112169,7 +113887,9 @@
                           "unknown_principal",
                           "derived_payments",
                           "spending",
-                          "opposite_accounts"
+                          "opposite_accounts",
+                          "variable_days",
+                          "variable_warnings"
                         ],
                         "type": "object"
                       },
@@ -120351,6 +122071,68 @@
                             "expanded_inputs": {
                               "additionalProperties": false,
                               "properties": {
+                                "assumption_actuals": {
+                                  "items": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "amount": {
+                                        "additionalProperties": false,
+                                        "properties": {
+                                          "coefficient": {
+                                            "maxLength": 40,
+                                            "pattern": "^-?(0|[1-9][0-9]{0,38})$",
+                                            "type": "string"
+                                          },
+                                          "scale": {
+                                            "maximum": 18,
+                                            "minimum": 0,
+                                            "type": "integer"
+                                          },
+                                          "unit_id": {
+                                            "format": "uuid",
+                                            "not": {
+                                              "const": "00000000-0000-0000-0000-000000000000"
+                                            },
+                                            "type": "string"
+                                          }
+                                        },
+                                        "required": [
+                                          "coefficient",
+                                          "scale",
+                                          "unit_id"
+                                        ],
+                                        "type": "object"
+                                      },
+                                      "assumption": {
+                                        "format": "uuid",
+                                        "not": {
+                                          "const": "00000000-0000-0000-0000-000000000000"
+                                        },
+                                        "type": "string"
+                                      },
+                                      "date": {
+                                        "format": "date",
+                                        "type": "string"
+                                      },
+                                      "leg": {
+                                        "format": "uuid",
+                                        "not": {
+                                          "const": "00000000-0000-0000-0000-000000000000"
+                                        },
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "assumption",
+                                      "leg",
+                                      "date",
+                                      "amount"
+                                    ],
+                                    "type": "object"
+                                  },
+                                  "maxItems": 16384,
+                                  "type": "array"
+                                },
                                 "assumptions": {
                                   "items": {
                                     "additionalProperties": false,
@@ -123315,6 +125097,108 @@
                                   },
                                   "maxItems": 16384,
                                   "type": "array"
+                                },
+                                "unclassified_legs": {
+                                  "items": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "account": {
+                                        "format": "uuid",
+                                        "not": {
+                                          "const": "00000000-0000-0000-0000-000000000000"
+                                        },
+                                        "type": "string"
+                                      },
+                                      "amount": {
+                                        "additionalProperties": false,
+                                        "properties": {
+                                          "coefficient": {
+                                            "maxLength": 40,
+                                            "pattern": "^-?(0|[1-9][0-9]{0,38})$",
+                                            "type": "string"
+                                          },
+                                          "scale": {
+                                            "maximum": 18,
+                                            "minimum": 0,
+                                            "type": "integer"
+                                          },
+                                          "unit_id": {
+                                            "format": "uuid",
+                                            "not": {
+                                              "const": "00000000-0000-0000-0000-000000000000"
+                                            },
+                                            "type": "string"
+                                          }
+                                        },
+                                        "required": [
+                                          "coefficient",
+                                          "scale",
+                                          "unit_id"
+                                        ],
+                                        "type": "object"
+                                      },
+                                      "date": {
+                                        "format": "date",
+                                        "type": "string"
+                                      },
+                                      "leg": {
+                                        "format": "uuid",
+                                        "not": {
+                                          "const": "00000000-0000-0000-0000-000000000000"
+                                        },
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "account",
+                                      "leg",
+                                      "date",
+                                      "amount"
+                                    ],
+                                    "type": "object"
+                                  },
+                                  "maxItems": 16384,
+                                  "type": "array"
+                                },
+                                "units": {
+                                  "items": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "exponent": {
+                                        "maximum": 18,
+                                        "minimum": 0,
+                                        "type": "integer"
+                                      },
+                                      "id": {
+                                        "format": "uuid",
+                                        "not": {
+                                          "const": "00000000-0000-0000-0000-000000000000"
+                                        },
+                                        "type": "string"
+                                      },
+                                      "kind": {
+                                        "enum": [
+                                          "Currency",
+                                          "Security",
+                                          "Analytical"
+                                        ],
+                                        "type": "string"
+                                      },
+                                      "native_code": {
+                                        "pattern": "^[A-Z0-9]{1,16}$",
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "id",
+                                      "exponent",
+                                      "native_code",
+                                      "kind"
+                                    ],
+                                    "type": "object"
+                                  },
+                                  "maxItems": 16384,
+                                  "type": "array"
                                 }
                               },
                               "required": [
@@ -123324,7 +125208,10 @@
                                 "assumptions",
                                 "starting_positions",
                                 "matches",
-                                "consumptions"
+                                "consumptions",
+                                "assumption_actuals",
+                                "unclassified_legs",
+                                "units"
                               ],
                               "type": "object"
                             },
@@ -124241,6 +126128,181 @@
                                     "maxItems": 16384,
                                     "type": "array"
                                   },
+                                  "variable_days": {
+                                    "items": {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "account": {
+                                          "format": "uuid",
+                                          "not": {
+                                            "const": "00000000-0000-0000-0000-000000000000"
+                                          },
+                                          "type": "string"
+                                        },
+                                        "actual": {
+                                          "additionalProperties": false,
+                                          "properties": {
+                                            "coefficient": {
+                                              "maxLength": 40,
+                                              "pattern": "^-?(0|[1-9][0-9]{0,38})$",
+                                              "type": "string"
+                                            },
+                                            "scale": {
+                                              "maximum": 18,
+                                              "minimum": 0,
+                                              "type": "integer"
+                                            },
+                                            "unit_id": {
+                                              "format": "uuid",
+                                              "not": {
+                                                "const": "00000000-0000-0000-0000-000000000000"
+                                              },
+                                              "type": "string"
+                                            }
+                                          },
+                                          "required": [
+                                            "coefficient",
+                                            "scale",
+                                            "unit_id"
+                                          ],
+                                          "type": "object"
+                                        },
+                                        "assumption": {
+                                          "format": "uuid",
+                                          "not": {
+                                            "const": "00000000-0000-0000-0000-000000000000"
+                                          },
+                                          "type": "string"
+                                        },
+                                        "category": {
+                                          "anyOf": [
+                                            {
+                                              "format": "uuid",
+                                              "not": {
+                                                "const": "00000000-0000-0000-0000-000000000000"
+                                              },
+                                              "type": "string"
+                                            },
+                                            {
+                                              "type": "null"
+                                            }
+                                          ]
+                                        },
+                                        "date": {
+                                          "format": "date",
+                                          "type": "string"
+                                        },
+                                        "residual": {
+                                          "additionalProperties": false,
+                                          "properties": {
+                                            "coefficient": {
+                                              "maxLength": 40,
+                                              "pattern": "^-?(0|[1-9][0-9]{0,38})$",
+                                              "type": "string"
+                                            },
+                                            "scale": {
+                                              "maximum": 18,
+                                              "minimum": 0,
+                                              "type": "integer"
+                                            },
+                                            "unit_id": {
+                                              "format": "uuid",
+                                              "not": {
+                                                "const": "00000000-0000-0000-0000-000000000000"
+                                              },
+                                              "type": "string"
+                                            }
+                                          },
+                                          "required": [
+                                            "coefficient",
+                                            "scale",
+                                            "unit_id"
+                                          ],
+                                          "type": "object"
+                                        },
+                                        "share": {
+                                          "additionalProperties": false,
+                                          "properties": {
+                                            "coefficient": {
+                                              "maxLength": 40,
+                                              "pattern": "^-?(0|[1-9][0-9]{0,38})$",
+                                              "type": "string"
+                                            },
+                                            "scale": {
+                                              "maximum": 18,
+                                              "minimum": 0,
+                                              "type": "integer"
+                                            },
+                                            "unit_id": {
+                                              "format": "uuid",
+                                              "not": {
+                                                "const": "00000000-0000-0000-0000-000000000000"
+                                              },
+                                              "type": "string"
+                                            }
+                                          },
+                                          "required": [
+                                            "coefficient",
+                                            "scale",
+                                            "unit_id"
+                                          ],
+                                          "type": "object"
+                                        },
+                                        "variance": {
+                                          "additionalProperties": false,
+                                          "properties": {
+                                            "coefficient": {
+                                              "maxLength": 40,
+                                              "pattern": "^-?(0|[1-9][0-9]{0,38})$",
+                                              "type": "string"
+                                            },
+                                            "scale": {
+                                              "maximum": 18,
+                                              "minimum": 0,
+                                              "type": "integer"
+                                            },
+                                            "unit_id": {
+                                              "format": "uuid",
+                                              "not": {
+                                                "const": "00000000-0000-0000-0000-000000000000"
+                                              },
+                                              "type": "string"
+                                            }
+                                          },
+                                          "required": [
+                                            "coefficient",
+                                            "scale",
+                                            "unit_id"
+                                          ],
+                                          "type": "object"
+                                        }
+                                      },
+                                      "required": [
+                                        "assumption",
+                                        "account",
+                                        "category",
+                                        "date",
+                                        "share",
+                                        "actual",
+                                        "residual",
+                                        "variance"
+                                      ],
+                                      "type": "object"
+                                    },
+                                    "maxItems": 16384,
+                                    "type": "array"
+                                  },
+                                  "variable_warnings": {
+                                    "items": {
+                                      "format": "uuid",
+                                      "not": {
+                                        "const": "00000000-0000-0000-0000-000000000000"
+                                      },
+                                      "type": "string"
+                                    },
+                                    "maxItems": 16384,
+                                    "type": "array"
+                                  },
                                   "variant": {
                                     "enum": [
                                       "Base",
@@ -124265,7 +126327,9 @@
                                   "unknown_principal",
                                   "derived_payments",
                                   "spending",
-                                  "opposite_accounts"
+                                  "opposite_accounts",
+                                  "variable_days",
+                                  "variable_warnings"
                                 ],
                                 "type": "object"
                               },
@@ -149473,6 +151537,68 @@
                                 "expanded_inputs": {
                                   "additionalProperties": false,
                                   "properties": {
+                                    "assumption_actuals": {
+                                      "items": {
+                                        "additionalProperties": false,
+                                        "properties": {
+                                          "amount": {
+                                            "additionalProperties": false,
+                                            "properties": {
+                                              "coefficient": {
+                                                "maxLength": 40,
+                                                "pattern": "^-?(0|[1-9][0-9]{0,38})$",
+                                                "type": "string"
+                                              },
+                                              "scale": {
+                                                "maximum": 18,
+                                                "minimum": 0,
+                                                "type": "integer"
+                                              },
+                                              "unit_id": {
+                                                "format": "uuid",
+                                                "not": {
+                                                  "const": "00000000-0000-0000-0000-000000000000"
+                                                },
+                                                "type": "string"
+                                              }
+                                            },
+                                            "required": [
+                                              "coefficient",
+                                              "scale",
+                                              "unit_id"
+                                            ],
+                                            "type": "object"
+                                          },
+                                          "assumption": {
+                                            "format": "uuid",
+                                            "not": {
+                                              "const": "00000000-0000-0000-0000-000000000000"
+                                            },
+                                            "type": "string"
+                                          },
+                                          "date": {
+                                            "format": "date",
+                                            "type": "string"
+                                          },
+                                          "leg": {
+                                            "format": "uuid",
+                                            "not": {
+                                              "const": "00000000-0000-0000-0000-000000000000"
+                                            },
+                                            "type": "string"
+                                          }
+                                        },
+                                        "required": [
+                                          "assumption",
+                                          "leg",
+                                          "date",
+                                          "amount"
+                                        ],
+                                        "type": "object"
+                                      },
+                                      "maxItems": 16384,
+                                      "type": "array"
+                                    },
                                     "assumptions": {
                                       "items": {
                                         "additionalProperties": false,
@@ -152437,6 +154563,108 @@
                                       },
                                       "maxItems": 16384,
                                       "type": "array"
+                                    },
+                                    "unclassified_legs": {
+                                      "items": {
+                                        "additionalProperties": false,
+                                        "properties": {
+                                          "account": {
+                                            "format": "uuid",
+                                            "not": {
+                                              "const": "00000000-0000-0000-0000-000000000000"
+                                            },
+                                            "type": "string"
+                                          },
+                                          "amount": {
+                                            "additionalProperties": false,
+                                            "properties": {
+                                              "coefficient": {
+                                                "maxLength": 40,
+                                                "pattern": "^-?(0|[1-9][0-9]{0,38})$",
+                                                "type": "string"
+                                              },
+                                              "scale": {
+                                                "maximum": 18,
+                                                "minimum": 0,
+                                                "type": "integer"
+                                              },
+                                              "unit_id": {
+                                                "format": "uuid",
+                                                "not": {
+                                                  "const": "00000000-0000-0000-0000-000000000000"
+                                                },
+                                                "type": "string"
+                                              }
+                                            },
+                                            "required": [
+                                              "coefficient",
+                                              "scale",
+                                              "unit_id"
+                                            ],
+                                            "type": "object"
+                                          },
+                                          "date": {
+                                            "format": "date",
+                                            "type": "string"
+                                          },
+                                          "leg": {
+                                            "format": "uuid",
+                                            "not": {
+                                              "const": "00000000-0000-0000-0000-000000000000"
+                                            },
+                                            "type": "string"
+                                          }
+                                        },
+                                        "required": [
+                                          "account",
+                                          "leg",
+                                          "date",
+                                          "amount"
+                                        ],
+                                        "type": "object"
+                                      },
+                                      "maxItems": 16384,
+                                      "type": "array"
+                                    },
+                                    "units": {
+                                      "items": {
+                                        "additionalProperties": false,
+                                        "properties": {
+                                          "exponent": {
+                                            "maximum": 18,
+                                            "minimum": 0,
+                                            "type": "integer"
+                                          },
+                                          "id": {
+                                            "format": "uuid",
+                                            "not": {
+                                              "const": "00000000-0000-0000-0000-000000000000"
+                                            },
+                                            "type": "string"
+                                          },
+                                          "kind": {
+                                            "enum": [
+                                              "Currency",
+                                              "Security",
+                                              "Analytical"
+                                            ],
+                                            "type": "string"
+                                          },
+                                          "native_code": {
+                                            "pattern": "^[A-Z0-9]{1,16}$",
+                                            "type": "string"
+                                          }
+                                        },
+                                        "required": [
+                                          "id",
+                                          "exponent",
+                                          "native_code",
+                                          "kind"
+                                        ],
+                                        "type": "object"
+                                      },
+                                      "maxItems": 16384,
+                                      "type": "array"
                                     }
                                   },
                                   "required": [
@@ -152446,7 +154674,10 @@
                                     "assumptions",
                                     "starting_positions",
                                     "matches",
-                                    "consumptions"
+                                    "consumptions",
+                                    "assumption_actuals",
+                                    "unclassified_legs",
+                                    "units"
                                   ],
                                   "type": "object"
                                 },
@@ -153363,6 +155594,181 @@
                                         "maxItems": 16384,
                                         "type": "array"
                                       },
+                                      "variable_days": {
+                                        "items": {
+                                          "additionalProperties": false,
+                                          "properties": {
+                                            "account": {
+                                              "format": "uuid",
+                                              "not": {
+                                                "const": "00000000-0000-0000-0000-000000000000"
+                                              },
+                                              "type": "string"
+                                            },
+                                            "actual": {
+                                              "additionalProperties": false,
+                                              "properties": {
+                                                "coefficient": {
+                                                  "maxLength": 40,
+                                                  "pattern": "^-?(0|[1-9][0-9]{0,38})$",
+                                                  "type": "string"
+                                                },
+                                                "scale": {
+                                                  "maximum": 18,
+                                                  "minimum": 0,
+                                                  "type": "integer"
+                                                },
+                                                "unit_id": {
+                                                  "format": "uuid",
+                                                  "not": {
+                                                    "const": "00000000-0000-0000-0000-000000000000"
+                                                  },
+                                                  "type": "string"
+                                                }
+                                              },
+                                              "required": [
+                                                "coefficient",
+                                                "scale",
+                                                "unit_id"
+                                              ],
+                                              "type": "object"
+                                            },
+                                            "assumption": {
+                                              "format": "uuid",
+                                              "not": {
+                                                "const": "00000000-0000-0000-0000-000000000000"
+                                              },
+                                              "type": "string"
+                                            },
+                                            "category": {
+                                              "anyOf": [
+                                                {
+                                                  "format": "uuid",
+                                                  "not": {
+                                                    "const": "00000000-0000-0000-0000-000000000000"
+                                                  },
+                                                  "type": "string"
+                                                },
+                                                {
+                                                  "type": "null"
+                                                }
+                                              ]
+                                            },
+                                            "date": {
+                                              "format": "date",
+                                              "type": "string"
+                                            },
+                                            "residual": {
+                                              "additionalProperties": false,
+                                              "properties": {
+                                                "coefficient": {
+                                                  "maxLength": 40,
+                                                  "pattern": "^-?(0|[1-9][0-9]{0,38})$",
+                                                  "type": "string"
+                                                },
+                                                "scale": {
+                                                  "maximum": 18,
+                                                  "minimum": 0,
+                                                  "type": "integer"
+                                                },
+                                                "unit_id": {
+                                                  "format": "uuid",
+                                                  "not": {
+                                                    "const": "00000000-0000-0000-0000-000000000000"
+                                                  },
+                                                  "type": "string"
+                                                }
+                                              },
+                                              "required": [
+                                                "coefficient",
+                                                "scale",
+                                                "unit_id"
+                                              ],
+                                              "type": "object"
+                                            },
+                                            "share": {
+                                              "additionalProperties": false,
+                                              "properties": {
+                                                "coefficient": {
+                                                  "maxLength": 40,
+                                                  "pattern": "^-?(0|[1-9][0-9]{0,38})$",
+                                                  "type": "string"
+                                                },
+                                                "scale": {
+                                                  "maximum": 18,
+                                                  "minimum": 0,
+                                                  "type": "integer"
+                                                },
+                                                "unit_id": {
+                                                  "format": "uuid",
+                                                  "not": {
+                                                    "const": "00000000-0000-0000-0000-000000000000"
+                                                  },
+                                                  "type": "string"
+                                                }
+                                              },
+                                              "required": [
+                                                "coefficient",
+                                                "scale",
+                                                "unit_id"
+                                              ],
+                                              "type": "object"
+                                            },
+                                            "variance": {
+                                              "additionalProperties": false,
+                                              "properties": {
+                                                "coefficient": {
+                                                  "maxLength": 40,
+                                                  "pattern": "^-?(0|[1-9][0-9]{0,38})$",
+                                                  "type": "string"
+                                                },
+                                                "scale": {
+                                                  "maximum": 18,
+                                                  "minimum": 0,
+                                                  "type": "integer"
+                                                },
+                                                "unit_id": {
+                                                  "format": "uuid",
+                                                  "not": {
+                                                    "const": "00000000-0000-0000-0000-000000000000"
+                                                  },
+                                                  "type": "string"
+                                                }
+                                              },
+                                              "required": [
+                                                "coefficient",
+                                                "scale",
+                                                "unit_id"
+                                              ],
+                                              "type": "object"
+                                            }
+                                          },
+                                          "required": [
+                                            "assumption",
+                                            "account",
+                                            "category",
+                                            "date",
+                                            "share",
+                                            "actual",
+                                            "residual",
+                                            "variance"
+                                          ],
+                                          "type": "object"
+                                        },
+                                        "maxItems": 16384,
+                                        "type": "array"
+                                      },
+                                      "variable_warnings": {
+                                        "items": {
+                                          "format": "uuid",
+                                          "not": {
+                                            "const": "00000000-0000-0000-0000-000000000000"
+                                          },
+                                          "type": "string"
+                                        },
+                                        "maxItems": 16384,
+                                        "type": "array"
+                                      },
                                       "variant": {
                                         "enum": [
                                           "Base",
@@ -153387,7 +155793,9 @@
                                       "unknown_principal",
                                       "derived_payments",
                                       "spending",
-                                      "opposite_accounts"
+                                      "opposite_accounts",
+                                      "variable_days",
+                                      "variable_warnings"
                                     ],
                                     "type": "object"
                                   },
@@ -182302,6 +184710,68 @@
                             "expanded_inputs": {
                               "additionalProperties": false,
                               "properties": {
+                                "assumption_actuals": {
+                                  "items": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "amount": {
+                                        "additionalProperties": false,
+                                        "properties": {
+                                          "coefficient": {
+                                            "maxLength": 40,
+                                            "pattern": "^-?(0|[1-9][0-9]{0,38})$",
+                                            "type": "string"
+                                          },
+                                          "scale": {
+                                            "maximum": 18,
+                                            "minimum": 0,
+                                            "type": "integer"
+                                          },
+                                          "unit_id": {
+                                            "format": "uuid",
+                                            "not": {
+                                              "const": "00000000-0000-0000-0000-000000000000"
+                                            },
+                                            "type": "string"
+                                          }
+                                        },
+                                        "required": [
+                                          "coefficient",
+                                          "scale",
+                                          "unit_id"
+                                        ],
+                                        "type": "object"
+                                      },
+                                      "assumption": {
+                                        "format": "uuid",
+                                        "not": {
+                                          "const": "00000000-0000-0000-0000-000000000000"
+                                        },
+                                        "type": "string"
+                                      },
+                                      "date": {
+                                        "format": "date",
+                                        "type": "string"
+                                      },
+                                      "leg": {
+                                        "format": "uuid",
+                                        "not": {
+                                          "const": "00000000-0000-0000-0000-000000000000"
+                                        },
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "assumption",
+                                      "leg",
+                                      "date",
+                                      "amount"
+                                    ],
+                                    "type": "object"
+                                  },
+                                  "maxItems": 16384,
+                                  "type": "array"
+                                },
                                 "assumptions": {
                                   "items": {
                                     "additionalProperties": false,
@@ -185266,6 +187736,108 @@
                                   },
                                   "maxItems": 16384,
                                   "type": "array"
+                                },
+                                "unclassified_legs": {
+                                  "items": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "account": {
+                                        "format": "uuid",
+                                        "not": {
+                                          "const": "00000000-0000-0000-0000-000000000000"
+                                        },
+                                        "type": "string"
+                                      },
+                                      "amount": {
+                                        "additionalProperties": false,
+                                        "properties": {
+                                          "coefficient": {
+                                            "maxLength": 40,
+                                            "pattern": "^-?(0|[1-9][0-9]{0,38})$",
+                                            "type": "string"
+                                          },
+                                          "scale": {
+                                            "maximum": 18,
+                                            "minimum": 0,
+                                            "type": "integer"
+                                          },
+                                          "unit_id": {
+                                            "format": "uuid",
+                                            "not": {
+                                              "const": "00000000-0000-0000-0000-000000000000"
+                                            },
+                                            "type": "string"
+                                          }
+                                        },
+                                        "required": [
+                                          "coefficient",
+                                          "scale",
+                                          "unit_id"
+                                        ],
+                                        "type": "object"
+                                      },
+                                      "date": {
+                                        "format": "date",
+                                        "type": "string"
+                                      },
+                                      "leg": {
+                                        "format": "uuid",
+                                        "not": {
+                                          "const": "00000000-0000-0000-0000-000000000000"
+                                        },
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "account",
+                                      "leg",
+                                      "date",
+                                      "amount"
+                                    ],
+                                    "type": "object"
+                                  },
+                                  "maxItems": 16384,
+                                  "type": "array"
+                                },
+                                "units": {
+                                  "items": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "exponent": {
+                                        "maximum": 18,
+                                        "minimum": 0,
+                                        "type": "integer"
+                                      },
+                                      "id": {
+                                        "format": "uuid",
+                                        "not": {
+                                          "const": "00000000-0000-0000-0000-000000000000"
+                                        },
+                                        "type": "string"
+                                      },
+                                      "kind": {
+                                        "enum": [
+                                          "Currency",
+                                          "Security",
+                                          "Analytical"
+                                        ],
+                                        "type": "string"
+                                      },
+                                      "native_code": {
+                                        "pattern": "^[A-Z0-9]{1,16}$",
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "id",
+                                      "exponent",
+                                      "native_code",
+                                      "kind"
+                                    ],
+                                    "type": "object"
+                                  },
+                                  "maxItems": 16384,
+                                  "type": "array"
                                 }
                               },
                               "required": [
@@ -185275,7 +187847,10 @@
                                 "assumptions",
                                 "starting_positions",
                                 "matches",
-                                "consumptions"
+                                "consumptions",
+                                "assumption_actuals",
+                                "unclassified_legs",
+                                "units"
                               ],
                               "type": "object"
                             },
@@ -186192,6 +188767,181 @@
                                     "maxItems": 16384,
                                     "type": "array"
                                   },
+                                  "variable_days": {
+                                    "items": {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "account": {
+                                          "format": "uuid",
+                                          "not": {
+                                            "const": "00000000-0000-0000-0000-000000000000"
+                                          },
+                                          "type": "string"
+                                        },
+                                        "actual": {
+                                          "additionalProperties": false,
+                                          "properties": {
+                                            "coefficient": {
+                                              "maxLength": 40,
+                                              "pattern": "^-?(0|[1-9][0-9]{0,38})$",
+                                              "type": "string"
+                                            },
+                                            "scale": {
+                                              "maximum": 18,
+                                              "minimum": 0,
+                                              "type": "integer"
+                                            },
+                                            "unit_id": {
+                                              "format": "uuid",
+                                              "not": {
+                                                "const": "00000000-0000-0000-0000-000000000000"
+                                              },
+                                              "type": "string"
+                                            }
+                                          },
+                                          "required": [
+                                            "coefficient",
+                                            "scale",
+                                            "unit_id"
+                                          ],
+                                          "type": "object"
+                                        },
+                                        "assumption": {
+                                          "format": "uuid",
+                                          "not": {
+                                            "const": "00000000-0000-0000-0000-000000000000"
+                                          },
+                                          "type": "string"
+                                        },
+                                        "category": {
+                                          "anyOf": [
+                                            {
+                                              "format": "uuid",
+                                              "not": {
+                                                "const": "00000000-0000-0000-0000-000000000000"
+                                              },
+                                              "type": "string"
+                                            },
+                                            {
+                                              "type": "null"
+                                            }
+                                          ]
+                                        },
+                                        "date": {
+                                          "format": "date",
+                                          "type": "string"
+                                        },
+                                        "residual": {
+                                          "additionalProperties": false,
+                                          "properties": {
+                                            "coefficient": {
+                                              "maxLength": 40,
+                                              "pattern": "^-?(0|[1-9][0-9]{0,38})$",
+                                              "type": "string"
+                                            },
+                                            "scale": {
+                                              "maximum": 18,
+                                              "minimum": 0,
+                                              "type": "integer"
+                                            },
+                                            "unit_id": {
+                                              "format": "uuid",
+                                              "not": {
+                                                "const": "00000000-0000-0000-0000-000000000000"
+                                              },
+                                              "type": "string"
+                                            }
+                                          },
+                                          "required": [
+                                            "coefficient",
+                                            "scale",
+                                            "unit_id"
+                                          ],
+                                          "type": "object"
+                                        },
+                                        "share": {
+                                          "additionalProperties": false,
+                                          "properties": {
+                                            "coefficient": {
+                                              "maxLength": 40,
+                                              "pattern": "^-?(0|[1-9][0-9]{0,38})$",
+                                              "type": "string"
+                                            },
+                                            "scale": {
+                                              "maximum": 18,
+                                              "minimum": 0,
+                                              "type": "integer"
+                                            },
+                                            "unit_id": {
+                                              "format": "uuid",
+                                              "not": {
+                                                "const": "00000000-0000-0000-0000-000000000000"
+                                              },
+                                              "type": "string"
+                                            }
+                                          },
+                                          "required": [
+                                            "coefficient",
+                                            "scale",
+                                            "unit_id"
+                                          ],
+                                          "type": "object"
+                                        },
+                                        "variance": {
+                                          "additionalProperties": false,
+                                          "properties": {
+                                            "coefficient": {
+                                              "maxLength": 40,
+                                              "pattern": "^-?(0|[1-9][0-9]{0,38})$",
+                                              "type": "string"
+                                            },
+                                            "scale": {
+                                              "maximum": 18,
+                                              "minimum": 0,
+                                              "type": "integer"
+                                            },
+                                            "unit_id": {
+                                              "format": "uuid",
+                                              "not": {
+                                                "const": "00000000-0000-0000-0000-000000000000"
+                                              },
+                                              "type": "string"
+                                            }
+                                          },
+                                          "required": [
+                                            "coefficient",
+                                            "scale",
+                                            "unit_id"
+                                          ],
+                                          "type": "object"
+                                        }
+                                      },
+                                      "required": [
+                                        "assumption",
+                                        "account",
+                                        "category",
+                                        "date",
+                                        "share",
+                                        "actual",
+                                        "residual",
+                                        "variance"
+                                      ],
+                                      "type": "object"
+                                    },
+                                    "maxItems": 16384,
+                                    "type": "array"
+                                  },
+                                  "variable_warnings": {
+                                    "items": {
+                                      "format": "uuid",
+                                      "not": {
+                                        "const": "00000000-0000-0000-0000-000000000000"
+                                      },
+                                      "type": "string"
+                                    },
+                                    "maxItems": 16384,
+                                    "type": "array"
+                                  },
                                   "variant": {
                                     "enum": [
                                       "Base",
@@ -186216,7 +188966,9 @@
                                   "unknown_principal",
                                   "derived_payments",
                                   "spending",
-                                  "opposite_accounts"
+                                  "opposite_accounts",
+                                  "variable_days",
+                                  "variable_warnings"
                                 ],
                                 "type": "object"
                               },

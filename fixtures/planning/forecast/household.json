@@ -1534,6 +1534,9 @@
         },
         "overdue": false
       }
-    ]
+    ],
+    "assumption_actuals": [],
+    "unclassified_legs": [],
+    "units": []
   }
 }

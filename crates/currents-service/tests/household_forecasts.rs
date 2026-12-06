@@ -118,7 +118,8 @@ fn transfer_of(dollars: i128) -> CommitmentV1 {
     c
 }
 
-/// A spending assumption on checking, with the transfer's provenance.
+/// A spending assumption on checking, with the transfer's provenance. Its
+/// dates end before the horizon, so it spreads nothing over the run's days.
 fn assumption() -> ForecastAssumptionV1 {
     let id = fixture::id(9710);
     ForecastAssumptionV1 {
@@ -128,7 +129,7 @@ fn assumption() -> ForecastAssumptionV1 {
         category: None,
         dates: DateScope {
             start: None,
-            end: None,
+            end: Some(day("2026-10-31").0),
             basis: DateBasis::Effective,
         },
         exclusions: vec![],

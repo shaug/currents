@@ -1,0 +1,283 @@
+{
+  "request": {
+    "basis": {
+      "dataset_id": "00000000-0000-0000-0000-000000000001",
+      "through_commit": "40",
+      "effective_scope": {
+        "start": null,
+        "end": null,
+        "basis": "Effective"
+      },
+      "evaluation_instant": "2024-01-31T12:00:00Z",
+      "query_semantics_version": 1,
+      "selection_policy_version": 1,
+      "unit_catalog_version": 1
+    },
+    "start": "2026-03-01",
+    "months": 1,
+    "commitment_versions": [
+      {
+        "identity": "00000000-0000-0000-0000-000000000100",
+        "version": 1
+      }
+    ],
+    "assumption_versions": [
+      {
+        "identity": "00000000-0000-0000-0000-000000000300",
+        "version": 1
+      },
+      {
+        "identity": "00000000-0000-0000-0000-000000000301",
+        "version": 1
+      }
+    ],
+    "scenario": "00000000-0000-0000-0000-000000000200"
+  },
+  "inputs": {
+    "scenario": {
+      "id": "00000000-0000-0000-0000-000000000200",
+      "revision": {
+        "identity": "00000000-0000-0000-0000-000000000200",
+        "version": 1,
+        "prior": null
+      },
+      "basis": {
+        "dataset_id": "00000000-0000-0000-0000-000000000001",
+        "through_commit": "40",
+        "effective_scope": {
+          "start": null,
+          "end": null,
+          "basis": "Effective"
+        },
+        "evaluation_instant": "2024-01-31T12:00:00Z",
+        "query_semantics_version": 1,
+        "selection_policy_version": 1,
+        "unit_catalog_version": 1
+      },
+      "commitments": [
+        "00000000-0000-0000-0000-000000000100"
+      ],
+      "assumptions": [
+        "00000000-0000-0000-0000-000000000300",
+        "00000000-0000-0000-0000-000000000301"
+      ]
+    },
+    "commitments": [
+      {
+        "id": "00000000-0000-0000-0000-000000000100",
+        "revision": {
+          "identity": "00000000-0000-0000-0000-000000000100",
+          "version": 1,
+          "prior": null
+        },
+        "series_generation": 1,
+        "calendar_data": {
+          "timezone": "America/New_York",
+          "timezone_data_version": "synthetic-2024",
+          "timezone_data": {
+            "digest": "a4d26868017c0ccffe2efe50944ef4211834660cca834c6e9f86dec6a88246fa",
+            "byte_count": "6",
+            "media_type": "application/tzif"
+          }
+        },
+        "supersession": null,
+        "kind": "Expense",
+        "payment": null,
+        "amounts": {
+          "kind": "Nominal",
+          "value": {
+            "coefficient": "-1500",
+            "scale": 0,
+            "unit_id": "00000000-0000-0000-0000-000000000001"
+          }
+        },
+        "legs": [
+          {
+            "id": "00000000-0000-0000-0000-000000000110",
+            "account_id": "00000000-0000-0000-0000-000000000010",
+            "amounts": {
+              "kind": "Nominal",
+              "value": {
+                "coefficient": "-1500",
+                "scale": 0,
+                "unit_id": "00000000-0000-0000-0000-000000000001"
+              }
+            },
+            "settlement": {
+              "kind": "SameDay",
+              "value": {}
+            }
+          }
+        ],
+        "due_date": "2024-01-15",
+        "settlement": {
+          "kind": "SameDay",
+          "value": {}
+        },
+        "recurrence": {
+          "kind": "Monthly",
+          "value": {
+            "interval": 1,
+            "day": {
+              "kind": "Day",
+              "value": 15
+            }
+          }
+        },
+        "start": "2024-01-15",
+        "end": null,
+        "exceptions": [],
+        "provenance": {
+          "kind": "Planning",
+          "authority": "Owner",
+          "evidence": [
+            "00000000-0000-0000-0000-000000000001"
+          ],
+          "reason": "synthetic rent"
+        }
+      }
+    ],
+    "occurrences": [],
+    "assumptions": [
+      {
+        "id": "00000000-0000-0000-0000-000000000300",
+        "revision": {
+          "identity": "00000000-0000-0000-0000-000000000300",
+          "version": 1,
+          "prior": null
+        },
+        "account": "00000000-0000-0000-0000-000000000010",
+        "category": "00000000-0000-0000-0000-000000000070",
+        "dates": {
+          "start": null,
+          "end": null,
+          "basis": "Effective"
+        },
+        "exclusions": [],
+        "amounts": {
+          "kind": "Range",
+          "value": {
+            "low": {
+              "coefficient": "-620",
+              "scale": 0,
+              "unit_id": "00000000-0000-0000-0000-000000000001"
+            },
+            "base": {
+              "coefficient": "-310",
+              "scale": 0,
+              "unit_id": "00000000-0000-0000-0000-000000000001"
+            },
+            "high": {
+              "coefficient": "-155",
+              "scale": 0,
+              "unit_id": "00000000-0000-0000-0000-000000000001"
+            }
+          }
+        },
+        "provenance": {
+          "kind": "Planning",
+          "authority": "Owner",
+          "evidence": [
+            "00000000-0000-0000-0000-000000000001"
+          ],
+          "reason": "synthetic groceries"
+        }
+      },
+      {
+        "id": "00000000-0000-0000-0000-000000000301",
+        "revision": {
+          "identity": "00000000-0000-0000-0000-000000000301",
+          "version": 1,
+          "prior": null
+        },
+        "account": "00000000-0000-0000-0000-000000000010",
+        "category": null,
+        "dates": {
+          "start": null,
+          "end": null,
+          "basis": "Effective"
+        },
+        "exclusions": [],
+        "amounts": {
+          "kind": "Nominal",
+          "value": {
+            "coefficient": "-31",
+            "scale": 0,
+            "unit_id": "00000000-0000-0000-0000-000000000001"
+          }
+        },
+        "provenance": {
+          "kind": "Planning",
+          "authority": "Owner",
+          "evidence": [
+            "00000000-0000-0000-0000-000000000001"
+          ],
+          "reason": "synthetic unclassified spending"
+        }
+      }
+    ],
+    "starting_positions": [
+      {
+        "account": "00000000-0000-0000-0000-000000000010",
+        "as_of": "2026-02-28",
+        "amount": {
+          "state": "Known",
+          "value": {
+            "coefficient": "5000",
+            "scale": 0,
+            "unit_id": "00000000-0000-0000-0000-000000000001"
+          }
+        },
+        "selected_basis": [
+          "00000000-0000-0000-0000-000000000400"
+        ],
+        "inclusion_map": [],
+        "uncertainty": []
+      }
+    ],
+    "matches": [],
+    "consumptions": [],
+    "assumption_actuals": [
+      {
+        "assumption": "00000000-0000-0000-0000-000000000300",
+        "leg": "00000000-0000-0000-0000-000000000800",
+        "date": "2026-03-10",
+        "amount": {
+          "coefficient": "-100",
+          "scale": 0,
+          "unit_id": "00000000-0000-0000-0000-000000000001"
+        }
+      },
+      {
+        "assumption": "00000000-0000-0000-0000-000000000301",
+        "leg": "00000000-0000-0000-0000-000000000801",
+        "date": "2026-03-12",
+        "amount": {
+          "coefficient": "-25",
+          "scale": 0,
+          "unit_id": "00000000-0000-0000-0000-000000000001"
+        }
+      }
+    ],
+    "unclassified_legs": [
+      {
+        "account": "00000000-0000-0000-0000-000000000010",
+        "leg": "00000000-0000-0000-0000-000000000801",
+        "date": "2026-03-12",
+        "amount": {
+          "coefficient": "-25",
+          "scale": 0,
+          "unit_id": "00000000-0000-0000-0000-000000000001"
+        }
+      }
+    ],
+    "units": [
+      {
+        "id": "00000000-0000-0000-0000-000000000001",
+        "exponent": 2,
+        "native_code": "USD",
+        "kind": "Currency"
+      }
+    ]
+  }
+}

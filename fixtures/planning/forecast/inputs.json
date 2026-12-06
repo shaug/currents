@@ -208,8 +208,8 @@
         "account": "00000000-0000-0000-0000-000000000010",
         "category": null,
         "dates": {
-          "start": "2024-01-31",
-          "end": null,
+          "start": "2023-01-01",
+          "end": "2023-12-31",
           "basis": "Effective"
         },
         "exclusions": [],
@@ -413,6 +413,16 @@
           "unit_id": "00000000-0000-0000-0000-000000000001"
         },
         "overdue": false
+      }
+    ],
+    "assumption_actuals": [],
+    "unclassified_legs": [],
+    "units": [
+      {
+        "id": "00000000-0000-0000-0000-000000000001",
+        "exponent": 2,
+        "native_code": "USD",
+        "kind": "Currency"
       }
     ]
   }

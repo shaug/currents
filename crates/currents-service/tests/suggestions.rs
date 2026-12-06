@@ -14,8 +14,8 @@ use currents_types::{
     associations::{AssociationRequestV1, AssociationRevisionV1, RelationshipSourceRowV1},
     errors::{EngineError, ErrorClass},
     evidence::{
-        CoverageStatus, CoverageV1, ObservationKind, RelationshipKind, SourceAliasV1,
-        SourceIdentityV1,
+        BalanceFacetKindV1, BalanceKindV1, CoverageStatus, CoverageV1, ObservationKind,
+        RelationshipKind, SourceAliasV1, SourceIdentityV1,
     },
     ids::{AssumptionId, CommitmentId, LegId, Ordinal, OrganizationId},
     ledger::{AuthorityKind, DecisionKind, InterpretationV1},
@@ -24,8 +24,9 @@ use currents_types::{
         OrganizationKindV1, OrganizationRecordV1, OverrideActionV1, ValueChangeV1,
     },
     planning::{
-        CadenceV1, ForecastAssumptionV1, OccurrenceKeyV1, OccurrenceMatchV1, PlanningAmountsV1,
-        StartingInclusionV1, VariableAssumptionV1,
+        AssumptionVersionV1, CadenceV1, CivilDateV1, CommitmentVersionV1, ForecastAssumptionV1,
+        ForecastMonthsV1, ForecastRequestV1, OccurrenceKeyV1, OccurrenceMatchV1, PlanningAmountsV1,
+        ScenarioV1, StartingInclusionV1, VariableAssumptionV1,
     },
     records::{AuthoritativeRecordV1, RevisionV1},
     time::{Date, DateBasis, DateScope, ReadBasis, SourceValue, TemporalValue},
@@ -76,6 +77,9 @@ const TRANSFER_LEG: u32 = 2001;
 const COMMITMENT: u32 = 9700;
 const PARTY: u32 = 9900;
 const CATEGORY: u32 = 9910;
+/// The genesis observation of checking's posted balance of 1000 USD on
+/// 31 August.
+const BALANCE: u32 = 8800;
 
 /// The leg of movement `n`, which its adoption `n + 100` holds.
 fn leg(n: u32) -> LegId {
@@ -100,9 +104,10 @@ fn golden(kind: &str) -> OperationV1 {
 /// A service whose checking account holds the movements, a transfer, a
 /// refund link, a monthly commitment that matches the September leg, party
 /// P on the monthly legs and the category on every movement and the
-/// transfer leg. A receipt covers September through November.
+/// transfer leg. A receipt covers September through November, and a posted
+/// balance gives checking a starting position on 31 August.
 async fn world(path: &std::path::Path) -> support::Fixture {
-    let evidence: Vec<_> = (MOVEMENTS.iter())
+    let mut evidence: Vec<_> = (MOVEMENTS.iter())
         .map(|&(n, value, day)| RetainedEvidence {
             n,
             value,
@@ -111,10 +116,24 @@ async fn world(path: &std::path::Path) -> support::Fixture {
             text: "synthetic checking activity",
         })
         .collect();
+    evidence.push(RetainedEvidence {
+        n: BALANCE,
+        value: 1000,
+        day: "2026-08-31",
+        kind: ObservationKind::Balance,
+        text: "synthetic checking balance",
+    });
     let (mut f, _) = bootstrap_genesis_in(
         path,
         &evidence,
-        |_, _, _| {},
+        |n, _, product| {
+            if n == BALANCE {
+                product.balance_kinds = vec![BalanceFacetKindV1 {
+                    facet: product.product.facets[0].lineage_key,
+                    kind: BalanceKindV1::Posted,
+                }];
+            }
+        },
         Arc::new(DomainPlanner),
         &[],
         Some("America/New_York"),
@@ -125,16 +144,19 @@ async fn world(path: &std::path::Path) -> support::Fixture {
         connection_id: fixture::id(102),
         device_id: None,
     };
-    // Checking's alias names the source of the coverage receipt.
+    // Checking's aliases name the source of the coverage receipt and of the
+    // balance.
     let (template, transfer) = association_fixtures::transfer_request();
     for (n, mut operation) in template_catalog_commands(&template) {
         if let OperationV1::SetAccountCatalog(request) = &mut operation
             && request.catalog.account_id == fixture::id(CHECKING)
         {
-            request.catalog.aliases = vec![SourceAliasV1 {
-                source: synthetic.clone(),
-                original_id: "checking".into(),
-            }];
+            request.catalog.aliases = ["checking", "fixture-only"]
+                .map(|original| SourceAliasV1 {
+                    source: synthetic.clone(),
+                    original_id: original.into(),
+                })
+                .to_vec();
         }
         submit(&mut f, n, operation).await;
     }
@@ -472,5 +494,86 @@ async fn cur_028_4() {
     )
     .await;
     assert_eq!(assumptions(&f), 1);
+    f.service.close().await.unwrap();
+}
+
+#[tokio::test]
+async fn cur_028_2_gathered() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut f = world(&dir.path().join("suggestions.db")).await;
+    // A −50 USD monthly assumption on checking in the category from
+    // 1 September through 30 November, and a scenario with the bill.
+    let id = fixture::id::<AssumptionId>(9950);
+    let assumption = ForecastAssumptionV1 {
+        id,
+        revision: RevisionV1::first(id),
+        account: fixture::id(CHECKING),
+        category: Some(fixture::id(CATEGORY)),
+        dates: DateScope {
+            start: Some(civil("2026-09-01")),
+            end: Some(civil("2026-11-30")),
+            basis: DateBasis::Effective,
+        },
+        exclusions: vec![],
+        amounts: PlanningAmountsV1::Nominal(fixture::dollars(-50)),
+        provenance: InterpretationV1 {
+            kind: DecisionKind::Planning,
+            authority: AuthorityKind::Owner,
+            evidence: vec![],
+            reason: "Synthetic household spending".into(),
+        },
+    };
+    submit(
+        &mut f,
+        61_000,
+        OperationV1::SetForecastAssumption(assumption),
+    )
+    .await;
+    let scenario = ScenarioV1 {
+        id: fixture::id(9960),
+        revision: RevisionV1::first(fixture::id(9960)),
+        basis: november(&f),
+        commitments: vec![fixture::id(COMMITMENT)],
+        assumptions: vec![id],
+    };
+    submit(&mut f, 61_001, OperationV1::SetScenario(scenario)).await;
+    let request = ForecastRequestV1 {
+        basis: november(&f),
+        start: CivilDateV1(civil("2026-09-01")),
+        months: ForecastMonthsV1::Three,
+        commitment_versions: vec![CommitmentVersionV1 {
+            identity: fixture::id(COMMITMENT),
+            version: 1,
+        }],
+        assumption_versions: vec![AssumptionVersionV1 {
+            identity: id,
+            version: 1,
+        }],
+        scenario: fixture::id(9960),
+    };
+    let response = f
+        .service
+        .query(f.ctx(), QueryV1::RunForecast(request))
+        .await
+        .unwrap();
+    let QueryOutputV1::Forecast(run) = response.output else {
+        panic!("a forecast")
+    };
+    let inputs = &run.expanded_inputs;
+    let [position] = inputs.starting_positions.as_slice() else {
+        panic!("one starting position: {inputs:?}")
+    };
+    assert_eq!(position.as_of, CivilDateV1(civil("2026-08-31")));
+
+    // The pending October leg, the November leg and the purchase are the
+    // assumption's actuals. September's matched leg, the transfer leg and
+    // the linked refund are not gathered.
+    let gathered: Vec<LegId> = (inputs.assumption_actuals.iter()).map(|a| a.leg).collect();
+    assert_eq!(gathered, [leg(OCTOBER), leg(NOVEMBER), leg(PURCHASE)]);
+    assert!(inputs.assumption_actuals.iter().all(|a| a.assumption == id));
+    for left_out in [leg(SEPTEMBER), fixture::id(TRANSFER_LEG), leg(REFUND)] {
+        assert!(!gathered.contains(&left_out), "{left_out:?}");
+    }
+    assert!(inputs.unclassified_legs.is_empty());
     f.service.close().await.unwrap();
 }

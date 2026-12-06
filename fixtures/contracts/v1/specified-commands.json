@@ -661,7 +661,10 @@
               "pending": true
             }
           ],
-          "consumptions": []
+          "consumptions": [],
+          "assumption_actuals": [],
+          "unclassified_legs": [],
+          "units": []
         },
         "calendar_data": {
           "timezone": "Etc/UTC",
@@ -715,7 +718,9 @@
             "unknown_principal": [],
             "derived_payments": [],
             "spending": [],
-            "opposite_accounts": []
+            "opposite_accounts": [],
+            "variable_days": [],
+            "variable_warnings": []
           }
         ]
       }

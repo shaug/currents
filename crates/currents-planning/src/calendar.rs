@@ -196,7 +196,7 @@ impl CalendarEngine {
 }
 /// The last day of a horizon of `months` calendar months from `start`,
 /// clamped to the end of a shorter month.
-pub(crate) fn horizon_end(start: Date, months: u8) -> Result<Date, EngineError> {
+pub fn horizon_end(start: Date, months: u8) -> Result<Date, EngineError> {
     let span = Span::new()
         .try_months(months)
         .map_err(|_| EngineError::precision())?;
