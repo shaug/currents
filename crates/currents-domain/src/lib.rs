@@ -55,3 +55,4 @@ pub mod matches;
 pub mod organization;
 pub mod proposals;
 pub mod rules;
+pub mod suggestion_inputs;

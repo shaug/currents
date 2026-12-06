@@ -16,14 +16,18 @@ use currents_domain::reports::ReportEngine;
 use currents_domain::review::ReviewEngine;
 use currents_domain::rules::{HeldLegV1, RuleEvaluator};
 use currents_domain::segments::SegmentEngine;
+use currents_domain::suggestion_inputs;
 use currents_planning::{
     calendar::CalendarEngine,
     commitments::CommitmentEngine,
     forecast::ForecastEngine,
+    recurrence::RecurrenceEngine,
     scenarios::{AssumptionEngine, ScenarioEngine},
+    variable::VariableRateEngine,
 };
 use currents_protocol::{
     ApprovalScopeV1, CommandBodyV1, OperationV1, QueryOutputV1, QueryResponseV1, QueryV1,
+    SuggestionsV1,
 };
 use currents_storage::Writer;
 use currents_types::{
@@ -449,8 +453,9 @@ impl CommandPlanner for DomainPlanner {
     }
 
     /// Position queries, explanations and history queries answer from
-    /// `state` and its trail, and review queries from `state`. The engines
-    /// refuse a basis other than its commit.
+    /// `state` and its trail, and review, claim, report and suggestion
+    /// queries from `state`. The engines refuse a basis other than its
+    /// commit.
     fn query(
         &self,
         query: &QueryV1,
@@ -483,6 +488,17 @@ impl CommandPlanner for DomainPlanner {
             }
             QueryV1::QueryReport(report) => {
                 QueryOutputV1::Report(ReportEngine::query(state, &report.basis, &report.request)?)
+            }
+            QueryV1::QuerySuggestions(query) => {
+                let key = crate::replay::active_keys(state);
+                let inputs = suggestion_inputs::gather(state, &query.basis, query.account, &key)?;
+                let variable_rates = (inputs.variable_rates.iter())
+                    .map(VariableRateEngine::suggest)
+                    .collect::<Result<_, _>>()?;
+                QueryOutputV1::Suggestions(SuggestionsV1 {
+                    recurrence: RecurrenceEngine::suggest(&inputs.recurrence)?,
+                    variable_rates,
+                })
             }
             _ => return Err(EngineError::version()),
         };

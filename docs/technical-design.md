@@ -291,7 +291,7 @@ Validation order: authenticate and authorize; check protocol and dataset; return
 | `EvaluateReconciliation`, `ConfirmReconciliation`, `DisputeReconciliation` | Evaluate pinned predicate; confirmation rechecks dependency digest and records exact scope; a dispute records the owner's reason. |
 | `SetCommitment`, `SetScenario`, `SetForecastAssumption`, `SetOccurrenceMatch`, `SaveForecast` | Planning-only durable changes; cannot append accounting postings. |
 | `Export`, `Backup`, `Verify`, `Rebuild`, `Migrate` | Privileged maintenance operations with explicit destination, coherent basis, and recovery state. |
-| `QueryPosition`, `QueryHistory`, `Explain`, `QueryReview`, `QueryClaim`, `QueryReport`, `RunForecast` | Read-only outputs with basis/coverage/freshness; running a forecast is transient until explicitly saved. |
+| `QueryPosition`, `QueryHistory`, `Explain`, `QueryReview`, `QueryClaim`, `QueryReport`, `QuerySuggestions`, `RunForecast` | Read-only outputs with basis/coverage/freshness; running a forecast is transient until explicitly saved. |
 
 Stable error classes are unauthorized, locked, unsupported_version, stale_basis, invalid_reference, duplicate_recognition, allocation_conflict, unbalanced, precision_or_overflow, incomplete_basis, integrity_failure, storage_failure, canceled, result_unknown, and response_too_large. Errors identify affected scope and safe next action without exposing secrets. Successful queries identify processed commit and healthy/degraded/unavailable state. An older projection can be returned only as explicitly historical; it cannot satisfy a request for the current head.
 

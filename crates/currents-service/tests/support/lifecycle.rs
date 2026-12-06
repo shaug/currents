@@ -68,6 +68,8 @@ pub struct Host {
     pub unrelated: AtomicBool,
     /// Queries may name any record, not only record 700.
     pub every_record: AtomicBool,
+    /// Queries may name any account, not only none.
+    pub every_account: AtomicBool,
     /// Every client that holds the grant reads its results, as two clients
     /// of one owner do. Otherwise only the client that submitted does.
     pub shared_grant: AtomicBool,
@@ -86,6 +88,7 @@ impl Host {
             revocation: Notify::new(),
             unrelated: AtomicBool::new(false),
             every_record: AtomicBool::new(false),
+            every_account: AtomicBool::new(false),
             shared_grant: AtomicBool::new(false),
             on_missing: Mutex::new(None),
             session: AtomicU64::new(1),
@@ -231,7 +234,8 @@ impl HostGrants for Host {
             _ => Ok(()),
         }
     }
-    /// The grant covers record 700 and no account.
+    /// The grant covers record 700 and no account, unless `every_record` or
+    /// `every_account` widens it.
     fn authorize_query(&self, _: &RequestContext, query: &QueryV1) -> Result<(), EngineError> {
         let (records, accounts): (Vec<RecordId>, &[AccountId]) = match query {
             QueryV1::QueryPosition(position) => (
@@ -247,11 +251,12 @@ impl HostGrants for Host {
             QueryV1::QueryReview(review) => (review.filter.targets.clone(), &[]),
             QueryV1::QueryHistory(history) => (vec![], &history.filter.accounts),
             QueryV1::QueryReport(report) => (vec![], &report.request.accounts),
+            QueryV1::QuerySuggestions(query) => (vec![], std::slice::from_ref(&query.account)),
             QueryV1::RunForecast(_) => (vec![], &[]),
             QueryV1::QueryClaim(read) => (vec![read.claim.into()], &[]),
         };
         if self.unrelated.load(Ordering::SeqCst)
-            || !accounts.is_empty()
+            || (!self.every_account.load(Ordering::SeqCst) && !accounts.is_empty())
             || (!self.every_record.load(Ordering::SeqCst) && records.iter().any(|v| *v != id(700)))
         {
             return Err(unauthorized());
