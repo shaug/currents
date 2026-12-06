@@ -108,15 +108,7 @@ impl CalendarEngine {
         if !matches!(months, 1 | 3 | 12) {
             return Err(EngineError::refused("months"));
         }
-        let end = from_civil(
-            to_civil(start)?
-                .checked_add(
-                    Span::new()
-                        .try_months(months)
-                        .map_err(|_| EngineError::precision())?,
-                )
-                .map_err(|_| EngineError::precision())?,
-        )?;
+        let end = horizon_end(start, months)?;
         let lower = start.max(c.start.0);
         let upper = c.end.map_or(end, |d| end.min(d.0));
         if lower > upper {
@@ -200,6 +192,18 @@ impl CalendarEngine {
         result.sort_by_key(|o| (o.due_date.0, o.key.ordinal));
         Ok(result)
     }
+}
+/// The last day of a horizon of `months` calendar months from `start`,
+/// clamped to the end of a shorter month.
+pub(crate) fn horizon_end(start: Date, months: u8) -> Result<Date, EngineError> {
+    let span = Span::new()
+        .try_months(months)
+        .map_err(|_| EngineError::precision())?;
+    from_civil(
+        to_civil(start)?
+            .checked_add(span)
+            .map_err(|_| EngineError::precision())?,
+    )
 }
 fn to_civil(d: Date) -> Result<civil::Date, EngineError> {
     civil::Date::new(
