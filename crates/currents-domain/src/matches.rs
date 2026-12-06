@@ -222,6 +222,10 @@ impl MatchEngine {
         use StartingInclusionV1::{AfterStartingBoundary, IncludedInStartingBalance, Unknown};
         let mut map = vec![];
         let dated = |leg: &FinancialLegV1| civil_date(boundary.basis, &leg.effective, &leg.posting);
+        // The map holds every active match, so it reads every stored match.
+        // It reads them by kind rather than through the leg index, which
+        // would only list the same matches leg by leg and need re-sorting
+        // into ID order.
         let stored = state.records().of::<OccurrenceMatchV1>();
         for (m, standing) in active(state, key, stored)? {
             let leg: &FinancialLegV1 = (state.records().find(m.economic_leg))
