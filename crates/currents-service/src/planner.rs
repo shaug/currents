@@ -195,7 +195,7 @@ impl CommandPlanner for DomainPlanner {
                 let calendar = calendar
                     .ok_or_else(|| crate::admission::error(ErrorClass::IntegrityFailure))?;
                 let occurrence = crate::replay::match_occurrence(state, m, calendar)?;
-                let key = |k: &_| crate::replay::active_key(state, k);
+                let key = crate::replay::active_keys(state);
                 (
                     MatchEngine::set(state, m, &occurrence, &key)?,
                     Planning,

@@ -18,6 +18,7 @@ use currents_types::{
         StartingInclusionV1,
     },
     recognition::PendingExpiryV1,
+    records::AuthoritativeRecordV1,
     results::DecisionPlan,
     state::DomainState,
     time::DateBasis,
@@ -1136,4 +1137,52 @@ fn cur_026_matches_never_overallocate() {
             conserved(&state, &calendar, &holds);
         }
     }
+}
+
+// A match reads only the matches on its own leg, the hold it replaced and
+// that hold's posted legs. The key resolver runs once for each stored match
+// the call reads, because each unrelated match names its own occurrence.
+#[test]
+fn cur_026_match_cost_is_flat() {
+    let (state, source) = card_source();
+    let state = hold(&state, 8000, CARD, -80, "2026-11-02");
+    let charge = occurrence(9000, 1, "2026-11-03", &[(9101, CARD, nominal(-100))]);
+    let provisional = OccurrenceMatchV1 {
+        pending: true,
+        ..allocation(9201, &charge, 8011, -80)
+    };
+    let state = bought(
+        &matched(&state, &provisional, &charge),
+        source,
+        Some(id(8010)),
+    );
+    let unrelated = [8100, 8200, 8300, 8400];
+    let state = unrelated.iter().fold(state, |state, n| {
+        post(&state, *n, CHECKING, -100_000, "2026-11-04")
+    });
+    let revised = OccurrenceMatchV1 {
+        allocation_version: 2,
+        ..allocation(9202, &charge, CARD_PURCHASE + 11, -90)
+    };
+    let reads = |stored: u32| {
+        let budget = occurrence(9300, 1, "2026-11-04", &[(9301, CHECKING, nominal(-1))]);
+        let records = (0..stored)
+            .map(|i| {
+                let mut m = allocation(30_000 + i, &budget, unrelated[i as usize % 4] + 11, -1);
+                m.occurrence.ordinal = Ordinal(u64::from(i) + 1);
+                AuthoritativeRecordV1::OccurrenceMatch(m)
+            })
+            .collect();
+        let state = recorded(&state, records);
+        let calls = std::cell::Cell::new(0);
+        let counted = |key: &OccurrenceKeyV1| {
+            calls.set(calls.get() + 1);
+            same(key)
+        };
+        let plan = MatchEngine::set(&state, &revised, &charge, &counted).unwrap();
+        assert_eq!(plan.invalidations, [id::<RecordId>(9201)]);
+        calls.get()
+    };
+    assert_eq!(reads(100), 1);
+    assert_eq!(reads(1_600), 1);
 }

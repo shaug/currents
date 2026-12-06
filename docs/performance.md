@@ -36,7 +36,12 @@ records as at 5,000, and its preview at most 1.4 times
 dataset policy submit costs at most 1.5 times as much at 50,000 records as at
 5,000. Its preview answers each component's position twice, so it grows with
 the legs of the accounts that have a daily feed
-([commands measured on 2026-12-03](#commands-measured-on-2026-12-03)). A
+([commands measured on 2026-12-03](#commands-measured-on-2026-12-03)). An
+occurrence match's preview and submit each cost at most 1.1 times as much at
+50,000 records, with 2,238 matches, as at 5,000, with 213. The match reads
+only the matches on its own leg, on the hold that leg replaced and on that
+hold's posted legs
+([matches measured on 2026-12-05](#matches-measured-on-2026-12-05)). A
 position query reads the live legs on the named accounts and the observation
 versions their aliases bind. It reads every transfer association revision when a component
 counts toward the aggregate, every loan payment when an anchored balance
@@ -82,17 +87,27 @@ month and occasional euro spending. The other kinds come at these rates:
   the house's value.
 - Each quarter the owner records an estimate of the car's value and revises
   the freshness thresholds for both estimates.
+- Before the first import, the owner sets a daily spending commitment of
+  40 USD on each card and on checking 0 and 1. The owner matches each
+  outgoing posted purchase on those accounts, and each hold, to that day's
+  occurrence of its account's commitment, in one command each. When a hold
+  posts, its match moves to the posted purchase's leg.
 - After each command that writes legs, the owner puts one of three spending
   categories on each of its legs in one more command. Before the first
   import, the owner defines the categories, a dataset rule that sets the
   first one on every leg a synthetic row reports, and a standing grant for
   that rule on the cards. The owner's category replaces the rule's.
 
-That is about 27,600 records and 5,700 commits a year. The 50,026-record
-history runs from 2016-01-01 to 2017-10-23. It holds 853 holds, 819 posted
-purchases that consume a hold, 32 expiries, 44 loan payments, 22 renames, 30
-estimates and 8 policy revisions, beside 2,003 other posted adoptions, 66
-trades and 44 exchanges, and 3,983 owner category assignments.
+That is about 31,000 records and 6,900 commits a year. The 50,048-record
+history runs from 2016-01-01 to 2017-07-23. It holds 746 holds, 717 posted
+purchases that consume a hold, 27 expiries, 38 loan payments, 19 renames, 26
+estimates and 7 policy revisions, beside 1,719 other posted adoptions, 57
+trades and 38 exchanges, 3,448 owner category assignments, 6 commitments and
+2,238 occurrence matches. The 5,232-record store holds 213 matches.
+
+The measurements before
+[matches measured on 2026-12-05](#matches-measured-on-2026-12-05) ran
+histories without commitments or matches.
 
 With `--statements KIB`, each account instead imports one statement a month:
 a file of the month's rows, and a statement document of `KIB` kibibytes as
@@ -115,13 +130,17 @@ an owner's client calls, round by round: `Service::preview` and
 account, the same two calls for its adoption, `Service::query` of that
 account's position and of checking 2's, `Service::query` of the first
 account's position at the commit before the round's import, the same two calls
+for a `SetOccurrenceMatch` command that matches the adopted leg to an
+occurrence of checking 0's commitment, the same two calls
 for a `SetOrganization` command that puts a category on the adopted leg, and
 the same two calls for a `SetDatasetPolicy` command. That command revises the
 freshness thresholds of the house's and the car's estimates, as the history's
 quarterly revisions do, with its basis at the head. Even rounds adopt the
 purchase as a pending hold, and odd rounds post it against a spending category
-and consume the hold. It prints the median of each call in milliseconds. Each
-round adds about 15 records to the history.
+and consume the hold. An odd round's match is the next version of the
+hold's match, which moved to the posted leg. It prints the
+median of each call in milliseconds. Each round adds about 17 records to the
+history.
 
 ```text
 cargo run --release --locked -p currents-service --example replay_benchmark -- \
@@ -351,3 +370,29 @@ the submit grows less than the preview. The import preview grows by 0.05 ms at
 both commits. The sixth and seventh tenths ran
 during a rise in the machine's load, which slowed reading and the rebuild
 for both commits alike.
+
+## Matches measured on 2026-12-05
+
+These runs compared main at 9c61fbbb, whose `MatchEngine::set` reads every
+stored match, with commit 430e23bb, whose `set` reads only the matches on the
+legs a new match can touch. Both were built in release mode with the
+benchmark above, and both ran on the 5,232- and 50,048-record stores of the
+history above, which hold 213 and 2,238 matches. Each `commands` run put both
+commits side by side for 40 rounds, three times, with the load average
+between 24 and 74. The table gives the median of the three medians.
+
+| Median, ms | 9c61fbbb, 5,232 | 9c61fbbb, 50,048 | 430e23bb, 5,232 | 430e23bb, 50,048 | 430e23bb, 50,048 / 5,232 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Match preview | 1.01 | 3.74 | 0.80 | 0.86 | 1.08 |
+| Match submit | 2.81 | 4.98 | 2.74 | 2.45 | 0.89 |
+
+At 9c61fbbb, the match preview cost 3.7 times as much at 50,048 records as at
+5,232, because `set` read all 2,238 matches. At 430e23bb, it reads the one or
+two matches on the round's leg and its hold. Most of the remaining preview is
+the read of the commitment's timezone bytes from the store: in an
+instrumented run with the load average near 80, that read took 0.46 ms at
+5,232 records and 0.90 ms at 50,048, and `set` took under 0.1 ms at both. That
+read follows the machine's load, so a run during a load spike can exceed the
+1.5 times bound. One earlier run at a load average of 35 measured 12.4 ms for
+the preview at 50,048 records, and every submit in that run took five to seven
+times as long as in the runs above.
