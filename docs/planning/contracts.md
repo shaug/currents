@@ -75,7 +75,7 @@ offered with any command other than the import it describes. For a
 `calendar_data` with its retained-calendar source and passes it to the planner
 (C12, CUR-025 command route). Every other command gets no calendar.
 
-`CommandBodyV1 { protocol_version, dataset_id, command_id, expected_head, operation:OperationV1 }`; `AuthorizationEnvelope { session, capability, approval }` is nonserializable into history. Operation variants are the command families in design section 10, except the maintenance operations C13 defines as host requests, plus the setup and intake variants `SetDatasetPolicy(SetDatasetPolicyV1)`, `SetAccountCatalog(CatalogRequestV1)` and `ExpirePending(PendingExpiryV1)`; their payloads use the typed contract below. CUR-017 adds `DisputeReconciliation(DisputeReconciliationV1)` (C09, CUR-017 command routes). CUR-021 and CUR-022 add `DeclareSecurity(SecurityDeclarationV1)`, `DeclarePosition(PositionV1)`, `RecordTrade(TradeRequestV1)`, `AdoptDisposalBasis(DisposalBasisRequestV1)`, `TransferLots(LotTransferRequestV1)`, `RecordCorporateAction(CorporateActionRequestV1)` and `CorrectSplit(SplitCorrectionRequestV1)` (C11, CUR-021 and CUR-022 command routes), CUR-023 adds `RecordFxExchange(FxRequestV1)` (C11, CUR-023 command route), CUR-024 adds `RecordManualPosition(ManualPositionV1)` and `RecordLoanPayment(LoanPaymentV1)` (C11, CUR-024 command routes), CUR-019 adds `SetOrganization(OrganizationChangeV1)`, `SetRule(RuleDefinitionV1)` and `SetRuleGrant(RuleGrantV1)` (C10, CUR-019 command routes), CUR-016 adds `CorrectRecognition(CorrectionRequestV1)` and `ReplaceAccountingSegment(SegmentReplacementV1)` (C08, CUR-016 command routes), and the service sends `AdoptRuleValues(RuleAdoptionRequestV1)` for its own rule commits (C10, CUR-019 rule run). Clients cannot send `AdoptRuleValues`: preview and submit refuse it with `Unauthorized`. `RequestV1 = Preview(CommandBodyV1) | Submit { body, authorization } | Query(QueryV1) | GetCommandResult { dataset_id, command_id, digest } | Cancel { command_id } | StageEvidence(EvidenceChunkV1)`. `QueryV1` is a tagged union with one payload per kind, and each payload holds the query's `ReadBasis`: `QueryPosition(PositionQueryV1 { basis, scope:AccountScope })`, `QueryHistory(HistoryQueryV1 { basis, filter:HistoryFilterV1 })`, `Explain(ExplainQueryV1 { basis, component:ComponentId })`, `QueryReview(ReviewQueryV1 { basis, filter:ReviewFilterV1 })`, `QueryClaim(ClaimQueryV1 { basis, claim:ClaimId })` and `RunForecast(ForecastRequestV1)` (C09, C12). `ReviewFilterV1 { targets, dispositions, page_cursor }` selects the review records that govern one of `targets` with one of `dispositions`; an empty list does not narrow its field, and `page_cursor` asks for a later page (C09). `ResponseV1 = Preview(PreviewV1) | Result(CommandResultV1) | Query(QueryResponseV1) | Staged(StagedEvidenceV1) | Error(EngineError)` answers every request: `Result` answers a submit, result lookup or cancel, `Staged` an evidence chunk, and `Error` any request the owner refuses. `CommandResultV1 { command_id, digest, state:Committed|Pending|ResultUnknown|DefinitelyNotCommitted, commit:Option<CommitSeq>, effects, health, rule_runs:Vec<RuleRunV1> }`. `rule_runs` lists the rule commits that follow an owner commit (C10, CUR-019 rule run). History stores it empty, as it stores `health`, and only the submit answer fills it. `PreviewV1 { digest, expected_head, effects, warnings, approval_scope, skipped:Vec<LegId>, party_changes:Vec<LegId>, conflicts:Vec<LegId>, closure_digest }`. `skipped` lists the legs a `Preserve` set or a rule version leaves alone, `party_changes` the legs whose resolved party an organization change alters, and `conflicts` the legs where a rule version meets another value of equal priority (C10, CUR-019 command routes). Each list is in leg ID order and empty for every other command. `CommandPlan` holds the same three lists, so the closure digest and the approval challenge cover them; the history stores none of them. `RequestContext { authenticated_client, session, grant_id, instance_id }` is supplied by the trusted host, not caller DTOs. `TrustedClock::now()->OffsetDateTime` is a host adapter sampled freshly for authorization at admission and queued execution. Bind-time timestamps and saved ReadBasis evaluation_instant cannot establish current capability/preview expiry. Test clock injection is private synthetic-only.
+`CommandBodyV1 { protocol_version, dataset_id, command_id, expected_head, operation:OperationV1 }`; `AuthorizationEnvelope { session, capability, approval }` is nonserializable into history. Operation variants are the command families in design section 10, except the maintenance operations C13 defines as host requests, plus the setup and intake variants `SetDatasetPolicy(SetDatasetPolicyV1)`, `SetAccountCatalog(CatalogRequestV1)` and `ExpirePending(PendingExpiryV1)`; their payloads use the typed contract below. CUR-017 adds `DisputeReconciliation(DisputeReconciliationV1)` (C09, CUR-017 command routes). CUR-021 and CUR-022 add `DeclareSecurity(SecurityDeclarationV1)`, `DeclarePosition(PositionV1)`, `RecordTrade(TradeRequestV1)`, `AdoptDisposalBasis(DisposalBasisRequestV1)`, `TransferLots(LotTransferRequestV1)`, `RecordCorporateAction(CorporateActionRequestV1)` and `CorrectSplit(SplitCorrectionRequestV1)` (C11, CUR-021 and CUR-022 command routes), CUR-023 adds `RecordFxExchange(FxRequestV1)` (C11, CUR-023 command route), CUR-024 adds `RecordManualPosition(ManualPositionV1)` and `RecordLoanPayment(LoanPaymentV1)` (C11, CUR-024 command routes), CUR-019 adds `SetOrganization(OrganizationChangeV1)`, `SetRule(RuleDefinitionV1)` and `SetRuleGrant(RuleGrantV1)` (C10, CUR-019 command routes), CUR-016 adds `CorrectRecognition(CorrectionRequestV1)` and `ReplaceAccountingSegment(SegmentReplacementV1)` (C08, CUR-016 command routes), and the service sends `AdoptRuleValues(RuleAdoptionRequestV1)` for its own rule commits (C10, CUR-019 rule run). Clients cannot send `AdoptRuleValues`: preview and submit refuse it with `Unauthorized`. `RequestV1 = Preview(CommandBodyV1) | Submit { body, authorization } | Query(QueryV1) | GetCommandResult { dataset_id, command_id, digest } | Cancel { command_id } | StageEvidence(EvidenceChunkV1)`. `QueryV1` is a tagged union with one payload per kind, and each payload holds the query's `ReadBasis`: `QueryPosition(PositionQueryV1 { basis, scope:AccountScope })`, `QueryHistory(HistoryQueryV1 { basis, filter:HistoryFilterV1 })`, `Explain(ExplainQueryV1 { basis, component:ComponentId })`, `QueryReview(ReviewQueryV1 { basis, filter:ReviewFilterV1 })`, `QueryClaim(ClaimQueryV1 { basis, claim:ClaimId })` and `RunForecast(ForecastRequestV1)` (C09, C12). `ReviewFilterV1 { targets, dispositions, page_cursor }` selects the review inbox items, governing records and unreviewed legs, that govern one of `targets` with one of `dispositions`; an empty list does not narrow its field, and `page_cursor` asks for a later page (C09). `ResponseV1 = Preview(PreviewV1) | Result(CommandResultV1) | Query(QueryResponseV1) | Staged(StagedEvidenceV1) | Error(EngineError)` answers every request: `Result` answers a submit, result lookup or cancel, `Staged` an evidence chunk, and `Error` any request the owner refuses. `CommandResultV1 { command_id, digest, state:Committed|Pending|ResultUnknown|DefinitelyNotCommitted, commit:Option<CommitSeq>, effects, health, rule_runs:Vec<RuleRunV1> }`. `rule_runs` lists the rule commits that follow an owner commit (C10, CUR-019 rule run). History stores it empty, as it stores `health`, and only the submit answer fills it. `PreviewV1 { digest, expected_head, effects, warnings, approval_scope, skipped:Vec<LegId>, party_changes:Vec<LegId>, conflicts:Vec<LegId>, closure_digest }`. `skipped` lists the legs a `Preserve` set or a rule version leaves alone, `party_changes` the legs whose resolved party an organization change alters, and `conflicts` the legs where a rule version meets another value of equal priority (C10, CUR-019 command routes). Each list is in leg ID order and empty for every other command. `CommandPlan` holds the same three lists, so the closure digest and the approval challenge cover them; the history stores none of them. `RequestContext { authenticated_client, session, grant_id, instance_id }` is supplied by the trusted host, not caller DTOs. `TrustedClock::now()->OffsetDateTime` is a host adapter sampled freshly for authorization at admission and queued execution. Bind-time timestamps and saved ReadBasis evaluation_instant cannot establish current capability/preview expiry. Test clock injection is private synthetic-only.
 
 `async Service::preview(ctx:RequestContext,body:CommandBodyV1)->Result<PreviewV1,EngineError>`; `async Service::preview_import(ctx,body,evidence:ImportEvidence)->Result<PreviewV1,EngineError>`; `async Service::submit(ctx,body,authorization)->Result<CommandResultV1,EngineError>`; `async Service::command_result(ctx,id:CommandId,digest:Digest)->Result<CommandResultV1,EngineError>`; `async Service::cancel(ctx,id)->Result<CommandResultV1,EngineError>`; `async Service::query(ctx,query:QueryV1)->Result<QueryResponseV1,EngineError>`. `QueryResponseV1` is a tagged union of the typed outputs below with processed head, basis and health. A response whose basis names a commit before its processed head is historical. Admission records distinguish queued/running/commit-submitted/settled. Missing result is not definite noncommit until admitted work settles and restart audit completes. Identical-ID retry precedes stale-head check after authorization; changed digest errors. All DTOs have canonical golden vectors, depth/size limits and no lossy JSON numeric sequences.
 
@@ -298,7 +298,7 @@ money. Reconnect reuses explicit catalog aliases. See
 
 Files: `crates/currents-domain/src/{recognition,segments,correction}.rs`. The requests are `currents-types` DTOs with schema entries: `CatalogRequestV1` and `ActivityRequestV1` in `recognition.rs`, `CorrectionV1` in `ledger.rs`, and `SegmentReplacementV1` with its backfill, transfer join and re-emission types in `segments.rs`. `SegmentPreviewV1` stays in the domain.
 
-`SetAccountCatalogV1 { account_id, component_id:ComponentId, account_class, unit_id, normal_sign, aliases, lifecycle, display_name }` is the catalog payload that `CatalogRequestV1` carries; immutable native paths/unit codes/classes cannot be silently changed. `CatalogEngine::set(state:&DomainState,request:&CatalogRequestV1)->Result<DecisionPlan,EngineError>` produces a metadata-only native declaration plan when needed; separate financial preview follows committed declaration head. `CorrectionV1 { active_recognition, replacement, remapping, reason }`; `RecognitionEngine::adopt(state:&DomainState,request:&ActivityRequestV1)->Result<DecisionPlan,EngineError>`; `CorrectionEngine::correct(state,&CorrectionV1)->Result<DecisionPlan,EngineError>`; `SegmentEngine::replace(state:&DomainState,request:&SegmentReplacementV1)->Result<SegmentPreviewV1,EngineError>`. Each enforces facet and leg ownership, whole-entry closure, explicit dates, supported anchors, no overlapping segments, no silent residual plug; atomically invalidates dependent claims and guards organization mapping. It invalidates each occurrence match on a leg it retires, and it refuses a change that basis results, saved forecast runs or review records depend on, until CUR-022, CUR-027 and CUR-020 define their correction rules.
+`SetAccountCatalogV1 { account_id, component_id:ComponentId, account_class, unit_id, normal_sign, aliases, lifecycle, display_name }` is the catalog payload that `CatalogRequestV1` carries; immutable native paths/unit codes/classes cannot be silently changed. `CatalogEngine::set(state:&DomainState,request:&CatalogRequestV1)->Result<DecisionPlan,EngineError>` produces a metadata-only native declaration plan when needed; separate financial preview follows committed declaration head. `CorrectionV1 { active_recognition, replacement, remapping, reason }`; `RecognitionEngine::adopt(state:&DomainState,request:&ActivityRequestV1)->Result<DecisionPlan,EngineError>`; `CorrectionEngine::correct(state,&CorrectionV1)->Result<DecisionPlan,EngineError>`; `SegmentEngine::replace(state:&DomainState,request:&SegmentReplacementV1)->Result<SegmentPreviewV1,EngineError>`. Each enforces facet and leg ownership, whole-entry closure, explicit dates, supported anchors, no overlapping segments, no silent residual plug; atomically invalidates dependent claims and guards organization mapping. It invalidates each occurrence match on a leg it retires, and it refuses a change that basis results or saved forecast runs depend on, until CUR-022 and CUR-027 define their correction rules. It leaves review records unchanged.
 
 
 ### CUR013 command route
@@ -576,12 +576,16 @@ request answers each question.
 correction. It refuses the change while one of these records depends on it,
 and the refusal names that record:
 
-- a review record or forecast run that names an account the change touches or
-  a retired identity;
+- a forecast run that names an account the change touches or a retired
+  identity;
 - an organization record that names a retired identity other than a leg;
 - a disposal basis whose recognition is not reversed, or a lot transfer that no
   committed result invalidated, that names a retired identity, unless the
   change retires it.
+
+A review record never refuses the change, and the change leaves every review
+record unchanged. A record that names a retired leg still governs it, and the
+replacement leg is unreviewed activity until the owner reviews it (C09).
 
 A change that retires a leg invalidates each occurrence match of that leg, or
 moved to it from a pending leg, in the same commit, which reopens the match's
@@ -595,8 +599,6 @@ loan payment that posts it) or one of its legs:
 - an association revision other than a `Refund` family that lists a
   recognition of the chain as current or retired, supersedes the owner, or
   holds one of the legs;
-- a review record that targets a recognition of the chain, the owner or one of
-  the legs;
 - an accounting segment whose opening, included activity or replacement
   closure holds a recognition of the chain;
 - a segment re-emission whose original or replacement is in the chain.
@@ -776,8 +778,8 @@ targets, disposition and reason, no invalidations and
 `AccountingIntent::NoEffect`. The command route derives `id` from the
 command ID at offset 400,000 and records a `Review` decision. `set` refuses
 with `InvalidReference` naming `targets` when the request names no target,
-more than 1,000 targets, one target twice or a target that names no record;
-the last two also name that target. It refuses a reason longer than 1,024
+more than 1,000 targets, one target twice, a target that names no record or
+the dataset's own ID; the last three also name that target. It refuses a reason longer than 1,024
 bytes naming `reason`. A review record changes no recognition, posting,
 claim status or position: `Reviewed` neither recognizes nor reconciles, and
 `Flagged` reverses nothing.
@@ -790,23 +792,45 @@ refuses a plan that holds two review records naming one target, with
 `InvalidReference` naming `targets`, and domain replay refuses such a
 commit.
 
-`QueryReview` answers `ReviewResponseV1 { items:Vec<ReviewRecordV1>,
-next_cursor:Option<String> }` in `QueryOutputV1::Review`. A record is an
-item when it governs at least one target that passes the filter: `targets`
-names the target (or is empty) and `dispositions` names the record's
-disposition (or is empty). Items list each such record once and whole, with
-its full `targets` list, even when it governs only some of them. A record
-that governs no target, because later records name all its targets, is
-never an item. Items sort by the smallest target ID the record governs,
-whether or not that target passes the filter, then by review ID. IDs
-compare as UUIDs. The outer `QueryResponseV1.basis` is the only basis.
+A `SetReviewDisposition` preview's approval scope names the accounts its
+target records name, by the account rule other commands use: a leg names
+its account, and a target that names no account adds none.
+
+`QueryReview` answers `ReviewResponseV1 { items:Vec<ReviewItemV1>,
+next_cursor:Option<String> }` in `QueryOutputV1::Review`. The review inbox
+lists two kinds of item, `ReviewItemV1 = Recorded(ReviewRecordV1) |
+Unreviewed(UnreviewedActivityV1)`.
+
+- A `Recorded` item is a review record that governs at least one target that
+  passes the filter: `targets` names the target (or is empty) and
+  `dispositions` names the record's disposition (or is empty). Items list
+  each such record once and whole, with its full `targets` list, even when it
+  governs only some of them. A record that governs no target, because later
+  records name all its targets, is never an item. A record whose targets are
+  retired stays listed.
+- An `Unreviewed` item is unreviewed activity: a live leg, one that an
+  Activity recognition the accounting index has not reversed lists, whose ID
+  no review record names. A record that names the leg's event or recognition
+  does not cover the leg, and a pending leg with no recognition is not
+  listed. `UnreviewedActivityV1 { leg:LegId, account:AccountId,
+  amount:Amount, effective:TemporalValue, posting:TemporalValue }` copies the
+  leg's fields. The item's one target is its leg and its disposition is
+  `Unreviewed`, and it passes the filter by the same rule as a record.
+
+New imports and the legs a correction adopts are unreviewed activity with
+no extra records. Items sort by target ID: a `Recorded` item by the smallest
+target its record governs, whether or not that target passes the filter, and
+an `Unreviewed` item by its leg. On a tie, `Recorded` items come first, in
+review ID order. IDs compare as UUIDs. The outer `QueryResponseV1.basis` is
+the only basis.
 
 Every paged query follows these paging rules, which
 `crates/currents-domain/src/paging.rs` implements:
 
 - A page holds at most 500 items, and it ends before its items pass
-  768 KiB as JSON. A review page also ends before the lengths of its
-  records' full `targets` lists pass 1,000 in total. A page always holds at
+  768 KiB as JSON. A review page also ends before its items' targets pass
+  1,000 in total, counting a record's full `targets` list and one target for
+  an `Unreviewed` item. A page always holds at
   least one item. At these caps a full page stays under the 1 MiB message
   limit, whatever text its items hold.
 - `next_cursor` is absent on the last page. A cursor is opaque to clients.

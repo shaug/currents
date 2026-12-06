@@ -958,6 +958,9 @@ pub(crate) const SUITES: &[Suite] = &[
             "cur_020_10_correction_ignores_refund_link",
             "cur_020_10_refund_link_replays",
             "cur_020_refund_relinks_after_purchase_retires",
+            "cur_020_8_unreviewed_activity",
+            "cur_020_1_revised_amount_reopens",
+            "cur_020_8_replacement_ignores_reviews",
         ],
     ),
     Suite::exact(
@@ -965,7 +968,12 @@ pub(crate) const SUITES: &[Suite] = &[
         "currents-service",
         "review_and_history",
         "",
-        &["cur_020_5_review_route", "cur_020_10_refund_route"],
+        &[
+            "cur_020_5_review_route",
+            "cur_020_10_refund_route",
+            "cur_020_review_scope_names_target_accounts",
+            "cur_020_review_refuses_dataset_target",
+        ],
     ),
     Suite::exact(
         "CUR-021",

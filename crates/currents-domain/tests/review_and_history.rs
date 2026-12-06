@@ -3,6 +3,7 @@
 //! through the public association route, replay and audits. Each test
 //! builds its state in memory and opens no service.
 use ReviewDisposition::{Flagged, Reviewed, Unreviewed};
+use ReviewItemV1::Recorded;
 use currents_accounting::AccountingAdapter;
 use currents_domain::{
     associations::IdentityEngine,
@@ -20,12 +21,12 @@ use currents_types::{
     associations::{AssociationRequestV1, AssociationRevisionV1},
     errors::ErrorClass,
     evidence::{ObservationKind, RelationshipKind},
-    ids::{AccountId, ClaimId, LegId, RecordId, ReviewId, UnitId},
+    ids::{AccountId, ClaimId, LegId, ObservationId, RecordId, UnitId},
     ledger::{
         AccountClass, CorrectionV1, DecisionKind, NormalSign, UnitCatalogV1, UnitDefinition,
         UnitKind,
     },
-    queries::{AccountScope, ReviewFilterV1, ReviewResponseV1},
+    queries::{AccountScope, ReviewFilterV1, ReviewItemV1, ReviewResponseV1, UnreviewedActivityV1},
     recognition::{ControlRoleV1, SourceFacetBindingV1},
     reconciliation::{ReconciliationKindV1, ReconciliationRequestV1},
     records::{AuthoritativeRecordV1, ReviewDisposition, ReviewRecordV1, RevisionV1},
@@ -308,15 +309,27 @@ fn cur_020_10_refund_link_refusals() {
 /// A leg correction, revision `n`, that moves the purchase to 2026-11-06
 /// with a new adoption from `n + 100`.
 fn moved_purchase(state: &DomainState, n: u32) -> DecisionPlan {
-    let mut adoption = posted(binding_of(state, PURCHASE), n + 100, EXPENSE);
+    let binding = binding_of(state, PURCHASE);
+    corrected_purchase(state, n, binding, "2026-11-06")
+}
+
+/// A leg correction, revision `n`, that replaces the purchase with a new
+/// adoption from `n + 100` of `binding` on `day`.
+fn corrected_purchase(
+    state: &DomainState,
+    n: u32,
+    binding: SourceFacetBindingV1,
+    day: &str,
+) -> DecisionPlan {
+    let mut adoption = posted(binding, n + 100, EXPENSE);
     adoption.legs[0].leg.account_id = account(CARD);
     adoption.terms_mut().postings[0].account_id = account(CARD);
-    at(&mut adoption, "2026-11-06");
+    at(&mut adoption, day);
     let request = CorrectionV1 {
         active_recognition: recognition(PURCHASE + 13),
         replacement: vec![recognized(&adoption)],
         remapping: vec![],
-        reason: "Correct the purchase's date".into(),
+        reason: "Correct the purchase".into(),
     };
     match CorrectionEngine::replace_legs(state, id(n), &request, &adoption) {
         Ok(CorrectionPreviewV1::Ready(plan)) => *plan,
@@ -472,11 +485,27 @@ fn query(state: &DomainState, filter: &ReviewFilterV1) -> ReviewResponseV1 {
     ReviewEngine::query(state, &read_basis(state), filter).unwrap()
 }
 
+/// An item's ID: a record's review ID, or an unreviewed leg's ID.
+fn item_id(item: &ReviewItemV1) -> RecordId {
+    match item {
+        ReviewItemV1::Recorded(review) => review.id.into(),
+        ReviewItemV1::Unreviewed(activity) => activity.leg.into(),
+    }
+}
+
+/// The review record an item lists.
+fn recorded(item: &ReviewItemV1) -> &ReviewRecordV1 {
+    let ReviewItemV1::Recorded(review) = item else {
+        panic!("a recorded item: {item:?}")
+    };
+    review
+}
+
 /// The IDs of the items `filter` selects at `state`, on one page.
-fn listed(state: &DomainState, filter: &ReviewFilterV1) -> Vec<ReviewId> {
+fn listed(state: &DomainState, filter: &ReviewFilterV1) -> Vec<RecordId> {
     let response = query(state, filter);
     assert_eq!(response.next_cursor, None);
-    response.items.iter().map(|r| r.id).collect()
+    response.items.iter().map(item_id).collect()
 }
 
 /// A posted purchase of 96 on checking as leg L, recognized from observation 200,
@@ -574,14 +603,14 @@ fn cur_020_6_governing_disposition() {
 
     // A later record governs, and the earlier one governs nothing.
     let state = review(&state, 9000, &[leg], Reviewed);
-    assert_eq!(listed(&state, &filter(&[], &[])), [id::<ReviewId>(9000)]);
+    assert_eq!(listed(&state, &filter(&[], &[])), [id::<RecordId>(9000)]);
     let state = review(&state, 9001, &[leg], Flagged);
-    assert_eq!(listed(&state, &filter(&[], &[])), [id::<ReviewId>(9001)]);
+    assert_eq!(listed(&state, &filter(&[], &[])), [id::<RecordId>(9001)]);
     assert_eq!(listed(&state, &filter(&[leg], &[Reviewed])), []);
     assert_eq!(listed(&state, &filter(&[leg], &[Flagged])), [id(9001)]);
     // So does a later `Unreviewed` record.
     let state = review(&state, 9002, &[leg], Unreviewed);
-    assert_eq!(listed(&state, &filter(&[leg], &[])), [id::<ReviewId>(9002)]);
+    assert_eq!(listed(&state, &filter(&[leg], &[])), [id::<RecordId>(9002)]);
     assert_eq!(listed(&state, &filter(&[], &[Flagged])), []);
 
     // A record that governs one of its targets is listed whole, sorted by
@@ -592,10 +621,10 @@ fn cur_020_6_governing_disposition() {
     let both = query(&state, &filter(&[], &[]));
     let mut expected = [(leg, 9004), (claim, 9003)];
     expected.sort();
-    let ids: Vec<ReviewId> = both.items.iter().map(|r| r.id).collect();
-    assert_eq!(ids, expected.map(|(_, n)| id::<ReviewId>(n)));
-    let whole = both.items.iter().find(|r| r.id == id(9003)).unwrap();
-    assert_eq!(whole.targets, [leg, claim]);
+    let ids: Vec<RecordId> = both.items.iter().map(item_id).collect();
+    assert_eq!(ids, expected.map(|(_, n)| id::<RecordId>(n)));
+    let whole = both.items.iter().map(recorded).find(|r| r.id == id(9003));
+    assert_eq!(whole.unwrap().targets, [leg, claim]);
     assert_eq!(listed(&state, &filter(&[leg], &[Flagged])), []);
     assert_eq!(listed(&state, &filter(&[claim], &[])), [id(9003)]);
     assert_eq!(listed(&state, &filter(&[leg], &[])), [id(9004)]);
@@ -668,7 +697,7 @@ fn cur_020_7_review_paging() {
 
     // Following the cursors at one basis lists each record once, sorted by
     // target, and the last page answers no cursor.
-    let all = filter(&[], &[]);
+    let all = filter(&[], &[Reviewed]);
     let first = query(&state, &all);
     assert_eq!(first.items.len(), 500);
     let cursor = first.next_cursor.clone().expect("a second page");
@@ -678,14 +707,14 @@ fn cur_020_7_review_paging() {
     assert_eq!(second.items.len(), 1);
     assert_eq!(second.next_cursor, None);
     let targets: Vec<RecordId> = (first.items.iter().chain(&second.items))
-        .map(|r| r.targets[0])
+        .map(|item| recorded(item).targets[0])
         .collect();
     let expected: Vec<RecordId> = (0..501).map(|n| id(20_000 + n)).collect();
     assert_eq!(targets, expected);
 
     // A cursor fails with another filter, at another basis commit, or when
     // it does not decode.
-    let mut other = filter(&[], &[Reviewed]);
+    let mut other = filter(&[], &[]);
     other.page_cursor = Some(cursor.clone());
     let basis = read_basis(&state);
     refuses(ReviewEngine::query(&state, &basis, &other), "page_cursor");
@@ -720,11 +749,12 @@ fn cur_020_7_review_paging() {
     );
     let flagged = filter(&[], &[Flagged]);
     let first = query(&state, &flagged);
-    assert_eq!(first.items, [wide(0)]);
+    assert_eq!(first.items, [ReviewItemV1::Recorded(wide(0))]);
     let mut next = flagged.clone();
     next.page_cursor = first.next_cursor;
     let second = query(&state, &next);
-    assert_eq!((second.items, second.next_cursor), (vec![wide(1)], None));
+    let expected = vec![ReviewItemV1::Recorded(wide(1))];
+    assert_eq!((second.items, second.next_cursor), (expected, None));
 
     // Each page of 500 records whose 1,024-byte reasons JSON must escape
     // stays under the 1 MiB message limit, and the pages list them all.
@@ -742,7 +772,11 @@ fn cur_020_7_review_paging() {
     let mut listed = 0;
     loop {
         assert!(serde_json::to_vec(&page).unwrap().len() < 1_048_576);
-        listed += page.items.len();
+        listed += page
+            .items
+            .iter()
+            .filter(|i| matches!(i, Recorded(_)))
+            .count();
         let Some(cursor) = page.next_cursor else {
             break;
         };
@@ -751,4 +785,171 @@ fn cur_020_7_review_paging() {
         page = query(&state, &next);
     }
     assert_eq!(listed, 500);
+}
+
+/// The unreviewed item of `leg` at `state`.
+fn unreviewed(state: &DomainState, leg: LegId) -> ReviewItemV1 {
+    let leg = state.records().find(leg).expect("the leg is retained");
+    ReviewItemV1::Unreviewed(UnreviewedActivityV1 {
+        leg: leg.id,
+        account: leg.account_id,
+        amount: leg.movement,
+        effective: leg.effective.clone(),
+        posting: leg.posting.clone(),
+    })
+}
+
+/// The unreviewed item of a leg of `cents` on the card on 2026-11-05.
+fn card_item(leg: LegId, cents: i128) -> ReviewItemV1 {
+    ReviewItemV1::Unreviewed(UnreviewedActivityV1 {
+        leg,
+        account: account(CARD),
+        amount: usd(cents),
+        effective: date("2026-11-05"),
+        posting: date("2026-11-05"),
+    })
+}
+
+/// Every page `filter` selects at `state`, following the cursors.
+fn pages(state: &DomainState, filter: &ReviewFilterV1) -> Vec<ReviewResponseV1> {
+    let mut pages = vec![query(state, filter)];
+    while let Some(cursor) = pages.last().and_then(|p| p.next_cursor.clone()) {
+        let mut next = filter.clone();
+        next.page_cursor = Some(cursor);
+        pages.push(query(state, &next));
+    }
+    pages
+}
+
+#[test]
+fn cur_020_8_unreviewed_activity() {
+    let state = purchases();
+    // Each live leg is unreviewed activity, in leg ID order. The pending
+    // movement's leg has no recognition yet, so it is not listed.
+    let mut live = [
+        PURCHASE,
+        REFUND_30,
+        REFUND_50,
+        REFUND_40,
+        REFUND_50_01,
+        REFUND_EUR,
+        PURCHASE_20,
+    ]
+    .map(leg);
+    live.sort();
+    let expected: Vec<_> = live.iter().map(|l| unreviewed(&state, *l)).collect();
+    assert_eq!(
+        unreviewed(&state, leg(PURCHASE)),
+        card_item(leg(PURCHASE), -8000)
+    );
+    let all = query(&state, &filter(&[], &[]));
+    assert_eq!((&all.items, &all.next_cursor), (&expected, &None));
+    assert!(!listed(&state, &filter(&[], &[])).contains(&leg(PENDING_10).into()));
+
+    // A filter on `Reviewed` omits them, and one on `Unreviewed` or on a
+    // leg selects them.
+    assert_eq!(listed(&state, &filter(&[], &[Reviewed])), []);
+    assert_eq!(query(&state, &filter(&[], &[Unreviewed])).items, expected);
+    let purchase: RecordId = leg(PURCHASE).into();
+    let item = card_item(leg(PURCHASE), -8000);
+    let selected = query(&state, &filter(&[purchase], &[])).items;
+    assert_eq!(selected, std::slice::from_ref(&item));
+
+    // A record that names the purchase's event and recognition, and not
+    // its leg, leaves the leg unreviewed.
+    let event = state.records().find(leg(PURCHASE)).unwrap().event_id.into();
+    let recognized: RecordId = recognition(PURCHASE + 13).into();
+    let state = review(&state, 9000, &[event, recognized], Reviewed);
+    assert_eq!(query(&state, &filter(&[purchase], &[])).items, [item]);
+    assert_eq!(listed(&state, &filter(&[], &[Reviewed])), [id(9000)]);
+
+    // Two records that each govern 600 targets beside the seven legs. A
+    // page ends before its targets pass 1,000, so no page holds both
+    // records. Following the cursors lists each item once, in target
+    // order, and a page mixes records and legs.
+    let wide = |n: u32| ReviewRecordV1 {
+        id: id(40_000 + n),
+        targets: (0..600).map(|t| id(50_000 + n * 1_000 + t)).collect(),
+        disposition: Flagged,
+        reason: "synthetic".into(),
+    };
+    let state = commit(
+        &state,
+        &reviews(vec![wide(0), wide(1)]),
+        DecisionKind::Review,
+    );
+    let mut order: Vec<(RecordId, RecordId)> = live.map(|l| (l.into(), l.into())).to_vec();
+    order.push((event.min(recognized), id(9000)));
+    for record in [wide(0), wide(1)] {
+        let smallest = record.targets.iter().min().copied().unwrap();
+        order.push((smallest, record.id.into()));
+    }
+    order.sort();
+    let pages = pages(&state, &filter(&[], &[]));
+    assert!(pages.len() >= 2);
+    let ids: Vec<RecordId> = pages.iter().flat_map(|p| &p.items).map(item_id).collect();
+    assert_eq!(ids, order.iter().map(|(_, id)| *id).collect::<Vec<_>>());
+    assert!(pages.iter().any(|page| {
+        let records = page.items.iter().filter(|i| matches!(i, Recorded(_)));
+        (1..page.items.len()).contains(&records.count())
+    }));
+}
+
+#[test]
+fn cur_020_1_revised_amount_reopens() {
+    let state = purchases();
+    let old: RecordId = leg(PURCHASE).into();
+    let mut state = review(&state, 9000, &[old], Reviewed);
+    // The provider revises the purchase from -80.00 to -75.00 USD.
+    let revised = source(&mut state, 9600, -7500, 1);
+    let prior = state
+        .records()
+        .find::<ObservationId>(id(PURCHASE))
+        .unwrap()
+        .revision;
+    let Some(AuthoritativeRecordV1::ObservationVersion(version)) =
+        state.records_mut().get_mut(&id(9600))
+    else {
+        panic!("revised version missing")
+    };
+    version.revision = prior.after(id(PURCHASE)).unwrap();
+
+    // The leg correction commits although a review record names the leg.
+    let plan = corrected_purchase(&state, 9300, revised, "2026-11-05");
+    let corrected = admit(&state, &planned(&state, &plan)).unwrap();
+    let new = plan
+        .records
+        .iter()
+        .find_map(|record| match record {
+            AuthoritativeRecordV1::FinancialLeg(leg) => Some(leg.id),
+            _ => None,
+        })
+        .expect("the correction adopts a replacement leg");
+
+    // The corrected leg is unreviewed activity, and the old record still
+    // governs the retired leg as `Reviewed`, unchanged.
+    let items = query(&corrected, &filter(&[new.into()], &[])).items;
+    assert_eq!(items, [card_item(new, -7500)]);
+    assert_eq!(listed(&corrected, &filter(&[old], &[Reviewed])), [id(9000)]);
+    assert_eq!(corrected.records()[&id(9000)], state.records()[&id(9000)]);
+    assert!(!listed(&corrected, &filter(&[], &[Unreviewed])).contains(&old));
+}
+
+#[test]
+fn cur_020_8_replacement_ignores_reviews() {
+    // A review record flags the old opening's leg, which a segment
+    // replacement retires.
+    let opening_leg: RecordId = id(701);
+    let state = anchored();
+    assert!(state.records().find(id::<LegId>(701)).is_some());
+    let mut state = review(&state, 9000, &[opening_leg], Flagged);
+    let request = replacement(&mut state, 3400, "2026-10-30", &[(-100, "2026-10-31")]);
+
+    // The replacement commits, and the record still governs the retired
+    // leg, unchanged.
+    let plan = corrections::ready(&state, &request);
+    let replaced = admit(&state, &planned(&state, &plan)).unwrap();
+    let governing = listed(&replaced, &filter(&[opening_leg], &[]));
+    assert_eq!(governing, [id(9000)]);
+    assert_eq!(replaced.records()[&id(9000)], state.records()[&id(9000)]);
 }
