@@ -41,8 +41,8 @@ use currents_types::{
         FreshnessSourceV1, FreshnessThresholdV1, OwnershipV1, PolicyChangeV1, SetDatasetPolicyV1,
     },
     queries::{
-        AccountScope, HistoryFilterV1, HistoryListingV1, ReportKindV1, ReportRequestV1,
-        ReviewFilterV1,
+        AccountScope, HistoryFilterV1, HistoryListingV1, RefundDatingV1, ReportKindV1,
+        ReportRequestV1, ReviewFilterV1,
     },
     recognition::{
         AccountOriginV1, ActivityAdoptionV1, ActivityRequestV1, CatalogRequestV1, ControlRoleV1,
@@ -979,6 +979,7 @@ async fn only_named_cases_run_the_full_audit() {
                 {"start": "2026-11-01", "end": "2026-11-30", "basis": "Effective"}
             ))
             .unwrap(),
+            refunds: RefundDatingV1::ActualDate,
             page_cursor: None,
         },
     });

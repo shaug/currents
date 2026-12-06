@@ -1989,26 +1989,43 @@ earlier basis marks the answer as historical.
 
 `QueryReport` answers `ReportResponseV1` in `QueryOutputV1::Report`, which
 `ReportEngine::query` gives. It sums spending and income by party or by
-category, or cash flow by account, for a date range. A report writes no
-record.
+category, or cash flow by account, for a date range, in one total or month
+by month. A report writes no record.
 
 `ReportRequestV1 { kind:ReportKindV1, accounts:Vec<AccountId>, dates:DateScope,
-page_cursor:Option<String> }` names the report. `ReportKindV1` is
-`SpendingByParty`, `SpendingByCategory` or `CashFlowByAccount`. An empty
-`accounts` names every account in the catalog. The query fails with
-`InvalidReference` naming `dates` when `dates` lacks either bound, and naming
-`accounts` and the account's UUID when an account is not in the catalog. The
-query's `basis` is the `ReadBasis` it reads at; `dates.basis` says whether
-the range reads effective or posting dates.
+refunds:RefundDatingV1, page_cursor:Option<String> }` names the report.
+`ReportKindV1` is `SpendingByParty`, `SpendingByCategory`,
+`CashFlowByAccount` or `MonthlyTrend(ReportGroupingV1)`, where
+`ReportGroupingV1` is `Party`, `Category` or `Account`. An empty `accounts`
+names every account in the catalog. The query fails with `InvalidReference`
+naming `dates` when `dates` lacks either bound, and naming `accounts` and the
+account's UUID when an account is not in the catalog. The query's `basis` is
+the `ReadBasis` it reads at; `dates.basis` says whether the range reads
+effective or posting dates.
 
 A report reads the live legs on its accounts, as the history register selects
-them. Spending reports leave out every moving leg of a current `Transfer`
-family, the legs `moving_legs` gives; a transfer's fee leg stays in. Cash flow
-reads every live leg on its accounts, transfers included. A refund leg counts
-at its own date in its own group. A leg counts when its civil date on
+them. Party and category reports, including party and category trends, leave
+out every moving leg of a current `Transfer` family, the legs `moving_legs`
+gives; a transfer's fee leg stays in. Cash flow and account trends read every
+live leg on their accounts, transfers included. A leg counts when its civil
+date on
 `dates.basis` falls between `dates.start` and `dates.end`, both inclusive. A
 leg with no civil date on that basis counts in `unknown_date`, grouped the
 same way, whatever its date.
+
+`RefundDatingV1` is `ActualDate` or `Restated`. With `ActualDate`, a refund
+leg counts at its own date in its own group. With `Restated`, each refund leg
+that `refunds::linked` maps to its purchase leg counts at the purchase's date
+and in the purchase's group instead, and adds to `legs` only in the row it
+moves to. A purchase in the `Unknown` or `Unresolved` group takes its refund
+there, and a purchase with no civil date takes it to `unknown_date`. When the
+purchase's category is a split, the refund divides among the split's
+categories in proportion to their portions by C10's `LargestRemainder` rule
+at the unit's scale. So a restated refund whose purchase falls outside
+`dates` drops out, and one whose purchase falls inside comes in. A refund
+with no link counts at its own date in its own group. The refund leg keeps
+its own dates and postings. `Restated` with `CashFlowByAccount` or an
+`Account` trend fails with `InvalidReference` naming `refunds`.
 
 `ReportRowV1 { group:ReportGroupV1, outflow:Amount, inflow:Amount,
 net:Amount, legs:u32 }` sums one group's legs in one unit. `ReportGroupV1` is
@@ -2030,19 +2047,45 @@ and the report converts no currency. `outflow` sums the negative amounts,
 `inflow` the positive ones and `net` both. `legs` counts the legs that add to
 the row, so a split leg counts once in each row it reaches. Rows sort by
 group, with `Party`, `Category` and `Account` rows by ID, then `Unresolved`,
-then `Unknown`, and then by unit ID.
+then `Unknown`, and then by unit ID. A trend's rows sort by month first.
+`month:Option<CivilDateV1>` names a trend row's month by its first day; it
+is absent in every other report and in `unknown_date`.
 
-`ReportResponseV1 { basis, disclosure:ReportDisclosureV1, rows,
-unknown_date, incomplete_buckets, next_cursor }` pages `rows` and then
-`unknown_date` as one listing by the paging rules above, so one page holds at
-most 500 rows across both lists. Every page repeats
+A trend's `dates` must start on the first day of a month and end on the
+last day of one; otherwise the query fails with `InvalidReference` naming
+`dates`. A trend row holds one group, unit and month, and is listed only
+when some leg adds to it. `ReportMonthV1 { month:CivilDateV1, complete:bool }`
+names each month of `dates` by its first day, in order. A month is complete
+when the history register's coverage rule covers the whole month for every
+account in `disclosure.accounts`, and the trend lists one `IncompleteBucketV1`
+with `IncompleteCoverage` for each month and read account it does not cover,
+by month and then account ID, with that month as its scope. The rule reads no
+clock, so a month still in progress is incomplete.
+
+`TrendSummaryV1 { group:ReportGroupV1, unit:UnitId, complete_months:u32,
+median_net:Option<Amount>, mean_net:Option<Amount> }` summarizes one group
+and unit that has a row in `rows` or `unknown_date`. Its values are the
+group's `net` in each complete month, and a complete month with no row
+counts as zero; an incomplete month never enters them. With an even count,
+the median is the mean of the two middle values. The median and mean round
+half to even at the unit's scale, and both are absent when no month is
+complete. Summaries sort by group and then unit. Other report kinds leave
+`months` and `summaries` empty.
+
+`ReportResponseV1 { basis, disclosure:ReportDisclosureV1, months, rows,
+unknown_date, summaries, incomplete_buckets, next_cursor }` pages `rows`,
+then `unknown_date`, then `summaries` as one listing by the paging rules
+above, so one page holds at most 500 entries across the three lists and may
+end inside any of them. Every page repeats
 `ReportDisclosureV1 { accounts:Vec<AccountId>, date_basis:DateBasis,
-amounts:ReportAmountBasisV1 }`: the accounts the report read in ID order, the
-range's date basis, and `WholeLegPerUnit`, which sums whole leg amounts in
-each leg's own unit, with no currency conversion and no ownership share. Only
-the first page lists `incomplete_buckets`: one `IncompleteBucketV1` with
-`IncompleteCoverage` for each read account, in ID order, whose range its
-sources do not cover, by the history register's coverage rule. A source
+amounts:ReportAmountBasisV1, refunds:RefundDatingV1 }`: the accounts the
+report read in ID order, the range's date basis, `WholeLegPerUnit`, which
+sums whole leg amounts in each leg's own unit, with no currency conversion
+and no ownership share, and the request's refund dating. Only the first page
+lists `months` and `incomplete_buckets`. Outside a trend, it lists one
+`IncompleteBucketV1` with `IncompleteCoverage` for each read account, in ID
+order, whose range its sources do not cover, by the history register's
+coverage rule. A source
 reports a month still in progress as partial, so a range that includes one is
 listed. The query reads no clock.
 
