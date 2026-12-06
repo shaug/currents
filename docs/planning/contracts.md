@@ -298,7 +298,7 @@ money. Reconnect reuses explicit catalog aliases. See
 
 Files: `crates/currents-domain/src/{recognition,segments,correction}.rs`. The requests are `currents-types` DTOs with schema entries: `CatalogRequestV1` and `ActivityRequestV1` in `recognition.rs`, `CorrectionV1` in `ledger.rs`, and `SegmentReplacementV1` with its backfill, transfer join and re-emission types in `segments.rs`. `SegmentPreviewV1` stays in the domain.
 
-`SetAccountCatalogV1 { account_id, component_id:ComponentId, account_class, unit_id, normal_sign, aliases, lifecycle, display_name }` is the catalog payload that `CatalogRequestV1` carries; immutable native paths/unit codes/classes cannot be silently changed. `CatalogEngine::set(state:&DomainState,request:&CatalogRequestV1)->Result<DecisionPlan,EngineError>` produces a metadata-only native declaration plan when needed; separate financial preview follows committed declaration head. `CorrectionV1 { active_recognition, replacement, remapping, reason }`; `RecognitionEngine::adopt(state:&DomainState,request:&ActivityRequestV1)->Result<DecisionPlan,EngineError>`; `CorrectionEngine::correct(state,&CorrectionV1)->Result<DecisionPlan,EngineError>`; `SegmentEngine::replace(state:&DomainState,request:&SegmentReplacementV1)->Result<SegmentPreviewV1,EngineError>`. Each enforces facet and leg ownership, whole-entry closure, explicit dates, supported anchors, no overlapping segments, no silent residual plug; atomically invalidates dependent claims and guards organization mapping. It invalidates each occurrence match on a leg it retires, and it refuses a change that basis results or saved forecast runs depend on, until CUR-022 and CUR-027 define their correction rules. It leaves review records unchanged.
+`SetAccountCatalogV1 { account_id, component_id:ComponentId, account_class, unit_id, normal_sign, aliases, lifecycle, display_name }` is the catalog payload that `CatalogRequestV1` carries; immutable native paths/unit codes/classes cannot be silently changed. `CatalogEngine::set(state:&DomainState,request:&CatalogRequestV1)->Result<DecisionPlan,EngineError>` produces a metadata-only native declaration plan when needed; separate financial preview follows committed declaration head. `CorrectionV1 { active_recognition, replacement, remapping, reason }`; `RecognitionEngine::adopt(state:&DomainState,request:&ActivityRequestV1)->Result<DecisionPlan,EngineError>`; `CorrectionEngine::correct(state,&CorrectionV1)->Result<DecisionPlan,EngineError>`; `SegmentEngine::replace(state:&DomainState,request:&SegmentReplacementV1)->Result<SegmentPreviewV1,EngineError>`. Each enforces facet and leg ownership, whole-entry closure, explicit dates, supported anchors, no overlapping segments, no silent residual plug; atomically invalidates dependent claims and guards organization mapping. It invalidates each occurrence match on a leg it retires, and it refuses a change that basis results depend on, until CUR-022 defines their correction rule. It leaves review records unchanged.
 
 
 ### CUR013 command route
@@ -576,23 +576,21 @@ request answers each question.
 correction. It refuses the change while one of these records depends on it,
 and the refusal names that record:
 
-- a forecast run that names an account the change touches or a retired
-  identity;
 - an organization record that names a retired identity other than a leg;
 - a disposal basis whose recognition is not reversed, or a lot transfer that no
   committed result invalidated, that names a retired identity, unless the
   change retires it.
 
 A review record never refuses the change, and the change leaves every review
-record unchanged. A record that names a retired leg still governs it, and the
+record unchanged. A saved forecast run never refuses it either, and keeps the
+inputs and outputs it was saved with. A record that names a retired leg still governs it, and the
 replacement leg is unreviewed activity until the owner reviews it (C09).
 
 A change that retires a leg invalidates each occurrence match of that leg, or
 moved to it from a pending leg, in the same commit, which reopens the match's
 expectation; a correction that keeps the legs keeps their matches.
 
-A correction is also refused while any forecast run exists in the dataset. It
-is refused, too, while one of these records names a recognition of the
+A correction is also refused while one of these records names a recognition of the
 corrected recognition's correction chain, its owner (the adoption, trade or
 loan payment that posts it) or one of its legs:
 
@@ -3698,11 +3696,29 @@ projection, and domain replay leaves both kinds to service replay as it does
 `Commitment`. Neither kind changes recognition, so the audit trail (C06)
 extends over them without a full audit.
 
-CUR-027 routes `OperationV1::SaveForecast` with `ForecastEngine::save`, answers
-`QueryV1::RunForecast` with `run` over gathered inputs, and replays
-`ForecastRun` in service replay. A saved run's
-`expanded_inputs` must equal the inputs the service gathers at
-`request.basis`, and `SaveForecast` refuses a run whose inputs differ.
+`DomainPlanner` routes `OperationV1::SaveForecast` to `ForecastEngine::save`
+as a `Planning` decision. `save` plans one `ForecastRun` record with no
+invalidations and `AccountingIntent::NoEffect`, and refuses with
+`InvalidReference` an `id` that names a record, a `request.basis` past the
+state's commit, and a `request.scenario`, `request.commitment_versions` or
+`request.assumption_versions` entry the state does not hold, naming that
+field. The approval scope names each account the run covers: its starting
+positions' accounts and its commitments' leg and exception-leg accounts.
+
+Before the preview, the service restores the calendar of each commitment
+revision the request names. After planning, it answers the run's request as
+it answers `RunForecast`, at `request.basis`, and refuses with
+`InvalidReference` a run whose `expanded_inputs` differ from the gathered
+inputs, naming `expanded_inputs`, or whose `id`, `calendar_data`,
+`algorithm_version` or `outputs` differ from that answer, naming the first
+field that differs. Only the preview runs this check.
+
+Service replay checks each stored `ForecastRun` again with
+`ForecastEngine::save` against the prior projection. It neither gathers the
+inputs again nor runs the forecast again, so a later algorithm, rule or
+timezone change leaves every saved run valid and byte-identical. Domain
+replay leaves `ForecastRun` to service replay as it does `Commitment`, and
+the audit trail (C06) extends over it without a full audit.
 
 ### Forecast inputs and route
 

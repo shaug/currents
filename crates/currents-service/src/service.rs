@@ -9,8 +9,8 @@ use currents_domain::{audit_trail::AuditTrail, rules::RuleEvaluator};
 use currents_planning::calendar::CalendarEngine;
 use currents_protocol::{
     AuthorizationEnvelope, CanonicalLimits, CommandBodyV1, MAX_MESSAGE_BYTES, OperationV1,
-    PreviewV1, ProtocolVersion, QueryResponseV1, QueryV1, RequestContext, TrustedClock,
-    canonical_bytes, canonical_bytes_with_limits, command_digest,
+    PreviewV1, ProtocolVersion, QueryOutputV1, QueryResponseV1, QueryV1, RequestContext,
+    TrustedClock, canonical_bytes, canonical_bytes_with_limits, command_digest,
 };
 use currents_storage::{CommitControl, CommitFailure, EncryptedStore, PreparedCommit, Writer};
 use currents_types::{
@@ -23,6 +23,7 @@ use currents_types::{
     },
     ledger::AuthorityKind,
     organization::RuleAdoptionRequestV1,
+    planning::ForecastRequestV1,
     records::{AuthoritativeRecordV1, DecisionEnvelopeV1},
     results::{CommandResultV1, CommandState, DomainCommitV1, NativeHead, RuleRunV1},
     state::DomainState,
@@ -142,6 +143,24 @@ fn held(plan: &CommandPlan, prefix: &AccountingPrefixV1) -> Result<(), EngineErr
         return Err(error(ErrorClass::IntegrityFailure));
     }
     Ok(())
+}
+/// `answer` from the state at `basis` and its trail. An earlier basis reads
+/// the state as it was at that commit, with the pending adoptions the trail
+/// gives for it. After a correction revision the trail gives none, and the
+/// engines run their full audits.
+fn at_basis<T>(
+    verified: &Verified,
+    basis: CommitSeq,
+    answer: impl FnOnce(&DomainState, &AuditTrail) -> Result<T, EngineError>,
+) -> Result<T, EngineError> {
+    if basis == verified.state.through() {
+        return answer(&verified.state, &verified.trail);
+    }
+    let earlier = (verified.state.at(basis)).ok_or_else(|| error(ErrorClass::IntegrityFailure))?;
+    match verified.trail.at(&verified.state, &earlier) {
+        Some(trail) => answer(&earlier, &trail),
+        None => answer(&earlier, &verified.trail),
+    }
 }
 /// The command ID of `rule`'s commit in the rule run after owner command
 /// `owner`: an RFC 9562 version 8 UUID from the SHA-256 of a tag and the
@@ -430,6 +449,21 @@ impl Service {
             .map_err(|_| error(ErrorClass::IncompleteBasis))?;
         Ok(self.current(&projection)?.state.clone())
     }
+    /// The calendar of each commitment revision `request` names, restored
+    /// before planning as `SetCommitment` restores its own.
+    async fn forecast_calendars(
+        &self,
+        request: &ForecastRequestV1,
+    ) -> Result<Vec<CalendarEngine>, EngineError> {
+        let wanted = self
+            .with_verified_projection(|v| crate::forecast_inputs::calendars(&v.state, request))
+            .await?;
+        let mut calendars = vec![];
+        for data in &wanted {
+            calendars.push(self.retained_calendar(data).await?);
+        }
+        Ok(calendars)
+    }
     /// Runs `read` on the exact-current verified projection and its trail,
     /// without copying them, after any commit or step in progress.
     async fn with_verified_projection<T>(
@@ -592,13 +626,31 @@ impl Service {
             }
             _ => None,
         };
+        let calendars = match &body.operation {
+            OperationV1::SaveForecast(run) => self.forecast_calendars(&run.request).await?,
+            _ => vec![],
+        };
         let plan = self
             .with_verified_projection(|verified| {
                 // A commit may have moved the projection while this waited.
                 if verified.state.through() != prefix.through {
                     return Err(error(ErrorClass::StaleBasis));
                 }
-                self.plan(&body, verified, import.as_ref(), calendar)
+                let plan = self.plan(&body, verified, import.as_ref(), calendar)?;
+                // A saved run must be the run the planner answers over the
+                // inputs it gathers at the run's basis, which the plan
+                // checked the state holds.
+                if let OperationV1::SaveForecast(run) = &body.operation {
+                    let request = &run.request;
+                    let answer = at_basis(verified, request.basis.through_commit, |s, t| {
+                        self.inner.planner.forecast(request, s, t, &calendars)
+                    })?;
+                    let QueryOutputV1::Forecast(gathered) = answer.output else {
+                        return Err(error(ErrorClass::IntegrityFailure));
+                    };
+                    crate::forecast_inputs::check_saved(run, &gathered)?;
+                }
+                Ok(plan)
             })
             .await??;
         held(&plan, &prefix)?;
@@ -1292,17 +1344,10 @@ impl Service {
                 .writer();
             self.finish_step(writer).await?;
         }
-        // A forecast restores the calendar of each commitment revision it
-        // names before planning, as `SetCommitment` does.
-        let mut calendars = vec![];
-        if let QueryV1::RunForecast(request) = &query {
-            let wanted = self
-                .with_verified_projection(|v| crate::forecast_inputs::calendars(&v.state, request))
-                .await?;
-            for data in &wanted {
-                calendars.push(self.retained_calendar(data).await?);
-            }
-        }
+        let calendars = match &query {
+            QueryV1::RunForecast(request) => self.forecast_calendars(request).await?,
+            _ => vec![],
+        };
         let answer = |state: &DomainState, trail: &AuditTrail| {
             let planner = &self.inner.planner;
             match &query {
@@ -1313,23 +1358,7 @@ impl Service {
             }
         };
         let mut response = self
-            .with_verified_projection(|verified| {
-                if basis == verified.state.through() {
-                    return answer(&verified.state, &verified.trail);
-                }
-                // An earlier basis reads the state as it was at that commit,
-                // with the pending adoptions the trail gives for it. After a
-                // correction revision the trail gives none, and the engines
-                // run their full audits.
-                let earlier = verified
-                    .state
-                    .at(basis)
-                    .ok_or_else(|| error(ErrorClass::IntegrityFailure))?;
-                match verified.trail.at(&verified.state, &earlier) {
-                    Some(trail) => answer(&earlier, &trail),
-                    None => answer(&earlier, &verified.trail),
-                }
-            })
+            .with_verified_projection(|verified| at_basis(verified, basis, answer))
             .await??;
         if response.processed_head != basis || response.basis != *query.basis() {
             return Err(error(ErrorClass::IntegrityFailure));

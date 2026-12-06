@@ -4,6 +4,7 @@ use currents_domain::audit_trail::AuditTrail;
 use currents_planning::{
     calendar::{CalendarEngine, MAX_TIMEZONE_BYTES},
     commitments::{CommitmentEngine, CommitmentHistory},
+    forecast::ForecastEngine,
     scenarios::{AssumptionEngine, ScenarioEngine},
 };
 use currents_storage::{
@@ -471,13 +472,16 @@ fn verify_match(
     currents_domain::ReplayEngine::check_plan(commit, &plan)
 }
 
-/// Check a stored scenario or forecast assumption again with its planning
-/// engine against the prior projection `prior`. Each owns its whole commit.
+/// Check a stored scenario, forecast assumption or saved forecast run again
+/// with its planning engine against the prior projection `prior`. Each owns
+/// its whole commit. A saved run's inputs and outputs are not checked again,
+/// so a later algorithm, rule or timezone change leaves it valid.
 fn verify_scenario_inputs(prior: &DomainState, commit: &DomainCommitV1) -> Result<(), EngineError> {
     for record in &commit.records {
         let plan = match record {
             AuthoritativeRecordV1::Scenario(s) => ScenarioEngine::set(prior, s)?,
             AuthoritativeRecordV1::ForecastAssumption(a) => AssumptionEngine::set(prior, a)?,
+            AuthoritativeRecordV1::ForecastRun(run) => ForecastEngine::save(prior, run)?,
             _ => continue,
         };
         return currents_domain::ReplayEngine::check_plan(commit, &plan);

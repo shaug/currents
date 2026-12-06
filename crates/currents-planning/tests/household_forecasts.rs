@@ -19,6 +19,8 @@ use currents_types::{
         PlanningReplacementV1, SettlementRangeV1, SettlementRuleV1, StartingInclusionV1,
         StartingUncertaintyKindV1, StatementDayV1,
     },
+    records::AuthoritativeRecordV1,
+    results::AccountingIntent,
     state::DomainState,
     time::SourceValue,
 };
@@ -537,4 +539,62 @@ fn cur_027_card_payment_rule() {
         PlanningAmountsV1::Nominal(Money::new(900, 0, id(1)).unwrap());
     let error = refuses(ForecastEngine::run(&request, &uneven), "commitments");
     assert_eq!(error.affected_scope, [id(TRANSFER)]);
+}
+
+/// The state the inputs fixture's request reads: its scenario, commitment
+/// and assumption, through the request's basis.
+fn saved_state(request: &ForecastRequestV1, inputs: &ExpandedForecastInputsV1) -> DomainState {
+    let mut state = DomainState::default();
+    let records = state.records_mut();
+    records.insert(AuthoritativeRecordV1::Scenario(inputs.scenario.clone()));
+    for c in &inputs.commitments {
+        records.insert(AuthoritativeRecordV1::Commitment(c.clone()));
+    }
+    for a in &inputs.assumptions {
+        records.insert(AuthoritativeRecordV1::ForecastAssumption(a.clone()));
+    }
+    state.set_through(request.basis.through_commit);
+    state
+}
+
+#[test]
+fn cur_027_3_save_ignores_algorithm() {
+    let (request, inputs) = fixture();
+    let state = saved_state(&request, &inputs);
+    // A run from another algorithm, with other outputs, saves as it is.
+    let mut run = ForecastEngine::run(&request, &inputs).unwrap();
+    run.algorithm_version += 1;
+    run.outputs.truncate(1);
+    let plan = ForecastEngine::save(&state, &run).unwrap();
+    assert_eq!(
+        plan.records,
+        [AuthoritativeRecordV1::ForecastRun(run.clone())]
+    );
+    assert!(plan.invalidations.is_empty());
+    assert!(matches!(plan.accounting, AccountingIntent::NoEffect(_)));
+
+    // The state must hold the run's basis, scenario and revisions, and no
+    // record under its ID.
+    let mut held = state.clone();
+    held.records_mut()
+        .insert(AuthoritativeRecordV1::ForecastRun(run.clone()));
+    refuses(ForecastEngine::save(&held, &run), "id");
+    let mut later = run.clone();
+    later.request.basis.through_commit.0 += 1;
+    refuses(ForecastEngine::save(&state, &later), "request.basis");
+    let mut unknown = run.clone();
+    unknown.request.scenario = id(299);
+    refuses(ForecastEngine::save(&state, &unknown), "request.scenario");
+    let mut missing = run.clone();
+    missing.request.commitment_versions[0].version = 2;
+    refuses(
+        ForecastEngine::save(&state, &missing),
+        "request.commitment_versions",
+    );
+    let mut missing = run;
+    missing.request.assumption_versions[0].version = 2;
+    refuses(
+        ForecastEngine::save(&state, &missing),
+        "request.assumption_versions",
+    );
 }

@@ -17,6 +17,9 @@ use currents_types::{
         PlannedLegConsumptionV1, PlannedLegV1, PlanningAmountsV1, SettlementRuleV1,
         StartingInclusionV1, StartingUncertaintyKindV1, StartingUncertaintyV1,
     },
+    records::AuthoritativeRecordV1,
+    results::{AccountingIntent, DecisionPlan, NoEffectV1},
+    state::DomainState,
     time::{Date, DateBasis, DateScope, SourceValue},
 };
 use sha2::{Digest as _, Sha256};
@@ -65,6 +68,41 @@ impl ForecastEngine {
             calendar_data,
             algorithm_version: ALGORITHM_VERSION,
             outputs,
+        })
+    }
+
+    /// Plans `run` as a saved run. Its ID must name no record, and `state`
+    /// must hold its basis and the scenario and revisions its request names.
+    /// The plan checks neither its inputs nor its outputs, so a saved run
+    /// stays valid under a later algorithm, rule or timezone change.
+    pub fn save(state: &DomainState, run: &ForecastRunV1) -> Result<DecisionPlan, EngineError> {
+        let records = state.records();
+        if records.contains_key(&run.id.into()) {
+            return Err(EngineError::refused("id").naming(run.id));
+        }
+        let request = &run.request;
+        if request.basis.through_commit > state.through() {
+            return Err(EngineError::refused("request.basis"));
+        }
+        if records.current(request.scenario).is_none() {
+            return Err(EngineError::refused("request.scenario").naming(request.scenario));
+        }
+        for v in &request.commitment_versions {
+            if !(records.revisions(v.identity)).any(|c| c.revision.version == v.version) {
+                return Err(EngineError::refused("request.commitment_versions").naming(v.identity));
+            }
+        }
+        for v in &request.assumption_versions {
+            if !(records.revisions(v.identity)).any(|a| a.revision.version == v.version) {
+                return Err(EngineError::refused("request.assumption_versions").naming(v.identity));
+            }
+        }
+        Ok(DecisionPlan {
+            records: vec![AuthoritativeRecordV1::ForecastRun(run.clone())],
+            invalidations: vec![],
+            accounting: AccountingIntent::NoEffect(NoEffectV1 {
+                reason: "A saved forecast run changes planning records only".into(),
+            }),
         })
     }
 }

@@ -3,7 +3,9 @@
 use currents_planning::{
     calendar::CalendarEngine, commitments::CommitmentEngine, forecast::ForecastEngine,
 };
-use currents_protocol::{CommandBodyV1, OperationV1, QueryOutputV1, QueryV1, decode};
+use currents_protocol::{
+    CommandBodyV1, OperationV1, PreviewV1, QueryOutputV1, QueryV1, canonical_bytes, decode,
+};
 // The lifecycle support names the service crate this way.
 use currents_service::{self as service_api, DomainPlanner};
 use currents_types::{
@@ -12,13 +14,16 @@ use currents_types::{
         BalanceFacetKindV1, BalanceKindV1, ObservationKind, SourceAliasV1, SourceIdentityV1,
     },
     ids::{AccountId, CommitSeq, DatasetId, RecordId},
+    ledger::{CorrectionChangeV1, CorrectionRequestV1, CorrectionV1, DecisionKind},
     planning::{
         AssumptionVersionV1, CivilDateV1, CommitmentKindV1, CommitmentV1, CommitmentVersionV1,
         ForecastAssumptionV1, ForecastMonthsV1, ForecastRequestV1, ForecastRunV1,
-        ForecastVariantV1, MonthlyRecurrenceV1, OccurrenceMatchV1, PlanningAmountsV1,
+        ForecastVariantV1, MonthlyRecurrenceV1, OccurrenceMatchV1, OccurrenceV1, PlanningAmountsV1,
         RecurrenceDayV1, RecurrenceV1, ScenarioV1, StartingInclusionV1, StartingUncertaintyKindV1,
     },
-    records::RevisionV1,
+    recognition::ActivityRequestV1,
+    records::{AuthoritativeRecordV1, RevisionV1},
+    state::DomainState,
     time::{DateBasis, DateScope, ReadBasis, SourceValue},
 };
 use std::sync::Arc;
@@ -170,9 +175,39 @@ async fn forecast(
     Ok((response.processed_head, run))
 }
 
-#[tokio::test]
-async fn cur_027_route_replay_run() {
-    let dir = tempfile::tempdir().unwrap();
+/// The household the route tests share, with the commit before its match.
+struct Household {
+    f: support::Fixture,
+    bill: CommitmentV1,
+    scenario: ScenarioV1,
+    allocation: OccurrenceMatchV1,
+    occurrences: Vec<OccurrenceV1>,
+    unmatched: CommitSeq,
+}
+
+/// The posted 96 USD payment from checking of CSV row `ROW` on `day`, as
+/// adoption `n`.
+fn payment(n: u32, day: &str) -> ActivityRequestV1 {
+    let mut paid = fixture::posted(csv_binding(ROW), n, EXPENSE);
+    let posted = fixture::date(day);
+    for item in &mut paid.legs {
+        item.leg.effective = posted.clone();
+        item.leg.posting = posted.clone();
+    }
+    let terms = paid.terms_mut();
+    terms.bookkeeping_date = posted.clone();
+    for posting in &mut terms.postings {
+        posting.effective = posted.clone();
+        posting.posting = posted.clone();
+    }
+    paid
+}
+
+/// Checking's 1000 USD balance on 5 November, the 96 USD payment on
+/// 10 November, the transfer, the assumption and their scenario, and the
+/// payment's match to the transfer's first checking leg, in a service at
+/// `path`.
+async fn household(path: &std::path::Path) -> Household {
     let balance = RetainedEvidence {
         n: BALANCE,
         value: 1000,
@@ -181,7 +216,7 @@ async fn cur_027_route_replay_run() {
         text: "synthetic checking balance",
     };
     let (mut f, _) = bootstrap_genesis_in(
-        &dir.path().join("forecasts.db"),
+        path,
         &[balance],
         |_, _, product| {
             product.balance_kinds = vec![BalanceFacetKindV1 {
@@ -218,21 +253,9 @@ async fn cur_027_route_replay_run() {
     savings.catalog.display_name = "Synthetic savings".into();
     submit(&mut f, 61_001, OperationV1::SetAccountCatalog(savings)).await;
 
-    // A 96 USD payment from checking posts on 10 November, after the
-    // balance's boundary.
+    // The payment posts after the balance's boundary.
     publish_csv(&mut f, ROW, "1", "2026-11-10").await;
-    let mut paid = fixture::posted(csv_binding(ROW), ROW + 100, EXPENSE);
-    let posted = fixture::date("2026-11-10");
-    for item in &mut paid.legs {
-        item.leg.effective = posted.clone();
-        item.leg.posting = posted.clone();
-    }
-    let terms = paid.terms_mut();
-    terms.bookkeeping_date = posted.clone();
-    for posting in &mut terms.postings {
-        posting.effective = posted.clone();
-        posting.posting = posted.clone();
-    }
+    let paid = payment(ROW + 100, "2026-11-10");
     submit(&mut f, 61_002, OperationV1::AdoptActivity(paid)).await;
     let bill = transfer();
     submit(&mut f, 61_003, OperationV1::SetCommitment(bill.clone())).await;
@@ -259,10 +282,9 @@ async fn cur_027_route_replay_run() {
         .unwrap();
     let due: Vec<_> = occurrences.iter().map(|o| o.due_date).collect();
     assert_eq!(due, ["2026-11-10", "2026-12-10", "2027-01-10"].map(day));
-    let first = &occurrences[0];
     let allocation = OccurrenceMatchV1 {
         id: fixture::id(9800),
-        occurrence: first.key.clone(),
+        occurrence: occurrences[0].key.clone(),
         planned_leg: fixture::id(9701),
         economic_leg: fixture::id(ROW + 101),
         allocation_version: 1,
@@ -276,6 +298,69 @@ async fn cur_027_route_replay_run() {
         OperationV1::SetOccurrenceMatch(allocation.clone()),
     )
     .await;
+    Household {
+        f,
+        bill,
+        scenario,
+        allocation,
+        occurrences,
+        unmatched,
+    }
+}
+
+/// Previews saving `run` as command `n` at the service's head.
+async fn preview_save(
+    f: &support::Fixture,
+    n: u128,
+    run: &ForecastRunV1,
+) -> Result<PreviewV1, EngineError> {
+    let mut body = f.body(n);
+    body.expected_head = f.state().through();
+    body.operation = OperationV1::SaveForecast(run.clone());
+    f.service.preview(f.ctx(), body).await
+}
+
+/// Saves `run` as command `n` and checks that the commit holds it as a
+/// planning decision that names checking and savings.
+async fn save(f: &mut support::Fixture, n: u128, run: &ForecastRunV1) {
+    let result = submit(f, n, OperationV1::SaveForecast(run.clone())).await;
+    let accounts: [AccountId; 2] = [fixture::id(CHECKING), fixture::id(SAVINGS)];
+    assert_eq!(result.effects.accounts, accounts);
+    assert_eq!(result.effects.invalidations, []);
+    f.assert_decided(f.body(n).command_id, DecisionKind::Planning, None);
+    assert_eq!(saved(&f.state(), run), saved_bytes(run));
+}
+
+/// The canonical bytes of the record `state` holds under `run`'s ID.
+fn saved(state: &DomainState, run: &ForecastRunV1) -> Vec<u8> {
+    let record = state.records().get(&run.id.into()).expect("a saved run");
+    canonical_bytes(record).unwrap()
+}
+
+/// The canonical bytes of `run` as a record.
+fn saved_bytes(run: &ForecastRunV1) -> Vec<u8> {
+    canonical_bytes(&AuthoritativeRecordV1::ForecastRun(run.clone())).unwrap()
+}
+
+/// Closes the fixture's service and opens it again, which replays every
+/// commit.
+async fn reopen(f: &mut support::Fixture) {
+    f.service.close().await.unwrap();
+    f.service = f.reopen().await;
+    support::recover_service(&f.service).await;
+}
+
+#[tokio::test]
+async fn cur_027_route_replay_run() {
+    let dir = tempfile::tempdir().unwrap();
+    let Household {
+        f,
+        bill,
+        scenario,
+        allocation,
+        occurrences,
+        unmatched,
+    } = household(&dir.path().join("forecasts.db")).await;
     let head = f.state().through();
 
     // The run holds the named revisions, the expanded occurrences, checking's
@@ -377,6 +462,96 @@ async fn cur_027_route_replay_run() {
         earlier,
         ForecastEngine::run(&request(unmatched), inputs).unwrap()
     );
+}
+
+#[tokio::test]
+async fn cur_027_route_replay_save() {
+    let dir = tempfile::tempdir().unwrap();
+    let Household { mut f, .. } = household(&dir.path().join("saved.db")).await;
+    let head = f.state().through();
+    let (_, run) = forecast(&f, request(head)).await.unwrap();
+
+    // A run must be the one its request gives at its basis.
+    let mut other_inputs = run.clone();
+    other_inputs.expanded_inputs.matches.clear();
+    let refusal = refuses(
+        preview_save(&f, 61_100, &other_inputs).await,
+        "expanded_inputs",
+    );
+    assert_eq!(refusal.affected_scope, [RecordId::from(run.id)]);
+    let mut other_outputs = run.clone();
+    other_outputs.outputs[0].minimum_balances.clear();
+    refuses(preview_save(&f, 61_101, &other_outputs).await, "outputs");
+
+    // The run `RunForecast` answered previews and commits once.
+    save(&mut f, 61_102, &run).await;
+    let refusal = refuses(preview_save(&f, 61_103, &run).await, "id");
+    assert_eq!(refusal.affected_scope, [RecordId::from(run.id)]);
+
+    // Domain replay, the audit trail and service replay accept the commit,
+    // and the run keeps its bytes.
+    reopen(&mut f).await;
+    assert_eq!(saved(&f.state(), &run), saved_bytes(&run));
+}
+
+#[tokio::test]
+async fn cur_027_3_saved_run_unchanged() {
+    let dir = tempfile::tempdir().unwrap();
+    let Household {
+        mut f,
+        bill,
+        allocation,
+        ..
+    } = household(&dir.path().join("unchanged.db")).await;
+    let head = f.state().through();
+    let (_, run) = forecast(&f, request(head)).await.unwrap();
+    save(&mut f, 61_200, &run).await;
+
+    // A correction moves the payment to 11 November with new legs. It
+    // retires the matched leg the run's inputs name, which invalidates the
+    // match and leaves the run as it was.
+    let moved = payment(9900, "2026-11-11");
+    let correction = CorrectionRequestV1 {
+        revision: fixture::id(9910),
+        correction: CorrectionV1 {
+            active_recognition: payment(ROW + 100, "2026-11-10")
+                .terms()
+                .unwrap()
+                .recognition_id,
+            replacement: vec![fixture::recognized(&moved)],
+            remapping: vec![],
+            reason: "Correct the payment's date".into(),
+        },
+        change: CorrectionChangeV1::Legs(Box::new(moved)),
+    };
+    let leg = allocation.economic_leg;
+    assert!(
+        run.expanded_inputs
+            .matches
+            .iter()
+            .any(|m| m.economic_leg == leg)
+    );
+    submit(&mut f, 61_201, OperationV1::CorrectRecognition(correction)).await;
+    let state = f.state();
+    assert!(state.invalidated().contains_key(&allocation.id.into()));
+    assert_eq!(saved(&state, &run), saved_bytes(&run));
+
+    // A new revision of the transfer names other timezone data.
+    let mut revised = bill.clone();
+    revised.id = fixture::id(9705);
+    revised.revision = RevisionV1 {
+        version: 2,
+        prior: Some(bill.id),
+        ..bill.revision
+    };
+    revised.calendar_data.timezone_data_version = "2099z".into();
+    submit(&mut f, 61_202, OperationV1::SetCommitment(revised)).await;
+    assert_eq!(saved(&f.state(), &run), saved_bytes(&run));
+
+    // Replay checks the run against the state it was saved in, so it keeps
+    // its bytes.
+    reopen(&mut f).await;
+    assert_eq!(saved(&f.state(), &run), saved_bytes(&run));
 }
 
 #[tokio::test]

@@ -651,7 +651,7 @@ pub(crate) const SUITES: &[Suite] = &[
         "",
         &[
             "cur_016_identity_correction_and_claims",
-            "cur_016_unsupported_dependents_still_refuse",
+            "cur_016_saved_runs_and_reviews_allow_changes",
             "cur_016_correction_refuses_held_posting_ids",
             "cur_016_leg_provider_revision",
             "cur_016_leg_date_correction",
@@ -1271,7 +1271,6 @@ pub(crate) const SUITES: &[Suite] = &[
         &[
             "cur_025_service_durable_revisions_and_no_recognition",
             "cur_025_replay_derives_each_commitment_again",
-            "cur_025_replay_refuses_forecast_runs",
             "cur_025_service_restores_calendars_from_retained_bytes",
             "cur_025_set_commitment_route",
             "cur_025_set_scenario_and_assumption_routes",
@@ -1314,6 +1313,7 @@ pub(crate) const SUITES: &[Suite] = &[
             "cur_027_1",
             "cur_027_2",
             "cur_027_card_payment_rule",
+            "cur_027_3_save_ignores_algorithm",
         ],
     ),
     Suite::exact(
@@ -1321,7 +1321,12 @@ pub(crate) const SUITES: &[Suite] = &[
         "currents-service",
         "household_forecasts",
         "",
-        &["cur_027_route_replay_run", "cur_027_run_before_recovery"],
+        &[
+            "cur_027_route_replay_run",
+            "cur_027_run_before_recovery",
+            "cur_027_route_replay_save",
+            "cur_027_3_saved_run_unchanged",
+        ],
     ),
     Suite::exact(
         "CUR-044",

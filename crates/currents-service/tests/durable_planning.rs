@@ -14,7 +14,6 @@ use currents_protocol::{ApprovalScopeV1, OperationV1, PreviewV1, command_digest}
 use currents_service as service_api;
 use currents_storage::{CommitFailure, EncryptedStore, HistoryAppend};
 use currents_types::{
-    accounting::AccountingIndex,
     errors::{EngineError, ErrorClass, Health, SafeNextAction},
     evidence::ImportResult,
     ids::{
@@ -30,8 +29,7 @@ use currents_types::{
         PlanningReplacementV1, RecurrenceIntervalV1, RecurrenceV1, ScenarioV1, SettlementRuleV1,
     },
     records::{AuthoritativeRecordV1, RevisionV1},
-    results::{CommandResultV1, CommandState, DomainCommitV1, EffectsV1, NativeHead},
-    state::DomainState,
+    results::{CommandResultV1, CommandState, EffectsV1, NativeHead},
     time::{DateBasis, DateScope, SourceValue},
 };
 use service_api::*;
@@ -772,48 +770,6 @@ async fn cur_025_replay_derives_each_commitment_again() {
         assert_eq!(refusal.class, ErrorClass::InvalidReference, "{case}");
         assert_eq!(refusal.field.as_ref().map(|f| f.as_str()), field, "{case}");
     }
-}
-
-// Replay refuses records that no engine checks yet.
-#[test]
-fn cur_025_replay_refuses_forecast_runs() {
-    let state = DomainState::new(AccountingIndex::empty(NativeHead {
-        checkpoint: Digest([0; 32]),
-    }));
-    let commit = |records| DomainCommitV1 {
-        seq: CommitSeq(1),
-        previous_digest: state.domain_digest(),
-        records,
-        decisions: vec![],
-        native_head_after: state.accounting().unwrap().prefix.native_head.clone(),
-        command_result: CommandResultV1 {
-            command_id: id::<CommandId>(80_000),
-            digest: Digest([27; 32]),
-            state: CommandState::Committed,
-            commit: Some(CommitSeq(1)),
-            effects: EffectsV1 {
-                records: vec![],
-                accounts: vec![],
-                amounts: vec![],
-                invalidations: vec![],
-            },
-            health: vec![],
-            rule_runs: vec![],
-        },
-        digest: Digest([28; 32]),
-    };
-    currents_domain::ReplayEngine::apply(&mut state.clone(), &commit(vec![])).unwrap();
-    let unchecked = fixtures()
-        .into_iter()
-        .filter(|record| matches!(record, AuthoritativeRecordV1::ForecastRun(_)));
-    let mut refused = 0;
-    for record in unchecked {
-        let refusal =
-            currents_domain::ReplayEngine::apply(&mut state.clone(), &commit(vec![record]));
-        assert_eq!(refusal.unwrap_err().class, ErrorClass::UnsupportedVersion);
-        refused += 1;
-    }
-    assert_eq!(refused, 1);
 }
 
 // The service restores a calendar from the timezone bytes its history

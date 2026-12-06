@@ -91,14 +91,13 @@ fn cur_016_identity_correction_and_claims() {
 }
 
 #[test]
-fn cur_016_unsupported_dependents_still_refuse() {
+fn cur_016_saved_runs_and_reviews_allow_changes() {
     use currents_domain::correction::CorrectionEngine;
     let mut state = anchored();
     let request = replacement(&mut state, 3400, "2026-10-30", &[(-100, "2026-10-31")]);
     let state = purchase(&state, 4100, "2026-11-10");
     let correction = identity_correction(&state, 4113, 4200);
     ready(&state, &request);
-    CorrectionEngine::correct_durable(&state, id(4300), &correction).unwrap();
 
     let AuthoritativeRecordV1::Review(mut review) = fixture_record("Review") else {
         panic!("review fixture")
@@ -119,24 +118,15 @@ fn cur_016_unsupported_dependents_still_refuse() {
             inclusion_map: vec![],
             uncertainty: vec![],
         });
-    // Replay refuses a forecast run, so the run goes into the state directly.
-    let blocking: RecordId = run.id.into();
-    let mut forecast = state.clone();
-    forecast
-        .records_mut()
-        .insert(AuthoritativeRecordV1::ForecastRun(run));
-    let before = snapshot(&forecast);
-    // The refusal names the record that blocks the change.
-    let refused = SegmentEngine::replace(&forecast, &request).unwrap_err();
-    assert_eq!(refused.class, ErrorClass::UnsupportedVersion);
-    assert_eq!(refused.affected_scope, vec![blocking]);
-    refuses(
-        CorrectionEngine::correct_durable(&forecast, id(4300), &correction),
-        ErrorClass::UnsupportedVersion,
+    // A saved run and a review record that name the account refuse neither
+    // change.
+    let state = recorded(
+        &state,
+        vec![
+            AuthoritativeRecordV1::Review(review),
+            AuthoritativeRecordV1::ForecastRun(run),
+        ],
     );
-    assert_eq!(snapshot(&forecast), before);
-    // A review record that names the account refuses neither change.
-    let state = recorded(&state, vec![AuthoritativeRecordV1::Review(review)]);
     assert!(SegmentEngine::replace(&state, &request).is_ok());
     CorrectionEngine::correct_durable(&state, id(4300), &correction).unwrap();
 }

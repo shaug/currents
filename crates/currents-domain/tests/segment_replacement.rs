@@ -19,12 +19,10 @@ use currents_types::{
     ids::{Count, LegId, RecordId, ReemissionId, UnitId},
     ledger::RecognitionV1,
     organization::OrganizationKindV1,
-    planning::{CivilDateV1, ForecastStartingPositionV1},
     recognition::{ControlRoleV1, SourceFacetBindingV1},
     records::{AuthoritativeRecordV1, RevisionV1},
     results::AccountingIntent,
     state::DomainState,
-    time::{SourceValue, TemporalValue},
 };
 use std::collections::BTreeSet;
 #[path = "support/recognition.rs"]
@@ -379,47 +377,28 @@ fn cur_016_replacement_refuses_cross_account_and_dependents() {
     );
     assert_eq!(snapshot(&state), before);
 
-    // An organization record or forecast run that names the account, the
-    // old opening or one of its legs.
-    let TemporalValue::Date { civil, .. } = date("2026-11-02") else {
-        panic!("civil date")
+    // An organization record that names the old opening.
+    let AuthoritativeRecordV1::Organization(mut organization) = fixture_record("Organization")
+    else {
+        panic!("organization fixture")
     };
-    let mut dependents = vec![];
-    if let AuthoritativeRecordV1::Organization(mut organization) = fixture_record("Organization") {
-        organization.id = id(3402);
-        organization.revision.identity = organization.id;
-        organization.kind = OrganizationKindV1::Note {
-            targets: vec![id(OLD_OPENING)],
-        };
-        dependents.push(AuthoritativeRecordV1::Organization(organization));
-    }
-    if let AuthoritativeRecordV1::ForecastRun(mut run) = fixture_record("ForecastRun") {
-        run.id = id(3404);
-        run.expanded_inputs
-            .starting_positions
-            .push(ForecastStartingPositionV1 {
-                account: account(10),
-                as_of: CivilDateV1(civil),
-                amount: SourceValue::Absent,
-                selected_basis: vec![],
-                inclusion_map: vec![],
-                uncertainty: vec![],
-            });
-        dependents.push(AuthoritativeRecordV1::ForecastRun(run));
-    }
-    assert_eq!(dependents.len(), 2);
-    for dependent in dependents {
-        let mut state = anchored();
-        let request = replacement(&mut state, 3400, "2026-10-30", &[(-100, "2026-10-31")]);
-        ready(&state, &request);
-        state.records_mut().insert(dependent);
-        let before = snapshot(&state);
-        refuses(
-            SegmentEngine::replace(&state, &request),
-            ErrorClass::UnsupportedVersion,
-        );
-        assert_eq!(snapshot(&state), before);
-    }
+    organization.id = id(3402);
+    organization.revision.identity = organization.id;
+    organization.kind = OrganizationKindV1::Note {
+        targets: vec![id(OLD_OPENING)],
+    };
+    let mut state = anchored();
+    let request = replacement(&mut state, 3400, "2026-10-30", &[(-100, "2026-10-31")]);
+    ready(&state, &request);
+    state
+        .records_mut()
+        .insert(AuthoritativeRecordV1::Organization(organization));
+    let before = snapshot(&state);
+    refuses(
+        SegmentEngine::replace(&state, &request),
+        ErrorClass::UnsupportedVersion,
+    );
+    assert_eq!(snapshot(&state), before);
 }
 
 const OTHER: u32 = 70;
