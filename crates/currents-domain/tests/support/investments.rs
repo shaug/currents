@@ -737,11 +737,11 @@ pub fn rebound(mut batch: AccountingBatchV1) -> AccountingBatchV1 {
 pub fn balances(state: &DomainState) -> BTreeMap<AccountId, Amount> {
     let index = state.accounting().unwrap();
     let mut totals = BTreeMap::new();
-    for (id, entries) in &index.recognitions {
+    for (id, entry) in &index.recognitions {
         if index.reversed.contains(id) {
             continue;
         }
-        for posting in entries.iter().flat_map(|e| &e.postings) {
+        for posting in &entry.postings {
             let posting = &posting.original;
             let zero = Amount::zero(posting.amount.unit_id());
             let total = totals.entry(posting.account_id).or_insert(zero);

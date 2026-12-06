@@ -281,13 +281,12 @@ async fn real_service_transfer_mode(
     let index = after.accounting().unwrap();
     let mut expense = fixture::amount(0);
     for recognition in &request.recognitions {
-        let entries = &index.recognitions[&recognition.id];
-        assert_eq!(entries.len(), 1);
+        let entry = &index.recognitions[&recognition.id];
         assert_eq!(
-            entries[0].postings[0].original.effective,
+            entry.postings[0].original.effective,
             recognition.postings[0].effective
         );
-        for p in &entries[0].postings {
+        for p in &entry.postings {
             if p.original.account_id == fixture::id::<AccountId>(30) {
                 expense = expense.checked_add(&p.original.amount, "amount").unwrap();
             }
@@ -423,7 +422,7 @@ async fn real_service_transfer_mode(
         assert_eq!(
             next.recognitions
                 .iter()
-                .map(|r| index.recognitions[&r.id][0].postings[0]
+                .map(|r| index.recognitions[&r.id].postings[0]
                     .original
                     .amount
                     .coefficient())
@@ -470,11 +469,7 @@ async fn real_service_transfer_mode(
         .recognitions
         .clone()
         .into_iter()
-        .flat_map(|(id, entries)| {
-            entries
-                .into_iter()
-                .map(move |e| (id, e.booking_date, e.value_date, e.postings))
-        })
+        .map(|(id, e)| (id, e.booking_date, e.value_date, e.postings))
         .collect()
 }
 
@@ -558,7 +553,7 @@ async fn cur_015_2_real_service_payroll_retains_five_facets_and_owner_tax_choice
             request
                 .recognitions
                 .iter()
-                .map(|r| index.recognitions[&r.id][0].postings[0]
+                .map(|r| index.recognitions[&r.id].postings[0]
                     .original
                     .amount
                     .coefficient())
@@ -566,7 +561,7 @@ async fn cur_015_2_real_service_payroll_retains_five_facets_and_owner_tax_choice
             vec![-5000, 1000, 500, 200, 3300]
         );
         assert_eq!(
-            index.recognitions[&request.recognitions[1].id][0].postings[0]
+            index.recognitions[&request.recognitions[1].id].postings[0]
                 .original
                 .account_id,
             fixture::id::<AccountId>(if prepayment { 120 } else { 30 })
@@ -690,7 +685,7 @@ async fn cur_015_4_real_service_duplicates_expiry_reparse_and_reconnect() {
         revision.recognitions
     );
     assert_eq!(
-        index.recognitions[&revision.recognitions[0]][0].value_date,
+        index.recognitions[&revision.recognitions[0]].value_date,
         "2026-11-02"
     );
     for (key, value) in old.records() {

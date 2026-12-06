@@ -64,11 +64,11 @@ pub fn snapshot(state: &DomainState) -> Snapshot {
 pub fn balances(state: &DomainState) -> BTreeMap<AccountId, Amount> {
     let index = state.accounting().unwrap();
     let mut totals = BTreeMap::new();
-    for (id, entries) in &index.recognitions {
+    for (id, entry) in &index.recognitions {
         if index.reversed.contains(id) {
             continue;
         }
-        for posting in entries.iter().flat_map(|e| &e.postings) {
+        for posting in &entry.postings {
             let total = totals
                 .entry(posting.original.account_id)
                 .or_insert(amount(0));
@@ -340,8 +340,7 @@ pub fn dated_postings(state: &DomainState, n: u32) -> Vec<(String, Amount)> {
         .recognitions
         .iter()
         .filter(|(id, _)| !index.reversed.contains(id))
-        .flat_map(|(_, entries)| entries)
-        .flat_map(|e| {
+        .flat_map(|(_, e)| {
             e.postings
                 .iter()
                 .filter(|p| p.original.account_id == account(n))

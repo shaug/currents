@@ -15,7 +15,7 @@ use currents_types::{
     },
     errors::{ClosureSizeV1, CommitSizeV1, EngineError, ErrorClass, ErrorDetailV1},
     evidence::{ObservationKind, RelationshipKind},
-    ids::{AccountId, CaptureId, ComponentId, Count, RecognitionId, RecordId},
+    ids::{AccountId, CaptureId, ComponentId, Count, PostingId, RecognitionId, RecordId},
     investments::TradeV1,
     ledger::{
         AccountComponentV1, AccountingSegmentV1, CorrectionV1, FinancialLegV1, RecognitionV1,
@@ -30,7 +30,7 @@ use currents_types::{
     segments::{
         MovementBackfillV1, ReemissionV1, SegmentBackfillV1, SegmentReplacementV1, TransferJoinV1,
     },
-    state::{DomainState, Transition},
+    state::{DomainState, RecordKind, Transition},
     time::{Date, SourceValue, TemporalValue},
 };
 use std::collections::{BTreeMap, BTreeSet};
@@ -366,9 +366,8 @@ fn clearing(state: &DomainState, account: AccountId) -> Result<bool, EngineError
 /// posted movement with the leg's date and amount, from the same capture
 /// source and group as every fact the family already holds, and no current
 /// family revision allocates it.
-fn join_evidence<K>(
+fn join_evidence(
     state: &DomainState,
-    heads: &BTreeMap<K, AssociationRevisionV1>,
     head: &AssociationRevisionV1,
     join: &TransferJoinV1,
     leg: &FinancialLegV1,
@@ -397,7 +396,9 @@ fn join_evidence<K>(
             return Err(EngineError::refused("backfill.transfers").naming(join.revision));
         }
     }
-    if crate::associations::held_facts(state, heads.values())?.contains(&fact.fact_key) {
+    if crate::associations::held_facts(state, crate::associations::current_revisions(state))?
+        .contains(&fact.fact_key)
+    {
         return Err(EngineError::refused("backfill.transfers").naming(join.revision));
     }
     Ok(())
@@ -515,8 +516,8 @@ impl SegmentEngine {
         };
         let mut owners = state
             .records()
-            .of::<ActivityAdoptionV1>()
-            .filter(|a| a.recognition() == Some(prior.opening));
+            .owning(prior.opening)
+            .filter_map(ActivityAdoptionV1::of);
         let (Some(old), None) = (owners.next(), owners.next()) else {
             return Err(EngineError::refused("prior_segment").naming(prior.id));
         };
@@ -551,7 +552,7 @@ impl SegmentEngine {
         // C05 reverses each native entry of a retired recognition and adds
         // one entry per replacement: the old opening for the new opening and
         // each backfill, then each re-emitted original for its re-emission.
-        let entries = |id| index.recognitions.get(id).map_or(0, Vec::len);
+        let entries = |id| usize::from(index.recognitions.contains_key(id));
         let operations = backfill.reemissions.iter().fold(
             entries(&prior.opening)
                 .saturating_add(1)
@@ -598,14 +599,19 @@ impl SegmentEngine {
         }
         only_opening(index, prior.opening, c.account_id, old_cutoff)?;
         // Each joined family adds its current recognitions to the closure.
-        let heads = crate::associations::current_heads(state);
         let mut joined = Vec::new();
         let mut derived = BTreeSet::new();
         let mut families = BTreeSet::new();
         for join in &backfill.transfers {
-            let head = heads
-                .values()
-                .find(|h| h.id == join.prior_revision)
+            let head = state
+                .records()
+                .find(join.prior_revision)
+                .filter(|h| {
+                    state
+                        .records()
+                        .current(h.revision.identity)
+                        .is_some_and(|current| current.id == h.id)
+                })
                 .ok_or_else(|| {
                     EngineError::refused("backfill.transfers").naming(join.prior_revision)
                 })?;
@@ -629,7 +635,7 @@ impl SegmentEngine {
                 return Err(EngineError::refused("backfill.transfers").naming(join.revision));
             }
             derived.extend(head.recognitions.iter().copied());
-            join_evidence(state, &heads, head, join, &leg.leg)?;
+            join_evidence(state, head, join, &leg.leg)?;
             joined.push((join, &leg.leg, head));
         }
         // The request names exactly the derived closure, each recognition once.
@@ -683,21 +689,12 @@ impl SegmentEngine {
                     .chain(r.replacement.postings.iter().map(|p| p.id.uuid()))
             }))
             .collect();
-        let taken: BTreeSet<uuid::Uuid> = state
-            .records()
-            .keys()
-            .map(|id| id.uuid())
-            .chain(index.recognitions.keys().map(|id| id.uuid()))
-            .chain(
-                index
-                    .recognitions
-                    .values()
-                    .flatten()
-                    .flat_map(|e| &e.postings)
-                    .map(|p| p.original.id.uuid()),
-            )
-            .collect();
-        if added.iter().any(|id| taken.contains(id)) {
+        let taken = |id: uuid::Uuid| {
+            state.names_record(id)
+                || RecognitionId::new(id).is_some_and(|r| index.recognitions.contains_key(&r))
+                || PostingId::new(id).is_some_and(|p| index.recognitions.holds_posting(p))
+        };
+        if added.iter().any(|id| taken(*id)) {
             return Err(EngineError::refused("backfill.reemissions"));
         }
         let drafts = adopt_drafts(
@@ -831,17 +828,9 @@ fn only_opening(
     account: AccountId,
     cutoff: Date,
 ) -> Result<(), EngineError> {
-    for (id, entries) in &index.recognitions {
-        if *id == opening || index.reversed.contains(id) {
-            continue;
-        }
-        for posting in entries.iter().flat_map(|e| &e.postings) {
-            let posting = &posting.original;
-            if posting.account_id == account
-                && civil(&posting.effective).is_ok_and(|day| day <= cutoff)
-            {
-                return Err(EngineError::version());
-            }
+    for (id, posting) in index.live_postings(account) {
+        if id != opening && civil(&posting.effective).is_ok_and(|day| day <= cutoff) {
+            return Err(EngineError::version());
         }
     }
     Ok(())
@@ -932,7 +921,7 @@ fn replace_quantity(
         .collect();
     // C05 reverses each native entry of a retired recognition and adds one
     // entry for the new opening and one for each trade.
-    let entries = |id| index.recognitions.get(id).map_or(0, Vec::len);
+    let entries = |id| usize::from(index.recognitions.contains_key(id));
     let operations = allocations.iter().fold(
         entries(&prior.opening)
             .saturating_add(1)
@@ -1136,27 +1125,21 @@ pub(crate) fn replayed(
     successor: &AccountingSegmentV1,
 ) -> Result<DecisionPlan, EngineError> {
     let next = transition.after();
-    let mut owners = BTreeMap::<RecognitionId, Vec<&ActivityAdoptionV1>>::new();
-    let mut traded = BTreeMap::<RecognitionId, Vec<&TradeV1>>::new();
-    for a in next.records().of::<ActivityAdoptionV1>() {
-        if let Some(id) = a.recognition() {
-            owners.entry(id).or_default().push(a);
+    let draft = |id: RecognitionId, field: &'static str| {
+        let mut owners = next.records().owning(id).filter_map(ActivityAdoptionV1::of);
+        match (owners.next(), owners.next()) {
+            (Some(owner), None) => restore(next, owner),
+            _ => Err(EngineError::refused(field).naming(id)),
         }
-    }
-    for t in next.records().of::<TradeV1>() {
-        traded.entry(t.recognition).or_default().push(t);
-    }
-    let draft = |id: RecognitionId, field: &'static str| match owners.get(&id).map(Vec::as_slice) {
-        Some([owner]) => restore(next, owner),
-        _ => Err(EngineError::refused(field).naming(id)),
     };
     // A quantity successor's included activity is its backfilled trades.
     let mut movements = Vec::new();
     let mut trades = Vec::new();
     for id in &successor.included_activity {
-        match traded.get(id).map(Vec::as_slice) {
-            Some([trade]) => trades.push(trade_request(next, trade)?),
-            None => movements.push(draft(*id, "included_activity")?),
+        let mut traded = next.records().owning(*id).filter_map(TradeV1::of);
+        match (traded.next(), traded.next()) {
+            (Some(trade), None) => trades.push(trade_request(next, trade)?),
+            (None, _) => movements.push(draft(*id, "included_activity")?),
             _ => return Err(EngineError::refused("included_activity").naming(*id)),
         }
     }

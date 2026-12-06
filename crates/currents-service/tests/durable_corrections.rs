@@ -1,4 +1,6 @@
 //! CUR-016 corrections against an actual committed and replayed accounting prefix.
+#[path = "../../currents-domain/tests/support/refusal.rs"]
+mod refusal;
 use currents_domain::reconciliation::ReconciliationEngine;
 use currents_domain::segments::{SegmentEngine, SegmentPreviewV1};
 use currents_service as service_api;
@@ -28,6 +30,7 @@ use currents_types::{
     state::{DomainState, Records},
     time::{RecordedInstant, TemporalValue},
 };
+use refusal::{Refusal, refuses};
 #[path = "../../currents-domain/tests/support/associations.rs"]
 #[allow(dead_code)]
 mod association_fixtures;
@@ -136,7 +139,7 @@ async fn cur_016_2_replayed_retirement_blocks_correction() {
         revision.recognitions
     );
     assert_eq!(
-        index.recognitions[&revision.recognitions[0]][0].value_date,
+        index.recognitions[&revision.recognitions[0]].value_date,
         "2026-11-02"
     );
 
@@ -174,24 +177,21 @@ async fn cur_016_2_replayed_retirement_blocks_correction() {
             if correction.active_recognition == retired
                 && correction.replacement == previously_active.replacement
     ));
-    let original_entries = &old.accounting().unwrap().recognitions[&retired];
+    let original = &old.accounting().unwrap().recognitions[&retired];
     let frozen = currents_accounting::AccountingAdapter::freeze(&plan.accounting, &old).unwrap();
-    assert_eq!(frozen.operations.len(), original_entries.len() + 1);
-    for (operation, original) in frozen.operations.iter().zip(original_entries) {
-        let FrozenNativeOperationV1::Entry(reversal) = operation else {
-            panic!("expected a whole native entry reversal");
-        };
-        assert_eq!(reversal.reverses.as_ref(), Some(&original.key));
-        assert_eq!(reversal.booking_date, original.booking_date);
-        assert_eq!(reversal.value_date, original.value_date);
-        assert_eq!(reversal.postings.len(), original.postings.len());
-        for (posting, prior) in reversal.postings.iter().zip(&original.postings) {
-            assert_eq!(posting.original.id, prior.original.id);
-            assert_eq!(posting.original.account_id, prior.original.account_id);
-            let mut expected = prior.original.clone();
-            expected.amount = expected.amount.checked_neg().unwrap();
-            assert_eq!(posting.original, expected);
-        }
+    let [FrozenNativeOperationV1::Entry(reversal), _] = frozen.operations.as_slice() else {
+        panic!("expected a whole native entry reversal, then the replacement");
+    };
+    assert_eq!(reversal.reverses.as_ref(), Some(&original.key));
+    assert_eq!(reversal.booking_date, original.booking_date);
+    assert_eq!(reversal.value_date, original.value_date);
+    assert_eq!(reversal.postings.len(), original.postings.len());
+    for (posting, prior) in reversal.postings.iter().zip(&original.postings) {
+        assert_eq!(posting.original.id, prior.original.id);
+        assert_eq!(posting.original.account_id, prior.original.account_id);
+        let mut expected = prior.original.clone();
+        expected.amount = expected.amount.checked_neg().unwrap();
+        assert_eq!(posting.original, expected);
     }
     let Some(FrozenNativeOperationV1::Entry(replacement)) = frozen.operations.last() else {
         panic!("expected the replacement after all reversals");
@@ -216,14 +216,18 @@ async fn cur_016_2_replayed_retirement_blocks_correction() {
     }
 
     let retained_request = request_for(retained);
-    assert!(
-        CorrectionEngine::correct_durable(&deduped, fixture::id(9699), &retained_request).is_err(),
-        "a still-active recognition with association authority cannot use the durable standalone path"
+    // A still-active recognition with association authority cannot use the durable standalone path
+    refuses(
+        CorrectionEngine::correct_durable(&deduped, fixture::id(9699), &retained_request),
+        ErrorClass::UnsupportedVersion,
     );
     let reject = |modify: fn(&mut CorrectionV1)| {
         let mut request = retained_request.clone();
         modify(&mut request);
-        assert!(CorrectionEngine::correct(&deduped, &request).is_err());
+        refuses(
+            CorrectionEngine::correct(&deduped, &request),
+            ErrorClass::UnsupportedVersion,
+        );
     };
     reject(|r| r.replacement.clear());
     reject(|r| r.replacement.push(r.replacement[0].clone()));
@@ -249,10 +253,16 @@ async fn cur_016_2_replayed_retirement_blocks_correction() {
     reject(|r| r.replacement[0].lineage = fixture::id(9602));
     let mut wrong_prefix = deduped.clone();
     wrong_prefix.accounting_mut().unwrap().prefix.domain_digest = Digest([0; 32]);
-    assert!(CorrectionEngine::correct(&wrong_prefix, &retained_request).is_err());
+    refuses(
+        CorrectionEngine::correct(&wrong_prefix, &retained_request),
+        "active_recognition",
+    );
 
     let before = f.prefix().await;
-    assert!(CorrectionEngine::correct(&deduped, &previously_active).is_err());
+    refuses(
+        CorrectionEngine::correct(&deduped, &previously_active),
+        "active_recognition",
+    );
     let after = f.prefix().await;
     assert_eq!(after.through, before.through);
     assert_eq!(after.native_head, before.native_head);
@@ -336,15 +346,15 @@ async fn cur_016_durable_correction_rebuilds_immutable_lineage() {
     assert_eq!(wrong_frozen.preconditions, frozen.preconditions);
     assert_eq!(wrong_frozen.operations.len(), frozen.operations.len());
     assert_ne!(wrong_frozen, frozen);
-    assert!(
+    // A self-consistent but unauthorized C05 payload must fail before writing
+    refuses(
         currents_service::verify_correction_preflight(
             &old_basis,
             &trusted_tip,
             &plan,
             &wrong_frozen,
-        )
-        .is_err(),
-        "a self-consistent but unauthorized C05 payload must fail before writing"
+        ),
+        ErrorClass::InvalidReference,
     );
     assert_eq!(source.writer().audited_prefix().await.unwrap(), trusted_tip);
 
@@ -472,14 +482,14 @@ async fn cur_016_durable_correction_rebuilds_immutable_lineage() {
                     .insert(0, bad_batch.operations[0].clone());
             }
         }
-        assert!(
+        refuses(
             AccountingAdapter::verify_correspondence(
                 &stored,
                 &bad_batch,
                 old_index,
-                old_basis.records()
-            )
-            .is_err()
+                old_basis.records(),
+            ),
+            ErrorClass::InvalidReference,
         );
     }
     for malformed in 0..7 {
@@ -528,7 +538,15 @@ async fn cur_016_durable_correction_rebuilds_immutable_lineage() {
             _ => unreachable!(),
         }
         let mut unchanged = old_basis.clone();
-        assert!(currents_domain::ReplayEngine::apply(&mut unchanged, &candidate).is_err());
+        // A changed owner or replacement record fails the record check.
+        let refusal: Refusal = match malformed {
+            1 | 2 => "records".into(),
+            _ => ErrorClass::UnsupportedVersion.into(),
+        };
+        refuses(
+            currents_domain::ReplayEngine::apply(&mut unchanged, &candidate),
+            refusal,
+        );
         assert_eq!(unchanged.through(), old_basis.through());
         assert_eq!(unchanged.records(), old_basis.records());
     }
@@ -564,7 +582,10 @@ async fn cur_016_durable_correction_rebuilds_immutable_lineage() {
     ));
     let index = current.accounting().unwrap();
     assert!(index.reversed.contains(&original_id));
-    assert!(CorrectionEngine::correct_durable(&current, fixture::id(9700), &request).is_err());
+    refuses(
+        CorrectionEngine::correct_durable(&current, fixture::id(9700), &request),
+        "active_recognition",
+    );
     assert!(index.recognitions.contains_key(&replacement.id));
     assert!(!index.reversed.contains(&replacement.id));
     assert!(
@@ -738,8 +759,7 @@ fn recognized_postings(state: &DomainState, on: AccountId) -> Vec<(String, Amoun
         .recognitions
         .iter()
         .filter(|(id, _)| !index.reversed.contains(id))
-        .flat_map(|(_, entries)| entries)
-        .flat_map(|entry| {
+        .flat_map(|(_, entry)| {
             entry
                 .postings
                 .iter()
@@ -1278,9 +1298,7 @@ async fn cur_016_3_2024_backfill_after_2026_declaration() {
         fixture::amount(value("/expected/balance"))
     );
     let index = after.accounting().unwrap();
-    let [backfill] = index.recognitions[&fixture::id::<RecognitionId>(3113)].as_slice() else {
-        panic!("one native backfill entry");
-    };
+    let backfill = &index.recognitions[&fixture::id::<RecognitionId>(3113)];
     assert_eq!(backfill.value_date, text("/backfill/effective"));
     assert_eq!(backfill.booking_date, text("/backfill/booking"));
 }
@@ -1587,7 +1605,10 @@ async fn cur_016_replay_checks_invalidations() {
     currents_domain::ReplayEngine::apply(&mut exact, &stored).unwrap();
     for tampered in [added, omitted] {
         let mut prior = history.claimed.clone();
-        assert!(currents_domain::ReplayEngine::apply(&mut prior, &tampered).is_err());
+        refuses(
+            currents_domain::ReplayEngine::apply(&mut prior, &tampered),
+            "command_result.effects.invalidations",
+        );
         assert_eq!(prior.through(), history.claimed.through());
         assert_eq!(prior.invalidated(), history.claimed.invalidated());
     }

@@ -217,25 +217,25 @@ impl AccountingAdapter {
                 .get(&c.active_recognition)
                 .ok_or_else(EngineError::invalid)?;
             let correction = digest(&canonical(c)?);
-            for (position, old) in original.iter().enumerate() {
-                let mut reversal = old.clone();
-                reversal.key = format!(
-                    "reverse/{}/{position}",
-                    correction
-                        .0
-                        .iter()
-                        .map(|b| format!("{b:02x}"))
-                        .collect::<String>()
-                );
-                reversal.reverses = Some(old.key.clone());
-                reversal.generated_document = Digest([0; 32]);
-                for p in &mut reversal.postings {
-                    p.original.amount = p.original.amount.checked_neg()?;
-                    p.native_coefficient =
-                        numbers::native_amount(&p.original.amount, &p.unit)?.to_string();
-                }
-                operations.push(FrozenNativeOperationV1::Entry(reversal));
+            let mut reversal = original.clone();
+            // The key ends in the reversed entry's position; a recognition
+            // holds one entry.
+            reversal.key = format!(
+                "reverse/{}/0",
+                correction
+                    .0
+                    .iter()
+                    .map(|b| format!("{b:02x}"))
+                    .collect::<String>()
+            );
+            reversal.reverses = Some(original.key.clone());
+            reversal.generated_document = Digest([0; 32]);
+            for p in &mut reversal.postings {
+                p.original.amount = p.original.amount.checked_neg()?;
+                p.native_coefficient =
+                    numbers::native_amount(&p.original.amount, &p.unit)?.to_string();
             }
+            operations.push(FrozenNativeOperationV1::Entry(reversal));
             for r in &c.replacement {
                 operations.push(FrozenNativeOperationV1::Entry(Self::recognition(r, state)?));
             }
@@ -815,13 +815,10 @@ impl AccountingAdapter {
                         }
                     }
                     if let Some(key) = &e.reverses {
-                        let originals = index
+                        let old = index
                             .recognitions
                             .get(&e.recognition_id)
-                            .ok_or_else(EngineError::invalid)?;
-                        let old = originals
-                            .iter()
-                            .find(|old| &old.key == key)
+                            .filter(|old| &old.key == key)
                             .ok_or_else(EngineError::invalid)?;
                         if e.booking_date != old.booking_date
                             || e.value_date != old.value_date
