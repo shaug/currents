@@ -1,7 +1,7 @@
 //! CUR-020 review and history: review dispositions, the record that
-//! governs each target and the paged review query, and owner refund links
-//! through the public association route, replay and audits. Each test
-//! builds its state in memory and opens no service.
+//! governs each target, the paged review query and its leg filters, and
+//! owner refund links through the public association route, replay and
+//! audits. Each test builds its state in memory and opens no service.
 use ReviewDisposition::{Flagged, Reviewed, Unreviewed};
 use ReviewItemV1::Recorded;
 use currents_accounting::AccountingAdapter;
@@ -9,6 +9,7 @@ use currents_domain::{
     associations::IdentityEngine,
     audit_trail::AuditTrail,
     correction::{CorrectionEngine, CorrectionPreviewV1},
+    organization::{OrganizationEngine, ResolvedFieldV1},
     position::PositionEngine,
     recognition::RecognitionEngine,
     reconciliation::ReconciliationEngine,
@@ -20,11 +21,14 @@ use currents_types::{
     amount::Amount,
     associations::{AssociationRequestV1, AssociationRevisionV1},
     errors::ErrorClass,
-    evidence::{ObservationKind, RelationshipKind},
+    evidence::{ObservationKind, RelationshipKind, ReportedFieldV1},
     ids::{AccountId, ClaimId, LegId, ObservationId, RecordId, UnitId},
     ledger::{
-        AccountClass, CorrectionV1, DecisionKind, NormalSign, UnitCatalogV1, UnitDefinition,
-        UnitKind,
+        AccountClass, AuthorityKind, CorrectionV1, DecisionKind, NormalSign, UnitCatalogV1,
+        UnitDefinition, UnitKind,
+    },
+    organization::{
+        OrganizationChangeV1, OrganizationFieldV1, OrganizationKindV1, OrganizationRecordV1,
     },
     queries::{AccountScope, ReviewFilterV1, ReviewItemV1, ReviewResponseV1, UnreviewedActivityV1},
     recognition::{ControlRoleV1, SourceFacetBindingV1},
@@ -44,7 +48,7 @@ use fixture::*;
 #[path = "support/admission.rs"]
 #[allow(dead_code)]
 mod admission;
-use admission::{admit, decided, planned, refusal::refuses, refused, refused_commit};
+use admission::{admit, decided, planned, refusal::refuses, refused, refused_commit, unposted};
 #[path = "support/corrections.rs"]
 #[allow(dead_code)]
 mod corrections;
@@ -129,7 +133,18 @@ fn accounts() -> DomainState {
 
 /// The source of movement `n`: `cents` hundredths of `unit` on 2026-11-05.
 fn source(state: &mut DomainState, n: u32, cents: i128, unit: u32) -> SourceFacetBindingV1 {
-    let mut binding = dated(state, n, 0, "2026-11-05", ObservationKind::Movement);
+    source_on(state, n, cents, unit, "2026-11-05")
+}
+
+/// The source of movement `n`: `cents` hundredths of `unit` on `day`.
+fn source_on(
+    state: &mut DomainState,
+    n: u32,
+    cents: i128,
+    unit: u32,
+    day: &str,
+) -> SourceFacetBindingV1 {
+    let mut binding = dated(state, n, 0, day, ObservationKind::Movement);
     binding.amount = Amount::new(cents, 2, id::<UnitId>(unit)).unwrap();
     let Some(AuthoritativeRecordV1::AddressedParseProduct(product)) =
         state.records_mut().get_mut(&id(n + 1))
@@ -143,11 +158,36 @@ fn source(state: &mut DomainState, n: u32, cents: i128, unit: u32) -> SourceFace
 /// `state` after movement `n` of `cents` on account `on`, posted against
 /// `counter`.
 fn movement(state: &DomainState, n: u32, cents: i128, on: u32, counter: u32) -> DomainState {
+    described(state, n, cents, on, counter, "2026-11-05", None)
+}
+
+/// `state` after movement `n` of `cents` on account `on` on `day`, posted
+/// against `counter`, whose source reports `description` when given.
+fn described(
+    state: &DomainState,
+    n: u32,
+    cents: i128,
+    on: u32,
+    counter: u32,
+    day: &str,
+    description: Option<&str>,
+) -> DomainState {
     let mut state = state.clone();
     let unit = if on == EUR_CARD { EUR } else { 1 };
-    let binding = source(&mut state, n, cents, unit);
+    let binding = source_on(&mut state, n, cents, unit, day);
+    if let Some(text) = description {
+        let Some(AuthoritativeRecordV1::ObservationVersion(observation)) =
+            state.records_mut().get_mut(&id(n))
+        else {
+            panic!("observation missing")
+        };
+        observation.reported_fields.push(ReportedFieldV1 {
+            name: "description".into(),
+            value: SourceValue::Known(text.into()),
+        });
+    }
     let mut request = posted(binding, n + 10, counter);
-    at(&mut request, "2026-11-05");
+    at(&mut request, day);
     request.legs[0].leg.account_id = account(on);
     request.terms_mut().postings[0].account_id = account(on);
     let plan = RecognitionEngine::adopt(&state, &request).unwrap();
@@ -477,6 +517,9 @@ fn filter(targets: &[RecordId], dispositions: &[ReviewDisposition]) -> ReviewFil
     ReviewFilterV1 {
         targets: targets.to_vec(),
         dispositions: dispositions.to_vec(),
+        new_counterparty: false,
+        min_amount: None,
+        suspected_duplicate: false,
         page_cursor: None,
     }
 }
@@ -952,4 +995,211 @@ fn cur_020_8_replacement_ignores_reviews() {
     let governing = listed(&replaced, &filter(&[opening_leg], &[]));
     assert_eq!(governing, [id(9000)]);
     assert_eq!(replaced.records()[&id(9000)], state.records()[&id(9000)]);
+}
+
+// The filter tests' parties and aliases. Party P's sources report "P CO".
+// Both P and Q have an alias "SHARED", so a source that reports it has
+// conflicting parties.
+const P: u32 = 8800;
+const Q: u32 = 8810;
+const P_ALIAS: u32 = 8820;
+const P_SHARED: u32 = 8830;
+const Q_SHARED: u32 = 8840;
+
+// The filter tests' movements, each its own event.
+const P_DAY_1: u32 = 10_100;
+const P_DAY_5: u32 = 10_200;
+const P_DAY_9: u32 = 10_300;
+const NO_PARTY: u32 = 10_400;
+const CONFLICTED: u32 = 10_500;
+const OUT_150: u32 = 10_600;
+const IN_100: u32 = 10_700;
+const OUT_99_99: u32 = 10_800;
+const EUR_500: u32 = 10_900;
+const TWIN_A: u32 = 11_000;
+const TWIN_B: u32 = 11_100;
+
+/// The first version of organization record `n`.
+fn defined(n: u32, kind: OrganizationKindV1, text: &str) -> OrganizationRecordV1 {
+    OrganizationRecordV1 {
+        id: id(n),
+        revision: RevisionV1::first(id(n)),
+        kind,
+        text: text.into(),
+    }
+}
+
+/// `state` after the owner defines P, Q and their aliases.
+fn parties(state: &DomainState) -> DomainState {
+    let alias =
+        |n, party: u32, text| defined(n, OrganizationKindV1::Alias { party: id(party) }, text);
+    let change = OrganizationChangeV1 {
+        records: vec![
+            defined(P, OrganizationKindV1::Party, "P Company"),
+            defined(Q, OrganizationKindV1::Party, "Q Company"),
+            alias(P_ALIAS, P, "P CO"),
+            alias(P_SHARED, P, "SHARED"),
+            alias(Q_SHARED, Q, "SHARED"),
+        ],
+        values: vec![],
+    };
+    let preview = OrganizationEngine::set(state, &change, AuthorityKind::Owner, None).unwrap();
+    admit(state, &unposted(state, preview.plan.records)).unwrap()
+}
+
+/// The filter tests' inbox, all in USD on the card unless noted:
+/// - P's legs of -20.00 on 2026-11-02, -21.00 on the second card on
+///   2026-11-06 and -22.00 on 2026-11-10;
+/// - a -23.00 leg with no party on 2026-11-02, and a -24.00 leg whose
+///   parties conflict, P among them, on 2026-11-01;
+/// - legs of -150.00, 100.00 and -99.99, and 500.00 EUR, on 2026-11-05;
+/// - two -42.10 legs on 2026-11-20 and 2026-11-23.
+fn inbox() -> DomainState {
+    let mut state = parties(&accounts());
+    for (n, cents, on, day, description) in [
+        (P_DAY_1, -2000, CARD, "2026-11-02", Some("P CO")),
+        (P_DAY_5, -2100, CARD_2, "2026-11-06", Some("P CO")),
+        (P_DAY_9, -2200, CARD, "2026-11-10", Some("P CO")),
+        (NO_PARTY, -2300, CARD, "2026-11-02", None),
+        (CONFLICTED, -2400, CARD, "2026-11-01", Some("SHARED")),
+        (OUT_150, -15_000, CARD, "2026-11-05", None),
+        (IN_100, 10_000, CARD, "2026-11-05", None),
+        (OUT_99_99, -9999, CARD, "2026-11-05", None),
+        (EUR_500, 50_000, EUR_CARD, "2026-11-05", None),
+        (TWIN_A, -4210, CARD, "2026-11-20", None),
+        (TWIN_B, -4210, CARD, "2026-11-23", None),
+    ] {
+        let counter = if on == EUR_CARD { EUR_EXPENSE } else { EXPENSE };
+        state = described(&state, n, cents, on, counter, day, description);
+    }
+    state
+}
+
+/// The legs of the movements `ns`, as targets in ID order.
+fn legs(ns: &[u32]) -> Vec<RecordId> {
+    let mut legs: Vec<RecordId> = ns.iter().map(|n| leg(*n).into()).collect();
+    legs.sort();
+    legs
+}
+
+/// A filter on `dispositions` that sets the leg tests `set` sets.
+fn tested(
+    dispositions: &[ReviewDisposition],
+    set: impl FnOnce(&mut ReviewFilterV1),
+) -> ReviewFilterV1 {
+    let mut filter = filter(&[], dispositions);
+    set(&mut filter);
+    filter
+}
+
+/// The leg test that keeps legs of at least 100.00 USD.
+fn at_least_100(filter: &mut ReviewFilterV1) {
+    filter.min_amount = Some(usd(10_000));
+}
+
+fn new_counterparty(filter: &mut ReviewFilterV1) {
+    filter.new_counterparty = true;
+}
+
+fn suspected_duplicate(filter: &mut ReviewFilterV1) {
+    filter.suspected_duplicate = true;
+}
+
+#[test]
+fn cur_020_9_new_counterparty() {
+    let state = inbox();
+    let party = |n: u32| {
+        let resolver = OrganizationEngine::resolver(&state);
+        OrganizationEngine::resolve(&resolver, leg(n), OrganizationFieldV1::Party).unwrap()
+    };
+    assert_eq!(party(NO_PARTY), ResolvedFieldV1::Unknown);
+    assert!(matches!(
+        party(CONFLICTED),
+        ResolvedFieldV1::Conflict { .. }
+    ));
+    // P's day-1 leg is its first. The conflicting leg is earlier and names
+    // P among its parties, but it counts for no party.
+    let new = tested(&[], new_counterparty);
+    assert_eq!(listed(&state, &new), legs(&[P_DAY_1]));
+}
+
+#[test]
+fn cur_020_9_amount_threshold() {
+    let state = inbox();
+    assert_eq!(
+        listed(&state, &tested(&[], at_least_100)),
+        legs(&[OUT_150, IN_100])
+    );
+    for min in [usd(0), usd(-100)] {
+        let filter = tested(&[], |f| f.min_amount = Some(min));
+        let basis = read_basis(&state);
+        refuses(ReviewEngine::query(&state, &basis, &filter), "min_amount");
+    }
+}
+
+#[test]
+fn cur_020_9_suspected_duplicate() {
+    let duplicate = tested(&[], suspected_duplicate);
+    // A -42.10 leg on the card on 2026-11-20, and a second leg in another
+    // event.
+    let pair = |cents, on, day| {
+        let state = described(
+            &accounts(),
+            TWIN_A,
+            -4210,
+            CARD,
+            EXPENSE,
+            "2026-11-20",
+            None,
+        );
+        let state = described(&state, TWIN_B, cents, on, EXPENSE, day, None);
+        listed(&state, &duplicate)
+    };
+    assert_eq!(pair(-4210, CARD, "2026-11-23"), legs(&[TWIN_A, TWIN_B]));
+    assert_eq!(pair(-4210, CARD, "2026-11-24"), []);
+    assert_eq!(pair(-4210, CARD_2, "2026-11-20"), []);
+    assert_eq!(pair(-4211, CARD, "2026-11-20"), []);
+}
+
+#[test]
+fn cur_020_9_filters_combine() {
+    let state = inbox();
+    // Record 9000 governs a leg at the threshold and one below it, and
+    // record 9001 governs only a leg below it. Record 9002 governs one of
+    // the two duplicates.
+    let state = review(&state, 9000, &legs(&[OUT_150, OUT_99_99]), Flagged);
+    let state = review(&state, 9001, &legs(&[NO_PARTY]), Reviewed);
+    let state = review(&state, 9002, &legs(&[TWIN_A]), Reviewed);
+
+    // A record passes when one leg it governs passes, and sorts by its
+    // smallest target.
+    let in_order = |mut items: Vec<(RecordId, RecordId)>| {
+        items.sort();
+        items.into_iter().map(|(_, id)| id).collect::<Vec<_>>()
+    };
+    let record = |n: u32, smallest: u32| (leg(smallest).into(), id::<RecordId>(n));
+    let unreviewed = |n: u32| (leg(n).into(), leg(n).into());
+    let smaller = if leg(OUT_150) < leg(OUT_99_99) {
+        OUT_150
+    } else {
+        OUT_99_99
+    };
+    let large = listed(&state, &tested(&[], at_least_100));
+    assert_eq!(
+        large,
+        in_order(vec![record(9000, smaller), unreviewed(IN_100)])
+    );
+    let twins = listed(&state, &tested(&[], suspected_duplicate));
+    assert_eq!(
+        twins,
+        in_order(vec![record(9002, TWIN_A), unreviewed(TWIN_B)])
+    );
+
+    // With `dispositions: [Unreviewed]`, each filter lists only the
+    // unreviewed legs that pass it.
+    let only_unreviewed =
+        |set: fn(&mut ReviewFilterV1)| listed(&state, &tested(&[Unreviewed], set));
+    assert_eq!(only_unreviewed(new_counterparty), legs(&[P_DAY_1]));
+    assert_eq!(only_unreviewed(at_least_100), legs(&[IN_100]));
+    assert_eq!(only_unreviewed(suspected_duplicate), legs(&[TWIN_B]));
 }
