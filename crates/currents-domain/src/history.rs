@@ -170,20 +170,7 @@ impl HistoryEngine {
         filter: &HistoryFilterV1,
     ) -> Result<HistoryResponseV1, EngineError> {
         let records = state.records();
-        let catalog: BTreeSet<AccountId> = records
-            .of::<AccountComponentV1>()
-            .map(|c| c.account_id)
-            .collect();
-        // An account ID is not a record ID, so the refusal names its UUID.
-        for account in &filter.accounts {
-            if !catalog.contains(account) {
-                let refused = EngineError::refused("accounts");
-                return Err(match RecordId::new(account.uuid()) {
-                    Some(id) => refused.naming(id),
-                    None => refused,
-                });
-            }
-        }
+        let catalog = catalog(state, &filter.accounts)?;
         let parties = definitions(state, "parties", &filter.parties)?;
         let categories = definitions(state, "categories", &filter.categories)?;
         let tags = definitions(state, "tags", &filter.tags)?;
@@ -270,9 +257,33 @@ impl HistoryEngine {
     }
 }
 
+/// Every account the catalog names. An account in `named` that it does not
+/// name is refused naming `accounts` and the account's UUID, since an
+/// account ID is not a record ID.
+pub(crate) fn catalog(
+    state: &DomainState,
+    named: &[AccountId],
+) -> Result<BTreeSet<AccountId>, EngineError> {
+    let catalog: BTreeSet<AccountId> = state
+        .records()
+        .of::<AccountComponentV1>()
+        .map(|c| c.account_id)
+        .collect();
+    for account in named {
+        if !catalog.contains(account) {
+            let refused = EngineError::refused("accounts");
+            return Err(match RecordId::new(account.uuid()) {
+                Some(id) => refused.naming(id),
+                None => refused,
+            });
+        }
+    }
+    Ok(catalog)
+}
+
 /// One page of `found` after the item `cursor` records, sorted by key, and
 /// the cursor of the next page.
-fn paged<K: Ord + Serialize + DeserializeOwned, T: Serialize>(
+pub(crate) fn paged<K: Ord + Serialize + DeserializeOwned, T: Serialize>(
     pager: &Pager,
     cursor: Option<&str>,
     mut found: Vec<(K, T)>,
@@ -406,7 +417,7 @@ fn item(
 /// both bounds are present, and a receipt from one of them reports the whole
 /// range complete on its basis and no later receipt contradicts it, as C09's
 /// `IncompleteInterval` rule decides for an Activity claim.
-fn source_covered(
+pub(crate) fn source_covered(
     state: &DomainState,
     account: AccountId,
     dates: &DateScope,

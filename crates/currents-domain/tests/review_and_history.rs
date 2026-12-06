@@ -1,8 +1,9 @@
 //! CUR-020 review and history: review dispositions, the record that
 //! governs each target, the paged review query and its leg filters, the
-//! filtered and paged history register, and owner refund links through the
-//! public association route, replay and audits. Each test builds its state
-//! in memory and opens no service.
+//! filtered and paged history register, owner refund links through the
+//! public association route, replay and audits, and the spending, income
+//! and cash-flow reports. Each test builds its state in memory and opens no
+//! service.
 use ReviewDisposition::{Flagged, Reviewed, Unreviewed};
 use ReviewItemV1::Recorded;
 use currents_accounting::AccountingAdapter;
@@ -18,7 +19,9 @@ use currents_domain::{
     recognition::RecognitionEngine,
     reconciliation::ReconciliationEngine,
     refunds,
+    reports::ReportEngine,
     review::ReviewEngine,
+    rules::RuleEvaluator,
 };
 use currents_types::{
     accounting::NativeAccountMappingV1,
@@ -38,12 +41,13 @@ use currents_types::{
     organization::{
         CategoryPortionV1, LegValueRequestV1, LegValueV1, OrganizationAssignmentV1,
         OrganizationChangeV1, OrganizationFieldV1, OrganizationKindV1, OrganizationRecordV1,
-        OverrideActionV1, ValueChangeV1,
+        OverrideActionV1, RuleDefinitionV1, RuleScopeV1, ValueChangeV1,
     },
     policy::PolicyReferenceV1,
     queries::{
         AccountScope, HistoryFilterV1, HistoryListingV1, HistoryResponseV1, IncompleteBucketV1,
-        MissingInputV1, OwnershipEffectV1, PositionResponseV1, ReviewFilterV1, ReviewItemV1,
+        MissingInputV1, OwnershipEffectV1, PositionResponseV1, ReportAmountBasisV1, ReportGroupV1,
+        ReportKindV1, ReportRequestV1, ReportResponseV1, ReportRowV1, ReviewFilterV1, ReviewItemV1,
         ReviewResponseV1, UnreviewedActivityV1,
     },
     recognition::{ControlRoleV1, SourceFacetBindingV1},
@@ -68,6 +72,9 @@ use admission::{admit, decided, planned, refusal::refuses, refused, refused_comm
 #[allow(dead_code)]
 mod corrections;
 use corrections::*;
+#[path = "support/associations.rs"]
+#[allow(dead_code)]
+mod association_fixtures;
 
 // A second card account in USD, and a card and an expense account in EUR.
 const CARD_2: u32 = 95;
@@ -170,8 +177,8 @@ fn source_on(
     binding
 }
 
-/// `state` after movement `n` of `cents` on account `on`, posted against
-/// `counter`.
+/// `state` after movement `n` of `cents` on account `on` on 2026-11-05,
+/// posted against `counter`.
 fn movement(state: &DomainState, n: u32, cents: i128, on: u32, counter: u32) -> DomainState {
     described(state, n, cents, on, counter, "2026-11-05", None)
 }
@@ -1485,6 +1492,391 @@ fn cur_020_8_replacement_ignores_reviews() {
     let governing = listed(&replaced, &filter(&[opening_leg], &[]));
     assert_eq!(governing, [id(9000)]);
     assert_eq!(replaced.records()[&id(9000)], state.records()[&id(9000)]);
+}
+
+// The report movements: a −80.00 USD purchase on 2026-03-10 and its 30.00
+// USD refund on 2026-04-02, both in Groceries, and P's −10.00 USD and
+// −5.00 EUR purchases on 2026-11-05.
+const MARCH_PURCHASE: u32 = 7100;
+const APRIL_REFUND: u32 = 7120;
+const P_USD: u32 = 7140;
+const P_EUR: u32 = 7160;
+// Leg NO_CATEGORY on CARD, and legs RULE_CONFLICT and UNDATED on CARD_2, where
+// two equal-priority rules set different categories.
+const NO_CATEGORY: u32 = 7200;
+const RULE_CONFLICT: u32 = 7220;
+const UNDATED: u32 = 7240;
+const GROCERY_RULE: u32 = 7300;
+const HOUSEHOLD_RULE: u32 = 7310;
+// The paging report's 501 parties, from 400,000.
+const PARTIES: u32 = 400_000;
+
+/// A report of `kind` over `accounts` from `start` through `end` by
+/// effective date.
+fn report_of(kind: ReportKindV1, accounts: &[u32], start: &str, end: &str) -> ReportRequestV1 {
+    ReportRequestV1 {
+        kind,
+        accounts: accounts.iter().map(|n| account(*n)).collect(),
+        dates: register(&[], Some(start), Some(end)).dates,
+        page_cursor: None,
+    }
+}
+
+fn report(state: &DomainState, request: &ReportRequestV1) -> ReportResponseV1 {
+    ReportEngine::query(state, &read_basis(state), request).unwrap()
+}
+
+/// A row of `group` over `legs` legs with `outflow` and `inflow`.
+fn row(group: ReportGroupV1, outflow: Amount, inflow: Amount, legs: u32) -> ReportRowV1 {
+    ReportRowV1 {
+        group,
+        outflow,
+        inflow,
+        net: outflow.checked_add(&inflow, "net").unwrap(),
+        legs,
+    }
+}
+
+/// The S2 transfer reshaped: 500.00 USD leaves checking (account 10) for
+/// savings (account 60), and a separate 2.00 USD fee leg leaves checking,
+/// admitted.
+fn reshaped_transfer() -> DomainState {
+    let (mut state, mut request) = association_fixtures::transfer_request();
+    let Some(AuthoritativeRecordV1::RelationshipCapture(capture)) =
+        state.records_mut().get_mut(&id(1501))
+    else {
+        panic!("relationship capture missing")
+    };
+    let mut rows = serde_json::to_value(&capture.rows).unwrap();
+    rows.as_array_mut().unwrap().remove(2);
+    for (row, value) in rows
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .zip(["-500", "500", "-2"])
+    {
+        row["facets"][0]["amount"] = json!(value);
+    }
+    capture.rows = serde_json::from_value(rows).unwrap();
+    request.legs.remove(2);
+    request.recognitions.remove(2);
+    request.revision.captured_allocations.remove(2);
+    for (i, value) in [-500, 500, -2].into_iter().enumerate() {
+        let movement = fixture::amount(value);
+        request.legs[i].movement = movement;
+        request.recognitions[i].postings[0].amount = movement;
+        request.recognitions[i].postings[1].amount = movement.checked_neg().unwrap();
+        request.revision.captured_allocations[i].allocated = movement;
+    }
+    request.events[0].legs = request.legs.iter().map(|l| l.id).collect();
+    request.revision.legs = request.events[0].legs.clone();
+    request.revision.recognitions = request.recognitions.iter().map(|r| r.id).collect();
+    let plan = IdentityEngine::associate(&state, &request).unwrap();
+    admit(&state, &planned(&state, &plan)).unwrap()
+}
+
+#[test]
+fn cur_020_2_report_semantics() {
+    // Cash flow counts the 500.00 transfer on both accounts, and checking's
+    // row also holds the 2.00 fee. Neither spending report holds the
+    // transfer's moving legs; both hold the fee, which names no party or
+    // category.
+    let state = reshaped_transfer();
+    let november = |kind| {
+        report(
+            &state,
+            &report_of(kind, &[10, 60], "2026-11-01", "2026-11-30"),
+        )
+    };
+    let zero = fixture::amount(0);
+    let cash = november(ReportKindV1::CashFlowByAccount);
+    assert_eq!(
+        cash.rows,
+        [
+            row(ReportGroupV1::Account(account(10)), usd(-50_200), zero, 2),
+            row(ReportGroupV1::Account(account(60)), zero, usd(50_000), 1),
+        ]
+    );
+    let fee = row(ReportGroupV1::Unknown, usd(-200), zero, 1);
+    for kind in [
+        ReportKindV1::SpendingByParty,
+        ReportKindV1::SpendingByCategory,
+    ] {
+        assert_eq!(november(kind).rows, std::slice::from_ref(&fee));
+    }
+    assert_eq!(cash.disclosure.accounts, [account(10), account(60)]);
+
+    // The refund counts in April's Groceries row at its own date, and the
+    // March purchase it refunds stays in March.
+    let mut state = organized(
+        &accounts(),
+        OrganizationChangeV1 {
+            records: vec![
+                define(P, OrganizationKindV1::Party, "Corner Market"),
+                define(
+                    GROCERIES,
+                    OrganizationKindV1::Category { parent: None },
+                    "Groceries",
+                ),
+            ],
+            values: vec![],
+        },
+    );
+    for (n, cents, on, counter, day) in [
+        (MARCH_PURCHASE, -8000, CARD, EXPENSE, "2026-03-10"),
+        (APRIL_REFUND, 3000, CARD, EXPENSE, "2026-04-02"),
+        (P_USD, -1000, CARD, EXPENSE, "2026-11-05"),
+        (P_EUR, -500, EUR_CARD, EUR_EXPENSE, "2026-11-05"),
+    ] {
+        state = described(&state, n, cents, on, counter, day, None);
+    }
+    let request = link(9100, MARCH_PURCHASE, &[APRIL_REFUND], None);
+    let plan = ready(&state, &request);
+    let state = admit(&state, &planned(&state, &plan)).unwrap();
+    let category = |n| {
+        valued(
+            OrganizationFieldV1::Category,
+            n,
+            LegValueV1::Definition(id(GROCERIES)),
+        )
+    };
+    let party = |n| valued(OrganizationFieldV1::Party, n, LegValueV1::Definition(id(P)));
+    let state = organized(
+        &state,
+        OrganizationChangeV1 {
+            records: vec![],
+            values: vec![
+                category(MARCH_PURCHASE),
+                category(APRIL_REFUND),
+                party(P_USD),
+                party(P_EUR),
+            ],
+        },
+    );
+    let groceries = ReportGroupV1::Category(id(GROCERIES));
+    let by_category = |start, end| {
+        report(
+            &state,
+            &report_of(ReportKindV1::SpendingByCategory, &[CARD], start, end),
+        )
+        .rows
+    };
+    assert_eq!(
+        by_category("2026-04-01", "2026-04-30"),
+        [row(groceries.clone(), zero, usd(3000), 1)]
+    );
+    assert_eq!(
+        by_category("2026-03-01", "2026-03-31"),
+        [row(groceries, usd(-8000), zero, 1)]
+    );
+
+    // P's legs in two currencies give two rows, one per unit, with no
+    // conversion.
+    let by_party = report(
+        &state,
+        &report_of(
+            ReportKindV1::SpendingByParty,
+            &[CARD, EUR_CARD],
+            "2026-11-01",
+            "2026-11-30",
+        ),
+    );
+    let eur = |cents| Amount::new(cents, 2, id::<UnitId>(EUR)).unwrap();
+    assert_eq!(
+        by_party.rows,
+        [
+            row(ReportGroupV1::Party(id(P)), usd(-1000), zero, 1),
+            row(
+                ReportGroupV1::Party(id(P)),
+                eur(-500),
+                Amount::zero(id(EUR)),
+                1
+            ),
+        ]
+    );
+    assert_eq!(
+        by_party.disclosure.amounts,
+        ReportAmountBasisV1::WholeLegPerUnit
+    );
+    assert_eq!(by_party.disclosure.date_basis, DateBasis::Effective);
+}
+
+#[test]
+fn cur_020_3_unknown_buckets() {
+    // NO_CATEGORY has no category. RULE_CONFLICT and UNDATED are on CARD_2,
+    // where two equal-priority rules set Groceries and Household, and
+    // UNDATED has no effective date.
+    let mut state = organized(
+        &registered(),
+        OrganizationChangeV1 {
+            records: vec![
+                define(
+                    GROCERIES,
+                    OrganizationKindV1::Category { parent: None },
+                    "Groceries",
+                ),
+                define(
+                    HOUSEHOLD,
+                    OrganizationKindV1::Category { parent: None },
+                    "Household",
+                ),
+            ],
+            values: vec![],
+        },
+    );
+    for (n, value) in [(GROCERY_RULE, GROCERIES), (HOUSEHOLD_RULE, HOUSEHOLD)] {
+        let rule = RuleDefinitionV1 {
+            id: id(n),
+            revision: RevisionV1::first(id(n)),
+            scope: RuleScopeV1::Account(account(CARD_2)),
+            priority: 5,
+            predicate: vec![],
+            field: OrganizationFieldV1::Category,
+            adopted_value: id(value),
+        };
+        let preview = RuleEvaluator::propose(&state, &rule).unwrap();
+        state = commit(&state, &preview.plan, DecisionKind::Organization);
+    }
+    let state = movement(&state, NO_CATEGORY, -700, CARD, EXPENSE);
+    let state = bulk(
+        &state,
+        &[(RULE_CONFLICT, Some("2026-11-05".into())), (UNDATED, None)],
+    );
+    let state = imported(
+        &state,
+        8000,
+        "2026-11-01",
+        "2026-11-30",
+        CoverageStatus::Complete,
+    );
+    let request = report_of(
+        ReportKindV1::SpendingByCategory,
+        &[CARD, CARD_2, COVERED],
+        "2026-11-01",
+        "2026-11-30",
+    );
+    let page = report(&state, &request);
+    let zero = fixture::amount(0);
+    assert_eq!(
+        page.rows,
+        [
+            row(ReportGroupV1::Unresolved, usd(-100), zero, 1),
+            row(ReportGroupV1::Unknown, usd(-700), zero, 1),
+        ]
+    );
+    assert_eq!(
+        page.unknown_date,
+        [row(ReportGroupV1::Unresolved, usd(-100), zero, 1)]
+    );
+    assert_eq!(page.next_cursor, None);
+
+    // CARD and CARD_2, which no receipt covers, each list a bucket; COVERED,
+    // which a complete November receipt covers, lists none. The paging test
+    // shows that a later page lists no bucket.
+    let bucket = |n: u32| IncompleteBucketV1 {
+        accounts: vec![account(n)],
+        scope: request.dates.clone(),
+        missing_inputs: vec![MissingInputV1::IncompleteCoverage],
+    };
+    assert_eq!(page.incomplete_buckets, [bucket(CARD), bucket(CARD_2)]);
+
+    // A range without both bounds and an account the catalog does not name
+    // are refused.
+    let mut open = request.clone();
+    open.dates.end = None;
+    refuses(
+        ReportEngine::query(&state, &read_basis(&state), &open),
+        "dates",
+    );
+    let mut unknown = request;
+    unknown.accounts = vec![id(9_999)];
+    refuses(
+        ReportEngine::query(&state, &read_basis(&state), &unknown),
+        "accounts",
+    );
+}
+
+#[test]
+fn cur_020_12_report_paging() {
+    // 501 dated −1.00 USD legs on CARD_2, each from its own party, and two
+    // unknown-date legs: one from the first party and one with no party.
+    let legs: Vec<u32> = (0..503).map(|i| BULK + i * 20).collect();
+    let movements: Vec<_> = legs
+        .iter()
+        .enumerate()
+        .map(|(i, &n)| (n, (i < 501).then(|| "2026-11-05".to_owned())))
+        .collect();
+    let state = bulk(&registered(), &movements);
+    let party = |i: u32| PARTIES + i;
+    let state = organized(
+        &state,
+        OrganizationChangeV1 {
+            records: (0..501)
+                .map(|i| define(party(i), OrganizationKindV1::Party, &format!("Party {i}")))
+                .collect(),
+            values: (0..502u32)
+                .map(|i| {
+                    let p = if i < 501 { party(i) } else { party(0) };
+                    valued(
+                        OrganizationFieldV1::Party,
+                        legs[i as usize],
+                        LegValueV1::Definition(id(p)),
+                    )
+                })
+                .collect(),
+        },
+    );
+    let request = report_of(
+        ReportKindV1::SpendingByParty,
+        &[CARD_2],
+        "2026-11-01",
+        "2026-11-30",
+    );
+    let first = report(&state, &request);
+    assert_eq!((first.rows.len(), first.unknown_date.len()), (500, 0));
+    let mut next = request.clone();
+    next.page_cursor = first.next_cursor.clone();
+    let second = report(&state, &next);
+    assert_eq!((second.rows.len(), second.unknown_date.len()), (1, 2));
+    assert_eq!(second.next_cursor, None);
+    let zero = fixture::amount(0);
+    assert_eq!(
+        second.unknown_date,
+        [
+            row(ReportGroupV1::Party(id(party(0))), usd(-100), zero, 1),
+            row(ReportGroupV1::Unknown, usd(-100), zero, 1),
+        ]
+    );
+
+    // Each party's row appears once, in party ID order.
+    let groups: Vec<ReportGroupV1> = (first.rows.iter().chain(&second.rows))
+        .map(|r| r.group.clone())
+        .collect();
+    let parties: Vec<ReportGroupV1> = (0..501)
+        .map(|i| ReportGroupV1::Party(id(party(i))))
+        .collect();
+    assert_eq!(groups, parties);
+
+    // Every page repeats the disclosure, and only the first lists CARD_2's
+    // incomplete coverage.
+    assert_eq!(first.disclosure, second.disclosure);
+    assert_eq!(
+        first.incomplete_buckets,
+        [IncompleteBucketV1 {
+            accounts: vec![account(CARD_2)],
+            scope: request.dates.clone(),
+            missing_inputs: vec![MissingInputV1::IncompleteCoverage],
+        }]
+    );
+    assert_eq!(second.incomplete_buckets, []);
+
+    // The first page's cursor fails with another range.
+    let mut other = next;
+    other.dates.end = Some(civil("2026-11-29"));
+    refuses(
+        ReportEngine::query(&state, &read_basis(&state), &other),
+        "page_cursor",
+    );
 }
 
 // Asset accounts the evidence listings read: SAVINGS with many balances, a

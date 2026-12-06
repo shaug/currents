@@ -715,7 +715,7 @@ fn fee(
 
 /// The current revisions of every `Transfer` association family, in
 /// revision ID order.
-fn transfer_heads(state: &DomainState) -> Vec<AssociationRevisionV1> {
+pub(crate) fn transfer_heads(state: &DomainState) -> Vec<AssociationRevisionV1> {
     let mut heads: Vec<_> = current_heads(state)
         .into_values()
         .filter(|h| h.kind == RelationshipKind::Transfer)
@@ -726,7 +726,7 @@ fn transfer_heads(state: &DomainState) -> Vec<AssociationRevisionV1> {
 
 /// The legs of transfer `head` that move funds between accounts: every leg
 /// but a fee leg, in the revision's order.
-fn moving_legs<'s>(
+pub(crate) fn moving_legs<'s>(
     state: &'s DomainState,
     head: &AssociationRevisionV1,
 ) -> Result<Vec<&'s FinancialLegV1>, EngineError> {

@@ -23,7 +23,7 @@ use currents_types::{
     policy::SetDatasetPolicyV1,
     queries::{
         AccountScope, ExplanationV1, HistoryFilterV1, HistoryResponseV1, PositionResponseV1,
-        ReviewFilterV1, ReviewResponseV1,
+        ReportRequestV1, ReportResponseV1, ReviewFilterV1, ReviewResponseV1,
     },
     recognition::{ActivityRequestV1, CatalogRequestV1, PendingExpiryV1},
     reconciliation::{
@@ -122,7 +122,11 @@ dto!(ReviewQueryV1 {
     basis: ReadBasis,
     filter: ReviewFilterV1
 });
-tagged!(QueryV1 { QueryPosition(PositionQueryV1), QueryHistory(HistoryQueryV1), Explain(ExplainQueryV1), QueryReview(ReviewQueryV1), RunForecast(ForecastRequestV1), QueryClaim(ClaimQueryV1) });
+dto!(ReportQueryV1 {
+    basis: ReadBasis,
+    request: ReportRequestV1
+});
+tagged!(QueryV1 { QueryPosition(PositionQueryV1), QueryHistory(HistoryQueryV1), Explain(ExplainQueryV1), QueryReview(ReviewQueryV1), RunForecast(ForecastRequestV1), QueryClaim(ClaimQueryV1), QueryReport(ReportQueryV1) });
 impl QueryV1 {
     /// The basis the query reads at.
     pub fn basis(&self) -> &ReadBasis {
@@ -133,6 +137,7 @@ impl QueryV1 {
             Self::QueryReview(query) => &query.basis,
             Self::RunForecast(request) => &request.basis,
             Self::QueryClaim(query) => &query.basis,
+            Self::QueryReport(query) => &query.basis,
         }
     }
 }
@@ -143,7 +148,7 @@ dto!(ApprovalScopeV1 { accounts:Vec<AccountId>, operation:DecisionKind });
 // of equal priority. Each is in leg ID order and empty for every other
 // command.
 dto!(PreviewV1 { digest:Digest, expected_head:CommitSeq, effects:EffectsV1, warnings:Vec<ErrorClass>, approval_scope:ApprovalScopeV1, skipped:Vec<LegId>, party_changes:Vec<LegId>, conflicts:Vec<LegId>, closure_digest:Digest });
-tagged!(QueryOutputV1 { Position(PositionResponseV1), History(HistoryResponseV1), Explanation(ExplanationV1), Review(ReviewResponseV1), Forecast(ForecastRunV1), Claim(ClaimReadV1) });
+tagged!(QueryOutputV1 { Position(PositionResponseV1), History(HistoryResponseV1), Explanation(ExplanationV1), Review(ReviewResponseV1), Forecast(ForecastRunV1), Claim(ClaimReadV1), Report(ReportResponseV1) });
 dto!(QueryResponseV1 { processed_head:CommitSeq, basis:ReadBasis, health:Vec<Health>, output:QueryOutputV1 });
 // The answer to one `RequestV1`: `Preview` answers a preview, `Result` a
 // submit, result lookup or cancel, `Query` a query and `Staged` an evidence

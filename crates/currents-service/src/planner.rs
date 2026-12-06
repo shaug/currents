@@ -12,6 +12,7 @@ use currents_domain::organization::OrganizationEngine;
 use currents_domain::policy::PolicyEngine;
 use currents_domain::position::PositionEngine;
 use currents_domain::reconciliation::ReconciliationEngine;
+use currents_domain::reports::ReportEngine;
 use currents_domain::review::ReviewEngine;
 use currents_domain::rules::{HeldLegV1, RuleEvaluator};
 use currents_domain::segments::SegmentEngine;
@@ -479,6 +480,9 @@ impl CommandPlanner for DomainPlanner {
             }
             QueryV1::QueryClaim(read) => {
                 QueryOutputV1::Claim(ReconciliationEngine::read(state, &read.basis, read.claim)?)
+            }
+            QueryV1::QueryReport(report) => {
+                QueryOutputV1::Report(ReportEngine::query(state, &report.basis, &report.request)?)
             }
             _ => return Err(EngineError::version()),
         };
