@@ -6,13 +6,13 @@ use crate::{
     evidence::{ContentReferenceV1, CoverageV1},
     ids::{
         AccountId, AssumptionId, CommitmentId, ForecastRunId, LegId, OccurrenceMatchId, Ordinal,
-        OrganizationId, PlannedLegId, RecordId, ScenarioId,
+        OrganizationId, PlannedLegId, RecordId, ScenarioId, UnitId,
     },
-    ledger::InterpretationV1,
+    ledger::{InterpretationV1, UnitDefinition},
     measure::Money,
     records::RevisionV1,
     tagged,
-    time::{Date, DateScope, ReadBasis, SourceValue},
+    time::{Date, DateBasis, DateScope, ReadBasis, SourceValue},
 };
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
@@ -269,3 +269,24 @@ dto!(VariableRateInputsV1 { basis:ReadBasis, account:AccountId, category:Option<
 // month examined; `totals`, `support` and `pending` are empty when `estimate`
 // is `Missing`.
 dto!(VariableAssumptionV1 { account:AccountId, category:Option<OrganizationId>, months:Vec<CivilDateV1>, totals:Vec<Amount>, estimate:SourceValue<Money>, support:Vec<LegId>, pending:Vec<LegId> });
+// A leg in a live `Transfer` association is a `Transfer`; every other leg is
+// `Activity`.
+choices!(LegKindV1 { Transfer, Activity });
+// One past leg. `party` is none when the leg's party is not known, and
+// `commitments` names each commitment with an active match on the leg.
+dto!(RecurrenceLegV1 { leg:LegId, account:AccountId, party:Option<OrganizationId>, kind:LegKindV1, amount:Amount, date:CivilDateV1, date_basis:DateBasis, pending:bool, commitments:Vec<CommitmentId> });
+// `units` holds the catalog definition of each leg's unit.
+dto!(RecurrenceInputsV1 { basis:ReadBasis, legs:Vec<RecurrenceLegV1>, units:Vec<UnitDefinition> });
+// The periods are a week, two weeks, a calendar month, three calendar months
+// and a calendar year.
+choices!(CadenceV1 {
+    Weekly,
+    Fortnightly,
+    Monthly,
+    Quarterly,
+    Annual
+});
+// A proposed recurring commitment from the legs in `support`, oldest first.
+// `missing` lists the expected date of each period without a leg, and
+// `conflict` marks a group with more than one incompatible best cadence.
+dto!(RecurrenceProposalV1 { account:AccountId, party:OrganizationId, kind:LegKindV1, unit:UnitId, date_basis:DateBasis, cadence:CadenceV1, conflict:bool, support:Vec<LegId>, first:CivilDateV1, last:CivilDateV1, missing:Vec<CivilDateV1>, date_error:u32, median:Amount, minimum:Amount, maximum:Amount, pending:Vec<LegId>, matched:Vec<LegId>, commitments:Vec<CommitmentId> });

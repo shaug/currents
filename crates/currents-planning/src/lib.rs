@@ -2,6 +2,7 @@
 pub mod calendar;
 pub mod commitments;
 pub mod forecast;
+pub mod recurrence;
 pub mod scenarios;
 pub mod variable;
 
