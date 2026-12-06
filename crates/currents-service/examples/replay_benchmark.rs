@@ -37,9 +37,13 @@ use currents_cipher::{CipherProfileV1, DatasetKey};
 use currents_domain::{
     ReplayEngine, audit_trail::AuditTrail, catalog::CatalogEngine, evidence::EvidenceEngine,
     evidence::ValidatedEvidenceBatchV1, expiry::PendingExpiryEngine, fx::FxEngine,
-    investments::InvestmentEngine, loans::LoanEngine, manual::ManualEngine,
+    investments::InvestmentEngine, loans::LoanEngine, manual::ManualEngine, matches::MatchEngine,
     organization::OrganizationEngine, policy::PolicyEngine, recognition::RecognitionEngine,
     rules::RuleEvaluator,
+};
+use currents_planning::{
+    calendar::CalendarEngine,
+    commitments::{CommitmentEngine, resolve_occurrence},
 };
 use currents_protocol::{
     AuthorizationEnvelope, CommandBodyV1, OperationV1, PositionQueryV1, ProtocolVersion, QueryV1,
@@ -58,13 +62,14 @@ use currents_types::{
     errors::{EngineError, Health},
     evidence::{
         CaptureBatch, EvidenceAllocationV1, EvidenceContent, ImportContext, ImportFormat,
-        ImportRowIds, ParserProfile, ReportedFieldV1, SourceIdentityV1,
+        ImportReceiptV1, ImportResult, ImportRowIds, ParserProfile, ReportedFieldV1,
+        SourceIdentityV1,
     },
     fx::{FxBasisV1, FxFeesV1, FxQuoteV1, FxRateTermsV1, FxRequestV1},
     ids::{
-        AccountId, AdoptionId, CommandId, CommitSeq, ComponentId, ConnectionId, DatasetId, Digest,
-        EventId, Fraction, Id, InstanceId, LegId, OrganizationId, PositionId, RuleGrantId, RuleId,
-        Seconds,
+        AccountId, AdoptionId, CommandId, CommitSeq, CommitmentId, ComponentId, ConnectionId,
+        DatasetId, Digest, EventId, Fraction, Id, InstanceId, LegId, Ordinal, OrganizationId,
+        PlannedLegId, PositionId, RuleGrantId, RuleId, Seconds,
     },
     investments::{
         PositionV1, SecurityDeclarationV1, SecuritySourceIdV1, SecurityV1, TradeRequestV1,
@@ -82,6 +87,11 @@ use currents_types::{
         LegValueRequestV1, LegValueV1, OrganizationChangeV1, OrganizationFieldV1,
         OrganizationKindV1, OrganizationRecordV1, OverrideActionV1, RuleDefinitionV1, RuleGrantV1,
         RuleScopeV1, ValueChangeV1,
+    },
+    planning::{
+        CivilDateV1, CommitmentKindV1, CommitmentV1, OccurrenceKeyV1, OccurrenceMatchV1,
+        PlannedLegV1, PlanningAmountsV1, PlanningEmptyV1, RecurrenceIntervalV1, RecurrenceV1,
+        SettlementRuleV1, StartingInclusionV1,
     },
     policy::{
         DatasetPolicyRevisionV1, DatePolicyReferenceV1, FreshnessSourceV1, FreshnessThresholdV1,
@@ -134,6 +144,15 @@ fn fresh<T: Id>(n: u128) -> T {
 
 fn dataset() -> DatasetId {
     fresh(1000)
+}
+
+/// The household's zone. Genesis retains its bundled TZif bytes, so the
+/// commitment's calendar names bytes the history holds.
+const ZONE: &str = "America/New_York";
+
+fn calendar() -> Fallible<CalendarEngine> {
+    let (zone, tzif) = jiff_tzdb::get(ZONE).ok_or("no zone")?;
+    CalendarEngine::new(zone, jiff_tzdb::VERSION, tzif).map_err(fail("calendar"))
 }
 
 fn usd() -> UnitDefinition {
@@ -371,6 +390,9 @@ struct Generator {
     categories: Vec<OrganizationId>,
     /// The legs the latest commit wrote.
     legs: Vec<LegId>,
+    /// The daily spending commitment, its identity and its planned leg on
+    /// checking 0.
+    commitment: Option<(CommitmentEngine, CommitmentId, PlannedLegId)>,
 }
 
 fn eur() -> UnitDefinition {
@@ -422,6 +444,7 @@ impl Generator {
             policy: None,
             categories: Vec::new(),
             legs: Vec::new(),
+            commitment: None,
         };
         let mut template = fixture::monetary_state();
         let mut records = Vec::new();
@@ -429,6 +452,7 @@ impl Generator {
             match record {
                 AuthoritativeRecordV1::Dataset(mut d) => {
                     d.id = dataset();
+                    d.household_timezone = SourceValue::Known(ZONE.into());
                     records.push(AuthoritativeRecordV1::Dataset(d));
                 }
                 AuthoritativeRecordV1::DatasetPolicy(_)
@@ -443,6 +467,29 @@ impl Generator {
             revision: RevisionV1::first(euro_catalog),
             units: vec![eur()],
         }));
+        let (_, tzif) = jiff_tzdb::get(ZONE).ok_or("no zone")?;
+        let timezone = calendar()?.calendar_data().timezone_data;
+        let connection_id = generator.id();
+        records.push(AuthoritativeRecordV1::ImportReceipt(ImportReceiptV1 {
+            id: generator.id(),
+            source: SourceIdentityV1 {
+                source: "synthetic".into(),
+                connection_id,
+                device_id: None,
+            },
+            adapter_version: "synthetic-timezone/1".into(),
+            parser_version: "1".into(),
+            requested_coverage: vec![],
+            reported_coverage: vec![],
+            received_time: generator.today.instant("12:00:00")?,
+            result: ImportResult::Complete,
+            cursor: SourceValue::Absent,
+            contents: vec![timezone.clone()],
+        }));
+        let evidence = vec![EvidenceContent {
+            digest: timezone.digest,
+            bytes: tzif.to_vec(),
+        }];
         let units = records
             .iter()
             .filter_map(|r| match r {
@@ -467,7 +514,7 @@ impl Generator {
             .commit(
                 UncheckedBasis(&generator.state),
                 PreparedCommit {
-                    evidence: vec![],
+                    evidence,
                     decision_plan: DecisionPlan {
                         records,
                         invalidations: vec![],
@@ -592,8 +639,13 @@ impl Generator {
             references: vec![],
             recorded_time: self.today.instant("20:00:00")?,
             adopted_result: result.effects.records.clone(),
-            // The service governs no organization decision by a policy.
-            policy: (decision_type != DecisionKind::Organization).then(governing),
+            // The service governs no organization or planning decision by a
+            // policy.
+            policy: (!matches!(
+                decision_type,
+                DecisionKind::Organization | DecisionKind::Planning
+            ))
+            .then(governing),
             corrections: vec![],
             supersedes: vec![],
         };
@@ -1285,7 +1337,16 @@ impl Generator {
         let reporter = activity.rows.first().map(|row| row.0);
         match (activity.act, bound, reporter) {
             (Act::Post(counter), [binding], Some(account)) => {
-                self.adopt(binding, (account, counter), day, None).await
+                self.adopt(binding, (account, counter), day, None).await?;
+                if account == household.checking[0] && binding.amount.coefficient() < 0 {
+                    // The match writes no leg, so keep the purchase's for its
+                    // category.
+                    let legs = self.legs.clone();
+                    let leg = *legs.first().ok_or("no leg")?;
+                    self.occurrence_match(leg, binding.amount, day).await?;
+                    self.legs = legs;
+                }
+                Ok(())
             }
             (Act::Hold(hold), [binding], Some(account)) => {
                 let pending = self.hold(binding, account, day).await?;
@@ -1316,6 +1377,82 @@ impl Generator {
             (Act::Policy(house, car), [], None) => self.policy(household, [house, car], day).await,
             _ => Err("activity shape".into()),
         }
+    }
+
+    /// The owner's daily spending commitment on checking 0 from the first
+    /// day, of 40 USD out.
+    async fn commit_to_spending(&mut self, household: &Household) -> Fallible<()> {
+        let calendar = calendar()?;
+        let id: CommitmentId = self.id();
+        let planned: PlannedLegId = self.id();
+        let amounts = PlanningAmountsV1::Nominal(
+            Money::of(dollars(-4_000)?, &usd(), "amounts").map_err(fail("amounts"))?,
+        );
+        let start = CivilDateV1(Day::first()?.date);
+        let settlement = SettlementRuleV1::SameDay(PlanningEmptyV1 {});
+        let commitment = CommitmentV1 {
+            id,
+            revision: RevisionV1::first(id),
+            series_generation: 1,
+            calendar_data: Box::new(calendar.calendar_data()),
+            supersession: None,
+            kind: CommitmentKindV1::Expense,
+            amounts: amounts.clone(),
+            legs: vec![PlannedLegV1 {
+                id: planned,
+                account_id: household.checking[0],
+                amounts,
+                settlement: settlement.clone(),
+            }],
+            due_date: start,
+            settlement,
+            recurrence: RecurrenceV1::Daily(RecurrenceIntervalV1 { interval: 1 }),
+            start,
+            end: None,
+            exceptions: vec![],
+            provenance: InterpretationV1 {
+                kind: DecisionKind::Planning,
+                authority: AuthorityKind::Owner,
+                evidence: vec![],
+                reason: "Synthetic daily spending budget".into(),
+            },
+        };
+        let engine = CommitmentEngine::new(calendar);
+        let plan = engine
+            .set(&self.state, &commitment)
+            .map_err(fail("commitment"))?;
+        self.commit(plan, vec![], DecisionKind::Planning).await?;
+        self.commitment = Some((engine, id, planned));
+        Ok(())
+    }
+
+    /// The owner's match of all of posted leg `leg`, which moves `amount`,
+    /// to the spending commitment's occurrence on `day`.
+    async fn occurrence_match(&mut self, leg: LegId, amount: Amount, day: Day) -> Fallible<()> {
+        let id = self.id();
+        let (engine, commitment, planned) = self.commitment.as_ref().ok_or("commitment")?;
+        let m = OccurrenceMatchV1 {
+            id,
+            occurrence: OccurrenceKeyV1 {
+                commitment_id: *commitment,
+                series_generation: 1,
+                ordinal: Ordinal(u64::from(day.index)),
+            },
+            planned_leg: *planned,
+            economic_leg: leg,
+            allocation_version: 1,
+            amount,
+            inclusion: StartingInclusionV1::Unknown,
+            pending: false,
+        };
+        let revisions = || self.state.records().revisions(*commitment);
+        let occurrence = engine
+            .occurrence(revisions(), &m.occurrence)
+            .map_err(fail("occurrence"))?
+            .ok_or("no occurrence")?;
+        let key = |k: &OccurrenceKeyV1| resolve_occurrence(revisions(), k);
+        let plan = MatchEngine::set(&self.state, &m, &occurrence, &key).map_err(fail("match"))?;
+        self.commit(plan, vec![], DecisionKind::Planning).await
     }
 
     /// The owner's categories, then one dataset rule that sets the first
@@ -1615,6 +1752,7 @@ async fn generate(out: &Path, sizes: &[usize], statement: Option<usize>) -> Fall
     let mut generator = Generator::create(&working).await?;
     let household = generator.household().await?;
     generator.organize(&household).await?;
+    generator.commit_to_spending(&household).await?;
     println!(
         "household accounts={} commits={} records={}",
         household.accounts, generator.commits, generator.records
@@ -2141,13 +2279,16 @@ fn median_ms(times: &mut [Duration]) -> String {
 
 /// Replay a copy of the source into a service, then time `rounds` rounds of
 /// an owner's client. Each round imports one card purchase into checking 0,
-/// adopts it and puts a category on its leg, each through
-/// `Service::preview` and `Service::submit`, then queries the position of checking 0 and of checking 2, which no
+/// adopts it, matches it to an occurrence of the spending commitment and puts
+/// a category on its leg, each through `Service::preview` and
+/// `Service::submit`, then queries the position of checking 0 and of checking 2, which no
 /// history touches, and checking 0's position again at the commit before
 /// the round's import, then revises the freshness thresholds of the house's
 /// and the car's estimates through `Service::preview` and `Service::submit`.
 /// Even rounds adopt the purchase as a pending hold, and odd rounds post it
-/// against a spending category and settle the hold.
+/// against a spending category and settle the hold. An odd round's match is
+/// the next version of the allocation that the hold's match carries to the
+/// posted leg.
 async fn commands(source: &Path, rounds: usize) -> Fallible<()> {
     let working = source.with_extension(format!("commands-{}.db", std::process::id()));
     remove_store(&working);
@@ -2198,11 +2339,22 @@ async fn commands(source: &Path, rounds: usize) -> Fallible<()> {
         .of::<DatasetPolicyRevisionV1>()
         .map(|r| r.version)
         .max();
+    let commitment = state
+        .records()
+        .of::<CommitmentV1>()
+        .next()
+        .ok_or("no commitment")?;
+    let (commitment, planned) = (
+        commitment.id,
+        commitment.legs.first().ok_or("no planned leg")?.id,
+    );
+    // The occurrences after the history's last day, one for each two rounds.
+    let first = u64::try_from((day.date - Day::first()?.date).whole_days()).map_err(fail("day"))?;
     drop(state);
     // IDs no generated history uses.
     let mut ids = Ids(0xc0de << 64);
     let connection: ConnectionId = ids.next();
-    let mut times: [Vec<Duration>; 11] = Default::default();
+    let mut times: [Vec<Duration>; 13] = Default::default();
     let mut hold = None;
     for round in 0..rounds {
         let before = service
@@ -2250,6 +2402,30 @@ async fn commands(source: &Path, rounds: usize) -> Fallible<()> {
         times[2].push(previewed);
         times[3].push(submitted);
         let leg = request.legs.first().ok_or("no leg")?.leg.id;
+        let pair = u64::try_from(round / 2).map_err(fail("round"))?;
+        let m = OccurrenceMatchV1 {
+            id: ids.next(),
+            occurrence: OccurrenceKeyV1 {
+                commitment_id: commitment,
+                series_generation: 1,
+                ordinal: Ordinal(first + pair),
+            },
+            planned_leg: planned,
+            economic_leg: leg,
+            allocation_version: if hold.is_some() { 1 } else { 2 },
+            amount: binding.amount,
+            inclusion: StartingInclusionV1::Unknown,
+            pending: hold.is_some(),
+        };
+        let [previewed, submitted] = command(
+            &service,
+            ids.next(),
+            OperationV1::SetOccurrenceMatch(m),
+            None,
+        )
+        .await?;
+        times[11].push(previewed);
+        times[12].push(submitted);
         let [previewed, submitted] = command(
             &service,
             ids.next(),
@@ -2319,16 +2495,20 @@ async fn commands(source: &Path, rounds: usize) -> Fallible<()> {
         earlier_query,
         organize_preview,
         organize_submit,
+        match_preview,
+        match_submit,
     ] = &mut times;
     println!(
         "commands commits={commits} rounds={rounds} import_preview_ms={} import_submit_ms={} \
-         adopt_preview_ms={} adopt_submit_ms={} organize_preview_ms={} organize_submit_ms={} \
-         query_ms={} idle_query_ms={} earlier_query_ms={} policy_preview_ms={} \
+         adopt_preview_ms={} adopt_submit_ms={} match_preview_ms={} match_submit_ms={} \
+         organize_preview_ms={} organize_submit_ms={} query_ms={} idle_query_ms={} earlier_query_ms={} policy_preview_ms={} \
          policy_submit_ms={}",
         median_ms(import_preview),
         median_ms(import_submit),
         median_ms(adopt_preview),
         median_ms(adopt_submit),
+        median_ms(match_preview),
+        median_ms(match_submit),
         median_ms(organize_preview),
         median_ms(organize_submit),
         median_ms(query),
