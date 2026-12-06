@@ -41,6 +41,7 @@ pub mod holdings;
 pub mod paging;
 pub mod position;
 pub mod reconciliation;
+pub mod reports;
 pub mod review;
 
 pub mod investments;

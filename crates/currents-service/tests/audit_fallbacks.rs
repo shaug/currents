@@ -9,7 +9,7 @@ use currents_domain::{
 use currents_planning::calendar::CalendarEngine;
 use currents_protocol::{
     CommandBodyV1, ExplainQueryV1, HistoryQueryV1, OperationV1, PositionQueryV1, QueryV1,
-    ReviewQueryV1, decode,
+    ReportQueryV1, ReviewQueryV1, decode,
 };
 // The lifecycle support names the service crate this way.
 use currents_service::{self as service_api, CommandPlanner, DomainPlanner, ImportEvidence};
@@ -37,7 +37,7 @@ use currents_types::{
     policy::{
         FreshnessSourceV1, FreshnessThresholdV1, OwnershipV1, PolicyChangeV1, SetDatasetPolicyV1,
     },
-    queries::{AccountScope, HistoryFilterV1, ReviewFilterV1},
+    queries::{AccountScope, HistoryFilterV1, ReportKindV1, ReportRequestV1, ReviewFilterV1},
     recognition::{
         AccountOriginV1, ActivityAdoptionV1, ActivityRequestV1, CatalogRequestV1, ControlRoleV1,
         InternalAccountV1, PendingExpiryV1,
@@ -950,6 +950,19 @@ async fn only_named_cases_run_the_full_audit() {
         },
     });
     w.query("QueryHistory@head", history).await;
+    let report = QueryV1::QueryReport(ReportQueryV1 {
+        basis: read_basis(head),
+        request: ReportRequestV1 {
+            kind: ReportKindV1::CashFlowByAccount,
+            accounts: vec![],
+            dates: serde_json::from_value(serde_json::json!(
+                {"start": "2026-11-01", "end": "2026-11-30", "basis": "Effective"}
+            ))
+            .unwrap(),
+            page_cursor: None,
+        },
+    });
+    w.query("QueryReport@head", report).await;
 
     // Every fixture kind has a sample or is refused as unrouted.
     let trail = AuditTrail::verified(&state).unwrap();

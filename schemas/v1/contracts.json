@@ -109793,6 +109793,624 @@
                 "value"
               ],
               "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "kind": {
+                  "const": "Report"
+                },
+                "value": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "basis": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "dataset_id": {
+                          "format": "uuid",
+                          "not": {
+                            "const": "00000000-0000-0000-0000-000000000000"
+                          },
+                          "type": "string"
+                        },
+                        "effective_scope": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "basis": {
+                              "enum": [
+                                "Effective",
+                                "Posting"
+                              ],
+                              "type": "string"
+                            },
+                            "end": {
+                              "format": "date",
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "start": {
+                              "format": "date",
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "start",
+                            "end",
+                            "basis"
+                          ],
+                          "type": "object"
+                        },
+                        "evaluation_instant": {
+                          "format": "date-time",
+                          "type": "string"
+                        },
+                        "query_semantics_version": {
+                          "maximum": 4294967295,
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "selection_policy_version": {
+                          "maximum": 4294967295,
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "through_commit": {
+                          "maxLength": 20,
+                          "pattern": "^(0|[1-9][0-9]{0,19})$",
+                          "type": "string"
+                        },
+                        "unit_catalog_version": {
+                          "maximum": 4294967295,
+                          "minimum": 0,
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "dataset_id",
+                        "through_commit",
+                        "effective_scope",
+                        "evaluation_instant",
+                        "query_semantics_version",
+                        "selection_policy_version",
+                        "unit_catalog_version"
+                      ],
+                      "type": "object"
+                    },
+                    "disclosure": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "accounts": {
+                          "items": {
+                            "format": "uuid",
+                            "not": {
+                              "const": "00000000-0000-0000-0000-000000000000"
+                            },
+                            "type": "string"
+                          },
+                          "maxItems": 16384,
+                          "type": "array"
+                        },
+                        "amounts": {
+                          "enum": [
+                            "WholeLegPerUnit"
+                          ],
+                          "type": "string"
+                        },
+                        "date_basis": {
+                          "enum": [
+                            "Effective",
+                            "Posting"
+                          ],
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "accounts",
+                        "date_basis",
+                        "amounts"
+                      ],
+                      "type": "object"
+                    },
+                    "incomplete_buckets": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "accounts": {
+                            "items": {
+                              "format": "uuid",
+                              "not": {
+                                "const": "00000000-0000-0000-0000-000000000000"
+                              },
+                              "type": "string"
+                            },
+                            "maxItems": 16384,
+                            "type": "array"
+                          },
+                          "missing_inputs": {
+                            "items": {
+                              "enum": [
+                                "ambiguous_alias",
+                                "incompatible_balance_kind",
+                                "unknown_balance_kind",
+                                "incompatible_unit",
+                                "unknown_as_of",
+                                "unknown_amount",
+                                "conflict",
+                                "manual_conflict",
+                                "unknown_opening",
+                                "missing_date_mapping",
+                                "unresolved_loan_payment",
+                                "incomplete_coverage"
+                              ],
+                              "type": "string"
+                            },
+                            "maxItems": 16384,
+                            "type": "array"
+                          },
+                          "scope": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "basis": {
+                                "enum": [
+                                  "Effective",
+                                  "Posting"
+                                ],
+                                "type": "string"
+                              },
+                              "end": {
+                                "format": "date",
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "start": {
+                                "format": "date",
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "start",
+                              "end",
+                              "basis"
+                            ],
+                            "type": "object"
+                          }
+                        },
+                        "required": [
+                          "accounts",
+                          "scope",
+                          "missing_inputs"
+                        ],
+                        "type": "object"
+                      },
+                      "maxItems": 16384,
+                      "type": "array"
+                    },
+                    "next_cursor": {
+                      "anyOf": [
+                        {
+                          "maxLength": 1048576,
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "rows": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "group": {
+                            "oneOf": [
+                              {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "kind": {
+                                    "const": "Party"
+                                  },
+                                  "value": {
+                                    "format": "uuid",
+                                    "not": {
+                                      "const": "00000000-0000-0000-0000-000000000000"
+                                    },
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "kind",
+                                  "value"
+                                ],
+                                "type": "object"
+                              },
+                              {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "kind": {
+                                    "const": "Category"
+                                  },
+                                  "value": {
+                                    "format": "uuid",
+                                    "not": {
+                                      "const": "00000000-0000-0000-0000-000000000000"
+                                    },
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "kind",
+                                  "value"
+                                ],
+                                "type": "object"
+                              },
+                              {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "kind": {
+                                    "const": "Account"
+                                  },
+                                  "value": {
+                                    "format": "uuid",
+                                    "not": {
+                                      "const": "00000000-0000-0000-0000-000000000000"
+                                    },
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "kind",
+                                  "value"
+                                ],
+                                "type": "object"
+                              },
+                              {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "kind": {
+                                    "const": "Unresolved"
+                                  }
+                                },
+                                "required": [
+                                  "kind"
+                                ],
+                                "type": "object"
+                              },
+                              {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "kind": {
+                                    "const": "Unknown"
+                                  }
+                                },
+                                "required": [
+                                  "kind"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          },
+                          "inflow": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "coefficient": {
+                                "maxLength": 40,
+                                "pattern": "^-?(0|[1-9][0-9]{0,38})$",
+                                "type": "string"
+                              },
+                              "scale": {
+                                "maximum": 18,
+                                "minimum": 0,
+                                "type": "integer"
+                              },
+                              "unit_id": {
+                                "format": "uuid",
+                                "not": {
+                                  "const": "00000000-0000-0000-0000-000000000000"
+                                },
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "coefficient",
+                              "scale",
+                              "unit_id"
+                            ],
+                            "type": "object"
+                          },
+                          "legs": {
+                            "maximum": 4294967295,
+                            "minimum": 0,
+                            "type": "integer"
+                          },
+                          "net": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "coefficient": {
+                                "maxLength": 40,
+                                "pattern": "^-?(0|[1-9][0-9]{0,38})$",
+                                "type": "string"
+                              },
+                              "scale": {
+                                "maximum": 18,
+                                "minimum": 0,
+                                "type": "integer"
+                              },
+                              "unit_id": {
+                                "format": "uuid",
+                                "not": {
+                                  "const": "00000000-0000-0000-0000-000000000000"
+                                },
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "coefficient",
+                              "scale",
+                              "unit_id"
+                            ],
+                            "type": "object"
+                          },
+                          "outflow": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "coefficient": {
+                                "maxLength": 40,
+                                "pattern": "^-?(0|[1-9][0-9]{0,38})$",
+                                "type": "string"
+                              },
+                              "scale": {
+                                "maximum": 18,
+                                "minimum": 0,
+                                "type": "integer"
+                              },
+                              "unit_id": {
+                                "format": "uuid",
+                                "not": {
+                                  "const": "00000000-0000-0000-0000-000000000000"
+                                },
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "coefficient",
+                              "scale",
+                              "unit_id"
+                            ],
+                            "type": "object"
+                          }
+                        },
+                        "required": [
+                          "group",
+                          "outflow",
+                          "inflow",
+                          "net",
+                          "legs"
+                        ],
+                        "type": "object"
+                      },
+                      "maxItems": 16384,
+                      "type": "array"
+                    },
+                    "unknown_date": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "group": {
+                            "oneOf": [
+                              {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "kind": {
+                                    "const": "Party"
+                                  },
+                                  "value": {
+                                    "format": "uuid",
+                                    "not": {
+                                      "const": "00000000-0000-0000-0000-000000000000"
+                                    },
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "kind",
+                                  "value"
+                                ],
+                                "type": "object"
+                              },
+                              {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "kind": {
+                                    "const": "Category"
+                                  },
+                                  "value": {
+                                    "format": "uuid",
+                                    "not": {
+                                      "const": "00000000-0000-0000-0000-000000000000"
+                                    },
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "kind",
+                                  "value"
+                                ],
+                                "type": "object"
+                              },
+                              {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "kind": {
+                                    "const": "Account"
+                                  },
+                                  "value": {
+                                    "format": "uuid",
+                                    "not": {
+                                      "const": "00000000-0000-0000-0000-000000000000"
+                                    },
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "kind",
+                                  "value"
+                                ],
+                                "type": "object"
+                              },
+                              {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "kind": {
+                                    "const": "Unresolved"
+                                  }
+                                },
+                                "required": [
+                                  "kind"
+                                ],
+                                "type": "object"
+                              },
+                              {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "kind": {
+                                    "const": "Unknown"
+                                  }
+                                },
+                                "required": [
+                                  "kind"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          },
+                          "inflow": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "coefficient": {
+                                "maxLength": 40,
+                                "pattern": "^-?(0|[1-9][0-9]{0,38})$",
+                                "type": "string"
+                              },
+                              "scale": {
+                                "maximum": 18,
+                                "minimum": 0,
+                                "type": "integer"
+                              },
+                              "unit_id": {
+                                "format": "uuid",
+                                "not": {
+                                  "const": "00000000-0000-0000-0000-000000000000"
+                                },
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "coefficient",
+                              "scale",
+                              "unit_id"
+                            ],
+                            "type": "object"
+                          },
+                          "legs": {
+                            "maximum": 4294967295,
+                            "minimum": 0,
+                            "type": "integer"
+                          },
+                          "net": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "coefficient": {
+                                "maxLength": 40,
+                                "pattern": "^-?(0|[1-9][0-9]{0,38})$",
+                                "type": "string"
+                              },
+                              "scale": {
+                                "maximum": 18,
+                                "minimum": 0,
+                                "type": "integer"
+                              },
+                              "unit_id": {
+                                "format": "uuid",
+                                "not": {
+                                  "const": "00000000-0000-0000-0000-000000000000"
+                                },
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "coefficient",
+                              "scale",
+                              "unit_id"
+                            ],
+                            "type": "object"
+                          },
+                          "outflow": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "coefficient": {
+                                "maxLength": 40,
+                                "pattern": "^-?(0|[1-9][0-9]{0,38})$",
+                                "type": "string"
+                              },
+                              "scale": {
+                                "maximum": 18,
+                                "minimum": 0,
+                                "type": "integer"
+                              },
+                              "unit_id": {
+                                "format": "uuid",
+                                "not": {
+                                  "const": "00000000-0000-0000-0000-000000000000"
+                                },
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "coefficient",
+                              "scale",
+                              "unit_id"
+                            ],
+                            "type": "object"
+                          }
+                        },
+                        "required": [
+                          "group",
+                          "outflow",
+                          "inflow",
+                          "net",
+                          "legs"
+                        ],
+                        "type": "object"
+                      },
+                      "maxItems": 16384,
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "basis",
+                    "disclosure",
+                    "rows",
+                    "unknown_date",
+                    "incomplete_buckets",
+                    "next_cursor"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "kind",
+                "value"
+              ],
+              "type": "object"
             }
           ]
         },
@@ -110676,6 +111294,181 @@
               "required": [
                 "basis",
                 "claim"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "kind",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "QueryReport"
+            },
+            "value": {
+              "additionalProperties": false,
+              "properties": {
+                "basis": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "dataset_id": {
+                      "format": "uuid",
+                      "not": {
+                        "const": "00000000-0000-0000-0000-000000000000"
+                      },
+                      "type": "string"
+                    },
+                    "effective_scope": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "basis": {
+                          "enum": [
+                            "Effective",
+                            "Posting"
+                          ],
+                          "type": "string"
+                        },
+                        "end": {
+                          "format": "date",
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "start": {
+                          "format": "date",
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "start",
+                        "end",
+                        "basis"
+                      ],
+                      "type": "object"
+                    },
+                    "evaluation_instant": {
+                      "format": "date-time",
+                      "type": "string"
+                    },
+                    "query_semantics_version": {
+                      "maximum": 4294967295,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "selection_policy_version": {
+                      "maximum": 4294967295,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "through_commit": {
+                      "maxLength": 20,
+                      "pattern": "^(0|[1-9][0-9]{0,19})$",
+                      "type": "string"
+                    },
+                    "unit_catalog_version": {
+                      "maximum": 4294967295,
+                      "minimum": 0,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "dataset_id",
+                    "through_commit",
+                    "effective_scope",
+                    "evaluation_instant",
+                    "query_semantics_version",
+                    "selection_policy_version",
+                    "unit_catalog_version"
+                  ],
+                  "type": "object"
+                },
+                "request": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "accounts": {
+                      "items": {
+                        "format": "uuid",
+                        "not": {
+                          "const": "00000000-0000-0000-0000-000000000000"
+                        },
+                        "type": "string"
+                      },
+                      "maxItems": 16384,
+                      "type": "array"
+                    },
+                    "dates": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "basis": {
+                          "enum": [
+                            "Effective",
+                            "Posting"
+                          ],
+                          "type": "string"
+                        },
+                        "end": {
+                          "format": "date",
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "start": {
+                          "format": "date",
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "start",
+                        "end",
+                        "basis"
+                      ],
+                      "type": "object"
+                    },
+                    "kind": {
+                      "enum": [
+                        "SpendingByParty",
+                        "SpendingByCategory",
+                        "CashFlowByAccount"
+                      ],
+                      "type": "string"
+                    },
+                    "page_cursor": {
+                      "anyOf": [
+                        {
+                          "maxLength": 1048576,
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "accounts",
+                    "dates",
+                    "page_cursor"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "basis",
+                "request"
               ],
               "type": "object"
             }
@@ -169575,6 +170368,181 @@
                     "value"
                   ],
                   "type": "object"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "kind": {
+                      "const": "QueryReport"
+                    },
+                    "value": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "basis": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "dataset_id": {
+                              "format": "uuid",
+                              "not": {
+                                "const": "00000000-0000-0000-0000-000000000000"
+                              },
+                              "type": "string"
+                            },
+                            "effective_scope": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "basis": {
+                                  "enum": [
+                                    "Effective",
+                                    "Posting"
+                                  ],
+                                  "type": "string"
+                                },
+                                "end": {
+                                  "format": "date",
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
+                                },
+                                "start": {
+                                  "format": "date",
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "start",
+                                "end",
+                                "basis"
+                              ],
+                              "type": "object"
+                            },
+                            "evaluation_instant": {
+                              "format": "date-time",
+                              "type": "string"
+                            },
+                            "query_semantics_version": {
+                              "maximum": 4294967295,
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "selection_policy_version": {
+                              "maximum": 4294967295,
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "through_commit": {
+                              "maxLength": 20,
+                              "pattern": "^(0|[1-9][0-9]{0,19})$",
+                              "type": "string"
+                            },
+                            "unit_catalog_version": {
+                              "maximum": 4294967295,
+                              "minimum": 0,
+                              "type": "integer"
+                            }
+                          },
+                          "required": [
+                            "dataset_id",
+                            "through_commit",
+                            "effective_scope",
+                            "evaluation_instant",
+                            "query_semantics_version",
+                            "selection_policy_version",
+                            "unit_catalog_version"
+                          ],
+                          "type": "object"
+                        },
+                        "request": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "accounts": {
+                              "items": {
+                                "format": "uuid",
+                                "not": {
+                                  "const": "00000000-0000-0000-0000-000000000000"
+                                },
+                                "type": "string"
+                              },
+                              "maxItems": 16384,
+                              "type": "array"
+                            },
+                            "dates": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "basis": {
+                                  "enum": [
+                                    "Effective",
+                                    "Posting"
+                                  ],
+                                  "type": "string"
+                                },
+                                "end": {
+                                  "format": "date",
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
+                                },
+                                "start": {
+                                  "format": "date",
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "start",
+                                "end",
+                                "basis"
+                              ],
+                              "type": "object"
+                            },
+                            "kind": {
+                              "enum": [
+                                "SpendingByParty",
+                                "SpendingByCategory",
+                                "CashFlowByAccount"
+                              ],
+                              "type": "string"
+                            },
+                            "page_cursor": {
+                              "anyOf": [
+                                {
+                                  "maxLength": 1048576,
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "accounts",
+                            "dates",
+                            "page_cursor"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "basis",
+                        "request"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "value"
+                  ],
+                  "type": "object"
                 }
               ]
             }
@@ -179315,6 +180283,624 @@
                             "status",
                             "applicability",
                             "disposition"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "kind",
+                        "value"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "kind": {
+                          "const": "Report"
+                        },
+                        "value": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "basis": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "dataset_id": {
+                                  "format": "uuid",
+                                  "not": {
+                                    "const": "00000000-0000-0000-0000-000000000000"
+                                  },
+                                  "type": "string"
+                                },
+                                "effective_scope": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "basis": {
+                                      "enum": [
+                                        "Effective",
+                                        "Posting"
+                                      ],
+                                      "type": "string"
+                                    },
+                                    "end": {
+                                      "format": "date",
+                                      "type": [
+                                        "string",
+                                        "null"
+                                      ]
+                                    },
+                                    "start": {
+                                      "format": "date",
+                                      "type": [
+                                        "string",
+                                        "null"
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "start",
+                                    "end",
+                                    "basis"
+                                  ],
+                                  "type": "object"
+                                },
+                                "evaluation_instant": {
+                                  "format": "date-time",
+                                  "type": "string"
+                                },
+                                "query_semantics_version": {
+                                  "maximum": 4294967295,
+                                  "minimum": 0,
+                                  "type": "integer"
+                                },
+                                "selection_policy_version": {
+                                  "maximum": 4294967295,
+                                  "minimum": 0,
+                                  "type": "integer"
+                                },
+                                "through_commit": {
+                                  "maxLength": 20,
+                                  "pattern": "^(0|[1-9][0-9]{0,19})$",
+                                  "type": "string"
+                                },
+                                "unit_catalog_version": {
+                                  "maximum": 4294967295,
+                                  "minimum": 0,
+                                  "type": "integer"
+                                }
+                              },
+                              "required": [
+                                "dataset_id",
+                                "through_commit",
+                                "effective_scope",
+                                "evaluation_instant",
+                                "query_semantics_version",
+                                "selection_policy_version",
+                                "unit_catalog_version"
+                              ],
+                              "type": "object"
+                            },
+                            "disclosure": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "accounts": {
+                                  "items": {
+                                    "format": "uuid",
+                                    "not": {
+                                      "const": "00000000-0000-0000-0000-000000000000"
+                                    },
+                                    "type": "string"
+                                  },
+                                  "maxItems": 16384,
+                                  "type": "array"
+                                },
+                                "amounts": {
+                                  "enum": [
+                                    "WholeLegPerUnit"
+                                  ],
+                                  "type": "string"
+                                },
+                                "date_basis": {
+                                  "enum": [
+                                    "Effective",
+                                    "Posting"
+                                  ],
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "accounts",
+                                "date_basis",
+                                "amounts"
+                              ],
+                              "type": "object"
+                            },
+                            "incomplete_buckets": {
+                              "items": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "accounts": {
+                                    "items": {
+                                      "format": "uuid",
+                                      "not": {
+                                        "const": "00000000-0000-0000-0000-000000000000"
+                                      },
+                                      "type": "string"
+                                    },
+                                    "maxItems": 16384,
+                                    "type": "array"
+                                  },
+                                  "missing_inputs": {
+                                    "items": {
+                                      "enum": [
+                                        "ambiguous_alias",
+                                        "incompatible_balance_kind",
+                                        "unknown_balance_kind",
+                                        "incompatible_unit",
+                                        "unknown_as_of",
+                                        "unknown_amount",
+                                        "conflict",
+                                        "manual_conflict",
+                                        "unknown_opening",
+                                        "missing_date_mapping",
+                                        "unresolved_loan_payment",
+                                        "incomplete_coverage"
+                                      ],
+                                      "type": "string"
+                                    },
+                                    "maxItems": 16384,
+                                    "type": "array"
+                                  },
+                                  "scope": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "basis": {
+                                        "enum": [
+                                          "Effective",
+                                          "Posting"
+                                        ],
+                                        "type": "string"
+                                      },
+                                      "end": {
+                                        "format": "date",
+                                        "type": [
+                                          "string",
+                                          "null"
+                                        ]
+                                      },
+                                      "start": {
+                                        "format": "date",
+                                        "type": [
+                                          "string",
+                                          "null"
+                                        ]
+                                      }
+                                    },
+                                    "required": [
+                                      "start",
+                                      "end",
+                                      "basis"
+                                    ],
+                                    "type": "object"
+                                  }
+                                },
+                                "required": [
+                                  "accounts",
+                                  "scope",
+                                  "missing_inputs"
+                                ],
+                                "type": "object"
+                              },
+                              "maxItems": 16384,
+                              "type": "array"
+                            },
+                            "next_cursor": {
+                              "anyOf": [
+                                {
+                                  "maxLength": 1048576,
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "rows": {
+                              "items": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "group": {
+                                    "oneOf": [
+                                      {
+                                        "additionalProperties": false,
+                                        "properties": {
+                                          "kind": {
+                                            "const": "Party"
+                                          },
+                                          "value": {
+                                            "format": "uuid",
+                                            "not": {
+                                              "const": "00000000-0000-0000-0000-000000000000"
+                                            },
+                                            "type": "string"
+                                          }
+                                        },
+                                        "required": [
+                                          "kind",
+                                          "value"
+                                        ],
+                                        "type": "object"
+                                      },
+                                      {
+                                        "additionalProperties": false,
+                                        "properties": {
+                                          "kind": {
+                                            "const": "Category"
+                                          },
+                                          "value": {
+                                            "format": "uuid",
+                                            "not": {
+                                              "const": "00000000-0000-0000-0000-000000000000"
+                                            },
+                                            "type": "string"
+                                          }
+                                        },
+                                        "required": [
+                                          "kind",
+                                          "value"
+                                        ],
+                                        "type": "object"
+                                      },
+                                      {
+                                        "additionalProperties": false,
+                                        "properties": {
+                                          "kind": {
+                                            "const": "Account"
+                                          },
+                                          "value": {
+                                            "format": "uuid",
+                                            "not": {
+                                              "const": "00000000-0000-0000-0000-000000000000"
+                                            },
+                                            "type": "string"
+                                          }
+                                        },
+                                        "required": [
+                                          "kind",
+                                          "value"
+                                        ],
+                                        "type": "object"
+                                      },
+                                      {
+                                        "additionalProperties": false,
+                                        "properties": {
+                                          "kind": {
+                                            "const": "Unresolved"
+                                          }
+                                        },
+                                        "required": [
+                                          "kind"
+                                        ],
+                                        "type": "object"
+                                      },
+                                      {
+                                        "additionalProperties": false,
+                                        "properties": {
+                                          "kind": {
+                                            "const": "Unknown"
+                                          }
+                                        },
+                                        "required": [
+                                          "kind"
+                                        ],
+                                        "type": "object"
+                                      }
+                                    ]
+                                  },
+                                  "inflow": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "coefficient": {
+                                        "maxLength": 40,
+                                        "pattern": "^-?(0|[1-9][0-9]{0,38})$",
+                                        "type": "string"
+                                      },
+                                      "scale": {
+                                        "maximum": 18,
+                                        "minimum": 0,
+                                        "type": "integer"
+                                      },
+                                      "unit_id": {
+                                        "format": "uuid",
+                                        "not": {
+                                          "const": "00000000-0000-0000-0000-000000000000"
+                                        },
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "coefficient",
+                                      "scale",
+                                      "unit_id"
+                                    ],
+                                    "type": "object"
+                                  },
+                                  "legs": {
+                                    "maximum": 4294967295,
+                                    "minimum": 0,
+                                    "type": "integer"
+                                  },
+                                  "net": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "coefficient": {
+                                        "maxLength": 40,
+                                        "pattern": "^-?(0|[1-9][0-9]{0,38})$",
+                                        "type": "string"
+                                      },
+                                      "scale": {
+                                        "maximum": 18,
+                                        "minimum": 0,
+                                        "type": "integer"
+                                      },
+                                      "unit_id": {
+                                        "format": "uuid",
+                                        "not": {
+                                          "const": "00000000-0000-0000-0000-000000000000"
+                                        },
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "coefficient",
+                                      "scale",
+                                      "unit_id"
+                                    ],
+                                    "type": "object"
+                                  },
+                                  "outflow": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "coefficient": {
+                                        "maxLength": 40,
+                                        "pattern": "^-?(0|[1-9][0-9]{0,38})$",
+                                        "type": "string"
+                                      },
+                                      "scale": {
+                                        "maximum": 18,
+                                        "minimum": 0,
+                                        "type": "integer"
+                                      },
+                                      "unit_id": {
+                                        "format": "uuid",
+                                        "not": {
+                                          "const": "00000000-0000-0000-0000-000000000000"
+                                        },
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "coefficient",
+                                      "scale",
+                                      "unit_id"
+                                    ],
+                                    "type": "object"
+                                  }
+                                },
+                                "required": [
+                                  "group",
+                                  "outflow",
+                                  "inflow",
+                                  "net",
+                                  "legs"
+                                ],
+                                "type": "object"
+                              },
+                              "maxItems": 16384,
+                              "type": "array"
+                            },
+                            "unknown_date": {
+                              "items": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "group": {
+                                    "oneOf": [
+                                      {
+                                        "additionalProperties": false,
+                                        "properties": {
+                                          "kind": {
+                                            "const": "Party"
+                                          },
+                                          "value": {
+                                            "format": "uuid",
+                                            "not": {
+                                              "const": "00000000-0000-0000-0000-000000000000"
+                                            },
+                                            "type": "string"
+                                          }
+                                        },
+                                        "required": [
+                                          "kind",
+                                          "value"
+                                        ],
+                                        "type": "object"
+                                      },
+                                      {
+                                        "additionalProperties": false,
+                                        "properties": {
+                                          "kind": {
+                                            "const": "Category"
+                                          },
+                                          "value": {
+                                            "format": "uuid",
+                                            "not": {
+                                              "const": "00000000-0000-0000-0000-000000000000"
+                                            },
+                                            "type": "string"
+                                          }
+                                        },
+                                        "required": [
+                                          "kind",
+                                          "value"
+                                        ],
+                                        "type": "object"
+                                      },
+                                      {
+                                        "additionalProperties": false,
+                                        "properties": {
+                                          "kind": {
+                                            "const": "Account"
+                                          },
+                                          "value": {
+                                            "format": "uuid",
+                                            "not": {
+                                              "const": "00000000-0000-0000-0000-000000000000"
+                                            },
+                                            "type": "string"
+                                          }
+                                        },
+                                        "required": [
+                                          "kind",
+                                          "value"
+                                        ],
+                                        "type": "object"
+                                      },
+                                      {
+                                        "additionalProperties": false,
+                                        "properties": {
+                                          "kind": {
+                                            "const": "Unresolved"
+                                          }
+                                        },
+                                        "required": [
+                                          "kind"
+                                        ],
+                                        "type": "object"
+                                      },
+                                      {
+                                        "additionalProperties": false,
+                                        "properties": {
+                                          "kind": {
+                                            "const": "Unknown"
+                                          }
+                                        },
+                                        "required": [
+                                          "kind"
+                                        ],
+                                        "type": "object"
+                                      }
+                                    ]
+                                  },
+                                  "inflow": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "coefficient": {
+                                        "maxLength": 40,
+                                        "pattern": "^-?(0|[1-9][0-9]{0,38})$",
+                                        "type": "string"
+                                      },
+                                      "scale": {
+                                        "maximum": 18,
+                                        "minimum": 0,
+                                        "type": "integer"
+                                      },
+                                      "unit_id": {
+                                        "format": "uuid",
+                                        "not": {
+                                          "const": "00000000-0000-0000-0000-000000000000"
+                                        },
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "coefficient",
+                                      "scale",
+                                      "unit_id"
+                                    ],
+                                    "type": "object"
+                                  },
+                                  "legs": {
+                                    "maximum": 4294967295,
+                                    "minimum": 0,
+                                    "type": "integer"
+                                  },
+                                  "net": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "coefficient": {
+                                        "maxLength": 40,
+                                        "pattern": "^-?(0|[1-9][0-9]{0,38})$",
+                                        "type": "string"
+                                      },
+                                      "scale": {
+                                        "maximum": 18,
+                                        "minimum": 0,
+                                        "type": "integer"
+                                      },
+                                      "unit_id": {
+                                        "format": "uuid",
+                                        "not": {
+                                          "const": "00000000-0000-0000-0000-000000000000"
+                                        },
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "coefficient",
+                                      "scale",
+                                      "unit_id"
+                                    ],
+                                    "type": "object"
+                                  },
+                                  "outflow": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "coefficient": {
+                                        "maxLength": 40,
+                                        "pattern": "^-?(0|[1-9][0-9]{0,38})$",
+                                        "type": "string"
+                                      },
+                                      "scale": {
+                                        "maximum": 18,
+                                        "minimum": 0,
+                                        "type": "integer"
+                                      },
+                                      "unit_id": {
+                                        "format": "uuid",
+                                        "not": {
+                                          "const": "00000000-0000-0000-0000-000000000000"
+                                        },
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "coefficient",
+                                      "scale",
+                                      "unit_id"
+                                    ],
+                                    "type": "object"
+                                  }
+                                },
+                                "required": [
+                                  "group",
+                                  "outflow",
+                                  "inflow",
+                                  "net",
+                                  "legs"
+                                ],
+                                "type": "object"
+                              },
+                              "maxItems": 16384,
+                              "type": "array"
+                            }
+                          },
+                          "required": [
+                            "basis",
+                            "disclosure",
+                            "rows",
+                            "unknown_date",
+                            "incomplete_buckets",
+                            "next_cursor"
                           ],
                           "type": "object"
                         }

@@ -961,6 +961,9 @@ pub(crate) const SUITES: &[Suite] = &[
             "cur_020_8_unreviewed_activity",
             "cur_020_1_revised_amount_reopens",
             "cur_020_8_replacement_ignores_reviews",
+            "cur_020_2_report_semantics",
+            "cur_020_3_unknown_buckets",
+            "cur_020_12_report_paging",
         ],
     ),
     Suite::exact(
@@ -974,6 +977,7 @@ pub(crate) const SUITES: &[Suite] = &[
             "cur_020_10_refund_route",
             "cur_020_review_scope_names_target_accounts",
             "cur_020_review_refuses_dataset_target",
+            "cur_020_11_report_route",
         ],
     ),
     Suite::exact(

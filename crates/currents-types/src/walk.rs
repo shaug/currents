@@ -17,7 +17,7 @@ use crate::{
     organization::{OrganizationKindV1, OrganizationSourceV1, RuleScopeV1, ValueChangeV1},
     planning::{CivilDateV1, ForecastMonthsV1},
     policy::{FreshnessSourceV1, PolicyChangeV1, PolicySettingV1},
-    queries::AggregateV1,
+    queries::{AggregateV1, ReportGroupV1},
     recognition::{AccountOriginV1, ActivityStatusV1},
     reconciliation::{
         ClaimApplicabilityV1, ClaimReasonV1, EvidenceLineV1, InvalidationReasonV1,
@@ -313,6 +313,15 @@ impl Walk for LotSelectionV1 {
                 attributed_choice.walk(walker);
             }
             Self::Fifo => {}
+        }
+    }
+}
+impl Walk for ReportGroupV1 {
+    fn walk(&self, walker: &mut dyn Walker) {
+        match self {
+            Self::Party(id) | Self::Category(id) => id.walk(walker),
+            Self::Account(id) => id.walk(walker),
+            Self::Unresolved | Self::Unknown => {}
         }
     }
 }

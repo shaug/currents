@@ -1,12 +1,13 @@
 //! CUR-020 review and history: the `SetReviewDisposition` route, the
-//! `QueryReview` and `QueryHistory` answers and refund links through one real
-//! encrypted service, and review previews planned from in-memory state.
+//! `QueryReview`, `QueryHistory` and `QueryReport` answers and refund links
+//! through one real encrypted service, and review previews planned from
+//! in-memory state.
 use admission::refusal::refuses;
 use currents_domain::audit_trail::AuditTrail;
-use currents_domain::{history::HistoryEngine, refunds};
+use currents_domain::{history::HistoryEngine, refunds, reports::ReportEngine};
 use currents_protocol::{
     CommandBodyV1, HistoryQueryV1, OperationV1, ProtocolVersion, QueryOutputV1, QueryV1,
-    ReviewQueryV1,
+    ReportQueryV1, ReviewQueryV1,
 };
 use currents_service::{self as service_api, CommandPlan, CommandPlanner, DomainPlanner};
 use currents_types::{
@@ -16,7 +17,9 @@ use currents_types::{
     ids::{AccountId, CommandId, LegId, RecordId, ReviewId},
     ledger::DecisionKind,
     policy::DatasetDefinitionV1,
-    queries::{HistoryFilterV1, ReviewFilterV1, ReviewItemV1},
+    queries::{
+        HistoryFilterV1, ReportGroupV1, ReportKindV1, ReportRequestV1, ReviewFilterV1, ReviewItemV1,
+    },
     recognition::SourceFacetBindingV1,
     records::{AuthoritativeRecordV1, ReviewDisposition, ReviewRecordV1, RevisionV1},
     requests::ReviewDispositionV1,
@@ -136,6 +139,50 @@ async fn cur_020_5_history_route() {
     );
     let legs: Vec<LegId> = page.items.iter().map(|item| item.leg).collect();
     assert_eq!(legs, [leg]);
+    f.service.close().await.unwrap();
+}
+
+#[tokio::test]
+async fn cur_020_11_report_route() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut f, _) = bootstrap(&dir.path().join("report-route.db")).await;
+    declare_template(&mut f, &fixture::monetary_state()).await;
+    publish_csv(&mut f, 200, "1", "2026-11-01").await;
+    let adoption = fixture::posted(csv_binding(200), 300, EXPENSE);
+    let amount = adoption.legs[0].leg.movement;
+    submit(&mut f, 59_000, OperationV1::AdoptActivity(adoption)).await;
+
+    // The service answers the report the report engine gives for the same
+    // state and request: the leg, which names no party, in the `Unknown`
+    // row.
+    let request = ReportRequestV1 {
+        kind: ReportKindV1::SpendingByParty,
+        accounts: vec![],
+        dates: serde_json::from_value(serde_json::json!(
+            {"start": "2026-11-01", "end": "2026-11-30", "basis": "Effective"}
+        ))
+        .unwrap(),
+        page_cursor: None,
+    };
+    let basis = f.basis(f.state().through());
+    let query = QueryV1::QueryReport(ReportQueryV1 {
+        basis: basis.clone(),
+        request: request.clone(),
+    });
+    let response = f.service.query(f.ctx(), query).await.unwrap();
+    let QueryOutputV1::Report(page) = response.output else {
+        panic!("a report page")
+    };
+    assert_eq!(
+        page,
+        ReportEngine::query(&f.state(), &basis, &request).unwrap()
+    );
+    let rows: Vec<_> = page
+        .rows
+        .iter()
+        .map(|r| (r.group.clone(), r.net, r.legs))
+        .collect();
+    assert_eq!(rows, [(ReportGroupV1::Unknown, amount, 1)]);
     f.service.close().await.unwrap();
 }
 
