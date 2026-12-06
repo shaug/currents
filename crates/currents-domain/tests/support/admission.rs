@@ -302,6 +302,7 @@ pub fn clears(state: &DomainState, c: &Candidate) -> bool {
             | R::OccurrenceMatch(_)
             | R::Scenario(_)
             | R::ForecastAssumption(_)
+            | R::ForecastRun(_)
             | R::ImportReceipt(_)
             | R::ObservationVersion(_)
             | R::FinancialEvent(_)
@@ -349,8 +350,6 @@ pub fn clears(state: &DomainState, c: &Candidate) -> bool {
             R::AccountAlias(_) => false,
             // A commit carries its decisions beside its records.
             R::Decision(_) => false,
-            // Replay refuses these kinds.
-            R::ForecastRun(_) => false,
         })
 }
 

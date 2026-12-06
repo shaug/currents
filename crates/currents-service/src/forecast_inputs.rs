@@ -17,8 +17,8 @@ use currents_types::{
     measure::Money,
     planning::{
         CivilDateV1, CommitmentV1, ExpandedForecastInputsV1, ForecastAssumptionV1,
-        ForecastCalendarDataV1, ForecastMonthsV1, ForecastRequestV1, ForecastStartingPositionV1,
-        PlannedLegConsumptionV1, StartingUncertaintyKindV1,
+        ForecastCalendarDataV1, ForecastMonthsV1, ForecastRequestV1, ForecastRunV1,
+        ForecastStartingPositionV1, PlannedLegConsumptionV1, StartingUncertaintyKindV1,
     },
     queries::{AccountScope, AggregateObstructionV1, AggregateV1, MissingInputV1},
     records::RevisionV1,
@@ -44,6 +44,29 @@ pub(crate) fn calendars(
         }
     }
     wanted
+}
+
+/// Refuses a saved `run` that differs from `gathered`, the run the planner
+/// answers for its request: first on inputs, then on the first differing
+/// field of the run.
+pub(crate) fn check_saved(
+    run: &ForecastRunV1,
+    gathered: &ForecastRunV1,
+) -> Result<(), EngineError> {
+    let differs = if run.expanded_inputs != gathered.expanded_inputs {
+        "expanded_inputs"
+    } else if run.id != gathered.id {
+        "id"
+    } else if run.calendar_data != gathered.calendar_data {
+        "calendar_data"
+    } else if run.algorithm_version != gathered.algorithm_version {
+        "algorithm_version"
+    } else if run.outputs != gathered.outputs {
+        "outputs"
+    } else {
+        return Ok(());
+    };
+    Err(EngineError::refused(differs).naming(run.id))
 }
 
 /// The inputs of `request` from `state`, the state at its basis, which

@@ -21,7 +21,6 @@ use currents_types::{
         AssignmentRemapV1, LegAssignedValueV1, OrganizationAssignmentV1, OrganizationRemapV1,
         OrganizationSourceV1, OverrideActionV1, ValueChangeV1,
     },
-    planning::ForecastRunV1,
     policy::PolicyReferenceV1,
     recognition::{
         ActivityAdoptionV1, ActivityKindV1, ActivityRequestV1, ActivityStatusV1,
@@ -762,7 +761,7 @@ fn fresh_revision(
 }
 
 /// Refuse a correction of `original` that association or segment records
-/// depend on, and any correction while a forecast run exists.
+/// depend on.
 /// `owner`, an adoption or a trade, holds the `legs`.
 fn refuse_dependents(
     state: &DomainState,
@@ -774,25 +773,22 @@ fn refuse_dependents(
     let root = chains.root_of(original);
     let in_family = |candidate: &RecognitionId| chains.root_of(*candidate) == root;
     let records = state.records();
-    if records.of::<ForecastRunV1>().next().is_some()
-        // A `Refund` family links nothing once a leg retires (C07).
-        || records.of::<AssociationRevisionV1>().any(|a| {
-            a.kind != RelationshipKind::Refund
-                && (a.recognitions.iter().any(in_family)
-                    || a.retired_recognitions.iter().any(in_family)
-                    || a.superseded_adoptions
-                        .iter()
-                        .any(|&a| RecordId::from(a) == owner)
-                    || a.legs.iter().any(|leg| legs.contains(leg)))
-        })
-        || records.of::<AccountingSegmentV1>().any(|s| {
-            in_family(&s.opening)
-                || s.included_activity.iter().any(in_family)
-                || s.replacement_closure.iter().any(in_family)
-        })
-        || records
-            .of::<SegmentReemissionV1>()
-            .any(|r| in_family(&r.original) || in_family(&r.replacement))
+    // A `Refund` family links nothing once a leg retires (C07).
+    if records.of::<AssociationRevisionV1>().any(|a| {
+        a.kind != RelationshipKind::Refund
+            && (a.recognitions.iter().any(in_family)
+                || a.retired_recognitions.iter().any(in_family)
+                || a.superseded_adoptions
+                    .iter()
+                    .any(|&a| RecordId::from(a) == owner)
+                || a.legs.iter().any(|leg| legs.contains(leg)))
+    }) || records.of::<AccountingSegmentV1>().any(|s| {
+        in_family(&s.opening)
+            || s.included_activity.iter().any(in_family)
+            || s.replacement_closure.iter().any(in_family)
+    }) || records
+        .of::<SegmentReemissionV1>()
+        .any(|r| in_family(&r.original) || in_family(&r.replacement))
     {
         return Err(EngineError::version());
     }

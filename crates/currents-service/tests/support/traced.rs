@@ -118,7 +118,15 @@ impl CommandPlanner for Traced {
         trail: &AuditTrail,
         calendars: &[CalendarEngine],
     ) -> Result<QueryResponseV1, EngineError> {
-        let Some(key) = self.key(&"RunForecast".into()) else {
+        // A forecast answers a `RunForecast` query or checks a saved run.
+        let case = self.case.lock().unwrap().clone();
+        let saving = case.is_some_and(|key| key.starts_with("SaveForecast@"));
+        let kind = if saving {
+            "SaveForecast"
+        } else {
+            "RunForecast"
+        };
+        let Some(key) = self.key(&kind.into()) else {
             return DomainPlanner.forecast(request, state, trail, calendars);
         };
         let real = DomainPlanner.forecast(request, state, trail, calendars);

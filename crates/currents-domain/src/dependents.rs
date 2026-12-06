@@ -9,7 +9,7 @@ use currents_types::{
     investments::{DisposalBasisV1, LotTransferV1},
     ledger::{CorrectionV1, PostingV1},
     organization::{OrganizationAssignmentV1, OrganizationRecordV1},
-    planning::{ForecastRunV1, OccurrenceMatchV1},
+    planning::OccurrenceMatchV1,
     reconciliation::ReconciliationClaimV1,
     records::AuthoritativeRecordV1,
     state::{DomainState, Kind},
@@ -265,23 +265,20 @@ pub(crate) struct Dependents {
     pub(crate) questions: Vec<OrganizationQuestionV1>,
 }
 
-/// Assess every dependent record against one change. A forecast run that
-/// names an affected account or a retired identity refuses the change, until
-/// its owner defines correction rules. A review record never refuses it. A match of a leg
-/// the change retires is invalidated, which reopens its expectation. So does an organization record on a
-/// retired identity other than a leg, and a live disposal basis or lot
+/// Assess every dependent record against one change. A saved forecast run or
+/// a review record never refuses it. A match of a leg the change retires is
+/// invalidated, which reopens its expectation. So does an organization record
+/// on a retired identity other than a leg, and a live disposal basis or lot
 /// transfer on any retired identity. A disposal basis whose recognition is
 /// reversed, or a lot transfer that is invalidated, is no longer current,
 /// nor is one the change reverses. The refusal names the record that blocks
 /// the change.
 pub(crate) fn assess(state: &DomainState, change: &Change) -> Result<Dependents, EngineError> {
     let reversed = state.accounting().map(|index| &index.reversed);
-    let accounts: BTreeSet<uuid::Uuid> = change.accounts.iter().map(|a| a.uuid()).collect();
     let legs: BTreeSet<uuid::Uuid> = change.retired_legs.iter().map(|leg| leg.uuid()).collect();
     let mut claims = Vec::new();
     // The kinds that can name a changed record.
     for (key, record) in state.records().of_kinds(&[
-        Kind::of::<ForecastRunV1>(),
         Kind::of::<OrganizationRecordV1>(),
         Kind::of::<DisposalBasisV1>(),
         Kind::of::<LotTransferV1>(),
@@ -289,9 +286,6 @@ pub(crate) fn assess(state: &DomainState, change: &Change) -> Result<Dependents,
         Kind::of::<OccurrenceMatchV1>(),
     ]) {
         let blocks = match record {
-            AuthoritativeRecordV1::ForecastRun(_) => {
-                named(record).any(|id| change.retired.contains(&id) || accounts.contains(&id))
-            }
             AuthoritativeRecordV1::Organization(_) => {
                 named(record).any(|id| change.retired.contains(&id) && !legs.contains(&id))
             }

@@ -209,6 +209,9 @@ impl CommandPlanner for DomainPlanner {
             OperationV1::SetForecastAssumption(assumption) => {
                 (AssumptionEngine::set(state, assumption)?, Planning, None)
             }
+            // The service has already checked the run against the one its
+            // inputs give at its basis.
+            OperationV1::SaveForecast(run) => (ForecastEngine::save(state, run)?, Planning, None),
             // A policy revision changes no accounting. The preview names the
             // account of each component whose position changes at a basis
             // the request's changes adopt (ruling G8 on #27).
@@ -275,9 +278,7 @@ impl CommandPlanner for DomainPlanner {
                 proposals = adoption.proposals.iter().map(|h| h.leg).collect();
                 (adoption.plan, Organization, None)
             }
-            OperationV1::AdoptInterpretation(_) | OperationV1::SaveForecast(_) => {
-                return Err(EngineError::version());
-            }
+            OperationV1::AdoptInterpretation(_) => return Err(EngineError::version()),
         };
         let frozen_batch = Writer::freeze(&decision_plan.accounting, state)?;
         let records = decision_plan
@@ -342,6 +343,13 @@ impl CommandPlanner for DomainPlanner {
                     accounts.push(leg.account_id);
                 }
                 AuthoritativeRecordV1::ForecastAssumption(a) => accounts.push(a.account),
+                // A saved run names the accounts it covers: those of its
+                // starting positions and its commitments' legs.
+                AuthoritativeRecordV1::ForecastRun(run) => {
+                    let inputs = &run.expanded_inputs;
+                    accounts.extend(inputs.starting_positions.iter().map(|p| p.account));
+                    accounts.extend(inputs.commitments.iter().flat_map(commitment_accounts));
+                }
                 // A claim posts nothing, so it names the accounts it
                 // compares, and a confirmation or dispute those of its claim.
                 AuthoritativeRecordV1::ReconciliationClaim(claim) => {

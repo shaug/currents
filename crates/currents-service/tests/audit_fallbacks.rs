@@ -8,8 +8,8 @@ use currents_domain::{
 };
 use currents_planning::calendar::CalendarEngine;
 use currents_protocol::{
-    CommandBodyV1, ExplainQueryV1, HistoryQueryV1, OperationV1, PositionQueryV1, QueryV1,
-    ReviewQueryV1, decode,
+    CommandBodyV1, ExplainQueryV1, HistoryQueryV1, OperationV1, PositionQueryV1, QueryOutputV1,
+    QueryV1, ReviewQueryV1, decode,
 };
 // The lifecycle support names the service crate this way.
 use currents_service::{self as service_api, CommandPlanner, DomainPlanner, ImportEvidence};
@@ -97,7 +97,7 @@ const FULL_AUDIT: &[(&str, &str)] = &[
 
 /// The operation and query kinds the domain planner refuses with
 /// `UnsupportedVersion`.
-const UNROUTED: &[&str] = &["AdoptInterpretation", "SaveForecast"];
+const UNROUTED: &[&str] = &["AdoptInterpretation"];
 
 /// Checking C, the fixture's account, with its expense, unresolved and
 /// opening accounts beside it.
@@ -974,7 +974,14 @@ async fn only_named_cases_run_the_full_audit() {
         assumption_versions: vec![],
         scenario: named.id,
     };
-    w.query("RunForecast@head", QueryV1::RunForecast(forecast))
+    let query = QueryV1::RunForecast(forecast);
+    w.query("RunForecast@head", query.clone()).await;
+    // Saving the run it answers checks the run at its basis.
+    let response = w.f.service.query(w.f.ctx(), query).await.unwrap();
+    let QueryOutputV1::Forecast(run) = response.output else {
+        panic!("a forecast")
+    };
+    w.sample("SaveForecast@head", OperationV1::SaveForecast(run))
         .await;
 
     // Every fixture kind has a sample or is refused as unrouted.

@@ -413,12 +413,14 @@ impl AuditTrail {
                 // the lifecycle matters only to a new adoption.
                 R::AccountCatalogRevision(_) => {}
                 // No recognition or identity audit reads a commitment, an
-                // occurrence match, a scenario or a forecast assumption, and
-                // domain replay leaves them to service replay.
+                // occurrence match, a scenario, a forecast assumption or a
+                // saved forecast run, and domain replay leaves them to service
+                // replay.
                 R::Commitment(_)
                 | R::OccurrenceMatch(_)
                 | R::Scenario(_)
-                | R::ForecastAssumption(_) => {}
+                | R::ForecastAssumption(_)
+                | R::ForecastRun(_) => {}
                 // An earlier adoption's audit finds components only by its
                 // legs' accounts, through `catalog::components`. Each of
                 // those accounts had exactly one component, because that
@@ -481,9 +483,6 @@ impl AuditTrail {
                 // A commit carries its decisions beside its records, and the
                 // service refuses a plan whose records hold one.
                 R::Decision(_) => return false,
-                // Replay refuses these kinds, so no verified commit holds
-                // one.
-                R::ForecastRun(_) => return false,
             }
         }
         // Each first segment is a new opening's.
