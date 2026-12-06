@@ -1,6 +1,7 @@
 //! Portable planning without accounting or persistence authority.
 pub mod calendar;
 pub mod commitments;
+pub mod forecast;
 pub mod scenarios;
 
 use currents_types::{errors::EngineError, ids::RecordId, records::RevisionV1};
