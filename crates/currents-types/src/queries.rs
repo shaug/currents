@@ -12,6 +12,7 @@ use crate::{
     measure::{Money, Quantity, Rate},
     reconciliation::ClaimReasonV1,
     records::{ReviewDisposition, ReviewRecordV1},
+    tagged,
     time::{DateScope, ReadBasis, SourceValue, TemporalValue},
 };
 
@@ -166,13 +167,25 @@ dto!(BalanceCoverageV1 { observation:ObservationId, receipt:ReceiptId, entries:V
 dto!(PositionDiscrepancyV1 { component:ComponentId, observation:ObservationId, claim:ClaimId, differences:Vec<Amount>, reasons:Vec<ClaimReasonV1> });
 dto!(PositionResponseV1 { basis:ReadBasis, scope:AccountScope, assertions:Vec<PositionAssertionV1>, manual_assertions:Vec<ManualAssertionV1>, unlisted:Vec<UnlistedEvidenceV1>, movements:Vec<MovementSummaryV1>, anchored_balance:Vec<AnchoredBalanceV1>, selected_basis:Vec<RecordId>, pending:Vec<AccountMovementV1>, freshness:Vec<FreshnessV1>, coverage:Vec<BalanceCoverageV1>, discrepancies:Vec<PositionDiscrepancyV1>, missing_inputs:Vec<MissingInputV1>, aggregate:AggregateV1, conversions:Vec<ConversionV1>, ownership_effects:Vec<OwnershipEffectV1>, valuations:Vec<HoldingValuationV1> });
 dto!(HistoryFilterV1 { accounts:Vec<AccountId>, parties:Vec<OrganizationId>, categories:Vec<OrganizationId>, tags:Vec<OrganizationId>, dates:DateScope, page_cursor:Option<String> });
-// The review records a review query selects: those that govern a target in
+// The inbox items a review query selects: those whose target is in
 // `targets` with a disposition in `dispositions`. An empty list leaves its
 // field open. `page_cursor` is the `next_cursor` of the page before (C09).
 dto!(ReviewFilterV1 { targets:Vec<RecordId>, dispositions:Vec<ReviewDisposition>, page_cursor:Option<String> });
-// One page of the governing review records a review query selects, and the
-// cursor of the next page, absent on the last (C09).
-dto!(ReviewResponseV1 { items:Vec<ReviewRecordV1>, next_cursor:Option<String> });
+// A live leg that no review record names, with the leg's own account,
+// amount and dates (C09).
+dto!(UnreviewedActivityV1 {
+    leg: LegId,
+    account: AccountId,
+    amount: Amount,
+    effective: TemporalValue,
+    posting: TemporalValue
+});
+// One review inbox item: a governing review record, or a live leg no review
+// record names (C09).
+tagged!(ReviewItemV1 { Recorded(ReviewRecordV1), Unreviewed(UnreviewedActivityV1) });
+// One page of the inbox items a review query selects, and the cursor of the
+// next page, absent on the last (C09).
+dto!(ReviewResponseV1 { items:Vec<ReviewItemV1>, next_cursor:Option<String> });
 dto!(HistoryItemV1 { leg:LegId, account:AccountId, amount:SourceValue<Amount>, effective:TemporalValue, posting:TemporalValue, organization:Vec<RecordId>, evidence:Vec<RecordId> });
 dto!(IncompleteBucketV1 { accounts:Vec<AccountId>, scope:DateScope, missing_inputs:Vec<MissingInputV1> });
 dto!(HistoryResponseV1 { basis:ReadBasis, items:Vec<HistoryItemV1>, unknown_date_bucket:Vec<HistoryItemV1>, incomplete_buckets:Vec<IncompleteBucketV1>, next_cursor:Option<String> });

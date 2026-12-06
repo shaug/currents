@@ -14,6 +14,7 @@ use currents_types::{
     errors::{EngineError, ErrorClass, Health, SafeNextAction},
     ids::{CommitSeq, Digest, SessionId, UnitId},
     ledger::{UnitCatalogV1, UnitDefinition, UnitKind},
+    queries::ReviewItemV1,
     records::{AuthoritativeRecordV1, ReviewDisposition, RevisionV1},
     requests::ReviewDispositionV1,
     results::{AccountingIntent, CommandState, MetadataDeclarationV1},
@@ -621,7 +622,10 @@ impl CommandPlanner for Padded {
     ) -> Result<QueryResponseV1, EngineError> {
         let mut response = Planner.query(query, state, trail)?;
         if let QueryOutputV1::Review(rows) = &mut response.output {
-            for row in &mut rows.items {
+            for item in &mut rows.items {
+                let ReviewItemV1::Recorded(row) = item else {
+                    continue;
+                };
                 row.targets = vec![row.targets[0]; self.targets];
                 row.reason.clone_from(&self.reason);
             }
