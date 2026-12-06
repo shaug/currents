@@ -33,7 +33,10 @@ use currents_types::{
         OrganizationKindV1, OrganizationRecordV1, OverrideActionV1, RuleAdoptionRequestV1,
         ValueChangeV1,
     },
-    planning::{ForecastAssumptionV1, PlanningAmountsV1, ScenarioV1, StartingInclusionV1},
+    planning::{
+        CommitmentVersionV1, ForecastAssumptionV1, ForecastMonthsV1, ForecastRequestV1,
+        PlanningAmountsV1, ScenarioV1, StartingInclusionV1,
+    },
     policy::{
         FreshnessSourceV1, FreshnessThresholdV1, OwnershipV1, PolicyChangeV1, SetDatasetPolicyV1,
     },
@@ -94,7 +97,7 @@ const FULL_AUDIT: &[(&str, &str)] = &[
 
 /// The operation and query kinds the domain planner refuses with
 /// `UnsupportedVersion`.
-const UNROUTED: &[&str] = &["AdoptInterpretation", "SaveForecast", "RunForecast"];
+const UNROUTED: &[&str] = &["AdoptInterpretation", "SaveForecast"];
 
 /// Checking C, the fixture's account, with its expense, unresolved and
 /// opening accounts beside it.
@@ -966,6 +969,26 @@ async fn only_named_cases_run_the_full_audit() {
         },
     });
     w.query("QueryReport@head", report).await;
+
+    // A forecast of the commitment, through a scenario that names it.
+    let OperationV1::SetScenario(mut named) = scenario(head) else {
+        panic!("a scenario")
+    };
+    named.commitments = vec![fixture::id(9700)];
+    w.commit(OperationV1::SetScenario(named.clone())).await;
+    let forecast = ForecastRequestV1 {
+        basis: read_basis(w.f.state().through()),
+        start: serde_json::from_value(serde_json::json!("2026-11-15")).unwrap(),
+        months: ForecastMonthsV1::One,
+        commitment_versions: vec![CommitmentVersionV1 {
+            identity: fixture::id(9700),
+            version: 1,
+        }],
+        assumption_versions: vec![],
+        scenario: named.id,
+    };
+    w.query("RunForecast@head", QueryV1::RunForecast(forecast))
+        .await;
 
     // Every fixture kind has a sample or is refused as unrouted.
     let trail = AuditTrail::verified(&state).unwrap();

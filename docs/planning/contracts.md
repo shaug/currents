@@ -3550,7 +3550,7 @@ clients (#47, #48) send these bytes; this route adds no transport (ruling G2).
 
 CUR025 implements the commitment/calendar subset in [portable commitments](../portable-commitments.md). `CommitmentV1` additionally retains `series_generation:u32`, `calendar_data:Box<ForecastCalendarDataV1>`, and `supersession:Option<CommitmentSupersessionV1 { prior_version:u32,prior_generation:u32,from_ordinal:Ordinal,not_before:CivilDateV1,remaps:Vec<OccurrenceRemapV1 { old:OccurrenceKeyV1,new:Option<OccurrenceKeyV1> }> }>`. `not_before` is the immutable exact inclusive predecessor boundary: the maximum of the inherited boundary, the nominal prior cutoff date, and one civil day after each still-active pre-cutoff exception. An unrepresentable successor fails visibly. Every revision must start at or after this bound; later transitions inherit it. `CalendarEngine::new(zone:&str,version:&str,retained_tzif:&[u8])` validates the bounded retained bytes; its `expand(&self,commitment,start,months)` uses only that exact evidence. `CommitmentEngine::new(calendar)` supplies the pure `set(&self,state,commitment)` and `expand_history`; `resolve_occurrence` resolves explicit retirement/remapping across immutable accepted revisions. `set` refuses an ID that names a record, reads the revision it replaces with `records().current(identity)`, and invalidates that revision. `expand_history` and `resolve_occurrence` take one commitment's revisions, oldest first, as `records().revisions(identity)` gives them. This adds no matching allocations, forecasts or accounting authority.
 
-Files: `crates/currents-planning/src/{commitments,calendar,scenarios,forecast,compare,recurrence,variable}.rs`, `crates/currents-domain/src/matches.rs`, and the routes and replay in `crates/currents-service/src/{planner,replay}.rs`.
+Files: `crates/currents-planning/src/{commitments,calendar,scenarios,forecast,compare,recurrence,variable}.rs`, `crates/currents-domain/src/matches.rs`, and the routes, replay and forecast inputs in `crates/currents-service/src/{planner,replay,forecast_inputs}.rs`.
 
 `CommitmentV1` records all design section 9 fields: its own ID and its `revision:RevisionV1<CommitmentId>` (C02), amounts, typed account legs, due/settlement rules, recurrence, calendar data, start/end/exceptions/provenance. `PlanningAmountsV1 = Nominal(Money) | Range(PlanningRangeV1 { low:Money,base:Money,high:Money })`; a commitment, each planned leg and each forecast assumption holds one. `CommitmentV1.payment:Option<CardPaymentRuleV1>` says how a card payment's amount is set: `Fixed` uses its legs' amounts, and `StatementBalance(StatementDayV1 { statement_day:u8 })` uses the card's purchases in each statement period. Calendar validation, and so `CommitmentEngine::set`, refuses with `InvalidReference` naming `payment` a `CardPayment` with no rule, a rule on any other kind and a `statement_day` outside 1 to 31. A statement day past a month's end is that month's last day. `RecurrenceV1` is tagged by cadence, and each cadence holds only the fields it uses: `Once`, `Daily { interval }`, `Weekly { interval }`, `Monthly { interval,day }` and `Annual { interval,month,day }`. A monthly or annual occurrence without a `day`, or an annual one without a `month`, keeps the anchor's. `PlanningExceptionV1 { ordinal,action,reason }` changes one occurrence, and its `action` is tagged: `Skip` removes the occurrence, and `Replace(PlanningReplacementV1 { due_date:Option<CivilDateV1>,legs:Vec<PlannedLegV1> })` moves it to `due_date` when one is given and swaps in `legs` when they are not empty. Calendar validation refuses a `Replace` with neither, naming `exceptions.action`, and a refusal in its legs names `exceptions.action.legs`. `OccurrenceKeyV1 { commitment_id,series_generation,ordinal }`, whose `commitment_id` is the commitment's identity; `OccurrenceV1 { key,version,legs,due_date,settlement_range }`; `OccurrenceMatchV1 { id:OccurrenceMatchId,occurrence,planned_leg,economic_leg,allocation_version,amount,inclusion,pending }`. `CommitmentEngine::set(state,&CommitmentV1)->Result<DecisionPlan,EngineError>`; `CalendarEngine::expand(commitment:&CommitmentV1,start:Date,months:u8)->Result<Vec<OccurrenceV1>,EngineError>`; months only1/3/12 for product forecasts. `MatchEngine` lives in `currents-domain`, because conserving allocations needs the live-leg and correction rules the domain keeps to itself. `MatchEngine::set(state,&OccurrenceMatchV1,occurrence:&OccurrenceV1,key:ActiveKey)->Result<DecisionPlan,EngineError>` conserves per-leg actual and expectation allocations. The match names the occurrence's active key. The economic leg must be posted and live, or pending with no expiry or posted adoption consuming it, and `pending` must say which. A pending leg whose adoption holds more than one leg on its account is refused on `economic_leg`; the owner matches that payment once it posts. It must sit on the planned leg's account, so a transfer's sending leg never satisfies its receiving expectation, and the allocation shares the leg's unit and direction. All active matches on one leg together allocate no more than the leg moves. A match with the same occurrence, planned leg and economic leg must give the next `allocation_version` and invalidates the one before it. A stored match decides no starting inclusion, so its `inclusion` is `Unknown`. When a posted adoption replaces a pending one and has exactly one live leg on the hold's account and in its direction, a match on the hold moves to that leg, with the posted amount when it allocated the whole hold. The moved matches, in ID order, allocate no more than the posted leg leaves after its own matches, and a match on that leg is the moved allocation's next version. When the posting has several such legs, the match stays on the hold, unresolved, with `Unknown` inclusion, and counts against each of those legs, until a match on one of them versions it; when it has none, the match is released. A match is active until it is invalidated or its leg is reversed or expires; an expiry releases the match and leaves the commitment. No leg's active matches ever allocate more than it moves, whatever revisions, postings and corrections came before: each match takes at most what its leg has left, matches on their own legs first and then moved ones, each in ID order, and the unresolved matches of one hold together take at most what its posted legs have left. A match with nothing left is not active. `set` and `inclusion_map` also take `key:ActiveKey`, which maps a stored key to its active key and which the service builds from the commitment's revisions with `resolve_occurrence`. A match whose occurrence a later revision remaps counts against the active key, and its next version names that key. A match whose occurrence a revision skips or retires is not active, so its leg is free for another match. `MatchEngine::inclusion_map(state,&StartingBoundary { kind:BalanceKindV1,as_of,basis },key)` gives each active match with `pending` and `inclusion` decided at the boundary: a posted or statement balance holds the posted legs dated by its day and no pending leg, an available balance leaves a pending leg dated by then `Unknown`, and so is a match on a posted leg whose hold is dated by then and whose posting is not, however the match came to name that leg, and other kinds leave every leg `Unknown`. `MatchEngine::consume(occurrence,planned_leg,map,as_of)` splits one planned leg's matched amount into the part the starting amount holds, the posted part applied once after the boundary, the pending exposure and the unknown alternative, and gives the residual, never past zero, the variance beyond the expectation, and whether the occurrence is overdue. A partial payment leaves a fixed or variable leg open, and an overdue occurrence stays one open expectation rather than a charge on each later day. The service builds `occurrence` from the commitment's revisions, `records().revisions(identity)`, with `CommitmentEngine::occurrence`, which resolves the match's key to the active key and expands that one occurrence with the calendar from `Service::retained_calendar`. It does this when it plans the command and again when it replays the record, as it does for a commitment. The same domain module decides each match's `inclusion` against the starting boundary, which the service uses when it gathers a run's `matches` and `inclusion_map`. Planning keeps occurrence expansion and resolution, and the domain never expands a calendar.
 
@@ -3667,6 +3667,61 @@ CUR-027 routes `OperationV1::SaveForecast` with `ForecastEngine::save`, answers
 `ForecastRun` in service replay. A saved run's
 `expanded_inputs` must equal the inputs the service gathers at
 `request.basis`, and `SaveForecast` refuses a run whose inputs differ.
+
+### Forecast inputs and route
+
+The service answers `QueryV1::RunForecast` with `QueryOutputV1::Forecast`.
+At the state for `request.basis`, it refuses with `InvalidReference`:
+
+- a `scenario` with no current revision, naming `scenario`;
+- a commitment or assumption version whose identity the scenario's
+  `commitments` or `assumptions` list does not name, whose identity has no
+  revision with that version, or whose identity an earlier entry of the same
+  list names, naming `commitment_versions` or `assumption_versions` and the
+  identity; and
+- a `start` after the requested date, `basis.effective_scope.end`, naming
+  `start`, because no position exists yet for a later day.
+
+Before planning, the service restores the calendar of each named commitment
+revision with `retained_calendar`, as it does for `SetCommitment`, so without
+a verified prefix the query fails with `IncompleteBasis`. The planner's
+`CommandPlanner::forecast` then gathers the inputs and computes the run with
+`ForecastEngine::run`; a planner without forecasts refuses with
+`UnsupportedVersion`. `crates/currents-service/src/forecast_inputs.rs`
+gathers `ExpandedForecastInputsV1` from the state at the basis:
+
+- `scenario` is the scenario's current revision, and `commitments` and
+  `assumptions` are the named revisions, in request order.
+- `occurrences` is `CommitmentEngine::expand_history` over each commitment's
+  revisions up to and including the named version, from `request.start` for
+  `request.months`, with the named revision's calendar.
+- Each account on a commitment's legs or exception legs, and each
+  assumption's account, gets its starting position from its own
+  `PositionEngine::query` at the basis, so the query's missing inputs and
+  aggregate describe that account alone. Its selected `Posted` or `Statement`
+  balance with a civil as-of date gives the amount and `as_of`, with the
+  selected observation versions as `selected_basis` and a boundary on the
+  posting-date basis. Without one, its anchored balance gives them, with the
+  requested date as `as_of`, the balance's dependencies as `selected_basis`
+  and a `Posted` boundary on the effective-date basis. An account with
+  neither gets no starting position, so the run lists it in
+  `omitted_accounts`. Every starting amount is in journal sign, as planned
+  legs are, so a credit-normal account's source balance is negated.
+- A starting position's `uncertainty` holds `UnknownAmount` when no source
+  balance is selected and the query's missing inputs hold `conflict`,
+  `manual_conflict` or `unresolved_loan_payment`; `UnknownOwnership` when the
+  query's aggregate lists the `unknown_ownership` obstruction, because the
+  account's share is unknown; and `BoundaryBeforeStart` when `as_of` is
+  before the requested date.
+- Each starting position's `inclusion_map` is `MatchEngine::inclusion_map` at
+  its boundary, with `resolve_occurrence` over each commitment's revisions at
+  the basis as the active key, limited to matches whose economic leg is on
+  the account. `matches` holds every entry of those maps, in ID order.
+- `consumptions` holds `MatchEngine::consume` for each occurrence's planned
+  leg on an account with a starting position, with that account's inclusion
+  map and `as_of`. A planned leg on an account without one gets none. The
+  run's base-date rule decides which residuals are overdue: each consumption
+  keeps the `overdue` flag `consume` gives, and forecasts do not read it.
 
 <a id="c13"></a>
 

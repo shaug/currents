@@ -21,6 +21,7 @@ pub use replay::synthetic_replay_commit;
 mod import;
 pub use import::ImportEvidence;
 
+mod forecast_inputs;
 mod planner;
 pub use planner::DomainPlanner;
 
