@@ -43,12 +43,14 @@ use currents_types::{
         OrganizationChangeV1, OrganizationFieldV1, OrganizationKindV1, OrganizationRecordV1,
         OverrideActionV1, RuleDefinitionV1, RuleScopeV1, ValueChangeV1,
     },
+    planning::CivilDateV1,
     policy::PolicyReferenceV1,
     queries::{
         AccountScope, HistoryFilterV1, HistoryListingV1, HistoryResponseV1, IncompleteBucketV1,
-        MissingInputV1, OwnershipEffectV1, PositionResponseV1, ReportAmountBasisV1, ReportGroupV1,
-        ReportKindV1, ReportRequestV1, ReportResponseV1, ReportRowV1, ReviewFilterV1, ReviewItemV1,
-        ReviewResponseV1, UnreviewedActivityV1,
+        MissingInputV1, OwnershipEffectV1, PositionResponseV1, RefundDatingV1, ReportAmountBasisV1,
+        ReportGroupV1, ReportGroupingV1, ReportKindV1, ReportMonthV1, ReportRequestV1,
+        ReportResponseV1, ReportRowV1, ReviewFilterV1, ReviewItemV1, ReviewResponseV1,
+        TrendSummaryV1, UnreviewedActivityV1,
     },
     recognition::{ControlRoleV1, SourceFacetBindingV1},
     reconciliation::{ReconciliationKindV1, ReconciliationRequestV1},
@@ -919,10 +921,28 @@ fn aliased(state: &mut DomainState, n: u32, original_id: &str, share: Fraction) 
 /// is movement `n`'s, and an absent date is unknown. One recognition keeps
 /// the commit cheap to admit.
 fn bulk(state: &DomainState, movements: &[(u32, Option<String>)]) -> DomainState {
+    bulk_on(state, CARD_2, -1, movements)
+}
+
+/// `bulk` with a leg of `value` whole USD on account `on` for each movement.
+fn bulk_on(
+    state: &DomainState,
+    on: u32,
+    value: i128,
+    movements: &[(u32, Option<String>)],
+) -> DomainState {
     let mut state = state.clone();
     let bindings: Vec<_> = movements
         .iter()
-        .map(|(n, _)| dated(&mut state, *n, -1, "2026-11-05", ObservationKind::Movement))
+        .map(|(n, _)| {
+            dated(
+                &mut state,
+                *n,
+                value,
+                "2026-11-05",
+                ObservationKind::Movement,
+            )
+        })
         .collect();
     let first = movements[0].0;
     let mut request = posted(bindings[0].clone(), first + 10, EXPENSE);
@@ -931,7 +951,7 @@ fn bulk(state: &DomainState, movements: &[(u32, Option<String>)]) -> DomainState
     for ((n, day), binding) in movements.iter().zip(bindings) {
         let mut adopted = template.clone();
         adopted.leg.id = leg(*n);
-        adopted.leg.account_id = account(CARD_2);
+        adopted.leg.account_id = account(on);
         adopted.leg.movement = binding.amount;
         adopted.leg.allocations[0].observation = binding.observation;
         adopted.leg.allocations[0].amount = binding.amount;
@@ -945,9 +965,9 @@ fn bulk(state: &DomainState, movements: &[(u32, Option<String>)]) -> DomainState
         request.legs.push(adopted);
     }
     request.event.legs = request.legs.iter().map(|l| l.leg.id).collect();
-    let total = fixture::amount(-i128::try_from(movements.len()).unwrap());
+    let total = fixture::amount(value * i128::try_from(movements.len()).unwrap());
     let postings = &mut request.terms_mut().postings;
-    postings[0].account_id = account(CARD_2);
+    postings[0].account_id = account(on);
     postings[0].amount = total;
     postings[1].amount = total.checked_neg().unwrap();
     let plan = RecognitionEngine::adopt(&state, &request).unwrap();
@@ -1510,6 +1530,10 @@ const GROCERY_RULE: u32 = 7300;
 const HOUSEHOLD_RULE: u32 = 7310;
 // The paging report's 501 parties, from 400,000.
 const PARTIES: u32 = 400_000;
+// The trend paging report's 50 categories, from 500,000, and the trends'
+// Fuel category.
+const CATEGORIES: u32 = 500_000;
+const FUEL: u32 = 615;
 
 /// A report of `kind` over `accounts` from `start` through `end` by
 /// effective date.
@@ -1518,6 +1542,7 @@ fn report_of(kind: ReportKindV1, accounts: &[u32], start: &str, end: &str) -> Re
         kind,
         accounts: accounts.iter().map(|n| account(*n)).collect(),
         dates: register(&[], Some(start), Some(end)).dates,
+        refunds: RefundDatingV1::ActualDate,
         page_cursor: None,
     }
 }
@@ -1530,6 +1555,7 @@ fn report(state: &DomainState, request: &ReportRequestV1) -> ReportResponseV1 {
 fn row(group: ReportGroupV1, outflow: Amount, inflow: Amount, legs: u32) -> ReportRowV1 {
     ReportRowV1 {
         group,
+        month: None,
         outflow,
         inflow,
         net: outflow.checked_add(&inflow, "net").unwrap(),
@@ -1877,6 +1903,442 @@ fn cur_020_12_report_paging() {
         ReportEngine::query(&state, &read_basis(&state), &other),
         "page_cursor",
     );
+}
+
+// A −100.00 USD purchase on 2026-05-05, split −60.00 to Groceries and
+// −40.00 to Household, and its 30.00 USD refund on 2026-05-20.
+const SPLIT_PURCHASE: u32 = 7400;
+const SPLIT_REFUND: u32 = 7420;
+
+/// A trend by `grouping` over COVERED from `start` through `end`.
+fn trend(grouping: ReportGroupingV1, start: &str, end: &str) -> ReportRequestV1 {
+    report_of(ReportKindV1::MonthlyTrend(grouping), &[COVERED], start, end)
+}
+
+/// `row` in the month that starts on `month`.
+fn monthly(row: ReportRowV1, month: &str) -> ReportRowV1 {
+    ReportRowV1 {
+        month: Some(CivilDateV1(civil(month))),
+        ..row
+    }
+}
+
+/// The summary of `group` in USD over `months` complete months.
+fn summary(
+    group: ReportGroupV1,
+    months: u32,
+    median: Option<i128>,
+    mean: Option<i128>,
+) -> TrendSummaryV1 {
+    TrendSummaryV1 {
+        group,
+        unit: id(1),
+        complete_months: months,
+        median_net: median.map(usd),
+        mean_net: mean.map(usd),
+    }
+}
+
+/// The months that start on each of `months`, complete as each says.
+fn months(months: &[(&str, bool)]) -> Vec<ReportMonthV1> {
+    (months.iter())
+        .map(|(month, complete)| ReportMonthV1 {
+            month: CivilDateV1(civil(month)),
+            complete: *complete,
+        })
+        .collect()
+}
+
+#[test]
+fn cur_020_2_restated_refunds() {
+    // The March purchase and its April refund, both in Groceries, and the
+    // May split purchase and its refund, each linked to its purchase.
+    let mut state = organized(
+        &accounts(),
+        OrganizationChangeV1 {
+            records: vec![
+                define(
+                    GROCERIES,
+                    OrganizationKindV1::Category { parent: None },
+                    "Groceries",
+                ),
+                define(
+                    HOUSEHOLD,
+                    OrganizationKindV1::Category { parent: None },
+                    "Household",
+                ),
+            ],
+            values: vec![],
+        },
+    );
+    for (n, cents, day) in [
+        (MARCH_PURCHASE, -8000, "2026-03-10"),
+        (APRIL_REFUND, 3000, "2026-04-02"),
+        (SPLIT_PURCHASE, -10_000, "2026-05-05"),
+        (SPLIT_REFUND, 3000, "2026-05-20"),
+    ] {
+        state = described(&state, n, cents, CARD, EXPENSE, day, None);
+    }
+    for (family, purchase, refund) in [
+        (9100, MARCH_PURCHASE, APRIL_REFUND),
+        (9110, SPLIT_PURCHASE, SPLIT_REFUND),
+    ] {
+        let plan = ready(&state, &link(family, purchase, &[refund], None));
+        state = admit(&state, &planned(&state, &plan)).unwrap();
+    }
+    let category = |n| {
+        valued(
+            OrganizationFieldV1::Category,
+            n,
+            LegValueV1::Definition(id(GROCERIES)),
+        )
+    };
+    let portion = |category: u32, cents: i128| CategoryPortionV1 {
+        category: id(category),
+        amount: usd(cents),
+    };
+    let split = valued(
+        OrganizationFieldV1::Category,
+        SPLIT_PURCHASE,
+        LegValueV1::Amounts(vec![portion(GROCERIES, -6000), portion(HOUSEHOLD, -4000)]),
+    );
+    let state = organized(
+        &state,
+        OrganizationChangeV1 {
+            records: vec![],
+            values: vec![category(MARCH_PURCHASE), category(APRIL_REFUND), split],
+        },
+    );
+    let by_category = |refunds, start, end| {
+        let mut request = report_of(ReportKindV1::SpendingByCategory, &[CARD], start, end);
+        request.refunds = refunds;
+        report(&state, &request)
+    };
+    let (actual, restated) = (RefundDatingV1::ActualDate, RefundDatingV1::Restated);
+    let groceries = ReportGroupV1::Category(id(GROCERIES));
+    let household = ReportGroupV1::Category(id(HOUSEHOLD));
+    let zero = fixture::amount(0);
+
+    // Reported for April, the refund counts at its own date, and restated
+    // it leaves for March, where it nets Groceries to −50.00.
+    let april = by_category(actual, "2026-04-01", "2026-04-30");
+    assert_eq!(april.rows, [row(groceries.clone(), zero, usd(3000), 1)]);
+    assert_eq!(april.disclosure.refunds, actual);
+    let april = by_category(restated, "2026-04-01", "2026-04-30");
+    assert_eq!(april.rows, []);
+    assert_eq!(april.disclosure.refunds, restated);
+    let march = by_category(restated, "2026-03-01", "2026-03-31");
+    assert_eq!(
+        march.rows,
+        [row(groceries.clone(), usd(-8000), usd(3000), 2)]
+    );
+    assert_eq!(march.rows[0].net, usd(-5000));
+    assert_eq!(march.months, []);
+    assert_eq!(march.summaries, []);
+
+    // Restated, the 30.00 refund of the 60/40 split purchase divides 18.00
+    // and 12.00 between its categories.
+    let may = by_category(restated, "2026-05-01", "2026-05-31");
+    assert_eq!(
+        may.rows,
+        [
+            row(groceries, usd(-6000), usd(1800), 2),
+            row(household, usd(-4000), usd(1200), 2),
+        ]
+    );
+
+    // Cash flow and account trends cannot restate refunds.
+    for kind in [
+        ReportKindV1::CashFlowByAccount,
+        ReportKindV1::MonthlyTrend(ReportGroupingV1::Account),
+    ] {
+        let mut request = report_of(kind, &[CARD], "2026-03-01", "2026-03-31");
+        request.refunds = restated;
+        refuses(
+            ReportEngine::query(&state, &read_basis(&state), &request),
+            "refunds",
+        );
+    }
+}
+
+#[test]
+fn cur_020_3_incomplete_average() {
+    // On COVERED, Groceries nets −100.00, −300.00, −50.00 and −200.00 in
+    // January through April. Household has −90.00 in January only, and
+    // Fuel −100.00 in January and −100.01 in February. Receipts cover
+    // January, February and April, and leave March out.
+    let mut state = organized(
+        &registered(),
+        OrganizationChangeV1 {
+            records: [
+                (GROCERIES, "Groceries"),
+                (HOUSEHOLD, "Household"),
+                (FUEL, "Fuel"),
+            ]
+            .into_iter()
+            .map(|(n, text)| define(n, OrganizationKindV1::Category { parent: None }, text))
+            .collect(),
+            values: vec![],
+        },
+    );
+    let legs = [
+        (7500, -10_000, "2026-01-15", GROCERIES),
+        (7520, -30_000, "2026-02-15", GROCERIES),
+        (7540, -5_000, "2026-03-15", GROCERIES),
+        (7560, -20_000, "2026-04-15", GROCERIES),
+        (7580, -9_000, "2026-01-20", HOUSEHOLD),
+        (7600, -10_000, "2026-01-25", FUEL),
+        (7620, -10_001, "2026-02-25", FUEL),
+    ];
+    for (n, cents, day, _) in legs {
+        state = described(&state, n, cents, COVERED, EXPENSE, day, None);
+    }
+    let values = (legs.iter())
+        .map(|(n, _, _, category)| {
+            let value = LegValueV1::Definition(id(*category));
+            valued(OrganizationFieldV1::Category, *n, value)
+        })
+        .collect();
+    let state = organized(
+        &state,
+        OrganizationChangeV1 {
+            records: vec![],
+            values,
+        },
+    );
+    let state = imported(
+        &state,
+        9700,
+        "2026-01-01",
+        "2026-02-28",
+        CoverageStatus::Complete,
+    );
+    let state = imported(
+        &state,
+        9710,
+        "2026-04-01",
+        "2026-04-30",
+        CoverageStatus::Complete,
+    );
+    let category = ReportGroupingV1::Category;
+    let groceries = ReportGroupV1::Category(id(GROCERIES));
+    let household = ReportGroupV1::Category(id(HOUSEHOLD));
+    let fuel = ReportGroupV1::Category(id(FUEL));
+    let zero = fixture::amount(0);
+
+    // Only March is incomplete, and its Groceries row is still listed, but
+    // the median and mean read only the three complete months. Household's
+    // February and April count as zero.
+    let page = report(&state, &trend(category, "2026-01-01", "2026-04-30"));
+    assert_eq!(
+        page.months,
+        months(&[
+            ("2026-01-01", true),
+            ("2026-02-01", true),
+            ("2026-03-01", false),
+            ("2026-04-01", true),
+        ])
+    );
+    let grocery_rows: Vec<ReportRowV1> = (page.rows.iter())
+        .filter(|r| r.group == groceries)
+        .cloned()
+        .collect();
+    assert_eq!(
+        grocery_rows,
+        [
+            monthly(row(groceries.clone(), usd(-10_000), zero, 1), "2026-01-01"),
+            monthly(row(groceries.clone(), usd(-30_000), zero, 1), "2026-02-01"),
+            monthly(row(groceries.clone(), usd(-5_000), zero, 1), "2026-03-01"),
+            monthly(row(groceries.clone(), usd(-20_000), zero, 1), "2026-04-01"),
+        ]
+    );
+    assert_eq!(
+        page.summaries,
+        [
+            summary(groceries.clone(), 3, Some(-20_000), Some(-20_000)),
+            summary(household, 3, Some(0), Some(-3_000)),
+            summary(fuel.clone(), 3, Some(-10_000), Some(-6_667)),
+        ]
+    );
+    assert_eq!(
+        page.incomplete_buckets,
+        [IncompleteBucketV1 {
+            accounts: vec![account(COVERED)],
+            scope: register(&[], Some("2026-03-01"), Some("2026-03-31")).dates,
+            missing_inputs: vec![MissingInputV1::IncompleteCoverage],
+        }]
+    );
+
+    // Fuel's −100.00 and −100.01 average to −100.00, half to even.
+    let page = report(&state, &trend(category, "2026-01-01", "2026-02-28"));
+    let fuel_summary = page.summaries.iter().find(|s| s.group == fuel);
+    assert_eq!(
+        fuel_summary,
+        Some(&summary(fuel, 2, Some(-10_000), Some(-10_000)))
+    );
+
+    // With no complete month there is no median and no mean.
+    let page = report(&state, &trend(category, "2026-03-01", "2026-03-31"));
+    assert_eq!(page.summaries, [summary(groceries, 0, None, None)]);
+}
+
+#[test]
+fn cur_020_3_trend_buckets() {
+    // On COVERED, a −20.00 January leg and a −10.00 leg with no effective
+    // date, neither with a category. Receipts cover January and February.
+    let state = described(
+        &registered(),
+        7500,
+        -2_000,
+        COVERED,
+        EXPENSE,
+        "2026-01-15",
+        None,
+    );
+    let state = bulk_on(&state, COVERED, -10, &[(7520, None)]);
+    let state = imported(
+        &state,
+        9700,
+        "2026-01-01",
+        "2026-02-28",
+        CoverageStatus::Complete,
+    );
+    let zero = fixture::amount(0);
+
+    // The undated leg counts in `unknown_date` with no month, and only
+    // dated rows enter the median and mean.
+    let page = report(
+        &state,
+        &trend(ReportGroupingV1::Category, "2026-01-01", "2026-02-28"),
+    );
+    let unknown = ReportGroupV1::Unknown;
+    assert_eq!(
+        page.rows,
+        [monthly(
+            row(unknown.clone(), usd(-2_000), zero, 1),
+            "2026-01-01"
+        )]
+    );
+    assert_eq!(
+        page.unknown_date,
+        [row(unknown.clone(), usd(-1_000), zero, 1)]
+    );
+    assert_eq!(
+        page.summaries,
+        [summary(unknown.clone(), 2, Some(-1_000), Some(-1_000))]
+    );
+    assert_eq!(page.incomplete_buckets, []);
+
+    // An account trend groups the same legs by their account.
+    let page = report(
+        &state,
+        &trend(ReportGroupingV1::Account, "2026-01-01", "2026-02-28"),
+    );
+    let covered = ReportGroupV1::Account(account(COVERED));
+    assert_eq!(
+        page.rows,
+        [monthly(
+            row(covered.clone(), usd(-2_000), zero, 1),
+            "2026-01-01"
+        )]
+    );
+    assert_eq!(
+        page.unknown_date,
+        [row(covered.clone(), usd(-1_000), zero, 1)]
+    );
+    assert_eq!(
+        page.summaries,
+        [summary(covered, 2, Some(-1_000), Some(-1_000))]
+    );
+
+    // A trend's range must start on a month's first day and end on a
+    // month's last day.
+    for (start, end) in [("2026-01-02", "2026-02-28"), ("2026-01-01", "2026-02-27")] {
+        let request = trend(ReportGroupingV1::Category, start, end);
+        refuses(
+            ReportEngine::query(&state, &read_basis(&state), &request),
+            "dates",
+        );
+    }
+}
+
+#[test]
+fn cur_020_12_trend_paging() {
+    // On COVERED, 50 categories each with a −1.00 USD leg on the 15th of
+    // every month of 2026, which a receipt covers.
+    let category = |c: u32| CATEGORIES + c;
+    let movement = |c: u32, m: u32| BULK + (c * 12 + m) * 20;
+    let movements: Vec<_> = (0..50)
+        .flat_map(|c| (0..12).map(move |m| (movement(c, m), Some(format!("2026-{:02}-15", m + 1)))))
+        .collect();
+    let state = bulk_on(&registered(), COVERED, -1, &movements);
+    let state = organized(
+        &state,
+        OrganizationChangeV1 {
+            records: (0..50)
+                .map(|c| {
+                    let kind = OrganizationKindV1::Category { parent: None };
+                    define(category(c), kind, &format!("Category {c}"))
+                })
+                .collect(),
+            values: (0..50)
+                .flat_map(|c| (0..12).map(move |m| (c, m)))
+                .map(|(c, m)| {
+                    let value = LegValueV1::Definition(id(category(c)));
+                    valued(OrganizationFieldV1::Category, movement(c, m), value)
+                })
+                .collect(),
+        },
+    );
+    let state = imported(
+        &state,
+        9700,
+        "2026-01-01",
+        "2026-12-31",
+        CoverageStatus::Complete,
+    );
+    let request = trend(ReportGroupingV1::Category, "2026-01-01", "2026-12-31");
+    let first = report(&state, &request);
+    assert_eq!(first.rows.len(), 500);
+    assert_eq!(first.months.len(), 12);
+    assert!(first.months.iter().all(|m| m.complete));
+    assert!(first.next_cursor.is_some());
+    let mut next = request;
+    next.page_cursor = first.next_cursor.clone();
+    let second = report(&state, &next);
+    assert_eq!(
+        (
+            second.rows.len(),
+            second.unknown_date.len(),
+            second.summaries.len()
+        ),
+        (100, 0, 50)
+    );
+    assert_eq!(second.months, []);
+    assert_eq!(second.next_cursor, None);
+    assert_eq!(first.disclosure, second.disclosure);
+
+    // Rows run by month, then category, and each category's summary
+    // follows them all.
+    let keys: Vec<_> = (first.rows.iter().chain(&second.rows))
+        .map(|r| (r.month, r.group.clone()))
+        .collect();
+    let expected: Vec<_> = (0..12)
+        .flat_map(|m| {
+            (0..50).map(move |c| {
+                let month = CivilDateV1(civil(&format!("2026-{:02}-01", m + 1)));
+                (Some(month), ReportGroupV1::Category(id(category(c))))
+            })
+        })
+        .collect();
+    assert_eq!(keys, expected);
+    let one = summary(
+        ReportGroupV1::Category(id(category(0))),
+        12,
+        Some(-100),
+        Some(-100),
+    );
+    assert_eq!(second.summaries[0], one);
 }
 
 // Asset accounts the evidence listings read: SAVINGS with many balances, a

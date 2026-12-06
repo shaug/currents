@@ -18,8 +18,8 @@ use currents_types::{
     ledger::DecisionKind,
     policy::DatasetDefinitionV1,
     queries::{
-        HistoryFilterV1, HistoryListingV1, ReportGroupV1, ReportKindV1, ReportRequestV1,
-        ReviewFilterV1, ReviewItemV1,
+        HistoryFilterV1, HistoryListingV1, RefundDatingV1, ReportGroupV1, ReportKindV1,
+        ReportRequestV1, ReviewFilterV1, ReviewItemV1,
     },
     recognition::SourceFacetBindingV1,
     records::{AuthoritativeRecordV1, ReviewDisposition, ReviewRecordV1, RevisionV1},
@@ -168,6 +168,7 @@ async fn cur_020_11_report_route() {
             {"start": "2026-11-01", "end": "2026-11-30", "basis": "Effective"}
         ))
         .unwrap(),
+        refunds: RefundDatingV1::ActualDate,
         page_cursor: None,
     };
     let basis = f.basis(f.state().through());

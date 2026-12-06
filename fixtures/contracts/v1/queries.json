@@ -182,8 +182,11 @@
           "end": "2026-11-09",
           "start": "2026-11-09"
         },
-        "kind": "SpendingByParty",
-        "page_cursor": null
+        "kind": {
+          "kind": "SpendingByParty"
+        },
+        "page_cursor": null,
+        "refunds": "ActualDate"
       }
     }
   }
