@@ -16,7 +16,7 @@ use currents_types::{
     },
     ledger::DecisionKind,
     policy::{DatasetPolicyV1, PolicyReferenceV1, SetDatasetPolicyV1},
-    queries::{ReviewFilterV1, ReviewResponseV1},
+    queries::{ReviewFilterV1, ReviewItemV1, ReviewResponseV1},
     records::{
         AuthoritativeRecordV1, DecisionEnvelopeV1, ReviewDisposition, ReviewRecordV1, RevisionV1,
     },
@@ -392,11 +392,13 @@ impl CommandPlanner for Planner {
                 ]
                 .into_iter()
                 .filter(|(record, _)| review.filter.targets.contains(&(*record).into()))
-                .map(|(record, reason)| ReviewRecordV1 {
-                    id: record,
-                    targets: vec![record.into()],
-                    disposition: ReviewDisposition::Reviewed,
-                    reason: reason.into(),
+                .map(|(record, reason)| {
+                    ReviewItemV1::Recorded(ReviewRecordV1 {
+                        id: record,
+                        targets: vec![record.into()],
+                        disposition: ReviewDisposition::Reviewed,
+                        reason: reason.into(),
+                    })
                 })
                 .collect(),
                 next_cursor: None,

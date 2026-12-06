@@ -11,7 +11,7 @@ use currents_types::{
     organization::{OrganizationAssignmentV1, OrganizationRecordV1},
     planning::{ForecastRunV1, OccurrenceMatchV1},
     reconciliation::ReconciliationClaimV1,
-    records::{AuthoritativeRecordV1, ReviewRecordV1},
+    records::AuthoritativeRecordV1,
     state::{DomainState, Kind},
     time::{Date, DateBasis, OffsetDateTime, ReadBasis, TemporalPrecision, TemporalValue},
     walk::{Walk, Walker},
@@ -265,9 +265,9 @@ pub(crate) struct Dependents {
     pub(crate) questions: Vec<OrganizationQuestionV1>,
 }
 
-/// Assess every dependent record against one change. Review records and
-/// forecast runs that name an affected account or a retired identity refuse
-/// the change, until their owners define correction rules. A match of a leg
+/// Assess every dependent record against one change. A forecast run that
+/// names an affected account or a retired identity refuses the change, until
+/// its owner defines correction rules. A review record never refuses it. A match of a leg
 /// the change retires is invalidated, which reopens its expectation. So does an organization record on a
 /// retired identity other than a leg, and a live disposal basis or lot
 /// transfer on any retired identity. A disposal basis whose recognition is
@@ -281,7 +281,6 @@ pub(crate) fn assess(state: &DomainState, change: &Change) -> Result<Dependents,
     let mut claims = Vec::new();
     // The kinds that can name a changed record.
     for (key, record) in state.records().of_kinds(&[
-        Kind::of::<ReviewRecordV1>(),
         Kind::of::<ForecastRunV1>(),
         Kind::of::<OrganizationRecordV1>(),
         Kind::of::<DisposalBasisV1>(),
@@ -290,7 +289,7 @@ pub(crate) fn assess(state: &DomainState, change: &Change) -> Result<Dependents,
         Kind::of::<OccurrenceMatchV1>(),
     ]) {
         let blocks = match record {
-            AuthoritativeRecordV1::Review(_) | AuthoritativeRecordV1::ForecastRun(_) => {
+            AuthoritativeRecordV1::ForecastRun(_) => {
                 named(record).any(|id| change.retired.contains(&id) || accounts.contains(&id))
             }
             AuthoritativeRecordV1::Organization(_) => {

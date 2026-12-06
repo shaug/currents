@@ -104919,47 +104919,326 @@
                   "properties": {
                     "items": {
                       "items": {
-                        "additionalProperties": false,
-                        "properties": {
-                          "disposition": {
-                            "enum": [
-                              "Unreviewed",
-                              "Reviewed",
-                              "Flagged",
-                              "Resolved"
-                            ],
-                            "type": "string"
-                          },
-                          "id": {
-                            "format": "uuid",
-                            "not": {
-                              "const": "00000000-0000-0000-0000-000000000000"
-                            },
-                            "type": "string"
-                          },
-                          "reason": {
-                            "maxLength": 1048576,
-                            "type": "string"
-                          },
-                          "targets": {
-                            "items": {
-                              "format": "uuid",
-                              "not": {
-                                "const": "00000000-0000-0000-0000-000000000000"
+                        "oneOf": [
+                          {
+                            "additionalProperties": false,
+                            "properties": {
+                              "kind": {
+                                "const": "Recorded"
                               },
-                              "type": "string"
+                              "value": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "disposition": {
+                                    "enum": [
+                                      "Unreviewed",
+                                      "Reviewed",
+                                      "Flagged",
+                                      "Resolved"
+                                    ],
+                                    "type": "string"
+                                  },
+                                  "id": {
+                                    "format": "uuid",
+                                    "not": {
+                                      "const": "00000000-0000-0000-0000-000000000000"
+                                    },
+                                    "type": "string"
+                                  },
+                                  "reason": {
+                                    "maxLength": 1048576,
+                                    "type": "string"
+                                  },
+                                  "targets": {
+                                    "items": {
+                                      "format": "uuid",
+                                      "not": {
+                                        "const": "00000000-0000-0000-0000-000000000000"
+                                      },
+                                      "type": "string"
+                                    },
+                                    "maxItems": 16384,
+                                    "type": "array"
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "targets",
+                                  "disposition",
+                                  "reason"
+                                ],
+                                "type": "object"
+                              }
                             },
-                            "maxItems": 16384,
-                            "type": "array"
+                            "required": [
+                              "kind",
+                              "value"
+                            ],
+                            "type": "object"
+                          },
+                          {
+                            "additionalProperties": false,
+                            "properties": {
+                              "kind": {
+                                "const": "Unreviewed"
+                              },
+                              "value": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "account": {
+                                    "format": "uuid",
+                                    "not": {
+                                      "const": "00000000-0000-0000-0000-000000000000"
+                                    },
+                                    "type": "string"
+                                  },
+                                  "amount": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "coefficient": {
+                                        "maxLength": 40,
+                                        "pattern": "^-?(0|[1-9][0-9]{0,38})$",
+                                        "type": "string"
+                                      },
+                                      "scale": {
+                                        "maximum": 18,
+                                        "minimum": 0,
+                                        "type": "integer"
+                                      },
+                                      "unit_id": {
+                                        "format": "uuid",
+                                        "not": {
+                                          "const": "00000000-0000-0000-0000-000000000000"
+                                        },
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "coefficient",
+                                      "scale",
+                                      "unit_id"
+                                    ],
+                                    "type": "object"
+                                  },
+                                  "effective": {
+                                    "oneOf": [
+                                      {
+                                        "additionalProperties": false,
+                                        "properties": {
+                                          "civil": {
+                                            "format": "date",
+                                            "type": "string"
+                                          },
+                                          "kind": {
+                                            "const": "Date"
+                                          },
+                                          "original_text": {
+                                            "type": "string"
+                                          }
+                                        },
+                                        "required": [
+                                          "kind",
+                                          "civil",
+                                          "original_text"
+                                        ],
+                                        "type": "object"
+                                      },
+                                      {
+                                        "additionalProperties": false,
+                                        "properties": {
+                                          "kind": {
+                                            "const": "Instant"
+                                          },
+                                          "original_offset": {
+                                            "anyOf": [
+                                              {
+                                                "maxLength": 1048576,
+                                                "type": "string"
+                                              },
+                                              {
+                                                "type": "null"
+                                              }
+                                            ]
+                                          },
+                                          "original_text": {
+                                            "type": "string"
+                                          },
+                                          "original_zone": {
+                                            "anyOf": [
+                                              {
+                                                "maxLength": 1048576,
+                                                "type": "string"
+                                              },
+                                              {
+                                                "type": "null"
+                                              }
+                                            ]
+                                          },
+                                          "precision": {
+                                            "enum": [
+                                              "Second",
+                                              "Millisecond",
+                                              "Microsecond",
+                                              "Nanosecond",
+                                              "Unknown"
+                                            ],
+                                            "type": "string"
+                                          },
+                                          "utc": {
+                                            "format": "date-time",
+                                            "type": "string"
+                                          }
+                                        },
+                                        "required": [
+                                          "kind",
+                                          "utc",
+                                          "original_offset",
+                                          "original_zone",
+                                          "precision",
+                                          "original_text"
+                                        ],
+                                        "type": "object"
+                                      },
+                                      {
+                                        "additionalProperties": false,
+                                        "properties": {
+                                          "kind": {
+                                            "const": "Unknown"
+                                          },
+                                          "original_text": {
+                                            "type": "string"
+                                          }
+                                        },
+                                        "required": [
+                                          "kind",
+                                          "original_text"
+                                        ],
+                                        "type": "object"
+                                      }
+                                    ]
+                                  },
+                                  "leg": {
+                                    "format": "uuid",
+                                    "not": {
+                                      "const": "00000000-0000-0000-0000-000000000000"
+                                    },
+                                    "type": "string"
+                                  },
+                                  "posting": {
+                                    "oneOf": [
+                                      {
+                                        "additionalProperties": false,
+                                        "properties": {
+                                          "civil": {
+                                            "format": "date",
+                                            "type": "string"
+                                          },
+                                          "kind": {
+                                            "const": "Date"
+                                          },
+                                          "original_text": {
+                                            "type": "string"
+                                          }
+                                        },
+                                        "required": [
+                                          "kind",
+                                          "civil",
+                                          "original_text"
+                                        ],
+                                        "type": "object"
+                                      },
+                                      {
+                                        "additionalProperties": false,
+                                        "properties": {
+                                          "kind": {
+                                            "const": "Instant"
+                                          },
+                                          "original_offset": {
+                                            "anyOf": [
+                                              {
+                                                "maxLength": 1048576,
+                                                "type": "string"
+                                              },
+                                              {
+                                                "type": "null"
+                                              }
+                                            ]
+                                          },
+                                          "original_text": {
+                                            "type": "string"
+                                          },
+                                          "original_zone": {
+                                            "anyOf": [
+                                              {
+                                                "maxLength": 1048576,
+                                                "type": "string"
+                                              },
+                                              {
+                                                "type": "null"
+                                              }
+                                            ]
+                                          },
+                                          "precision": {
+                                            "enum": [
+                                              "Second",
+                                              "Millisecond",
+                                              "Microsecond",
+                                              "Nanosecond",
+                                              "Unknown"
+                                            ],
+                                            "type": "string"
+                                          },
+                                          "utc": {
+                                            "format": "date-time",
+                                            "type": "string"
+                                          }
+                                        },
+                                        "required": [
+                                          "kind",
+                                          "utc",
+                                          "original_offset",
+                                          "original_zone",
+                                          "precision",
+                                          "original_text"
+                                        ],
+                                        "type": "object"
+                                      },
+                                      {
+                                        "additionalProperties": false,
+                                        "properties": {
+                                          "kind": {
+                                            "const": "Unknown"
+                                          },
+                                          "original_text": {
+                                            "type": "string"
+                                          }
+                                        },
+                                        "required": [
+                                          "kind",
+                                          "original_text"
+                                        ],
+                                        "type": "object"
+                                      }
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "leg",
+                                  "account",
+                                  "amount",
+                                  "effective",
+                                  "posting"
+                                ],
+                                "type": "object"
+                              }
+                            },
+                            "required": [
+                              "kind",
+                              "value"
+                            ],
+                            "type": "object"
                           }
-                        },
-                        "required": [
-                          "id",
-                          "targets",
-                          "disposition",
-                          "reason"
-                        ],
-                        "type": "object"
+                        ]
                       },
                       "maxItems": 16384,
                       "type": "array"
@@ -174169,47 +174448,326 @@
                           "properties": {
                             "items": {
                               "items": {
-                                "additionalProperties": false,
-                                "properties": {
-                                  "disposition": {
-                                    "enum": [
-                                      "Unreviewed",
-                                      "Reviewed",
-                                      "Flagged",
-                                      "Resolved"
-                                    ],
-                                    "type": "string"
-                                  },
-                                  "id": {
-                                    "format": "uuid",
-                                    "not": {
-                                      "const": "00000000-0000-0000-0000-000000000000"
-                                    },
-                                    "type": "string"
-                                  },
-                                  "reason": {
-                                    "maxLength": 1048576,
-                                    "type": "string"
-                                  },
-                                  "targets": {
-                                    "items": {
-                                      "format": "uuid",
-                                      "not": {
-                                        "const": "00000000-0000-0000-0000-000000000000"
+                                "oneOf": [
+                                  {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "kind": {
+                                        "const": "Recorded"
                                       },
-                                      "type": "string"
+                                      "value": {
+                                        "additionalProperties": false,
+                                        "properties": {
+                                          "disposition": {
+                                            "enum": [
+                                              "Unreviewed",
+                                              "Reviewed",
+                                              "Flagged",
+                                              "Resolved"
+                                            ],
+                                            "type": "string"
+                                          },
+                                          "id": {
+                                            "format": "uuid",
+                                            "not": {
+                                              "const": "00000000-0000-0000-0000-000000000000"
+                                            },
+                                            "type": "string"
+                                          },
+                                          "reason": {
+                                            "maxLength": 1048576,
+                                            "type": "string"
+                                          },
+                                          "targets": {
+                                            "items": {
+                                              "format": "uuid",
+                                              "not": {
+                                                "const": "00000000-0000-0000-0000-000000000000"
+                                              },
+                                              "type": "string"
+                                            },
+                                            "maxItems": 16384,
+                                            "type": "array"
+                                          }
+                                        },
+                                        "required": [
+                                          "id",
+                                          "targets",
+                                          "disposition",
+                                          "reason"
+                                        ],
+                                        "type": "object"
+                                      }
                                     },
-                                    "maxItems": 16384,
-                                    "type": "array"
+                                    "required": [
+                                      "kind",
+                                      "value"
+                                    ],
+                                    "type": "object"
+                                  },
+                                  {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "kind": {
+                                        "const": "Unreviewed"
+                                      },
+                                      "value": {
+                                        "additionalProperties": false,
+                                        "properties": {
+                                          "account": {
+                                            "format": "uuid",
+                                            "not": {
+                                              "const": "00000000-0000-0000-0000-000000000000"
+                                            },
+                                            "type": "string"
+                                          },
+                                          "amount": {
+                                            "additionalProperties": false,
+                                            "properties": {
+                                              "coefficient": {
+                                                "maxLength": 40,
+                                                "pattern": "^-?(0|[1-9][0-9]{0,38})$",
+                                                "type": "string"
+                                              },
+                                              "scale": {
+                                                "maximum": 18,
+                                                "minimum": 0,
+                                                "type": "integer"
+                                              },
+                                              "unit_id": {
+                                                "format": "uuid",
+                                                "not": {
+                                                  "const": "00000000-0000-0000-0000-000000000000"
+                                                },
+                                                "type": "string"
+                                              }
+                                            },
+                                            "required": [
+                                              "coefficient",
+                                              "scale",
+                                              "unit_id"
+                                            ],
+                                            "type": "object"
+                                          },
+                                          "effective": {
+                                            "oneOf": [
+                                              {
+                                                "additionalProperties": false,
+                                                "properties": {
+                                                  "civil": {
+                                                    "format": "date",
+                                                    "type": "string"
+                                                  },
+                                                  "kind": {
+                                                    "const": "Date"
+                                                  },
+                                                  "original_text": {
+                                                    "type": "string"
+                                                  }
+                                                },
+                                                "required": [
+                                                  "kind",
+                                                  "civil",
+                                                  "original_text"
+                                                ],
+                                                "type": "object"
+                                              },
+                                              {
+                                                "additionalProperties": false,
+                                                "properties": {
+                                                  "kind": {
+                                                    "const": "Instant"
+                                                  },
+                                                  "original_offset": {
+                                                    "anyOf": [
+                                                      {
+                                                        "maxLength": 1048576,
+                                                        "type": "string"
+                                                      },
+                                                      {
+                                                        "type": "null"
+                                                      }
+                                                    ]
+                                                  },
+                                                  "original_text": {
+                                                    "type": "string"
+                                                  },
+                                                  "original_zone": {
+                                                    "anyOf": [
+                                                      {
+                                                        "maxLength": 1048576,
+                                                        "type": "string"
+                                                      },
+                                                      {
+                                                        "type": "null"
+                                                      }
+                                                    ]
+                                                  },
+                                                  "precision": {
+                                                    "enum": [
+                                                      "Second",
+                                                      "Millisecond",
+                                                      "Microsecond",
+                                                      "Nanosecond",
+                                                      "Unknown"
+                                                    ],
+                                                    "type": "string"
+                                                  },
+                                                  "utc": {
+                                                    "format": "date-time",
+                                                    "type": "string"
+                                                  }
+                                                },
+                                                "required": [
+                                                  "kind",
+                                                  "utc",
+                                                  "original_offset",
+                                                  "original_zone",
+                                                  "precision",
+                                                  "original_text"
+                                                ],
+                                                "type": "object"
+                                              },
+                                              {
+                                                "additionalProperties": false,
+                                                "properties": {
+                                                  "kind": {
+                                                    "const": "Unknown"
+                                                  },
+                                                  "original_text": {
+                                                    "type": "string"
+                                                  }
+                                                },
+                                                "required": [
+                                                  "kind",
+                                                  "original_text"
+                                                ],
+                                                "type": "object"
+                                              }
+                                            ]
+                                          },
+                                          "leg": {
+                                            "format": "uuid",
+                                            "not": {
+                                              "const": "00000000-0000-0000-0000-000000000000"
+                                            },
+                                            "type": "string"
+                                          },
+                                          "posting": {
+                                            "oneOf": [
+                                              {
+                                                "additionalProperties": false,
+                                                "properties": {
+                                                  "civil": {
+                                                    "format": "date",
+                                                    "type": "string"
+                                                  },
+                                                  "kind": {
+                                                    "const": "Date"
+                                                  },
+                                                  "original_text": {
+                                                    "type": "string"
+                                                  }
+                                                },
+                                                "required": [
+                                                  "kind",
+                                                  "civil",
+                                                  "original_text"
+                                                ],
+                                                "type": "object"
+                                              },
+                                              {
+                                                "additionalProperties": false,
+                                                "properties": {
+                                                  "kind": {
+                                                    "const": "Instant"
+                                                  },
+                                                  "original_offset": {
+                                                    "anyOf": [
+                                                      {
+                                                        "maxLength": 1048576,
+                                                        "type": "string"
+                                                      },
+                                                      {
+                                                        "type": "null"
+                                                      }
+                                                    ]
+                                                  },
+                                                  "original_text": {
+                                                    "type": "string"
+                                                  },
+                                                  "original_zone": {
+                                                    "anyOf": [
+                                                      {
+                                                        "maxLength": 1048576,
+                                                        "type": "string"
+                                                      },
+                                                      {
+                                                        "type": "null"
+                                                      }
+                                                    ]
+                                                  },
+                                                  "precision": {
+                                                    "enum": [
+                                                      "Second",
+                                                      "Millisecond",
+                                                      "Microsecond",
+                                                      "Nanosecond",
+                                                      "Unknown"
+                                                    ],
+                                                    "type": "string"
+                                                  },
+                                                  "utc": {
+                                                    "format": "date-time",
+                                                    "type": "string"
+                                                  }
+                                                },
+                                                "required": [
+                                                  "kind",
+                                                  "utc",
+                                                  "original_offset",
+                                                  "original_zone",
+                                                  "precision",
+                                                  "original_text"
+                                                ],
+                                                "type": "object"
+                                              },
+                                              {
+                                                "additionalProperties": false,
+                                                "properties": {
+                                                  "kind": {
+                                                    "const": "Unknown"
+                                                  },
+                                                  "original_text": {
+                                                    "type": "string"
+                                                  }
+                                                },
+                                                "required": [
+                                                  "kind",
+                                                  "original_text"
+                                                ],
+                                                "type": "object"
+                                              }
+                                            ]
+                                          }
+                                        },
+                                        "required": [
+                                          "leg",
+                                          "account",
+                                          "amount",
+                                          "effective",
+                                          "posting"
+                                        ],
+                                        "type": "object"
+                                      }
+                                    },
+                                    "required": [
+                                      "kind",
+                                      "value"
+                                    ],
+                                    "type": "object"
                                   }
-                                },
-                                "required": [
-                                  "id",
-                                  "targets",
-                                  "disposition",
-                                  "reason"
-                                ],
-                                "type": "object"
+                                ]
                               },
                               "maxItems": 16384,
                               "type": "array"

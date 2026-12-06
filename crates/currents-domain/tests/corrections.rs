@@ -120,32 +120,22 @@ fn cur_016_unsupported_dependents_still_refuse() {
             uncertainty: vec![],
         });
     // Replay refuses a forecast run, so the run goes into the state directly.
-    let blocking_run = run.id.into();
+    let blocking: RecordId = run.id.into();
     let mut forecast = state.clone();
     forecast
         .records_mut()
         .insert(AuthoritativeRecordV1::ForecastRun(run));
-    for (state, blocking) in [
-        (
-            recorded(&state, vec![AuthoritativeRecordV1::Review(review.clone())]),
-            review.id.into(),
-        ),
-        (forecast, blocking_run),
-    ] {
-        let before = snapshot(&state);
-        // The refusal names the record that blocks the change.
-        let refused = SegmentEngine::replace(&state, &request).unwrap_err();
-        assert_eq!(refused.class, ErrorClass::UnsupportedVersion);
-        assert_eq!(refused.affected_scope, vec![blocking]);
-        refuses(
-            CorrectionEngine::correct_durable(&state, id(4300), &correction),
-            ErrorClass::UnsupportedVersion,
-        );
-        assert_eq!(snapshot(&state), before);
-    }
-    // A review whose text spells the account's ID names no record.
-    review.targets = vec![];
-    review.reason = account(10).to_string();
+    let before = snapshot(&forecast);
+    // The refusal names the record that blocks the change.
+    let refused = SegmentEngine::replace(&forecast, &request).unwrap_err();
+    assert_eq!(refused.class, ErrorClass::UnsupportedVersion);
+    assert_eq!(refused.affected_scope, vec![blocking]);
+    refuses(
+        CorrectionEngine::correct_durable(&forecast, id(4300), &correction),
+        ErrorClass::UnsupportedVersion,
+    );
+    assert_eq!(snapshot(&forecast), before);
+    // A review record that names the account refuses neither change.
     let state = recorded(&state, vec![AuthoritativeRecordV1::Review(review)]);
     assert!(SegmentEngine::replace(&state, &request).is_ok());
     CorrectionEngine::correct_durable(&state, id(4300), &correction).unwrap();
