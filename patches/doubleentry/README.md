@@ -42,7 +42,8 @@ crate and cannot be selected by production clients or imports.
 
 ## Qualification-only worker lifetime
 
-The standalone lockfile resolves the already-reviewed local SQLx SQLite driver.
+The standalone manifest pins SQLx to =0.9.1. Its lockfile resolves the same
+0.9.1 core and local SQLite driver as the workspace.
 The existing CUR-005 harness explicitly selects the default-off
 `currents-qualification-join` feature: only then does doubleentry's shared SQL
 setup opt SQLite connections into the driver's existing worker-join-on-drop

@@ -36,11 +36,11 @@
     },
     "Cargo.lock": {
       "upstream_sha256": "072ce8be2c6a1b605aa029b80524044179f2fe7588cb48e55c8002ae5d350f05",
-      "patched_sha256": "7ece300ffcedfd1a812bd7767d9c7135e821449adf96457804683d765f52eed8"
+      "patched_sha256": "58a353d046973019fde13a084feb46df21cd42764992ed53156f2b2fc458324e"
     },
     "Cargo.toml": {
       "upstream_sha256": "0ea037bbdd701554282ef42d80da736d7aebe5b370064799d3a55fecd5427fd8",
-      "patched_sha256": "a3bfd5652c4e75cd82261b3ea971d066e9ec1b9c8b29a291924977c4afd3091c"
+      "patched_sha256": "25457a7f7eb9063c6c1de8695941c17e379e1c8a02c036b9a78432cf8d9affd6"
     },
     "LICENSE-APACHE": {
       "upstream_sha256": "17639e28e9226bf64e33f5862488cdf81847e8e300f9ef556aed8b1e1ee6854e",
@@ -2010,5 +2010,5 @@
   "initialization_patch_sha256": "a18e357c5b74ef67daa7a25bf962141d6d0a9851a9825c864f9783845bf8f544",
   "authority_patch_sha256": "2eff5a3615d97b3f95ea030a7e45125451f07e10dc76870d21a134c8ff48ddd3",
   "multi_operation_patch_sha256": "21f0cdc43703effe4131cbd060bd166d4200986755a8182cd350d8cf143d5dd1",
-  "qualification_worker_patch_sha256": "9746091455853f64c4741f5739b999403871a3c74e5f5c82c055e8932ad06ad5"
+  "qualification_worker_patch_sha256": "429c4cba208931294ff777dfdc168504e44b19bd64fb81aa6f67c56a13cd4c5b"
 }

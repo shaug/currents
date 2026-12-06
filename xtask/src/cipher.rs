@@ -88,9 +88,9 @@ pub(crate) fn driver(program: &Path, rustc: Option<&Path>) -> Result<Value, Stri
         .as_array()
         .ok_or("missing driver packages")?;
     for (name, version, local) in [
-        ("sqlx-sqlite", "0.9.0", true),
+        ("sqlx-sqlite", "0.9.1", true),
         ("libsqlite3-sys", "0.37.0", true),
-        ("sqlx-core", "0.9.0", false),
+        ("sqlx-core", "0.9.1", false),
         (
             "sqlcipher-src",
             "420.0.0+sqlcipher-4.20.0-sqlite-3.54.1-libtomcrypt-1.18.2",

@@ -8,7 +8,7 @@ serialization, command-line or environment transport. `CipherProfileV1` has no
 mutable settings: SQLCipher 4, 4096-byte pages, HMAC-SHA512, encrypted header,
 SQLCipher-managed salt, raw256 key and the target's expected crypto provider.
 The runtime requires SQLCipher4.20.0; the fixed source inventory retains
-SQLx0.9.0/sys0.37.0 and the reviewed official source adaptation.
+SQLx0.9.1/sys0.37.0 and the reviewed official source adaptation.
 
 `open_pool` is trusted private-library plumbing shared by storage and the
 transfer-only library. SQLx options never contain the key; statement and slow

@@ -5,9 +5,9 @@
   "crates": [
     {
       "name": "sqlx",
-      "version": "0.9.0",
-      "source": "https://static.crates.io/crates/sqlx/sqlx-0.9.0.crate",
-      "sha256": "378620ccc25c62c89d8be1c819e76a88d59bdcc3304733330788948e619bfd71",
+      "version": "0.9.1",
+      "source": "https://static.crates.io/crates/sqlx/sqlx-0.9.1.crate",
+      "sha256": "edb1dddfbdfe5fb99dba0541a87b2edb8adbd59e45815db22d32d4fbbb8813dd",
       "license": "MIT OR Apache-2.0",
       "rust_version": "1.94.0",
       "features": [
@@ -19,18 +19,18 @@
     },
     {
       "name": "sqlx-core",
-      "version": "0.9.0",
-      "source": "https://static.crates.io/crates/sqlx-core/sqlx-core-0.9.0.crate",
-      "sha256": "05b44e85bf579a8eeb4ceaa77a3a523baf2bf0e9bac7e40f405d537b5d2d5ccb",
+      "version": "0.9.1",
+      "source": "https://static.crates.io/crates/sqlx-core/sqlx-core-0.9.1.crate",
+      "sha256": "c08f9787cc5aff062567dea2205f8ae37a617b04342633ab4f74944858ea6072",
       "license": "MIT OR Apache-2.0",
       "rust_version": "1.94.0",
       "features": null
     },
     {
       "name": "sqlx-sqlite",
-      "version": "0.9.0",
-      "source": "https://static.crates.io/crates/sqlx-sqlite/sqlx-sqlite-0.9.0.crate",
-      "sha256": "488e99c397a62007e4229aec669a179816339afc6d2620ca6fa420dbee2e982c",
+      "version": "0.9.1",
+      "source": "https://static.crates.io/crates/sqlx-sqlite/sqlx-sqlite-0.9.1.crate",
+      "sha256": "88b6b78a34ddcb1db4046d462db8f79cee811019d7297b99fca8fac5de26672e",
       "license": "MIT OR Apache-2.0",
       "rust_version": "1.94.0",
       "features": null
@@ -568,24 +568,24 @@
   "artifacts": [
     {
       "name": "sqlx",
-      "version": "0.9.0",
-      "source": "https://static.crates.io/crates/sqlx/sqlx-0.9.0.crate",
-      "sha256": "378620ccc25c62c89d8be1c819e76a88d59bdcc3304733330788948e619bfd71",
-      "path": "sqlx-0.9.0.crate"
+      "version": "0.9.1",
+      "source": "https://static.crates.io/crates/sqlx/sqlx-0.9.1.crate",
+      "sha256": "edb1dddfbdfe5fb99dba0541a87b2edb8adbd59e45815db22d32d4fbbb8813dd",
+      "path": "sqlx-0.9.1.crate"
     },
     {
       "name": "sqlx-core",
-      "version": "0.9.0",
-      "source": "https://static.crates.io/crates/sqlx-core/sqlx-core-0.9.0.crate",
-      "sha256": "05b44e85bf579a8eeb4ceaa77a3a523baf2bf0e9bac7e40f405d537b5d2d5ccb",
-      "path": "sqlx-core-0.9.0.crate"
+      "version": "0.9.1",
+      "source": "https://static.crates.io/crates/sqlx-core/sqlx-core-0.9.1.crate",
+      "sha256": "c08f9787cc5aff062567dea2205f8ae37a617b04342633ab4f74944858ea6072",
+      "path": "sqlx-core-0.9.1.crate"
     },
     {
       "name": "sqlx-sqlite",
-      "version": "0.9.0",
-      "source": "https://static.crates.io/crates/sqlx-sqlite/sqlx-sqlite-0.9.0.crate",
-      "sha256": "488e99c397a62007e4229aec669a179816339afc6d2620ca6fa420dbee2e982c",
-      "path": "sqlx-sqlite-0.9.0.crate"
+      "version": "0.9.1",
+      "source": "https://static.crates.io/crates/sqlx-sqlite/sqlx-sqlite-0.9.1.crate",
+      "sha256": "88b6b78a34ddcb1db4046d462db8f79cee811019d7297b99fca8fac5de26672e",
+      "path": "sqlx-sqlite-0.9.1.crate"
     },
     {
       "name": "libsqlite3-sys",
@@ -1116,13 +1116,13 @@
     }
   },
   "sqlx_sqlite_adaptation": {
-    "version": "0.9.0",
-    "source": "https://static.crates.io/crates/sqlx-sqlite/sqlx-sqlite-0.9.0.crate",
-    "sha256": "488e99c397a62007e4229aec669a179816339afc6d2620ca6fa420dbee2e982c",
-    "upstream_commit": "003b698e99e024f3621b8043a2426fde5b741171",
+    "version": "0.9.1",
+    "source": "https://static.crates.io/crates/sqlx-sqlite/sqlx-sqlite-0.9.1.crate",
+    "sha256": "88b6b78a34ddcb1db4046d462db8f79cee811019d7297b99fca8fac5de26672e",
+    "upstream_commit": "30f4eae0793ecaafbf6808623c84ff57e8001222",
     "manifest": "patches/sqlx-sqlite/manifest.json",
     "patch": "patches/sqlx-sqlite/worker-lifetime.patch",
-    "scope": "Default-off native worker ownership; enabled only at the private cipher boundary; no SQLx core or provider changes."
+    "scope": "Default-off native worker ownership. The private cipher boundary and standalone doubleentry qualification enable the option."
   },
   "native_platform": {
     "status": "unqualified",
