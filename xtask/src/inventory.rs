@@ -965,6 +965,10 @@ pub(crate) const SUITES: &[Suite] = &[
             "cur_020_4_manual_observations_listing",
             "cur_020_4_ownership_effects_listing",
             "cur_020_4_listing_refusals",
+            "cur_020_9_new_counterparty",
+            "cur_020_9_amount_threshold",
+            "cur_020_9_suspected_duplicate",
+            "cur_020_9_filters_combine",
         ],
     ),
     Suite::exact(
