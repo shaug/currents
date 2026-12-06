@@ -322,6 +322,7 @@ pub(crate) const GATES: &[Gate] = &[
         "CUR-027",
         &[
             "crates/currents-planning/src/forecast.rs",
+            "crates/currents-planning/src/compare.rs",
             "crates/currents-planning/tests/household_forecasts.rs",
             "crates/currents-service/src/forecast_inputs.rs",
             "crates/currents-service/tests/household_forecasts.rs",
@@ -1324,6 +1325,7 @@ pub(crate) const SUITES: &[Suite] = &[
             "cur_027_2",
             "cur_027_card_payment_rule",
             "cur_027_3_save_ignores_algorithm",
+            "cur_027_compare",
         ],
     ),
     Suite::exact(
@@ -1336,6 +1338,7 @@ pub(crate) const SUITES: &[Suite] = &[
             "cur_027_run_before_recovery",
             "cur_027_route_replay_save",
             "cur_027_3_saved_run_unchanged",
+            "cur_027_3_new_comparison",
         ],
     ),
     Suite::exact(

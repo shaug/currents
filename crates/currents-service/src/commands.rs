@@ -96,10 +96,11 @@ pub trait CommandPlanner: Send + Sync {
         state: &DomainState,
         trail: &AuditTrail,
     ) -> Result<QueryResponseV1, EngineError>;
-    /// Answer a `RunForecast` of `request` from `state`, the state at its
-    /// basis. `calendars` holds the calendar of each commitment revision the
-    /// request names, which the service restores from the bytes its history
-    /// retains. A planner without forecasts refuses them.
+    /// Answer a `RunForecast` of `request`, or the current run a
+    /// `CompareForecast` compares, from `state`, the state at its basis.
+    /// `calendars` holds the calendar of each commitment revision the request
+    /// names, which the service restores from the bytes its history retains.
+    /// A planner without forecasts refuses them.
     fn forecast(
         &self,
         _request: &ForecastRequestV1,

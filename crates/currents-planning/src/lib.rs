@@ -1,6 +1,7 @@
 //! Portable planning without accounting or persistence authority.
 pub mod calendar;
 pub mod commitments;
+pub mod compare;
 pub mod forecast;
 pub mod recurrence;
 pub mod scenarios;

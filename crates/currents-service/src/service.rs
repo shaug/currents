@@ -6,7 +6,7 @@ use crate::{
     verified_prefix::{Basis, Verified, refused},
 };
 use currents_domain::{audit_trail::AuditTrail, rules::RuleEvaluator};
-use currents_planning::calendar::CalendarEngine;
+use currents_planning::{calendar::CalendarEngine, forecast::ForecastEngine};
 use currents_protocol::{
     AuthorizationEnvelope, CanonicalLimits, CommandBodyV1, MAX_MESSAGE_BYTES, OperationV1,
     PreviewV1, ProtocolVersion, QueryOutputV1, QueryResponseV1, QueryV1, RequestContext,
@@ -18,12 +18,12 @@ use currents_types::{
     errors::{EngineError, ErrorClass, Health},
     evidence::EvidenceContent,
     ids::{
-        ClientId, CommandId, CommitSeq, DatasetId, Digest, GrantId, InstanceId, LegId, RuleId,
-        SessionId,
+        ClientId, CommandId, CommitSeq, DatasetId, Digest, ForecastRunId, GrantId, InstanceId,
+        LegId, RuleId, SessionId,
     },
     ledger::AuthorityKind,
     organization::RuleAdoptionRequestV1,
-    planning::ForecastRequestV1,
+    planning::{ForecastRequestV1, ForecastRunV1, OccurrenceStatusV1},
     records::{AuthoritativeRecordV1, DecisionEnvelopeV1},
     results::{CommandResultV1, CommandState, DomainCommitV1, NativeHead, RuleRunV1},
     state::DomainState,
@@ -160,6 +160,14 @@ fn at_basis<T>(
     match verified.trail.at(&verified.state, &earlier) {
         Some(trail) => answer(&earlier, &trail),
         None => answer(&earlier, &verified.trail),
+    }
+}
+/// The forecast run `state` saves under `run`, refused on `run` when it
+/// saves none.
+fn saved_run(state: &DomainState, run: ForecastRunId) -> Result<ForecastRunV1, EngineError> {
+    match state.records().get(&run.into()) {
+        Some(AuthoritativeRecordV1::ForecastRun(saved)) => Ok(saved.clone()),
+        _ => Err(EngineError::refused("run").naming(run)),
     }
 }
 /// The command ID of `rule`'s commit in the rule run after owner command
@@ -1327,7 +1335,7 @@ impl Service {
         // A forecast restores calendars, which have no basis without a
         // verified prefix.
         let prefix = match &query {
-            QueryV1::RunForecast(_) => self.basis()?,
+            QueryV1::RunForecast(_) | QueryV1::CompareForecast(_) => self.basis()?,
             _ => self.prefix()?,
         };
         let basis = query.basis().through_commit;
@@ -1344,18 +1352,51 @@ impl Service {
                 .writer();
             self.finish_step(writer).await?;
         }
-        let calendars = match &query {
-            QueryV1::RunForecast(request) => self.forecast_calendars(request).await?,
-            _ => vec![],
+        // A comparison runs the saved run's request again at the query's
+        // basis. A run saved at the basis is saved at the head.
+        let request = match &query {
+            QueryV1::RunForecast(request) => Some(request.clone()),
+            QueryV1::CompareForecast(compare) => {
+                let saved =
+                    (self.with_verified_projection(|v| saved_run(&v.state, compare.run))).await??;
+                Some(ForecastRequestV1 {
+                    basis: compare.basis.clone(),
+                    ..saved.request
+                })
+            }
+            _ => None,
+        };
+        let calendars = match &request {
+            Some(request) => self.forecast_calendars(request).await?,
+            None => vec![],
         };
         let answer = |state: &DomainState, trail: &AuditTrail| {
             let planner = &self.inner.planner;
-            match &query {
-                QueryV1::RunForecast(request) => {
-                    planner.forecast(request, state, trail, &calendars)
+            let Some(request) = &request else {
+                return planner.query(&query, state, trail);
+            };
+            let saved = match &query {
+                QueryV1::CompareForecast(compare) => Some(saved_run(state, compare.run)?),
+                _ => None,
+            };
+            let mut response = planner.forecast(request, state, trail, &calendars)?;
+            if let Some(saved) = saved {
+                let QueryOutputV1::Forecast(current) = &response.output else {
+                    return Err(error(ErrorClass::IntegrityFailure));
+                };
+                let mut comparison = ForecastEngine::compare(&saved, current)?;
+                // The request names the saved revisions, so a later revision
+                // that skips, retires or remaps an occurrence leaves its
+                // consumption in the run. Such an occurrence is not active.
+                let active = crate::replay::active_keys(state);
+                for row in &mut comparison.occurrences {
+                    if active(&row.occurrence)?.as_ref() != Some(&row.occurrence) {
+                        row.status = OccurrenceStatusV1::NotActive;
+                    }
                 }
-                _ => planner.query(&query, state, trail),
+                response.output = QueryOutputV1::ForecastComparison(comparison);
             }
+            Ok(response)
         };
         let mut response = self
             .with_verified_projection(|verified| at_basis(verified, basis, answer))
