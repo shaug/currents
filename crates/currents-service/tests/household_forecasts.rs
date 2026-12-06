@@ -15,8 +15,8 @@ use currents_types::{
     planning::{
         AssumptionVersionV1, CivilDateV1, CommitmentKindV1, CommitmentV1, CommitmentVersionV1,
         ForecastAssumptionV1, ForecastMonthsV1, ForecastRequestV1, ForecastRunV1,
-        MonthlyRecurrenceV1, OccurrenceMatchV1, PlanningAmountsV1, RecurrenceDayV1, RecurrenceV1,
-        ScenarioV1, StartingInclusionV1, StartingUncertaintyKindV1,
+        ForecastVariantV1, MonthlyRecurrenceV1, OccurrenceMatchV1, PlanningAmountsV1,
+        RecurrenceDayV1, RecurrenceV1, ScenarioV1, StartingInclusionV1, StartingUncertaintyKindV1,
     },
     records::RevisionV1,
     time::{DateBasis, DateScope, ReadBasis, SourceValue},
@@ -320,9 +320,9 @@ async fn cur_027_route_replay_run() {
         .collect();
     assert_eq!(residuals, expected);
     assert_eq!(run, ForecastEngine::run(&request(head), inputs).unwrap());
-    let [base] = run.outputs.as_slice() else {
-        panic!("one output")
-    };
+    let base = (run.outputs.iter())
+        .find(|o| o.variant == ForecastVariantV1::Base)
+        .expect("a base output");
     assert_eq!(base.omitted_accounts, [fixture::id::<AccountId>(SAVINGS)]);
     // 1000 less the 96 payment, its 4 residual and two more transfers.
     let [minimum] = base.minimum_balances.as_slice() else {
