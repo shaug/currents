@@ -18,7 +18,8 @@ use currents_types::{
     organization::{OrganizationChangeV1, RuleAdoptionRequestV1, RuleDefinitionV1, RuleGrantV1},
     planning::{
         CommitmentV1, ForecastAssumptionV1, ForecastComparisonRequestV1, ForecastComparisonV1,
-        ForecastRequestV1, ForecastRunV1, OccurrenceMatchV1, ScenarioV1,
+        ForecastRequestV1, ForecastRunV1, OccurrenceMatchV1, RecurrenceProposalV1, ScenarioV1,
+        VariableAssumptionV1,
     },
     policy::SetDatasetPolicyV1,
     queries::{
@@ -126,7 +127,11 @@ dto!(ReportQueryV1 {
     basis: ReadBasis,
     request: ReportRequestV1
 });
-tagged!(QueryV1 { QueryPosition(PositionQueryV1), QueryHistory(HistoryQueryV1), Explain(ExplainQueryV1), QueryReview(ReviewQueryV1), RunForecast(ForecastRequestV1), CompareForecast(ForecastComparisonRequestV1), QueryClaim(ClaimQueryV1), QueryReport(ReportQueryV1) });
+dto!(SuggestionQueryV1 {
+    basis: ReadBasis,
+    account: AccountId
+});
+tagged!(QueryV1 { QueryPosition(PositionQueryV1), QueryHistory(HistoryQueryV1), Explain(ExplainQueryV1), QueryReview(ReviewQueryV1), RunForecast(ForecastRequestV1), CompareForecast(ForecastComparisonRequestV1), QueryClaim(ClaimQueryV1), QueryReport(ReportQueryV1), QuerySuggestions(SuggestionQueryV1) });
 impl QueryV1 {
     /// The basis the query reads at.
     pub fn basis(&self) -> &ReadBasis {
@@ -139,6 +144,7 @@ impl QueryV1 {
             Self::CompareForecast(query) => &query.basis,
             Self::QueryClaim(query) => &query.basis,
             Self::QueryReport(query) => &query.basis,
+            Self::QuerySuggestions(query) => &query.basis,
         }
     }
 }
@@ -149,7 +155,10 @@ dto!(ApprovalScopeV1 { accounts:Vec<AccountId>, operation:DecisionKind });
 // of equal priority. Each is in leg ID order and empty for every other
 // command.
 dto!(PreviewV1 { digest:Digest, expected_head:CommitSeq, effects:EffectsV1, warnings:Vec<ErrorClass>, approval_scope:ApprovalScopeV1, skipped:Vec<LegId>, party_changes:Vec<LegId>, conflicts:Vec<LegId>, closure_digest:Digest });
-tagged!(QueryOutputV1 { Position(PositionResponseV1), History(HistoryResponseV1), Explanation(ExplanationV1), Review(ReviewResponseV1), Forecast(ForecastRunV1), ForecastComparison(ForecastComparisonV1), Claim(ClaimReadV1), Report(ReportResponseV1) });
+// One account's recurrence proposals and its variable-rate estimate for
+// each known category, which the query stores nowhere.
+dto!(SuggestionsV1 { recurrence:Vec<RecurrenceProposalV1>, variable_rates:Vec<VariableAssumptionV1> });
+tagged!(QueryOutputV1 { Position(PositionResponseV1), History(HistoryResponseV1), Explanation(ExplanationV1), Review(ReviewResponseV1), Forecast(ForecastRunV1), ForecastComparison(ForecastComparisonV1), Claim(ClaimReadV1), Report(ReportResponseV1), Suggestions(SuggestionsV1) });
 dto!(QueryResponseV1 { processed_head:CommitSeq, basis:ReadBasis, health:Vec<Health>, output:QueryOutputV1 });
 // The answer to one `RequestV1`: `Preview` answers a preview, `Result` a
 // submit, result lookup or cancel, `Query` a query and `Staged` an evidence

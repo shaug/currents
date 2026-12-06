@@ -56,7 +56,8 @@ fn each_query_kind_carries_its_own_payload() {
             "RunForecast",
             "CompareForecast",
             "QueryClaim",
-            "QueryReport"
+            "QueryReport",
+            "QuerySuggestions"
         ]
     );
     let queries = fixture("queries.json");
@@ -69,14 +70,15 @@ fn each_query_kind_carries_its_own_payload() {
         compare,
         claim,
         report,
+        suggestions,
     ] = queries.as_array().unwrap().as_slice()
     else {
         panic!("one vector per query kind")
     };
     // A history query reads a history filter, a review query a review
     // filter, a forecast a forecast request, a comparison a saved run ID, a
-    // claim query a claim ID and a report query a report request; another
-    // kind's payload is refused.
+    // claim query a claim ID, a report query a report request and a
+    // suggestion query an account; another kind's payload is refused.
     for (kind, payload) in [
         ("QueryHistory", &position["value"]),
         ("QueryReview", &history["value"]),
@@ -88,6 +90,8 @@ fn each_query_kind_carries_its_own_payload() {
         ("Explain", &claim["value"]),
         ("QueryHistory", &report["value"]),
         ("QueryReport", &history["value"]),
+        ("QuerySuggestions", &report["value"]),
+        ("QueryClaim", &suggestions["value"]),
     ] {
         assert!(!decodes::<QueryV1>(
             &json!({"kind": kind, "value": payload})

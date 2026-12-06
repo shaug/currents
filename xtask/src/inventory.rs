@@ -338,6 +338,8 @@ pub(crate) const GATES: &[Gate] = &[
             "crates/currents-planning/src/recurrence.rs",
             "crates/currents-planning/src/variable.rs",
             "crates/currents-planning/tests/recurrence_suggestions.rs",
+            "crates/currents-domain/src/suggestion_inputs.rs",
+            "crates/currents-service/tests/suggestions.rs",
             "fixtures/planning/suggestions/legs.json",
             "fixtures/planning/suggestions/variable.json",
         ],
@@ -1356,6 +1358,13 @@ pub(crate) const SUITES: &[Suite] = &[
             "cur_028_1_refusals",
             "cur_028_3_insufficient",
         ],
+    ),
+    Suite::exact(
+        "CUR-028",
+        "currents-service",
+        "suggestions",
+        "",
+        &["cur_028_query", "cur_028_3_exclusions", "cur_028_4"],
     ),
     Suite::exact(
         "CUR-044",

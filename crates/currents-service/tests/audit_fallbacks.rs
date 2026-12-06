@@ -9,7 +9,7 @@ use currents_domain::{
 use currents_planning::calendar::CalendarEngine;
 use currents_protocol::{
     CommandBodyV1, ExplainQueryV1, HistoryQueryV1, OperationV1, PositionQueryV1, QueryOutputV1,
-    QueryV1, ReportQueryV1, ReviewQueryV1, decode,
+    QueryV1, ReportQueryV1, ReviewQueryV1, SuggestionQueryV1, decode,
 };
 // The lifecycle support names the service crate this way.
 use currents_service::{self as service_api, CommandPlanner, DomainPlanner, ImportEvidence};
@@ -984,6 +984,13 @@ async fn only_named_cases_run_the_full_audit() {
         },
     });
     w.query("QueryReport@head", report).await;
+    // A suggestion query names its account.
+    w.f.host.every_account.store(true, SeqCst);
+    let suggestions = QueryV1::QuerySuggestions(SuggestionQueryV1 {
+        basis: read_basis(head),
+        account: account(C),
+    });
+    w.query("QuerySuggestions@head", suggestions).await;
 
     // A forecast of the commitment, through a scenario that names it.
     let OperationV1::SetScenario(mut named) = scenario(head) else {
