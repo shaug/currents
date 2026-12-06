@@ -8,8 +8,10 @@ use crate::{
     ids::{
         AccountId, AssociationId, ClaimId, ComponentId, Fraction, LegId, ManualObservationId,
         ObservationId, OrganizationId, PositionId, ReceiptId, RecognitionId, RecordId, Seconds,
+        UnitId,
     },
     measure::{Money, Quantity, Rate},
+    planning::CivilDateV1,
     reconciliation::ClaimReasonV1,
     records::{ReviewDisposition, ReviewRecordV1},
     tagged,
@@ -202,24 +204,51 @@ dto!(IncompleteBucketV1 { accounts:Vec<AccountId>, scope:DateScope, missing_inpu
 // One page of a history query: the lists its listing names are filled and
 // every other list is empty (C09).
 dto!(HistoryResponseV1 { basis:ReadBasis, items:Vec<HistoryItemV1>, unknown_date_bucket:Vec<HistoryItemV1>, incomplete_buckets:Vec<IncompleteBucketV1>, balances:Vec<PositionAssertionV1>, manual_observations:Vec<ManualAssertionV1>, ownership_effects:Vec<OwnershipEffectV1>, next_cursor:Option<String> });
-// What a report sums: spending and income by party or by category, or cash
-// flow by account (C09, CUR-020 reports).
-choices!(ReportKindV1 {
+// What a monthly trend groups by.
+choices!(ReportGroupingV1 {
+    Party,
+    Category,
+    Account
+});
+/// What a report sums: spending and income by party or by category, cash
+/// flow by account, or one of those month by month (C09, CUR-020 reports).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(tag = "kind", content = "value", deny_unknown_fields)]
+pub enum ReportKindV1 {
     SpendingByParty,
     SpendingByCategory,
-    CashFlowByAccount
+    CashFlowByAccount,
+    MonthlyTrend(ReportGroupingV1),
+}
+impl Schema for ReportKindV1 {
+    fn schema() -> serde_json::Value {
+        let bare = |kind: &str| serde_json::json!({"type":"object","additionalProperties":false,"required":["kind"],"properties":{"kind":{"const":kind}}});
+        serde_json::json!({"oneOf":[
+            bare("SpendingByParty"),
+            bare("SpendingByCategory"),
+            bare("CashFlowByAccount"),
+            {"type":"object","additionalProperties":false,"required":["kind","value"],"properties":{"kind":{"const":"MonthlyTrend"},"value":ReportGroupingV1::schema()}},
+        ]})
+    }
+}
+// Where a report counts a refund leg that the owner linked to its purchase:
+// at its own date in its own group, or restated to the purchase's.
+choices!(RefundDatingV1 {
+    ActualDate,
+    Restated
 });
 // A report of `kind` over `accounts`, every account when empty, for the
 // legs whose civil date on `dates.basis` falls inside `dates`, which needs
-// both bounds. `page_cursor` is the `next_cursor` of the page before.
-dto!(ReportRequestV1 { kind:ReportKindV1, accounts:Vec<AccountId>, dates:DateScope, page_cursor:Option<String> });
+// both bounds, with linked refunds dated as `refunds` says. `page_cursor`
+// is the `next_cursor` of the page before.
+dto!(ReportRequestV1 { kind:ReportKindV1, accounts:Vec<AccountId>, dates:DateScope, refunds:RefundDatingV1, page_cursor:Option<String> });
 // How a report counts amounts. `WholeLegPerUnit` sums each leg's whole
 // amount in its own unit, with no currency conversion and no ownership
 // share.
 choices!(ReportAmountBasisV1 { WholeLegPerUnit });
-// What a report read: its accounts in ID order, the date basis of its range
-// and how it counts amounts.
-dto!(ReportDisclosureV1 { accounts:Vec<AccountId>, date_basis:DateBasis, amounts:ReportAmountBasisV1 });
+// What a report read: its accounts in ID order, the date basis of its range,
+// how it counts amounts and how it dates linked refunds.
+dto!(ReportDisclosureV1 { accounts:Vec<AccountId>, date_basis:DateBasis, amounts:ReportAmountBasisV1, refunds:RefundDatingV1 });
 /// The group of a report row: a resolved party or category, an account, a
 /// value that names no definition, or no value.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -244,16 +273,29 @@ impl Schema for ReportGroupV1 {
         ]})
     }
 }
-// One group's legs in one unit: the sum of their negative amounts, of their
-// positive amounts, of both, and how many legs add to the row.
+// One group's legs in one unit, and in a trend one month, named by its
+// first day: the sum of their negative amounts, of their positive amounts,
+// of both, and how many legs add to the row.
 dto!(ReportRowV1 {
     group: ReportGroupV1,
+    month: Option<CivilDateV1>,
     outflow: Amount,
     inflow: Amount,
     net: Amount,
     legs: u32
 });
-dto!(ReportResponseV1 { basis:ReadBasis, disclosure:ReportDisclosureV1, rows:Vec<ReportRowV1>, unknown_date:Vec<ReportRowV1>, incomplete_buckets:Vec<IncompleteBucketV1>, next_cursor:Option<String> });
+// One month of a trend's range, named by its first day, and whether every
+// read account's sources cover all of it.
+dto!(ReportMonthV1 {
+    month: CivilDateV1,
+    complete: bool
+});
+// One group's net in one unit over a trend's complete months: how many
+// there are, and the median and mean of the group's monthly net, where a
+// complete month with no row counts as zero. Both are absent when no month
+// is complete.
+dto!(TrendSummaryV1 { group:ReportGroupV1, unit:UnitId, complete_months:u32, median_net:Option<Amount>, mean_net:Option<Amount> });
+dto!(ReportResponseV1 { basis:ReadBasis, disclosure:ReportDisclosureV1, months:Vec<ReportMonthV1>, rows:Vec<ReportRowV1>, unknown_date:Vec<ReportRowV1>, summaries:Vec<TrendSummaryV1>, incomplete_buckets:Vec<IncompleteBucketV1>, next_cursor:Option<String> });
 choices!(ExplanationNodeKindV1 {
     Evidence,
     Decision,
