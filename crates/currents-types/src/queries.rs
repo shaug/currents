@@ -167,7 +167,15 @@ dto!(BalanceCoverageV1 { observation:ObservationId, receipt:ReceiptId, entries:V
 // gives the whole claim.
 dto!(PositionDiscrepancyV1 { component:ComponentId, observation:ObservationId, claim:ClaimId, differences:Vec<Amount>, reasons:Vec<ClaimReasonV1> });
 dto!(PositionResponseV1 { basis:ReadBasis, scope:AccountScope, assertions:Vec<PositionAssertionV1>, manual_assertions:Vec<ManualAssertionV1>, unlisted:Vec<UnlistedEvidenceV1>, movements:Vec<MovementSummaryV1>, anchored_balance:Vec<AnchoredBalanceV1>, selected_basis:Vec<RecordId>, pending:Vec<AccountMovementV1>, freshness:Vec<FreshnessV1>, coverage:Vec<BalanceCoverageV1>, discrepancies:Vec<PositionDiscrepancyV1>, missing_inputs:Vec<MissingInputV1>, aggregate:AggregateV1, conversions:Vec<ConversionV1>, ownership_effects:Vec<OwnershipEffectV1>, valuations:Vec<HoldingValuationV1> });
-dto!(HistoryFilterV1 { accounts:Vec<AccountId>, parties:Vec<OrganizationId>, categories:Vec<OrganizationId>, tags:Vec<OrganizationId>, dates:DateScope, page_cursor:Option<String> });
+// What a history query lists (C09): the register's legs, or the balances,
+// manual observations or ownership effects the position response counts.
+choices!(HistoryListingV1 {
+    Legs,
+    Balances,
+    ManualObservations,
+    OwnershipEffects
+});
+dto!(HistoryFilterV1 { listing:HistoryListingV1, accounts:Vec<AccountId>, components:Vec<ComponentId>, parties:Vec<OrganizationId>, categories:Vec<OrganizationId>, tags:Vec<OrganizationId>, dates:DateScope, page_cursor:Option<String> });
 // The inbox items a review query selects: those whose target is in
 // `targets` with a disposition in `dispositions`. An empty list leaves its
 // field open. `new_counterparty`, `min_amount` and `suspected_duplicate`,
@@ -191,7 +199,9 @@ tagged!(ReviewItemV1 { Recorded(ReviewRecordV1), Unreviewed(UnreviewedActivityV1
 dto!(ReviewResponseV1 { items:Vec<ReviewItemV1>, next_cursor:Option<String> });
 dto!(HistoryItemV1 { leg:LegId, account:AccountId, amount:SourceValue<Amount>, effective:TemporalValue, posting:TemporalValue, organization:Vec<RecordId>, evidence:Vec<RecordId> });
 dto!(IncompleteBucketV1 { accounts:Vec<AccountId>, scope:DateScope, missing_inputs:Vec<MissingInputV1> });
-dto!(HistoryResponseV1 { basis:ReadBasis, items:Vec<HistoryItemV1>, unknown_date_bucket:Vec<HistoryItemV1>, incomplete_buckets:Vec<IncompleteBucketV1>, next_cursor:Option<String> });
+// One page of a history query: the lists its listing names are filled and
+// every other list is empty (C09).
+dto!(HistoryResponseV1 { basis:ReadBasis, items:Vec<HistoryItemV1>, unknown_date_bucket:Vec<HistoryItemV1>, incomplete_buckets:Vec<IncompleteBucketV1>, balances:Vec<PositionAssertionV1>, manual_observations:Vec<ManualAssertionV1>, ownership_effects:Vec<OwnershipEffectV1>, next_cursor:Option<String> });
 // What a report sums: spending and income by party or by category, or cash
 // flow by account (C09, CUR-020 reports).
 choices!(ReportKindV1 {

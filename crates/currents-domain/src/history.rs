@@ -1,24 +1,30 @@
-//! The history register (C09): the live legs that pass an account, party,
-//! category, tag and date filter, in stable pages, with an unknown-date
-//! bucket and the accounts whose range the household's sources do not
-//! cover.
+//! The history query (C09): the register of live legs that pass an
+//! account, party, category, tag and date filter, in stable pages, with an
+//! unknown-date bucket and the accounts whose range the household's sources
+//! do not cover; or the balances, manual observations or ownership effects
+//! of named components that the position response only counts.
 use crate::activity_predicate::civil_date;
+use crate::audit_trail::AuditTrail;
 use crate::dependencies::{self, ClaimScope, covered, current_index, live};
 use crate::organization::{ResolvedFieldV1, Resolver, descendants, matched};
 use crate::paging::{Listing, PAGE_ITEMS, Pager};
+use crate::position::{self, PositionEngine};
 use currents_types::{
     amount::Amount,
     errors::EngineError,
-    ids::{AccountId, LegId, OrganizationId, RecordId},
+    ids::{AccountId, AssociationId, ComponentId, LegId, ManualObservationId, ObservationId},
+    ids::{OrganizationId, RecordId},
     ledger::{AccountComponentV1, FinancialLegV1},
     organization::{OrganizationFieldV1, OrganizationKindV1, OrganizationValueV1},
     queries::{
-        HistoryFilterV1, HistoryItemV1, HistoryResponseV1, IncompleteBucketV1, MissingInputV1,
+        HistoryFilterV1, HistoryItemV1, HistoryListingV1, HistoryResponseV1, IncompleteBucketV1,
+        MissingInputV1,
     },
     reconciliation::ReconciliationKindV1,
     state::DomainState,
-    time::{Date, DateScope, ReadBasis, SourceValue},
+    time::{Date, DateScope, ReadBasis, SourceValue, TemporalValue},
 };
+use serde::{Serialize, de::DeserializeOwned};
 use serde_json::json;
 use std::collections::BTreeSet;
 
@@ -29,19 +35,140 @@ type Key = (bool, Option<Date>, LegId);
 pub struct HistoryEngine;
 
 impl HistoryEngine {
-    /// One page of the live legs `filter` selects at `basis`, which must be
-    /// the state's commit. A leg passes when every filter field passes; an
-    /// empty list passes every leg. A leg with no civil date on the filter's
-    /// basis goes to the unknown-date bucket. The first page lists each
-    /// filtered account, or every account, whose range no source covers.
+    /// One page of what `filter.listing` lists at `basis`, which must be the
+    /// state's commit. `components` filters the evidence listings and
+    /// `accounts`, `parties`, `categories` and `tags` filter the legs; a
+    /// listing refuses a nonempty filter field it does not read.
     pub fn query(
         state: &DomainState,
         basis: &ReadBasis,
         filter: &HistoryFilterV1,
     ) -> Result<HistoryResponseV1, EngineError> {
+        Self::query_traced(state, basis, filter, None)
+    }
+
+    /// `query` for a prefix that `trail`, when given, describes, as
+    /// `PositionEngine::query_traced` reads it.
+    pub fn query_traced(
+        state: &DomainState,
+        basis: &ReadBasis,
+        filter: &HistoryFilterV1,
+        trail: Option<&AuditTrail>,
+    ) -> Result<HistoryResponseV1, EngineError> {
         if basis.through_commit != state.through() {
             return Err(dependencies::stale());
         }
+        if filter.listing == HistoryListingV1::Legs {
+            if !filter.components.is_empty() {
+                return Err(EngineError::refused("components"));
+            }
+            return Self::legs(state, basis, filter);
+        }
+        let unread = [
+            ("accounts", filter.accounts.is_empty()),
+            ("parties", filter.parties.is_empty()),
+            ("categories", filter.categories.is_empty()),
+            ("tags", filter.tags.is_empty()),
+        ];
+        if let Some((field, _)) = unread.into_iter().find(|(_, empty)| !empty) {
+            return Err(EngineError::refused(field));
+        }
+        let records = state.records();
+        for &id in &filter.components {
+            if records.find(id).is_none() {
+                return Err(EngineError::refused("components").naming(id));
+            }
+        }
+        let named: BTreeSet<ComponentId> = if filter.components.is_empty() {
+            records.of::<AccountComponentV1>().map(|c| c.id).collect()
+        } else {
+            filter.components.iter().copied().collect()
+        };
+        let unpaged = HistoryFilterV1 {
+            page_cursor: None,
+            ..filter.clone()
+        };
+        let cursor = filter.page_cursor.as_deref();
+        let dates = &filter.dates;
+        let mut page = HistoryResponseV1 {
+            basis: basis.clone(),
+            items: vec![],
+            unknown_date_bucket: vec![],
+            incomplete_buckets: vec![],
+            balances: vec![],
+            manual_observations: vec![],
+            ownership_effects: vec![],
+            next_cursor: None,
+        };
+        match filter.listing {
+            HistoryListingV1::Legs => {}
+            HistoryListingV1::Balances => {
+                // Component, then known dates before unknown ones, then ID.
+                // A facet's place among its component's balances keeps two
+                // facets of one version apart.
+                type Key = (ComponentId, bool, Option<Date>, ObservationId, usize);
+                let mut found: Vec<(Key, _)> = Vec::new();
+                for (balance, place) in position::bound_balances(state, &named)? {
+                    let day = match balance.as_of {
+                        TemporalValue::Date { civil, .. } => Some(civil),
+                        _ => None,
+                    };
+                    if day.is_none_or(|day| inside(dates, day)) {
+                        let key = (balance.component, day.is_none(), day, balance.id, place);
+                        found.push((key, balance));
+                    }
+                }
+                let pager = Pager::new(Listing::Balances, basis, &json!(unpaged))?;
+                (page.balances, page.next_cursor) = paged(&pager, cursor, found)?;
+            }
+            HistoryListingV1::ManualObservations => {
+                type Key = (ComponentId, Date, ManualObservationId);
+                let found: Vec<(Key, _)> =
+                    position::current_observations(state, &named, dates.end)?
+                        .into_iter()
+                        .filter(|(_, day)| inside(dates, *day))
+                        .map(|(observation, day)| {
+                            ((observation.component, day, observation.id), observation)
+                        })
+                        .collect();
+                let pager = Pager::new(Listing::ManualObservations, basis, &json!(unpaged))?;
+                (page.manual_observations, page.next_cursor) = paged(&pager, cursor, found)?;
+            }
+            HistoryListingV1::OwnershipEffects => {
+                let Some(day) = dates.end else {
+                    return Err(EngineError::refused("dates"));
+                };
+                type Key = (ComponentId, AssociationId, LegId, LegId);
+                let found: Vec<(Key, _)> =
+                    PositionEngine::transfer_pairs(state, basis, day, trail)?
+                        .into_iter()
+                        .filter(|p| {
+                            named.contains(&p.effect.sending) || named.contains(&p.effect.receiving)
+                        })
+                        .map(|p| {
+                            (
+                                (p.effect.sending, p.effect.association, p.sent, p.received),
+                                p.effect,
+                            )
+                        })
+                        .collect();
+                let pager = Pager::new(Listing::OwnershipEffects, basis, &json!(unpaged))?;
+                (page.ownership_effects, page.next_cursor) = paged(&pager, cursor, found)?;
+            }
+        }
+        Ok(page)
+    }
+
+    /// One page of the live legs `filter` selects at `basis`. A leg passes
+    /// when every filter field passes; an empty list passes every leg. A leg
+    /// with no civil date on the filter's basis goes to the unknown-date
+    /// bucket. The first page lists each filtered account, or every account,
+    /// whose range no source covers.
+    fn legs(
+        state: &DomainState,
+        basis: &ReadBasis,
+        filter: &HistoryFilterV1,
+    ) -> Result<HistoryResponseV1, EngineError> {
         let records = state.records();
         let catalog = catalog(state, &filter.accounts)?;
         let parties = definitions(state, "parties", &filter.parties)?;
@@ -122,6 +249,9 @@ impl HistoryEngine {
             items: dated.into_iter().map(|(_, item)| item).collect(),
             unknown_date_bucket: unknown.into_iter().map(|(_, item)| item).collect(),
             incomplete_buckets,
+            balances: vec![],
+            manual_observations: vec![],
+            ownership_effects: vec![],
             next_cursor,
         })
     }
@@ -149,6 +279,29 @@ pub(crate) fn catalog(
         }
     }
     Ok(catalog)
+}
+
+/// One page of `found` after the item `cursor` records, sorted by key, and
+/// the cursor of the next page.
+pub(crate) fn paged<K: Ord + Serialize + DeserializeOwned, T: Serialize>(
+    pager: &Pager,
+    cursor: Option<&str>,
+    mut found: Vec<(K, T)>,
+) -> Result<(Vec<T>, Option<String>), EngineError> {
+    let after: Option<K> = pager
+        .after(cursor)?
+        .map(serde_json::from_value)
+        .transpose()
+        .map_err(|_| EngineError::refused("page_cursor"))?;
+    found.retain(|(key, _)| after.as_ref().is_none_or(|after| key > after));
+    found.sort_by(|(a, _), (b, _)| a.cmp(b));
+    let (page, next) = pager.page(
+        found,
+        |(key, _)| json!(key),
+        |(_, item)| serde_json::to_vec(item).map_or(usize::MAX, |bytes| bytes.len()),
+        |_| true,
+    )?;
+    Ok((page.into_iter().map(|(_, item)| item).collect(), next))
 }
 
 /// Every definition at or beneath the first versions `ids` names, which

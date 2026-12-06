@@ -25,7 +25,8 @@ use currents_types::{
     ids::{AccountId, CommandId, CommitSeq, DatasetId, Digest, InstanceId, RecordId, UnitId},
     ledger::{AccountClass, DecisionKind, NormalSign, UnitDefinition, UnitKind},
     queries::{
-        HistoryFilterV1, HistoryItemV1, HistoryResponseV1, IncompleteBucketV1, MissingInputV1,
+        HistoryFilterV1, HistoryItemV1, HistoryListingV1, HistoryResponseV1, IncompleteBucketV1,
+        MissingInputV1,
     },
     recognition::{AccountOriginV1, ControlRoleV1, InternalAccountV1, SourceFacetBindingV1},
     records::AuthoritativeRecordV1,
@@ -170,6 +171,9 @@ impl CommandPlanner for Planner {
                     scope: basis.effective_scope.clone(),
                     missing_inputs: vec![MissingInputV1::UnknownOpening],
                 }],
+                balances: vec![],
+                manual_observations: vec![],
+                ownership_effects: vec![],
                 next_cursor: None,
             }),
         })
@@ -458,7 +462,9 @@ fn history_query(f: &Fixture, through: CommitSeq) -> QueryV1 {
     let basis = f.basis(through);
     QueryV1::QueryHistory(HistoryQueryV1 {
         filter: HistoryFilterV1 {
+            listing: HistoryListingV1::Legs,
             accounts: vec![data::id::<AccountId>(10)],
+            components: vec![],
             parties: vec![],
             categories: vec![],
             tags: vec![],

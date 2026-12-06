@@ -12,7 +12,7 @@
 //! nothing. It never rolls a source balance forward. An explanation is the
 //! graph of one component's selection inputs at the same basis.
 use crate::activity_predicate::civil_date;
-use crate::aggregation::{self, Basis, Found};
+use crate::aggregation::{self, Basis, Found, Holds, TransferPair};
 use crate::audit_trail::AuditTrail;
 use crate::catalog::{CatalogEngine, incomplete, journal_sign};
 use crate::dependencies::{self, Anchor};
@@ -161,12 +161,12 @@ struct Manual<'s> {
 }
 
 /// Each component's current manual observations dated on or before `day`,
-/// in ID order. An observation is current when it is the latest revision of
-/// its record.
+/// or every one without a day, in ID order. An observation is current when
+/// it is the latest revision of its record.
 fn manual<'s>(
     state: &'s DomainState,
     components: &BTreeMap<ComponentId, SetAccountCatalogV1>,
-    day: Date,
+    day: Option<Date>,
 ) -> Result<BTreeMap<ComponentId, Vec<Manual<'s>>>, EngineError> {
     let mut found: BTreeMap<ComponentId, Vec<Manual<'s>>> = BTreeMap::new();
     for observation in crate::manual::observations(state) {
@@ -180,7 +180,7 @@ fn manual<'s>(
         let TemporalValue::Date { civil, .. } = observation.as_of else {
             return Err(EngineError::refused("as_of").naming(observation.id));
         };
-        if civil <= day {
+        if day.is_none_or(|day| civil <= day) {
             found
                 .entry(observation.component)
                 .or_default()
@@ -295,6 +295,14 @@ fn components(
     for account in &scope.accounts {
         ids.insert(dependencies::catalog(state, *account)?.component_id);
     }
+    catalogs(state, ids)
+}
+
+/// Each of `ids` with its current catalog terms.
+fn catalogs(
+    state: &DomainState,
+    ids: impl IntoIterator<Item = ComponentId>,
+) -> Result<BTreeMap<ComponentId, SetAccountCatalogV1>, EngineError> {
     ids.into_iter()
         .map(|id| Ok((id, CatalogEngine::current(state, id)?.catalog)))
         .collect()
@@ -362,14 +370,14 @@ fn count(n: usize) -> Result<u32, EngineError> {
 }
 
 /// Each component's source balances whose boundary does not start after
-/// `requested` ends: every current balance facet of an observation version an
-/// alias binds to the component. Each balance that cannot be a candidate adds
-/// its code to `codes`. It reads only the observation versions that the
-/// components' aliases bind.
+/// `requested` ends, or every one without `requested`: every current
+/// balance facet of an observation version an alias binds to the component.
+/// Each balance that cannot be a candidate adds its code to `codes`. It
+/// reads only the observation versions that the components' aliases bind.
 fn balances(
     state: &DomainState,
     components: &BTreeMap<ComponentId, SetAccountCatalogV1>,
-    requested: Boundary,
+    requested: Option<Boundary>,
     codes: &mut BTreeSet<MissingInputV1>,
 ) -> Result<BTreeMap<ComponentId, Reading>, EngineError> {
     let aliases = aliases(state);
@@ -407,7 +415,7 @@ fn balances(
                 continue;
             }
             let boundary = Boundary::of(&facet.temporal);
-            if boundary.is_some_and(|b| b.after(requested)) {
+            if boundary.zip(requested).is_some_and(|(b, r)| b.after(r)) {
                 continue;
             }
             let SourceValue::Known(amount) = facet.amount else {
@@ -465,6 +473,36 @@ fn balances(
         }
     }
     Ok(readings)
+}
+
+/// Every current balance facet with a known amount that an alias binds to
+/// one of `components`, whatever its as-of, as the position query reads
+/// them, with each balance's place among its component's balances.
+pub(crate) fn bound_balances(
+    state: &DomainState,
+    components: &BTreeSet<ComponentId>,
+) -> Result<Vec<(PositionAssertionV1, usize)>, EngineError> {
+    let catalogs = catalogs(state, components.iter().copied())?;
+    let readings = balances(state, &catalogs, None, &mut BTreeSet::new())?;
+    Ok(readings
+        .into_values()
+        .flat_map(|r| r.balances.into_iter().map(|b| b.assertion).zip(0..))
+        .collect())
+}
+
+/// Every current manual observation of one of `components` dated on or
+/// before `end`, or every one without `end`, with its as-of date.
+pub(crate) fn current_observations(
+    state: &DomainState,
+    components: &BTreeSet<ComponentId>,
+    end: Option<Date>,
+) -> Result<Vec<(ManualAssertionV1, Date)>, EngineError> {
+    let catalogs = catalogs(state, components.iter().copied())?;
+    Ok(manual(state, &catalogs, end)?
+        .into_values()
+        .flatten()
+        .map(|m| (manual_assertion(&m), m.day))
+        .collect())
 }
 
 /// An anchored balance and the legs it adds to its opening.
@@ -728,14 +766,16 @@ fn coverage(
         })
 }
 
-/// One position query's response, with what an explanation reads beside
-/// it: the requested date, and each component's candidate balances and
-/// current manual observations.
+/// One position query's response, with what an explanation and the history
+/// query read beside it: the requested date, each component's candidate
+/// balances and current manual observations, and the transfer pairs between
+/// its counted components.
 struct Answer<'s> {
     response: PositionResponseV1,
     day: Date,
     candidates: BTreeMap<ComponentId, Vec<Candidate>>,
     observations: BTreeMap<ComponentId, Vec<Manual<'s>>>,
+    pairs: Vec<TransferPair>,
 }
 
 impl PositionEngine {
@@ -770,26 +810,60 @@ impl PositionEngine {
         trail: Option<&AuditTrail>,
         policy: &GoverningPolicyV1,
     ) -> Result<PositionResponseV1, EngineError> {
-        Ok(Self::answer(state, basis, scope, trail, policy)?.response)
+        let components = components(state, scope)?;
+        Ok(Self::answer(state, basis, scope, components, trail, policy)?.response)
     }
 
-    /// The position of each component in `scope` under `policy`, read as
-    /// `query_traced` describes, with what an explanation reads beside it.
+    /// The pairs of the current transfers between the household's counted
+    /// components on `day`, as the position query of every component reads
+    /// them at `basis`'s commit and evaluation instant, for a prefix that
+    /// `trail`, when given, describes, in revision ID order.
+    pub(crate) fn transfer_pairs(
+        state: &DomainState,
+        basis: &ReadBasis,
+        day: Date,
+        trail: Option<&AuditTrail>,
+    ) -> Result<Vec<TransferPair>, EngineError> {
+        let basis = ReadBasis {
+            effective_scope: DateScope {
+                start: None,
+                end: Some(day),
+                basis: DateBasis::Effective,
+            },
+            ..basis.clone()
+        };
+        let ids: Vec<ComponentId> = state
+            .records()
+            .of::<AccountComponentV1>()
+            .map(|c| c.id)
+            .collect();
+        let scope = AccountScope {
+            accounts: vec![],
+            components: ids.clone(),
+        };
+        let policy = PolicyEngine::governing(state, day)?;
+        let components = catalogs(state, ids)?;
+        Ok(Self::answer(state, &basis, &scope, components, trail, &policy)?.pairs)
+    }
+
+    /// The position of `components`, which `scope` names, under `policy`,
+    /// read as `query_traced` describes, with what an explanation reads
+    /// beside it.
     fn answer<'s>(
         state: &'s DomainState,
         basis: &ReadBasis,
         scope: &AccountScope,
+        components: BTreeMap<ComponentId, SetAccountCatalogV1>,
         trail: Option<&AuditTrail>,
         policy: &GoverningPolicyV1,
     ) -> Result<Answer<'s>, EngineError> {
         let day = requested(state, basis)?;
-        let components = components(state, scope)?;
         let priority = priority(policy);
         let evaluated = basis.evaluation_instant.unix_timestamp_nanos();
         let held = RecognitionEngine::pending_traced(state, trail)?;
         let mut codes = BTreeSet::new();
-        let mut readings = balances(state, &components, Boundary::Date(day), &mut codes)?;
-        let observations = manual(state, &components, day)?;
+        let mut readings = balances(state, &components, Some(Boundary::Date(day)), &mut codes)?;
+        let observations = manual(state, &components, Some(day))?;
 
         let mut assertions = Vec::new();
         let mut manual_assertions = Vec::new();
@@ -940,9 +1014,22 @@ impl PositionEngine {
             candidates.insert(*component, reading.candidates);
         }
         let household = aggregation::aggregate(state, policy, day, evaluated, found)?;
-        for entry in &mut unlisted {
-            let effects = household.unlisted_effects.get(&entry.component);
-            entry.ownership_effects = effects.copied().unwrap_or(0);
+        // The response lists a pair whose legs' memberships differ and counts
+        // one whose memberships agree under its sending component.
+        let mut ownership_effects = Vec::new();
+        for pair in &household.pairs {
+            match pair.holds {
+                Holds::Differently => ownership_effects.push(pair.effect.clone()),
+                Holds::Alike => {
+                    if let Some(entry) = unlisted
+                        .iter_mut()
+                        .find(|u| u.component == pair.effect.sending)
+                    {
+                        entry.ownership_effects = (entry.ownership_effects.checked_add(1))
+                            .ok_or_else(EngineError::precision)?;
+                    }
+                }
+            }
         }
         let response = PositionResponseV1 {
             basis: basis.clone(),
@@ -960,7 +1047,7 @@ impl PositionEngine {
             missing_inputs: codes.into_iter().collect(),
             aggregate: household.aggregate,
             conversions: household.conversions,
-            ownership_effects: household.ownership_effects,
+            ownership_effects,
             valuations: household.valuations,
         };
         Ok(Answer {
@@ -968,6 +1055,7 @@ impl PositionEngine {
             day,
             candidates,
             observations,
+            pairs: household.pairs,
         })
     }
 
@@ -998,12 +1086,14 @@ impl PositionEngine {
             components: vec![component],
         };
         let policy = PolicyEngine::governing(state, requested(state, basis)?)?;
+        let components = components(state, &scope)?;
         let Answer {
             response,
             day,
             mut candidates,
             mut observations,
-        } = Self::answer(state, basis, &scope, trail, &policy)?;
+            ..
+        } = Self::answer(state, basis, &scope, components, trail, &policy)?;
         let account = CatalogEngine::current(state, component)?.catalog.account_id;
         let candidates = candidates.remove(&component).unwrap_or_default();
         let choice = select(&candidates, &priority(&policy));

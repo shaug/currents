@@ -4,9 +4,9 @@
 use crate::activity_predicate::civil_date;
 use crate::aggregation::{moving_legs, transfer_heads};
 use crate::dependencies::{self, current_index, live};
-use crate::history::{catalog, source_covered};
+use crate::history::{catalog, paged, source_covered};
 use crate::organization::{ResolvedFieldV1, Resolver};
-use crate::paging::{Listing, PAGE_ITEMS, Pager};
+use crate::paging::{Listing, Pager};
 use currents_types::{
     amount::Amount,
     errors::EngineError,
@@ -60,11 +60,6 @@ impl ReportEngine {
             ..request.clone()
         };
         let pager = Pager::new(Listing::Report, basis, &json!(unpaged))?;
-        let after: Option<Key> = pager
-            .after(request.page_cursor.as_deref())?
-            .map(serde_json::from_value)
-            .transpose()
-            .map_err(|_| EngineError::refused("page_cursor"))?;
 
         let mut transfers = BTreeSet::new();
         if request.kind != ReportKindV1::CashFlowByAccount {
@@ -93,19 +88,9 @@ impl ReportEngine {
                 add(row, amount)?;
             }
         }
-        // A page holds at most `PAGE_ITEMS` rows; one more shows whether
-        // another page follows.
-        let entries = rows
-            .into_iter()
-            .filter(|(key, _)| after.is_none_or(|after| *key > after))
-            .take(PAGE_ITEMS + 1);
-        let (page, next_cursor) = pager.page(
-            entries,
-            |(key, _)| json!(key),
-            |(_, row)| serde_json::to_vec(row).map_or(usize::MAX, |bytes| bytes.len()),
-            |_| true,
-        )?;
-        let (unknown, dated): (Vec<_>, Vec<_>) = page.into_iter().partition(|((u, ..), _)| *u);
+        let found = rows.into_iter().map(|(key, row)| (key, (key.0, row)));
+        let (page, next_cursor) = paged(&pager, request.page_cursor.as_deref(), found.collect())?;
+        let (unknown, dated): (Vec<_>, Vec<_>) = page.into_iter().partition(|(u, _)| *u);
 
         let mut incomplete_buckets = Vec::new();
         if request.page_cursor.is_none() {

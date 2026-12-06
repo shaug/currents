@@ -849,12 +849,21 @@ review ID order. IDs compare as UUIDs. The outer `QueryResponseV1.basis` is
 the only basis.
 
 `QueryHistory` answers `HistoryResponseV1 { basis, items, unknown_date_bucket,
-incomplete_buckets, next_cursor }` in `QueryOutputV1::History`, which
-`HistoryEngine::query` gives. It reads the legs of every live Activity
-recognition, and a leg is listed when every field of
-`HistoryFilterV1 { accounts, parties, categories, tags, dates, page_cursor }`
-passes. Within one field any named ID passes, and an empty list passes every
-leg. `accounts` passes a leg on a named account. `parties` passes a leg whose
+incomplete_buckets, balances, manual_observations, ownership_effects,
+next_cursor }` in `QueryOutputV1::History`, which `HistoryEngine::query`
+gives. `HistoryFilterV1 { listing, accounts, components, parties, categories,
+tags, dates, page_cursor }` names one listing, `HistoryListingV1 = Legs |
+Balances | ManualObservations | OwnershipEffects`. A page fills only the
+lists its listing names, `items`, `unknown_date_bucket` and
+`incomplete_buckets` for `Legs` and the list of the same name for each other
+listing, and leaves every other list empty. `accounts`, `parties`,
+`categories` and `tags` filter `Legs`, and `components` filters the other
+listings. A query that names an ID in a field its listing does not read fails
+with `InvalidReference` naming that field.
+
+The `Legs` listing reads the legs of every live Activity recognition, and a
+leg is listed when every field of the filter passes. Within one field any
+named ID passes, and an empty list passes every leg. `accounts` passes a leg on a named account. `parties` passes a leg whose
 party resolves to a `Known` reference to a named party. `categories` passes a
 leg whose category resolves to a named category, to a category whose parent
 chain reaches one, or to a split with at least one portion under one, as
@@ -891,6 +900,31 @@ no buckets. A page with no items and no incomplete bucket shows that the
 range holds no matching leg; one with no items and a bucket shows that the
 range is unavailable. The query reads no clock.
 
+The other listings list the evidence that `PositionResponseV1` only counts
+in `unlisted`, for the components `components` names, or every component
+when it is empty. A component ID that names no component fails with
+`InvalidReference` naming `components` and the ID.
+
+- `Balances` lists `PositionAssertionV1` entries: every current balance facet
+  with a known amount that an alias binds to a named component, as the
+  position query reads them, whose as-of is a civil date inside `dates` or is
+  not a civil date. Entries sort by component, then by as-of date with the
+  ones that are not civil dates last, then by observation ID, then by the
+  facet's order in its version. The listing holds both the balances
+  `assertions` lists and the ones `unlisted` counts.
+- `ManualObservations` lists `ManualAssertionV1` entries: every current
+  manual observation of a named component whose as-of date is inside
+  `dates`, by component, then date, then ID.
+- `OwnershipEffects` lists `OwnershipEffectV1` entries: the pairs the
+  position query forms on the last day of `dates`, by the household aggregate
+  checkpoint's pairing rule, when it reads every component at the query's
+  commit and evaluation instant. It lists every pair whose legs are not both
+  excluded, both the pairs `ownership_effects` lists and the ones `unlisted`
+  counts, when its sending or receiving component is named. Pairs sort by
+  sending component, then association ID, then sending leg ID, then
+  receiving leg ID. A filter whose `dates` has no end fails with
+  `InvalidReference` naming `dates`.
+
 Every paged query follows these paging rules, which
 `crates/currents-domain/src/paging.rs` implements:
 
@@ -902,7 +936,8 @@ Every paged query follows these paging rules, which
   limit, whatever text its items hold.
 - `next_cursor` is absent on the last page. A cursor is opaque to clients.
   It records the basis commit, the listing (`Review` for the review query,
-  `Legs` for the history query, `Report` for the report query),
+  the filter's `listing` for the history query and `Report` for the report
+  query),
   a digest of the filter without its cursor, and the last item's sort key.
   The next page starts strictly after that key.
 - A query that passes a cursor fails with `InvalidReference` naming
@@ -1459,7 +1494,8 @@ current observation of the component dated on or before the requested date
 that `manual_assertions` does not list. Its `ownership_effects` counts each
 pair the component sends that `ownership_effects` does not list because both
 legs' memberships agree and are not both excluded. A count past `u32::MAX`
-refuses with `PrecisionOrOverflow`.
+refuses with `PrecisionOrOverflow`. The history query lists what these
+entries count a page at a time.
 
 `selected_basis` lists the selected observation version IDs and manual
 observation IDs in ID order.

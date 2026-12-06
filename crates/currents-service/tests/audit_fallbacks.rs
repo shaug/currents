@@ -40,7 +40,10 @@ use currents_types::{
     policy::{
         FreshnessSourceV1, FreshnessThresholdV1, OwnershipV1, PolicyChangeV1, SetDatasetPolicyV1,
     },
-    queries::{AccountScope, HistoryFilterV1, ReportKindV1, ReportRequestV1, ReviewFilterV1},
+    queries::{
+        AccountScope, HistoryFilterV1, HistoryListingV1, ReportKindV1, ReportRequestV1,
+        ReviewFilterV1,
+    },
     recognition::{
         AccountOriginV1, ActivityAdoptionV1, ActivityRequestV1, CatalogRequestV1, ControlRoleV1,
         InternalAccountV1, PendingExpiryV1,
@@ -940,22 +943,33 @@ async fn only_named_cases_run_the_full_audit() {
         },
     });
     w.query("QueryReview@head", review).await;
-    let history = QueryV1::QueryHistory(HistoryQueryV1 {
-        basis: read_basis(head),
-        filter: HistoryFilterV1 {
-            accounts: vec![],
-            parties: vec![],
-            categories: vec![],
-            tags: vec![],
-            dates: DateScope {
-                start: None,
-                end: None,
-                basis: DateBasis::Effective,
-            },
-            page_cursor: None,
+    let legs = HistoryFilterV1 {
+        listing: HistoryListingV1::Legs,
+        accounts: vec![],
+        components: vec![],
+        parties: vec![],
+        categories: vec![],
+        tags: vec![],
+        dates: DateScope {
+            start: None,
+            end: None,
+            basis: DateBasis::Effective,
         },
-    });
-    w.query("QueryHistory@head", history).await;
+        page_cursor: None,
+    };
+    // The ownership effects listing reads the position of every component.
+    let effects = HistoryFilterV1 {
+        listing: HistoryListingV1::OwnershipEffects,
+        dates: read_basis(head).effective_scope,
+        ..legs.clone()
+    };
+    for (key, filter) in [("head", legs), ("effects", effects)] {
+        let history = QueryV1::QueryHistory(HistoryQueryV1 {
+            basis: read_basis(head),
+            filter,
+        });
+        w.query(&format!("QueryHistory@{key}"), history).await;
+    }
     let report = QueryV1::QueryReport(ReportQueryV1 {
         basis: read_basis(head),
         request: ReportRequestV1 {
