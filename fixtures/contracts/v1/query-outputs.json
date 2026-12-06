@@ -44,6 +44,7 @@
     }
   ],
   "history": {
+    "balances": [],
     "basis": {
       "dataset_id": "00000000-0000-0000-0000-000000000001",
       "effective_scope": {
@@ -59,7 +60,9 @@
     },
     "incomplete_buckets": [],
     "items": [],
+    "manual_observations": [],
     "next_cursor": null,
+    "ownership_effects": [],
     "unknown_date_bucket": []
   },
   "explanation": {

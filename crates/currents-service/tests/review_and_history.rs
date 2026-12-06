@@ -16,7 +16,7 @@ use currents_types::{
     ids::{AccountId, CommandId, LegId, RecordId, ReviewId},
     ledger::DecisionKind,
     policy::DatasetDefinitionV1,
-    queries::{HistoryFilterV1, ReviewFilterV1, ReviewItemV1},
+    queries::{HistoryFilterV1, HistoryListingV1, ReviewFilterV1, ReviewItemV1},
     recognition::SourceFacetBindingV1,
     records::{AuthoritativeRecordV1, ReviewDisposition, ReviewRecordV1, RevisionV1},
     requests::ReviewDispositionV1,
@@ -114,7 +114,9 @@ async fn cur_020_5_history_route() {
     // The service answers the register the history engine gives for the
     // same state and filter.
     let filter = HistoryFilterV1 {
+        listing: HistoryListingV1::Legs,
         accounts: vec![],
+        components: vec![],
         parties: vec![],
         categories: vec![],
         tags: vec![],
