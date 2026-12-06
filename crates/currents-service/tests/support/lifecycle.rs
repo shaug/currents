@@ -248,6 +248,7 @@ impl HostGrants for Host {
             QueryV1::QueryHistory(history) => (vec![], &history.filter.accounts),
             QueryV1::QueryReport(report) => (vec![], &report.request.accounts),
             QueryV1::RunForecast(_) => (vec![], &[]),
+            QueryV1::CompareForecast(compare) => (vec![compare.run.into()], &[]),
             QueryV1::QueryClaim(read) => (vec![read.claim.into()], &[]),
         };
         if self.unrelated.load(Ordering::SeqCst)
