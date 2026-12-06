@@ -17,7 +17,7 @@ use crate::{
     organization::{OrganizationKindV1, OrganizationSourceV1, RuleScopeV1, ValueChangeV1},
     planning::{CivilDateV1, ForecastMonthsV1},
     policy::{FreshnessSourceV1, PolicyChangeV1, PolicySettingV1},
-    queries::{AggregateV1, ReportGroupV1},
+    queries::{AggregateV1, ReportGroupV1, ReportKindV1},
     recognition::{AccountOriginV1, ActivityStatusV1},
     reconciliation::{
         ClaimApplicabilityV1, ClaimReasonV1, EvidenceLineV1, InvalidationReasonV1,
@@ -130,6 +130,7 @@ inert!(
     UnitDefinition,
     CivilDateV1,
     ForecastMonthsV1,
+    ReportKindV1,
     TemporalValue,
     DateScope,
     RecordedInstant,

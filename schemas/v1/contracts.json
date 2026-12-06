@@ -113532,12 +113532,20 @@
                             "Posting"
                           ],
                           "type": "string"
+                        },
+                        "refunds": {
+                          "enum": [
+                            "ActualDate",
+                            "Restated"
+                          ],
+                          "type": "string"
                         }
                       },
                       "required": [
                         "accounts",
                         "date_basis",
-                        "amounts"
+                        "amounts",
+                        "refunds"
                       ],
                       "type": "object"
                     },
@@ -113614,6 +113622,27 @@
                           "accounts",
                           "scope",
                           "missing_inputs"
+                        ],
+                        "type": "object"
+                      },
+                      "maxItems": 16384,
+                      "type": "array"
+                    },
+                    "months": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "complete": {
+                            "type": "boolean"
+                          },
+                          "month": {
+                            "format": "date",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "month",
+                          "complete"
                         ],
                         "type": "object"
                       },
@@ -113756,6 +113785,17 @@
                             "minimum": 0,
                             "type": "integer"
                           },
+                          "month": {
+                            "anyOf": [
+                              {
+                                "format": "date",
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
                           "net": {
                             "additionalProperties": false,
                             "properties": {
@@ -113815,10 +113855,198 @@
                         },
                         "required": [
                           "group",
+                          "month",
                           "outflow",
                           "inflow",
                           "net",
                           "legs"
+                        ],
+                        "type": "object"
+                      },
+                      "maxItems": 16384,
+                      "type": "array"
+                    },
+                    "summaries": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "complete_months": {
+                            "maximum": 4294967295,
+                            "minimum": 0,
+                            "type": "integer"
+                          },
+                          "group": {
+                            "oneOf": [
+                              {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "kind": {
+                                    "const": "Party"
+                                  },
+                                  "value": {
+                                    "format": "uuid",
+                                    "not": {
+                                      "const": "00000000-0000-0000-0000-000000000000"
+                                    },
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "kind",
+                                  "value"
+                                ],
+                                "type": "object"
+                              },
+                              {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "kind": {
+                                    "const": "Category"
+                                  },
+                                  "value": {
+                                    "format": "uuid",
+                                    "not": {
+                                      "const": "00000000-0000-0000-0000-000000000000"
+                                    },
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "kind",
+                                  "value"
+                                ],
+                                "type": "object"
+                              },
+                              {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "kind": {
+                                    "const": "Account"
+                                  },
+                                  "value": {
+                                    "format": "uuid",
+                                    "not": {
+                                      "const": "00000000-0000-0000-0000-000000000000"
+                                    },
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "kind",
+                                  "value"
+                                ],
+                                "type": "object"
+                              },
+                              {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "kind": {
+                                    "const": "Unresolved"
+                                  }
+                                },
+                                "required": [
+                                  "kind"
+                                ],
+                                "type": "object"
+                              },
+                              {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "kind": {
+                                    "const": "Unknown"
+                                  }
+                                },
+                                "required": [
+                                  "kind"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          },
+                          "mean_net": {
+                            "anyOf": [
+                              {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "coefficient": {
+                                    "maxLength": 40,
+                                    "pattern": "^-?(0|[1-9][0-9]{0,38})$",
+                                    "type": "string"
+                                  },
+                                  "scale": {
+                                    "maximum": 18,
+                                    "minimum": 0,
+                                    "type": "integer"
+                                  },
+                                  "unit_id": {
+                                    "format": "uuid",
+                                    "not": {
+                                      "const": "00000000-0000-0000-0000-000000000000"
+                                    },
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "coefficient",
+                                  "scale",
+                                  "unit_id"
+                                ],
+                                "type": "object"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "median_net": {
+                            "anyOf": [
+                              {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "coefficient": {
+                                    "maxLength": 40,
+                                    "pattern": "^-?(0|[1-9][0-9]{0,38})$",
+                                    "type": "string"
+                                  },
+                                  "scale": {
+                                    "maximum": 18,
+                                    "minimum": 0,
+                                    "type": "integer"
+                                  },
+                                  "unit_id": {
+                                    "format": "uuid",
+                                    "not": {
+                                      "const": "00000000-0000-0000-0000-000000000000"
+                                    },
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "coefficient",
+                                  "scale",
+                                  "unit_id"
+                                ],
+                                "type": "object"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "unit": {
+                            "format": "uuid",
+                            "not": {
+                              "const": "00000000-0000-0000-0000-000000000000"
+                            },
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "group",
+                          "unit",
+                          "complete_months",
+                          "median_net",
+                          "mean_net"
                         ],
                         "type": "object"
                       },
@@ -113950,6 +114178,17 @@
                             "minimum": 0,
                             "type": "integer"
                           },
+                          "month": {
+                            "anyOf": [
+                              {
+                                "format": "date",
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
                           "net": {
                             "additionalProperties": false,
                             "properties": {
@@ -114009,6 +114248,7 @@
                         },
                         "required": [
                           "group",
+                          "month",
                           "outflow",
                           "inflow",
                           "net",
@@ -114023,8 +114263,10 @@
                   "required": [
                     "basis",
                     "disclosure",
+                    "months",
                     "rows",
                     "unknown_date",
+                    "summaries",
                     "incomplete_buckets",
                     "next_cursor"
                   ],
@@ -115237,12 +115479,65 @@
                       "type": "object"
                     },
                     "kind": {
-                      "enum": [
-                        "SpendingByParty",
-                        "SpendingByCategory",
-                        "CashFlowByAccount"
-                      ],
-                      "type": "string"
+                      "oneOf": [
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "kind": {
+                              "const": "SpendingByParty"
+                            }
+                          },
+                          "required": [
+                            "kind"
+                          ],
+                          "type": "object"
+                        },
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "kind": {
+                              "const": "SpendingByCategory"
+                            }
+                          },
+                          "required": [
+                            "kind"
+                          ],
+                          "type": "object"
+                        },
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "kind": {
+                              "const": "CashFlowByAccount"
+                            }
+                          },
+                          "required": [
+                            "kind"
+                          ],
+                          "type": "object"
+                        },
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "kind": {
+                              "const": "MonthlyTrend"
+                            },
+                            "value": {
+                              "enum": [
+                                "Party",
+                                "Category",
+                                "Account"
+                              ],
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "value"
+                          ],
+                          "type": "object"
+                        }
+                      ]
                     },
                     "page_cursor": {
                       "anyOf": [
@@ -115254,12 +115549,20 @@
                           "type": "null"
                         }
                       ]
+                    },
+                    "refunds": {
+                      "enum": [
+                        "ActualDate",
+                        "Restated"
+                      ],
+                      "type": "string"
                     }
                   },
                   "required": [
                     "kind",
                     "accounts",
                     "dates",
+                    "refunds",
                     "page_cursor"
                   ],
                   "type": "object"
@@ -175260,12 +175563,65 @@
                               "type": "object"
                             },
                             "kind": {
-                              "enum": [
-                                "SpendingByParty",
-                                "SpendingByCategory",
-                                "CashFlowByAccount"
-                              ],
-                              "type": "string"
+                              "oneOf": [
+                                {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "kind": {
+                                      "const": "SpendingByParty"
+                                    }
+                                  },
+                                  "required": [
+                                    "kind"
+                                  ],
+                                  "type": "object"
+                                },
+                                {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "kind": {
+                                      "const": "SpendingByCategory"
+                                    }
+                                  },
+                                  "required": [
+                                    "kind"
+                                  ],
+                                  "type": "object"
+                                },
+                                {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "kind": {
+                                      "const": "CashFlowByAccount"
+                                    }
+                                  },
+                                  "required": [
+                                    "kind"
+                                  ],
+                                  "type": "object"
+                                },
+                                {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "kind": {
+                                      "const": "MonthlyTrend"
+                                    },
+                                    "value": {
+                                      "enum": [
+                                        "Party",
+                                        "Category",
+                                        "Account"
+                                      ],
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "kind",
+                                    "value"
+                                  ],
+                                  "type": "object"
+                                }
+                              ]
                             },
                             "page_cursor": {
                               "anyOf": [
@@ -175277,12 +175633,20 @@
                                   "type": "null"
                                 }
                               ]
+                            },
+                            "refunds": {
+                              "enum": [
+                                "ActualDate",
+                                "Restated"
+                              ],
+                              "type": "string"
                             }
                           },
                           "required": [
                             "kind",
                             "accounts",
                             "dates",
+                            "refunds",
                             "page_cursor"
                           ],
                           "type": "object"
@@ -186542,12 +186906,20 @@
                                     "Posting"
                                   ],
                                   "type": "string"
+                                },
+                                "refunds": {
+                                  "enum": [
+                                    "ActualDate",
+                                    "Restated"
+                                  ],
+                                  "type": "string"
                                 }
                               },
                               "required": [
                                 "accounts",
                                 "date_basis",
-                                "amounts"
+                                "amounts",
+                                "refunds"
                               ],
                               "type": "object"
                             },
@@ -186624,6 +186996,27 @@
                                   "accounts",
                                   "scope",
                                   "missing_inputs"
+                                ],
+                                "type": "object"
+                              },
+                              "maxItems": 16384,
+                              "type": "array"
+                            },
+                            "months": {
+                              "items": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "complete": {
+                                    "type": "boolean"
+                                  },
+                                  "month": {
+                                    "format": "date",
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "month",
+                                  "complete"
                                 ],
                                 "type": "object"
                               },
@@ -186766,6 +187159,17 @@
                                     "minimum": 0,
                                     "type": "integer"
                                   },
+                                  "month": {
+                                    "anyOf": [
+                                      {
+                                        "format": "date",
+                                        "type": "string"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
                                   "net": {
                                     "additionalProperties": false,
                                     "properties": {
@@ -186825,10 +187229,198 @@
                                 },
                                 "required": [
                                   "group",
+                                  "month",
                                   "outflow",
                                   "inflow",
                                   "net",
                                   "legs"
+                                ],
+                                "type": "object"
+                              },
+                              "maxItems": 16384,
+                              "type": "array"
+                            },
+                            "summaries": {
+                              "items": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "complete_months": {
+                                    "maximum": 4294967295,
+                                    "minimum": 0,
+                                    "type": "integer"
+                                  },
+                                  "group": {
+                                    "oneOf": [
+                                      {
+                                        "additionalProperties": false,
+                                        "properties": {
+                                          "kind": {
+                                            "const": "Party"
+                                          },
+                                          "value": {
+                                            "format": "uuid",
+                                            "not": {
+                                              "const": "00000000-0000-0000-0000-000000000000"
+                                            },
+                                            "type": "string"
+                                          }
+                                        },
+                                        "required": [
+                                          "kind",
+                                          "value"
+                                        ],
+                                        "type": "object"
+                                      },
+                                      {
+                                        "additionalProperties": false,
+                                        "properties": {
+                                          "kind": {
+                                            "const": "Category"
+                                          },
+                                          "value": {
+                                            "format": "uuid",
+                                            "not": {
+                                              "const": "00000000-0000-0000-0000-000000000000"
+                                            },
+                                            "type": "string"
+                                          }
+                                        },
+                                        "required": [
+                                          "kind",
+                                          "value"
+                                        ],
+                                        "type": "object"
+                                      },
+                                      {
+                                        "additionalProperties": false,
+                                        "properties": {
+                                          "kind": {
+                                            "const": "Account"
+                                          },
+                                          "value": {
+                                            "format": "uuid",
+                                            "not": {
+                                              "const": "00000000-0000-0000-0000-000000000000"
+                                            },
+                                            "type": "string"
+                                          }
+                                        },
+                                        "required": [
+                                          "kind",
+                                          "value"
+                                        ],
+                                        "type": "object"
+                                      },
+                                      {
+                                        "additionalProperties": false,
+                                        "properties": {
+                                          "kind": {
+                                            "const": "Unresolved"
+                                          }
+                                        },
+                                        "required": [
+                                          "kind"
+                                        ],
+                                        "type": "object"
+                                      },
+                                      {
+                                        "additionalProperties": false,
+                                        "properties": {
+                                          "kind": {
+                                            "const": "Unknown"
+                                          }
+                                        },
+                                        "required": [
+                                          "kind"
+                                        ],
+                                        "type": "object"
+                                      }
+                                    ]
+                                  },
+                                  "mean_net": {
+                                    "anyOf": [
+                                      {
+                                        "additionalProperties": false,
+                                        "properties": {
+                                          "coefficient": {
+                                            "maxLength": 40,
+                                            "pattern": "^-?(0|[1-9][0-9]{0,38})$",
+                                            "type": "string"
+                                          },
+                                          "scale": {
+                                            "maximum": 18,
+                                            "minimum": 0,
+                                            "type": "integer"
+                                          },
+                                          "unit_id": {
+                                            "format": "uuid",
+                                            "not": {
+                                              "const": "00000000-0000-0000-0000-000000000000"
+                                            },
+                                            "type": "string"
+                                          }
+                                        },
+                                        "required": [
+                                          "coefficient",
+                                          "scale",
+                                          "unit_id"
+                                        ],
+                                        "type": "object"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "median_net": {
+                                    "anyOf": [
+                                      {
+                                        "additionalProperties": false,
+                                        "properties": {
+                                          "coefficient": {
+                                            "maxLength": 40,
+                                            "pattern": "^-?(0|[1-9][0-9]{0,38})$",
+                                            "type": "string"
+                                          },
+                                          "scale": {
+                                            "maximum": 18,
+                                            "minimum": 0,
+                                            "type": "integer"
+                                          },
+                                          "unit_id": {
+                                            "format": "uuid",
+                                            "not": {
+                                              "const": "00000000-0000-0000-0000-000000000000"
+                                            },
+                                            "type": "string"
+                                          }
+                                        },
+                                        "required": [
+                                          "coefficient",
+                                          "scale",
+                                          "unit_id"
+                                        ],
+                                        "type": "object"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "unit": {
+                                    "format": "uuid",
+                                    "not": {
+                                      "const": "00000000-0000-0000-0000-000000000000"
+                                    },
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "group",
+                                  "unit",
+                                  "complete_months",
+                                  "median_net",
+                                  "mean_net"
                                 ],
                                 "type": "object"
                               },
@@ -186960,6 +187552,17 @@
                                     "minimum": 0,
                                     "type": "integer"
                                   },
+                                  "month": {
+                                    "anyOf": [
+                                      {
+                                        "format": "date",
+                                        "type": "string"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
                                   "net": {
                                     "additionalProperties": false,
                                     "properties": {
@@ -187019,6 +187622,7 @@
                                 },
                                 "required": [
                                   "group",
+                                  "month",
                                   "outflow",
                                   "inflow",
                                   "net",
@@ -187033,8 +187637,10 @@
                           "required": [
                             "basis",
                             "disclosure",
+                            "months",
                             "rows",
                             "unknown_date",
+                            "summaries",
                             "incomplete_buckets",
                             "next_cursor"
                           ],
