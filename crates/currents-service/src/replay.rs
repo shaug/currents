@@ -3,7 +3,7 @@ use crate::verified_prefix::Verified;
 use currents_domain::audit_trail::AuditTrail;
 use currents_planning::{
     calendar::{CalendarEngine, MAX_TIMEZONE_BYTES},
-    commitments::{CommitmentEngine, resolve_occurrence},
+    commitments::{CommitmentEngine, CommitmentHistory},
     scenarios::{AssumptionEngine, ScenarioEngine},
 };
 use currents_storage::{
@@ -22,7 +22,8 @@ use currents_types::{
     results::{DomainCommitV1, NativeHead},
     state::DomainState,
 };
-use std::collections::BTreeMap;
+use std::cell::RefCell;
+use std::collections::{BTreeMap, btree_map};
 #[cfg(feature = "synthetic-test-fixtures")]
 use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -432,14 +433,24 @@ pub(crate) fn match_occurrence(
         .ok_or_else(|| EngineError::refused("occurrence"))
 }
 
-/// The active key of the stored occurrence key `key`, which its commitment's
+/// The active key of each stored occurrence key, which its commitment's
 /// revisions in `state` resolve, or `None` when a revision skipped or retired
-/// the occurrence.
-pub(crate) fn active_key(
+/// the occurrence. Each commitment's revisions are validated once, the first
+/// time a key names it.
+pub(crate) fn active_keys(
     state: &DomainState,
-    key: &OccurrenceKeyV1,
-) -> Result<Option<OccurrenceKeyV1>, EngineError> {
-    resolve_occurrence(state.records().revisions(key.commitment_id), key)
+) -> impl Fn(&OccurrenceKeyV1) -> Result<Option<OccurrenceKeyV1>, EngineError> + '_ {
+    let histories = RefCell::new(BTreeMap::new());
+    move |key| {
+        let mut histories = histories.borrow_mut();
+        let history = match histories.entry(key.commitment_id) {
+            btree_map::Entry::Occupied(history) => history.into_mut(),
+            btree_map::Entry::Vacant(slot) => slot.insert(CommitmentHistory::new(
+                state.records().revisions(key.commitment_id),
+            )?),
+        };
+        history.resolve(key)
+    }
 }
 
 /// Plan a match again from the prior projection `prior`, with the occurrence
@@ -455,8 +466,8 @@ fn verify_match(
     let data = match_calendar(prior, m).ok_or_else(|| EngineError::refused("occurrence"))?;
     let bytes = retained.bytes(&data.timezone_data, "timezone_data")?;
     let occurrence = match_occurrence(prior, m, CalendarEngine::from_saved(data, bytes)?)?;
-    let key = |k: &OccurrenceKeyV1| active_key(prior, k);
-    let plan = currents_domain::matches::MatchEngine::set(prior, m, &occurrence, &key)?;
+    let plan =
+        currents_domain::matches::MatchEngine::set(prior, m, &occurrence, &active_keys(prior))?;
     currents_domain::ReplayEngine::check_plan(commit, &plan)
 }
 
