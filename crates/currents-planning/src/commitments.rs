@@ -149,9 +149,20 @@ pub fn resolve_occurrence<'a>(
     history: impl IntoIterator<Item = &'a CommitmentV1>,
     key: &OccurrenceKeyV1,
 ) -> Result<Option<OccurrenceKeyV1>, EngineError> {
-    let history: Vec<&CommitmentV1> = history.into_iter().collect();
-    validate_history(&history)?;
-    resolve_validated(&history, key)
+    CommitmentHistory::new(history)?.resolve(key)
+}
+/// One commitment's revisions, oldest first, validated once, which resolve
+/// any number of its keys as `resolve_occurrence` does.
+pub struct CommitmentHistory<'a>(Vec<&'a CommitmentV1>);
+impl<'a> CommitmentHistory<'a> {
+    pub fn new(history: impl IntoIterator<Item = &'a CommitmentV1>) -> Result<Self, EngineError> {
+        let history: Vec<&CommitmentV1> = history.into_iter().collect();
+        validate_history(&history)?;
+        Ok(Self(history))
+    }
+    pub fn resolve(&self, key: &OccurrenceKeyV1) -> Result<Option<OccurrenceKeyV1>, EngineError> {
+        resolve_validated(&self.0, key)
+    }
 }
 fn resolve_validated(
     history: &[&CommitmentV1],
