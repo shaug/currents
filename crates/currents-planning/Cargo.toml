@@ -12,6 +12,8 @@ currents-types.workspace = true
 jiff.workspace = true
 jiff-tzdb.workspace = true
 sha2.workspace = true
+serde_json.workspace = true
+uuid.workspace = true
 
 [dev-dependencies]
 # Hand-built states write and remove records directly.

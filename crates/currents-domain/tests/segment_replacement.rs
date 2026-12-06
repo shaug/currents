@@ -403,6 +403,7 @@ fn cur_016_replacement_refuses_cross_account_and_dependents() {
                 amount: SourceValue::Absent,
                 selected_basis: vec![],
                 inclusion_map: vec![],
+                uncertainty: vec![],
             });
         dependents.push(AuthoritativeRecordV1::ForecastRun(run));
     }

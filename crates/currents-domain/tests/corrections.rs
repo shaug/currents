@@ -117,6 +117,7 @@ fn cur_016_unsupported_dependents_still_refuse() {
             amount: SourceValue::Absent,
             selected_basis: vec![],
             inclusion_map: vec![],
+            uncertainty: vec![],
         });
     // Replay refuses a forecast run, so the run goes into the state directly.
     let blocking: RecordId = run.id.into();

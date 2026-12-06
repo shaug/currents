@@ -179,8 +179,32 @@ dto!(ForecastRequestV1 { basis:ReadBasis, start:CivilDateV1, months:ForecastMont
 // Each revision has its own ID and keeps the C02 revision chain, as a
 // commitment's does.
 dto!(ForecastAssumptionV1 { id:AssumptionId, revision:RevisionV1<AssumptionId>, account:AccountId, category:Option<OrganizationId>, dates:DateScope, exclusions:Vec<LegId>, amounts:PlanningAmountsV1, provenance:InterpretationV1 });
-dto!(ForecastStartingPositionV1 { account:AccountId, as_of:CivilDateV1, amount:SourceValue<Money>, selected_basis:Vec<RecordId>, inclusion_map:Vec<OccurrenceMatchV1> });
-dto!(ExpandedForecastInputsV1 { commitments:Vec<CommitmentV1>, occurrences:Vec<OccurrenceV1>, assumptions:Vec<ForecastAssumptionV1>, starting_positions:Vec<ForecastStartingPositionV1>, matches:Vec<OccurrenceMatchV1> });
+// Why a starting position cannot back a point estimate, or, for
+// `BoundaryBeforeStart`, why its boundary deserves a look.
+choices!(StartingUncertaintyKindV1 {
+    UnknownAmount,
+    UnknownOwnership,
+    UnknownInclusion,
+    UnitMismatch,
+    BoundaryBeforeStart
+});
+dto!(ForecastStartingPositionV1 { account:AccountId, as_of:CivilDateV1, amount:SourceValue<Money>, selected_basis:Vec<RecordId>, inclusion_map:Vec<OccurrenceMatchV1>, uncertainty:Vec<StartingUncertaintyKindV1> });
+// One planned leg's `MatchEngine::consume` result at its account's starting
+// boundary. Every amount is in the planned leg's unit and direction.
+dto!(PlannedLegConsumptionV1 {
+    occurrence: OccurrenceKeyV1,
+    planned_leg: PlannedLegId,
+    expected: Amount,
+    included: Amount,
+    applied: Amount,
+    pending: Amount,
+    unknown: Amount,
+    residual: Amount,
+    variance: Amount,
+    overdue: bool
+});
+// `scenario` is the scenario revision the request reads.
+dto!(ExpandedForecastInputsV1 { scenario:ScenarioV1, commitments:Vec<CommitmentV1>, occurrences:Vec<OccurrenceV1>, assumptions:Vec<ForecastAssumptionV1>, starting_positions:Vec<ForecastStartingPositionV1>, matches:Vec<OccurrenceMatchV1>, consumptions:Vec<PlannedLegConsumptionV1> });
 // Referenced timezone bytes are retained evidence, not an ambient host timezone database.
 dto!(ForecastCalendarDataV1 {
     timezone: String,
@@ -192,10 +216,20 @@ dto!(ForecastMinimumV1 { account:AccountId, date:SourceValue<CivilDateV1>, amoun
 choices!(ForecastVariantV1 {
     Base,
     Downside,
-    Upside,
-    OwnerDefined
+    Upside
 });
-dto!(ForecastOutputV1 { variant:ForecastVariantV1, daily_balances:Vec<ForecastDailyBalanceV1>, minimum_balances:Vec<ForecastMinimumV1>, coverage:Vec<CoverageV1>, unknown_accounts:Vec<AccountId>, omitted_accounts:Vec<AccountId>, starting_position_uncertainty:Vec<String>, inclusion_maps:Vec<OccurrenceMatchV1>, assumptions:Vec<String>, matching_conflicts:Vec<RecordId> });
+dto!(StartingUncertaintyV1 {
+    account: AccountId,
+    kind: StartingUncertaintyKindV1
+});
+// `Missing` marks an assumption identity the scenario names without an
+// input revision.
+choices!(AssumptionStatusV1 { Listed, Missing });
+dto!(ForecastAssumptionStatusV1 {
+    assumption: AssumptionId,
+    status: AssumptionStatusV1
+});
+dto!(ForecastOutputV1 { variant:ForecastVariantV1, daily_balances:Vec<ForecastDailyBalanceV1>, minimum_balances:Vec<ForecastMinimumV1>, coverage:Vec<CoverageV1>, unknown_accounts:Vec<AccountId>, omitted_accounts:Vec<AccountId>, starting_position_uncertainty:Vec<StartingUncertaintyV1>, inclusion_maps:Vec<OccurrenceMatchV1>, assumptions:Vec<ForecastAssumptionStatusV1>, matching_conflicts:Vec<RecordId>, overdue:Vec<OccurrenceKeyV1> });
 dto!(ForecastRunV1 { id:ForecastRunId, request:ForecastRequestV1, expanded_inputs:ExpandedForecastInputsV1, calendar_data:ForecastCalendarDataV1, algorithm_version:u32, outputs:Vec<ForecastOutputV1> });
 // Each version has its own ID, as a commitment's does. `commitments` names
 // commitment identities and `assumptions` names assumption identities.
