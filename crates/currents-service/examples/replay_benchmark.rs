@@ -390,9 +390,10 @@ struct Generator {
     categories: Vec<OrganizationId>,
     /// The legs the latest commit wrote.
     legs: Vec<LegId>,
-    /// The daily spending commitment, its identity and its planned leg on
-    /// checking 0.
-    commitment: Option<(CommitmentEngine, CommitmentId, PlannedLegId)>,
+    /// The calendar of the spending commitments.
+    calendar: Option<CommitmentEngine>,
+    /// Each payer's daily spending commitment and its planned leg.
+    budgets: BTreeMap<AccountId, (CommitmentId, PlannedLegId)>,
 }
 
 fn eur() -> UnitDefinition {
@@ -444,7 +445,8 @@ impl Generator {
             policy: None,
             categories: Vec::new(),
             legs: Vec::new(),
-            commitment: None,
+            calendar: None,
+            budgets: BTreeMap::new(),
         };
         let mut template = fixture::monetary_state();
         let mut records = Vec::new();
@@ -1338,20 +1340,14 @@ impl Generator {
         match (activity.act, bound, reporter) {
             (Act::Post(counter), [binding], Some(account)) => {
                 self.adopt(binding, (account, counter), day, None).await?;
-                if account == household.checking[0] && binding.amount.coefficient() < 0 {
-                    // The match writes no leg, so keep the purchase's for its
-                    // category.
-                    let legs = self.legs.clone();
-                    let leg = *legs.first().ok_or("no leg")?;
-                    self.occurrence_match(leg, binding.amount, day).await?;
-                    self.legs = legs;
-                }
-                Ok(())
+                self.occurrence_match(account, binding.amount, day, false)
+                    .await
             }
             (Act::Hold(hold), [binding], Some(account)) => {
                 let pending = self.hold(binding, account, day).await?;
                 self.holds.insert(hold, pending);
-                Ok(())
+                self.occurrence_match(account, binding.amount, day, true)
+                    .await
             }
             (Act::Settle(hold, counter), [binding], Some(account)) => {
                 let pending = self.holds.remove(&hold).ok_or("hold")?;
@@ -1379,80 +1375,105 @@ impl Generator {
         }
     }
 
-    /// The owner's daily spending commitment on checking 0 from the first
-    /// day, of 40 USD out.
+    /// The owner's daily spending commitment on each card and on checking 0
+    /// and 1 from the first day, of 40 USD out.
     async fn commit_to_spending(&mut self, household: &Household) -> Fallible<()> {
-        let calendar = calendar()?;
-        let id: CommitmentId = self.id();
-        let planned: PlannedLegId = self.id();
-        let amounts = PlanningAmountsV1::Nominal(
-            Money::of(dollars(-4_000)?, &usd(), "amounts").map_err(fail("amounts"))?,
-        );
-        let start = CivilDateV1(Day::first()?.date);
-        let settlement = SettlementRuleV1::SameDay(PlanningEmptyV1 {});
-        let commitment = CommitmentV1 {
-            id,
-            revision: RevisionV1::first(id),
-            series_generation: 1,
-            calendar_data: Box::new(calendar.calendar_data()),
-            supersession: None,
-            kind: CommitmentKindV1::Expense,
-            amounts: amounts.clone(),
-            legs: vec![PlannedLegV1 {
-                id: planned,
-                account_id: household.checking[0],
-                amounts,
-                settlement: settlement.clone(),
-            }],
-            due_date: start,
-            settlement,
-            recurrence: RecurrenceV1::Daily(RecurrenceIntervalV1 { interval: 1 }),
-            start,
-            end: None,
-            exceptions: vec![],
-            provenance: InterpretationV1 {
-                kind: DecisionKind::Planning,
-                authority: AuthorityKind::Owner,
-                evidence: vec![],
-                reason: "Synthetic daily spending budget".into(),
-            },
-        };
-        let engine = CommitmentEngine::new(calendar);
-        let plan = engine
-            .set(&self.state, &commitment)
-            .map_err(fail("commitment"))?;
-        self.commit(plan, vec![], DecisionKind::Planning).await?;
-        self.commitment = Some((engine, id, planned));
+        let engine = CommitmentEngine::new(calendar()?);
+        let payers = household
+            .cards
+            .iter()
+            .chain(household.checking.iter().take(2));
+        for account in payers.copied().collect::<Vec<_>>() {
+            let id: CommitmentId = self.id();
+            let planned: PlannedLegId = self.id();
+            let amounts = PlanningAmountsV1::Nominal(
+                Money::of(dollars(-4_000)?, &usd(), "amounts").map_err(fail("amounts"))?,
+            );
+            let start = CivilDateV1(Day::first()?.date);
+            let settlement = SettlementRuleV1::SameDay(PlanningEmptyV1 {});
+            let commitment = CommitmentV1 {
+                id,
+                revision: RevisionV1::first(id),
+                series_generation: 1,
+                calendar_data: Box::new(calendar()?.calendar_data()),
+                supersession: None,
+                kind: CommitmentKindV1::Expense,
+                amounts: amounts.clone(),
+                legs: vec![PlannedLegV1 {
+                    id: planned,
+                    account_id: account,
+                    amounts,
+                    settlement: settlement.clone(),
+                }],
+                due_date: start,
+                settlement,
+                recurrence: RecurrenceV1::Daily(RecurrenceIntervalV1 { interval: 1 }),
+                start,
+                end: None,
+                exceptions: vec![],
+                provenance: InterpretationV1 {
+                    kind: DecisionKind::Planning,
+                    authority: AuthorityKind::Owner,
+                    evidence: vec![],
+                    reason: "Synthetic daily spending budget".into(),
+                },
+            };
+            let plan = engine
+                .set(&self.state, &commitment)
+                .map_err(fail("commitment"))?;
+            self.commit(plan, vec![], DecisionKind::Planning).await?;
+            self.budgets.insert(account, (id, planned));
+        }
+        self.calendar = Some(engine);
         Ok(())
     }
 
-    /// The owner's match of all of posted leg `leg`, which moves `amount`,
-    /// to the spending commitment's occurrence on `day`.
-    async fn occurrence_match(&mut self, leg: LegId, amount: Amount, day: Day) -> Fallible<()> {
+    /// The owner's match of all of the leg the latest commit wrote on
+    /// `account`, which moves `amount` and is `pending` or posted, to the
+    /// occurrence on `day` of `account`'s spending commitment. Only outgoing
+    /// legs on a payer's account match. The match writes no leg, so the
+    /// purchase's leg stays for its category.
+    async fn occurrence_match(
+        &mut self,
+        account: AccountId,
+        amount: Amount,
+        day: Day,
+        pending: bool,
+    ) -> Fallible<()> {
+        let Some(&(commitment, planned)) = self.budgets.get(&account) else {
+            return Ok(());
+        };
+        if amount.coefficient() >= 0 {
+            return Ok(());
+        }
+        let legs = self.legs.clone();
+        let leg = *legs.first().ok_or("no leg")?;
         let id = self.id();
-        let (engine, commitment, planned) = self.commitment.as_ref().ok_or("commitment")?;
+        let engine = self.calendar.as_ref().ok_or("calendar")?;
         let m = OccurrenceMatchV1 {
             id,
             occurrence: OccurrenceKeyV1 {
-                commitment_id: *commitment,
+                commitment_id: commitment,
                 series_generation: 1,
                 ordinal: Ordinal(u64::from(day.index)),
             },
-            planned_leg: *planned,
+            planned_leg: planned,
             economic_leg: leg,
             allocation_version: 1,
             amount,
             inclusion: StartingInclusionV1::Unknown,
-            pending: false,
+            pending,
         };
-        let revisions = || self.state.records().revisions(*commitment);
+        let revisions = || self.state.records().revisions(commitment);
         let occurrence = engine
             .occurrence(revisions(), &m.occurrence)
             .map_err(fail("occurrence"))?
             .ok_or("no occurrence")?;
         let key = |k: &OccurrenceKeyV1| resolve_occurrence(revisions(), k);
         let plan = MatchEngine::set(&self.state, &m, &occurrence, &key).map_err(fail("match"))?;
-        self.commit(plan, vec![], DecisionKind::Planning).await
+        self.commit(plan, vec![], DecisionKind::Planning).await?;
+        self.legs = legs;
+        Ok(())
     }
 
     /// The owner's categories, then one dataset rule that sets the first
@@ -2339,15 +2360,14 @@ async fn commands(source: &Path, rounds: usize) -> Fallible<()> {
         .of::<DatasetPolicyRevisionV1>()
         .map(|r| r.version)
         .max();
-    let commitment = state
+    let (commitment, planned) = state
         .records()
         .of::<CommitmentV1>()
-        .next()
-        .ok_or("no commitment")?;
-    let (commitment, planned) = (
-        commitment.id,
-        commitment.legs.first().ok_or("no planned leg")?.id,
-    );
+        .find_map(|c| {
+            let leg = c.legs.first().filter(|leg| leg.account_id == checking)?;
+            Some((c.id, leg.id))
+        })
+        .ok_or("no commitment on checking 0")?;
     // The occurrences after the history's last day, one for each two rounds.
     let first = u64::try_from((day.date - Day::first()?.date).whole_days()).map_err(fail("day"))?;
     drop(state);
