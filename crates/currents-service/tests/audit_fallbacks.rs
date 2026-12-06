@@ -8,7 +8,7 @@ use currents_domain::{
 };
 use currents_planning::calendar::CalendarEngine;
 use currents_protocol::{
-    CommandBodyV1, ExplainQueryV1, OperationV1, PositionQueryV1, QueryV1, decode,
+    CommandBodyV1, ExplainQueryV1, OperationV1, PositionQueryV1, QueryV1, ReviewQueryV1, decode,
 };
 // The lifecycle support names the service crate this way.
 use currents_service::{self as service_api, CommandPlanner, DomainPlanner, ImportEvidence};
@@ -36,7 +36,7 @@ use currents_types::{
     policy::{
         FreshnessSourceV1, FreshnessThresholdV1, OwnershipV1, PolicyChangeV1, SetDatasetPolicyV1,
     },
-    queries::AccountScope,
+    queries::{AccountScope, ReviewFilterV1},
     recognition::{
         AccountOriginV1, ActivityAdoptionV1, ActivityRequestV1, CatalogRequestV1, ControlRoleV1,
         InternalAccountV1, PendingExpiryV1,
@@ -45,7 +45,8 @@ use currents_types::{
         ClaimQueryV1, ConfirmReconciliationV1, DisputeReconciliationV1, ReconciliationClaimV1,
         ReconciliationKindV1, ReconciliationRequestV1,
     },
-    records::RevisionV1,
+    records::{ReviewDisposition, RevisionV1},
+    requests::ReviewDispositionV1,
     state::DomainState,
     time::{DateBasis, DateScope, ReadBasis, SourceValue, TemporalValue},
 };
@@ -94,10 +95,8 @@ const FULL_AUDIT: &[(&str, &str)] = &[
 /// `UnsupportedVersion`.
 const UNROUTED: &[&str] = &[
     "AdoptInterpretation",
-    "SetReviewDisposition",
     "SaveForecast",
     "QueryHistory",
-    "QueryReview",
     "RunForecast",
 ];
 
@@ -887,6 +886,17 @@ async fn only_named_cases_run_the_full_audit() {
         OperationV1::ReplaceAccountingSegment(replacement),
     )
     .await;
+    // A flag on the first posted leg.
+    let flag = ReviewDispositionV1 {
+        targets: vec![duplicates[0].legs[0].leg.id.into()],
+        disposition: ReviewDisposition::Flagged,
+        reason: "synthetic flag".into(),
+    };
+    w.sample_commit(
+        "SetReviewDisposition@head",
+        OperationV1::SetReviewDisposition(flag),
+    )
+    .await;
     let head = w.f.state().through();
     w.sample("SetDatasetPolicy@head", freshness(head)).await;
     w.sample("SetForecastAssumption@head", assumption()).await;
@@ -919,6 +929,15 @@ async fn only_named_cases_run_the_full_audit() {
         });
         w.query(&format!("QueryClaim@{basis}"), claim).await;
     }
+    let review = QueryV1::QueryReview(ReviewQueryV1 {
+        basis: read_basis(head),
+        filter: ReviewFilterV1 {
+            targets: vec![],
+            dispositions: vec![],
+            page_cursor: None,
+        },
+    });
+    w.query("QueryReview@head", review).await;
 
     // Every fixture kind has a sample or is refused as unrouted.
     let trail = AuditTrail::verified(&state).unwrap();

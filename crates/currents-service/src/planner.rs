@@ -11,6 +11,7 @@ use currents_domain::organization::OrganizationEngine;
 use currents_domain::policy::PolicyEngine;
 use currents_domain::position::PositionEngine;
 use currents_domain::reconciliation::ReconciliationEngine;
+use currents_domain::review::ReviewEngine;
 use currents_domain::rules::{HeldLegV1, RuleEvaluator};
 use currents_domain::segments::SegmentEngine;
 use currents_planning::{
@@ -52,7 +53,7 @@ impl CommandPlanner for DomainPlanner {
     ) -> Result<CommandPlan, EngineError> {
         use DecisionKind::{
             Catalog, Correction, Interpretation, Organization, Planning, Policy, Recognition,
-            Reconciliation,
+            Reconciliation, Review,
         };
         let mut accounts = Vec::new();
         // The legs an organization or rule preview skips, gives a new party
@@ -260,15 +261,21 @@ impl CommandPlanner for DomainPlanner {
             OperationV1::SetRuleGrant(grant) => {
                 (RuleEvaluator::grant(state, grant)?, Organization, None)
             }
+            // A review record posts nothing and names no account.
+            OperationV1::SetReviewDisposition(request) => (
+                ReviewEngine::set(state, derived_id(body.command_id, 400_000)?, request)?,
+                Review,
+                None,
+            ),
             // Only the service sends a rule adoption, after an owner commit.
             OperationV1::AdoptRuleValues(request) => {
                 let adoption = RuleEvaluator::adopt(state, request.rule, &request.legs)?;
                 proposals = adoption.proposals.iter().map(|h| h.leg).collect();
                 (adoption.plan, Organization, None)
             }
-            OperationV1::AdoptInterpretation(_)
-            | OperationV1::SetReviewDisposition(_)
-            | OperationV1::SaveForecast(_) => return Err(EngineError::version()),
+            OperationV1::AdoptInterpretation(_) | OperationV1::SaveForecast(_) => {
+                return Err(EngineError::version());
+            }
         };
         let frozen_batch = Writer::freeze(&decision_plan.accounting, state)?;
         let records = decision_plan
@@ -421,8 +428,9 @@ impl CommandPlanner for DomainPlanner {
         })
     }
 
-    /// Position queries and explanations answer from `state` and its trail.
-    /// The position engine refuses a basis other than its commit.
+    /// Position queries and explanations answer from `state` and its trail,
+    /// and review queries from `state`. The engines refuse a basis other
+    /// than its commit.
     fn query(
         &self,
         query: &QueryV1,
@@ -440,6 +448,9 @@ impl CommandPlanner for DomainPlanner {
                     explain.component,
                     Some(trail),
                 )?)
+            }
+            QueryV1::QueryReview(review) => {
+                QueryOutputV1::Review(ReviewEngine::query(state, &review.basis, &review.filter)?)
             }
             QueryV1::QueryClaim(read) => {
                 QueryOutputV1::Claim(ReconciliationEngine::read(state, &read.basis, read.claim)?)

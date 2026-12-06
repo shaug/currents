@@ -16,7 +16,7 @@ use currents_types::{
     },
     ledger::DecisionKind,
     policy::{DatasetPolicyV1, PolicyReferenceV1, SetDatasetPolicyV1},
-    queries::ReviewFilterV1,
+    queries::{ReviewFilterV1, ReviewResponseV1},
     records::{
         AuthoritativeRecordV1, DecisionEnvelopeV1, ReviewDisposition, ReviewRecordV1, RevisionV1,
     },
@@ -385,8 +385,8 @@ impl CommandPlanner for Planner {
             processed_head: state.through(),
             basis: review.basis.clone(),
             health: vec![Health::Healthy],
-            output: QueryOutputV1::Review(
-                [
+            output: QueryOutputV1::Review(ReviewResponseV1 {
+                items: [
                     (id::<ReviewId>(700), "allowed"),
                     (id(701), "EXCLUDED-REVIEW-CANARY"),
                 ]
@@ -399,7 +399,8 @@ impl CommandPlanner for Planner {
                     reason: reason.into(),
                 })
                 .collect(),
-            ),
+                next_cursor: None,
+            }),
         })
     }
 }
@@ -629,6 +630,7 @@ impl Fixture {
             filter: ReviewFilterV1 {
                 targets,
                 dispositions: vec![],
+                page_cursor: None,
             },
         })
     }

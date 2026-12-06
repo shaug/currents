@@ -102895,51 +102895,72 @@
                   "const": "Review"
                 },
                 "value": {
-                  "items": {
-                    "additionalProperties": false,
-                    "properties": {
-                      "disposition": {
-                        "enum": [
-                          "Unreviewed",
-                          "Reviewed",
-                          "Flagged",
-                          "Resolved"
-                        ],
-                        "type": "string"
-                      },
-                      "id": {
-                        "format": "uuid",
-                        "not": {
-                          "const": "00000000-0000-0000-0000-000000000000"
-                        },
-                        "type": "string"
-                      },
-                      "reason": {
-                        "maxLength": 1048576,
-                        "type": "string"
-                      },
-                      "targets": {
-                        "items": {
-                          "format": "uuid",
-                          "not": {
-                            "const": "00000000-0000-0000-0000-000000000000"
+                  "additionalProperties": false,
+                  "properties": {
+                    "items": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "disposition": {
+                            "enum": [
+                              "Unreviewed",
+                              "Reviewed",
+                              "Flagged",
+                              "Resolved"
+                            ],
+                            "type": "string"
                           },
+                          "id": {
+                            "format": "uuid",
+                            "not": {
+                              "const": "00000000-0000-0000-0000-000000000000"
+                            },
+                            "type": "string"
+                          },
+                          "reason": {
+                            "maxLength": 1048576,
+                            "type": "string"
+                          },
+                          "targets": {
+                            "items": {
+                              "format": "uuid",
+                              "not": {
+                                "const": "00000000-0000-0000-0000-000000000000"
+                              },
+                              "type": "string"
+                            },
+                            "maxItems": 16384,
+                            "type": "array"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "targets",
+                          "disposition",
+                          "reason"
+                        ],
+                        "type": "object"
+                      },
+                      "maxItems": 16384,
+                      "type": "array"
+                    },
+                    "next_cursor": {
+                      "anyOf": [
+                        {
+                          "maxLength": 1048576,
                           "type": "string"
                         },
-                        "maxItems": 16384,
-                        "type": "array"
-                      }
-                    },
-                    "required": [
-                      "id",
-                      "targets",
-                      "disposition",
-                      "reason"
-                    ],
-                    "type": "object"
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
                   },
-                  "maxItems": 16384,
-                  "type": "array"
+                  "required": [
+                    "items",
+                    "next_cursor"
+                  ],
+                  "type": "object"
                 }
               },
               "required": [
@@ -107530,6 +107551,17 @@
                       "maxItems": 16384,
                       "type": "array"
                     },
+                    "page_cursor": {
+                      "anyOf": [
+                        {
+                          "maxLength": 1048576,
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
                     "targets": {
                       "items": {
                         "format": "uuid",
@@ -107544,7 +107576,8 @@
                   },
                   "required": [
                     "targets",
-                    "dispositions"
+                    "dispositions",
+                    "page_cursor"
                   ],
                   "type": "object"
                 }
@@ -165398,6 +165431,17 @@
                               "maxItems": 16384,
                               "type": "array"
                             },
+                            "page_cursor": {
+                              "anyOf": [
+                                {
+                                  "maxLength": 1048576,
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
                             "targets": {
                               "items": {
                                 "format": "uuid",
@@ -165412,7 +165456,8 @@
                           },
                           "required": [
                             "targets",
-                            "dispositions"
+                            "dispositions",
+                            "page_cursor"
                           ],
                           "type": "object"
                         }
@@ -170585,51 +170630,72 @@
                           "const": "Review"
                         },
                         "value": {
-                          "items": {
-                            "additionalProperties": false,
-                            "properties": {
-                              "disposition": {
-                                "enum": [
-                                  "Unreviewed",
-                                  "Reviewed",
-                                  "Flagged",
-                                  "Resolved"
-                                ],
-                                "type": "string"
-                              },
-                              "id": {
-                                "format": "uuid",
-                                "not": {
-                                  "const": "00000000-0000-0000-0000-000000000000"
-                                },
-                                "type": "string"
-                              },
-                              "reason": {
-                                "maxLength": 1048576,
-                                "type": "string"
-                              },
-                              "targets": {
-                                "items": {
-                                  "format": "uuid",
-                                  "not": {
-                                    "const": "00000000-0000-0000-0000-000000000000"
+                          "additionalProperties": false,
+                          "properties": {
+                            "items": {
+                              "items": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "disposition": {
+                                    "enum": [
+                                      "Unreviewed",
+                                      "Reviewed",
+                                      "Flagged",
+                                      "Resolved"
+                                    ],
+                                    "type": "string"
                                   },
+                                  "id": {
+                                    "format": "uuid",
+                                    "not": {
+                                      "const": "00000000-0000-0000-0000-000000000000"
+                                    },
+                                    "type": "string"
+                                  },
+                                  "reason": {
+                                    "maxLength": 1048576,
+                                    "type": "string"
+                                  },
+                                  "targets": {
+                                    "items": {
+                                      "format": "uuid",
+                                      "not": {
+                                        "const": "00000000-0000-0000-0000-000000000000"
+                                      },
+                                      "type": "string"
+                                    },
+                                    "maxItems": 16384,
+                                    "type": "array"
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "targets",
+                                  "disposition",
+                                  "reason"
+                                ],
+                                "type": "object"
+                              },
+                              "maxItems": 16384,
+                              "type": "array"
+                            },
+                            "next_cursor": {
+                              "anyOf": [
+                                {
+                                  "maxLength": 1048576,
                                   "type": "string"
                                 },
-                                "maxItems": 16384,
-                                "type": "array"
-                              }
-                            },
-                            "required": [
-                              "id",
-                              "targets",
-                              "disposition",
-                              "reason"
-                            ],
-                            "type": "object"
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
                           },
-                          "maxItems": 16384,
-                          "type": "array"
+                          "required": [
+                            "items",
+                            "next_cursor"
+                          ],
+                          "type": "object"
                         }
                       },
                       "required": [
