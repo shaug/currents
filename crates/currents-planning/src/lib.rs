@@ -4,6 +4,7 @@ pub mod commitments;
 pub mod forecast;
 pub mod recurrence;
 pub mod scenarios;
+pub mod variable;
 
 use currents_types::{errors::EngineError, ids::RecordId, records::RevisionV1};
 

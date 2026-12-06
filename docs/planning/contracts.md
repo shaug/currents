@@ -3619,7 +3619,7 @@ A run records `algorithm_version` 1 and the calendar data its commitments share.
 - two starting positions for one account, naming `starting_positions`; and
 - a `Transfer` or `CardPayment` whose legs' base amounts do not sum to zero, a `StatementBalance` payment without exactly one receiving leg among two, or an occurrence of either kind whose receiving leg's settlement range starts before its sending leg's ends, naming `commitments` and the commitment.
 
-The service also gathers both suggestion inputs at the read basis, and the domain decides which legs qualify. `RecurrenceInputsV1 { basis, legs, units }` holds the adopted, live, nonduplicate legs that design section 9 groups, and the catalog's `UnitDefinition` of each leg's unit. `VariableRateInputsV1 { basis, account, category, as_of, legs }` holds the account's legs in that category after the domain removes transfers, linked refunds and activity already assigned to commitments. Planning groups the legs, measures cadence and takes medians. Neither engine takes `DomainState`.
+The service also gathers both suggestion inputs at the read basis, and the domain decides which legs qualify. `RecurrenceInputsV1 { basis, legs, units }` holds the adopted, live, nonduplicate legs that design section 9 groups, and the catalog's `UnitDefinition` of each leg's unit. `VariableRateInputsV1 { basis, account, category, as_of, legs, complete_months }` holds the account's legs in that category after the domain removes transfers, linked refunds and activity already assigned to commitments. Each `VariableLegV1 { leg, amount:Amount, date:CivilDateV1, pending:bool }` is one such leg, and `complete_months` lists the first day of each month the domain marks complete. Planning groups the legs, measures cadence and takes medians. Neither engine takes `DomainState`.
 
 Each `RecurrenceLegV1 { leg, account, party:Option<OrganizationId>, kind:LegKindV1, amount:Amount, date:CivilDateV1, date_basis:DateBasis, pending:bool, commitments:Vec<CommitmentId> }` is one leg. `party` is the leg's resolved party, or none when the party is not known. `kind` is `Transfer` for a leg in a live `Transfer` association and `Activity` for every other leg. `commitments` names each commitment with an active match on the leg. `RecurrenceEngine::suggest` returns `RecurrenceProposalV1 { account, party, kind, unit, date_basis, cadence:CadenceV1, conflict:bool, support:Vec<LegId>, first:CivilDateV1, last:CivilDateV1, missing:Vec<CivilDateV1>, date_error:u32, median:Amount, minimum:Amount, maximum:Amount, pending:Vec<LegId>, matched:Vec<LegId>, commitments:Vec<CommitmentId> }` values, where `CadenceV1` is `Weekly`, `Fortnightly`, `Monthly`, `Quarterly` or `Annual`, by these rules:
 
@@ -3631,7 +3631,15 @@ Each `RecurrenceLegV1 { leg, account, party:Option<OrganizationId>, kind:LegKind
 - `pending` lists the supporting legs that are pending, `matched` lists those that a commitment matches, and `commitments` lists those legs' commitments in ID order.
 - Proposals come in account, party, kind, unit and cadence order, with outflows before inflows and `Effective` before `Posting` among the rest. Equal inputs give equal proposals.
 
-`suggest` refuses a leg whose unit `units` does not define, naming `units`, and two legs with one ID, naming `legs`. A proposal changes nothing; an owner adopts one with `SetCommitment`.
+`RecurrenceEngine::suggest` refuses a leg whose unit `units` does not define, naming `units`, and two legs with one ID, naming `legs`. A proposal changes nothing; an owner adopts one with `SetCommitment`.
+
+`VariableRateEngine::suggest` returns `VariableAssumptionV1 { account, category, months:Vec<CivilDateV1>, totals:Vec<Amount>, estimate:SourceValue<Money>, support:Vec<LegId>, pending:Vec<LegId> }` by these rules:
+
+- `months` names the first days of the three latest calendar months that end on or before `as_of`, oldest first.
+- A month's total is the sum of its legs' signed amounts, so an outflow total is negative. A complete month with no legs totals zero.
+- `estimate` is the median of the three totals. `totals` lists them in month order, `support` lists the legs in those months, and `pending` lists the supporting legs that are pending.
+- When one of the three months is not in `complete_months`, or no leg gives the estimate a unit, `estimate` is `Missing` rather than zero, and `totals`, `support` and `pending` are empty.
+- Legs in more than one unit are refused with `InvalidReference` naming `legs`.
 
 The retained-calendar source is `async Service::retained_calendar(data:&ForecastCalendarDataV1)->Result<CalendarEngine,EngineError>`. It reads the TZif bytes that `data.timezone_data` names from the history through the service's current prefix, and restores them with `CalendarEngine::from_saved`. Without a verified prefix, `retained_calendar` fails with `IncompleteBasis`. A snapshot whose bytes the history does not retain fails with `InvalidReference` on `timezone_data`. Replay restores each stored commitment's calendar from the same retained bytes.
 

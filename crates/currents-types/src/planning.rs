@@ -254,6 +254,21 @@ dto!(ForecastRunV1 { id:ForecastRunId, request:ForecastRequestV1, expanded_input
 // Each version has its own ID, as a commitment's does. `commitments` names
 // commitment identities and `assumptions` names assumption identities.
 dto!(ScenarioV1 { id:ScenarioId, revision:RevisionV1<ScenarioId>, basis:ReadBasis, commitments:Vec<CommitmentId>, assumptions:Vec<AssumptionId> });
+// One qualifying leg of a variable-spending estimate: its signed amount, its
+// date and whether it is still pending.
+dto!(VariableLegV1 {
+    leg: LegId,
+    amount: Amount,
+    date: CivilDateV1,
+    pending: bool
+});
+// One account's qualifying legs in one category, and the first day of each
+// month the domain marks complete, as of `as_of`.
+dto!(VariableRateInputsV1 { basis:ReadBasis, account:AccountId, category:Option<OrganizationId>, as_of:CivilDateV1, legs:Vec<VariableLegV1>, complete_months:Vec<CivilDateV1> });
+// A monthly variable-spending estimate. `months` names the first day of each
+// month examined; `totals`, `support` and `pending` are empty when `estimate`
+// is `Missing`.
+dto!(VariableAssumptionV1 { account:AccountId, category:Option<OrganizationId>, months:Vec<CivilDateV1>, totals:Vec<Amount>, estimate:SourceValue<Money>, support:Vec<LegId>, pending:Vec<LegId> });
 // A leg in a live `Transfer` association is a `Transfer`; every other leg is
 // `Activity`.
 choices!(LegKindV1 { Transfer, Activity });
