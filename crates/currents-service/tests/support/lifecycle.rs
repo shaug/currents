@@ -253,6 +253,7 @@ impl HostGrants for Host {
             QueryV1::QueryReport(report) => (vec![], &report.request.accounts),
             QueryV1::QuerySuggestions(query) => (vec![], std::slice::from_ref(&query.account)),
             QueryV1::RunForecast(_) => (vec![], &[]),
+            QueryV1::CompareForecast(compare) => (vec![compare.run.into()], &[]),
             QueryV1::QueryClaim(read) => (vec![read.claim.into()], &[]),
         };
         if self.unrelated.load(Ordering::SeqCst)

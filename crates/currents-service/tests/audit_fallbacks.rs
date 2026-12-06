@@ -34,8 +34,8 @@ use currents_types::{
         ValueChangeV1,
     },
     planning::{
-        CommitmentVersionV1, ForecastAssumptionV1, ForecastMonthsV1, ForecastRequestV1,
-        PlanningAmountsV1, ScenarioV1, StartingInclusionV1,
+        CommitmentVersionV1, ForecastAssumptionV1, ForecastComparisonRequestV1, ForecastMonthsV1,
+        ForecastRequestV1, PlanningAmountsV1, ScenarioV1, StartingInclusionV1,
     },
     policy::{
         FreshnessSourceV1, FreshnessThresholdV1, OwnershipV1, PolicyChangeV1, SetDatasetPolicyV1,
@@ -1015,7 +1015,15 @@ async fn only_named_cases_run_the_full_audit() {
     let QueryOutputV1::Forecast(run) = response.output else {
         panic!("a forecast")
     };
-    w.sample("SaveForecast@head", OperationV1::SaveForecast(run))
+    w.sample("SaveForecast@head", OperationV1::SaveForecast(run.clone()))
+        .await;
+    // Comparing the saved run runs its request again.
+    w.commit(OperationV1::SaveForecast(run.clone())).await;
+    let compare = ForecastComparisonRequestV1 {
+        basis: read_basis(w.f.state().through()),
+        run: run.id,
+    };
+    w.query("CompareForecast@head", QueryV1::CompareForecast(compare))
         .await;
 
     // Every fixture kind has a sample or is refused as unrouted.

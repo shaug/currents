@@ -1,5 +1,6 @@
-//! CUR-027 forecasts through `ForecastEngine::run`, over the synthetic inputs
-//! in `fixtures/planning/forecast`. No test opens a service.
+//! CUR-027 forecasts through `ForecastEngine::run` and their comparisons,
+//! over the synthetic inputs in `fixtures/planning/forecast`. No test opens a
+//! service.
 #[path = "../../currents-domain/tests/support/refusal.rs"]
 mod refusal;
 use currents_planning::{
@@ -14,10 +15,10 @@ use currents_types::{
     planning::{
         AssumptionStatusV1, CardPaymentRuleV1, CivilDateV1, CommitmentKindV1,
         ExpandedForecastInputsV1, ForecastOutputV1, ForecastRequestV1, ForecastRunV1,
-        ForecastStartingPositionV1, ForecastVariantV1, OccurrenceKeyV1, PlannedLegV1,
-        PlanningAmountsV1, PlanningEmptyV1, PlanningExceptionActionV1, PlanningExceptionV1,
-        PlanningReplacementV1, SettlementRangeV1, SettlementRuleV1, StartingInclusionV1,
-        StartingUncertaintyKindV1, StatementDayV1,
+        ForecastStartingPositionV1, ForecastVariantV1, OccurrenceKeyV1, OccurrenceStatusV1,
+        PlannedLegConsumptionV1, PlannedLegV1, PlanningAmountsV1, PlanningEmptyV1,
+        PlanningExceptionActionV1, PlanningExceptionV1, PlanningReplacementV1, SettlementRangeV1,
+        SettlementRuleV1, StartingInclusionV1, StartingUncertaintyKindV1, StatementDayV1,
     },
     records::AuthoritativeRecordV1,
     results::AccountingIntent,
@@ -597,4 +598,93 @@ fn cur_027_3_save_ignores_algorithm() {
         ForecastEngine::save(&state, &missing),
         "request.assumption_versions",
     );
+}
+
+/// One balance row of a comparison: its variant, date and prediction.
+type Row = (ForecastVariantV1, String, SourceValue<Money>);
+/// A comparison's balance rows and its statuses.
+fn compared(saved: &ForecastRunV1, current: &ForecastRunV1) -> (Vec<Row>, Vec<OccurrenceStatusV1>) {
+    let comparison = ForecastEngine::compare(saved, current).unwrap();
+    assert_eq!(comparison.run, saved.id);
+    let position = &current.expanded_inputs.starting_positions[0];
+    let rows = (comparison.balances.iter())
+        .map(|b| {
+            assert_eq!((b.account, &b.actual), (position.account, &position.amount));
+            (b.variant, b.date.0.to_string(), b.predicted.clone())
+        })
+        .collect();
+    let statuses = comparison.occurrences.iter().map(|o| o.status).collect();
+    (rows, statuses)
+}
+
+#[test]
+fn cur_027_compare() {
+    let (request, inputs) = fixture();
+    let saved = ForecastEngine::run(&request, &inputs).unwrap();
+    let mut later = request.clone();
+    later.basis.through_commit.0 += 1;
+    use ForecastVariantV1::{Base, Downside, Upside};
+    use OccurrenceStatusV1::{Exceeded, Met, NotActive, Open, Overdue, PartlyMet};
+
+    // Criterion 3: checking's position is dated January 30, the day before
+    // the saved horizon, so each variant's prediction is `Absent`.
+    let current = ForecastEngine::run(&later, &inputs).unwrap();
+    let (rows, statuses) = compared(&saved, &current);
+    let absent = |v| (v, "2024-01-30".to_string(), SourceValue::Absent);
+    assert_eq!(rows, [absent(Base), absent(Downside), absent(Upside)]);
+    // January's occurrence is overdue, and February's has 500 of 1,500 met.
+    assert_eq!(statuses, [Overdue, PartlyMet]);
+
+    // A later position on February 10 gives each variant's saved balance
+    // that day. A revision skips February's occurrence, so the current run
+    // has no consumption for it.
+    let mut now = inputs.clone();
+    let position = &mut now.starting_positions[0];
+    position.as_of = date("2024-02-10");
+    position.amount = SourceValue::Known(Money::new(4700, 0, id(1)).unwrap());
+    position.inclusion_map.clear();
+    now.matches.clear();
+    now.occurrences.remove(1);
+    now.consumptions.remove(1);
+    let current = ForecastEngine::run(&later, &now).unwrap();
+    let (rows, statuses) = compared(&saved, &current);
+    let predicted: Vec<_> = (saved.outputs.iter())
+        .map(|o| {
+            let amount = Money::new(on(o, CHECKING, "2024-02-10").coefficient(), 0, id(1));
+            let known = SourceValue::Known(amount.unwrap());
+            (o.variant, "2024-02-10".to_string(), known)
+        })
+        .collect();
+    assert_eq!(rows, predicted);
+    assert_eq!(
+        rows[0].2,
+        SourceValue::Known(Money::new(4500, 0, id(1)).unwrap())
+    );
+    assert_eq!(statuses, [Overdue, NotActive]);
+
+    // Each other status follows from the current consumption.
+    type Edit = fn(&mut PlannedLegConsumptionV1);
+    let cases: [(Edit, OccurrenceStatusV1); 4] = [
+        (|c| c.residual = usd(0), Met),
+        (|c| (c.residual, c.variance) = (usd(0), usd(-100)), Exceeded),
+        (|c| c.residual = c.expected, Open),
+        (|c| (c.residual, c.overdue) = (usd(-1000), true), Overdue),
+    ];
+    for (edit, status) in cases {
+        let mut current = ForecastEngine::run(&later, &inputs).unwrap();
+        edit(&mut current.expanded_inputs.consumptions[1]);
+        assert_eq!(compared(&saved, &current).1, [Overdue, status]);
+    }
+
+    // Criterion 4: a current run of another request is refused, whatever
+    // its basis.
+    let mut other = later.clone();
+    other.start = date("2024-02-01");
+    let current = ForecastEngine::run(&other, &inputs).unwrap();
+    let error = refuses(ForecastEngine::compare(&saved, &current), "current.request");
+    assert_eq!(error.class, ErrorClass::InvalidReference);
+    let mut other = request.clone();
+    other.assumption_versions.clear();
+    let current = ForecastEngine::run(&other, &inputs).unwrap();
+    refuses(ForecastEngine::compare(&saved, &current), "current.request");
 }
