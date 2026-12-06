@@ -8,7 +8,7 @@ use currents_types::{
     accounting::{AccountingBatchV1, FrozenEntryV1, FrozenNativeOperationV1},
     errors::{EngineError, ErrorClass},
     evidence::{EvidenceAllocationV1, ObservationKind},
-    ids::{LegId, ObservationId, RecordId},
+    ids::{CorrectionRevisionId, LegId, ObservationId, RecordId},
     ledger::{
         PostingV1, RecognitionCorrectionRemapV1, RecognitionCorrectionRevisionV1,
         ReplacedAdoptionV1, ReplacedLegsV1,
@@ -31,6 +31,7 @@ mod admission;
 #[path = "support/transfers.rs"]
 #[allow(dead_code)]
 mod transfers;
+use admission::refusal::refuses;
 use admission::{admit, invalidating, planned, refused_commit, rejected};
 
 #[path = "support/corrections.rs"]
@@ -135,7 +136,10 @@ fn cur_016_unsupported_dependents_still_refuse() {
         let refused = SegmentEngine::replace(&state, &request).unwrap_err();
         assert_eq!(refused.class, ErrorClass::UnsupportedVersion);
         assert_eq!(refused.affected_scope, vec![blocking]);
-        assert!(CorrectionEngine::correct_durable(&state, id(4300), &correction).is_err());
+        refuses(
+            CorrectionEngine::correct_durable(&state, id(4300), &correction),
+            ErrorClass::UnsupportedVersion,
+        );
         assert_eq!(snapshot(&state), before);
     }
     // A review whose text spells the account's ID names no record.
@@ -144,6 +148,31 @@ fn cur_016_unsupported_dependents_still_refuse() {
     let state = recorded(&state, vec![AuthoritativeRecordV1::Review(review)]);
     assert!(SegmentEngine::replace(&state, &request).is_ok());
     CorrectionEngine::correct_durable(&state, id(4300), &correction).unwrap();
+}
+
+#[test]
+fn cur_016_correction_refuses_held_posting_ids() {
+    use currents_domain::correction::CorrectionEngine;
+    let state = purchase(&unanchored(), 4100, "2026-10-15");
+    let state = purchase(&state, 4500, "2026-10-20");
+    let held = state.records().find(recognition(4513)).unwrap().postings[0].id;
+    let request = identity_correction(&state, 4113, 4200);
+    let before = snapshot(&state);
+    // The revision ID is a posting ID the accounting index holds.
+    let revision = CorrectionRevisionId::new(held.uuid()).unwrap();
+    refuses(
+        CorrectionEngine::correct_durable(&state, revision, &request),
+        "replacement",
+    );
+    // The replacement reuses a held posting ID.
+    let mut reused = request.clone();
+    reused.replacement[0].postings[0].id = held;
+    refuses(
+        CorrectionEngine::correct_durable(&state, id(4300), &reused),
+        "replacement.postings",
+    );
+    assert_eq!(snapshot(&state), before);
+    CorrectionEngine::correct_durable(&state, id(4300), &request).unwrap();
 }
 
 /// A pending card authorization `n` for `source` on `day`.
@@ -311,10 +340,7 @@ fn cur_016_leg_provider_revision() {
     // recognition binds the revised facet.
     let good = planned(&state, &plan);
     let (reversal, added) = reversal_and_entry(&good.batch);
-    let [frozen] = state.accounting().unwrap().recognitions[&recognition(OLD_PURCHASE)].as_slice()
-    else {
-        panic!("one native entry")
-    };
+    let frozen = &state.accounting().unwrap().recognitions[&recognition(OLD_PURCHASE)];
     assert_eq!(reversal.reverses.as_ref(), Some(&frozen.key));
     for entry in [reversal, added] {
         assert_eq!(entry.value_date, "2026-11-03");
@@ -340,7 +366,7 @@ fn cur_016_leg_provider_revision() {
 
     // The old version cannot carry the revised amount.
     let stale = leg_correction(NEW_ADOPTION, "2026-11-03", &[(&old, -94, EXPENSE)]);
-    assert!(replace_legs(&state, &stale).is_err());
+    refuses(replace_legs(&state, &stale), "legs.sources.amount");
     // Replay refuses a revision that names other adoptions.
     let mut records = plan.records.clone();
     let AuthoritativeRecordV1::RecognitionCorrectionRevision(forged) = &mut records[0] else {
@@ -461,7 +487,10 @@ fn cur_016_leg_split() {
     // A split totaling 95 is refused with no plan.
     let short = [(&source, -60, EXPENSE), (&source, -35, EXPENSE_B)];
     let before = snapshot(&state);
-    assert!(replace_legs(&state, &leg_correction(NEW_ADOPTION, "2026-11-03", &short)).is_err());
+    refuses(
+        replace_legs(&state, &leg_correction(NEW_ADOPTION, "2026-11-03", &short)),
+        "legs.sources.amount",
+    );
     assert_eq!(snapshot(&state), before);
 }
 
@@ -551,7 +580,7 @@ fn cur_016_leg_split_asks_organization_remap() {
             .into_iter()
             .map(OrganizationRemapV1::Record)
             .collect();
-        assert!(replace_legs(&state, &correction).is_err());
+        refuses(replace_legs(&state, &correction), "remapping");
     }
     correction.0.remapping = vec![OrganizationRemapV1::Record(OrganizationRecordV1 {
         kind: OrganizationKindV1::Note {
@@ -580,19 +609,28 @@ fn cur_016_leg_guards() {
     let moved = [(&elsewhere, -25, EXPENSE)];
     for legs in [&merged[..], &moved[..]] {
         let correction = leg_correction(NEW_ADOPTION, "2026-11-03", legs);
-        assert!(replace_legs(&owned, &correction).is_err());
+        refuses(replace_legs(&owned, &correction), "legs.sources.facet");
     }
 
     // The retired original cannot be corrected again.
     let good = planned(&state, &plan);
     let corrected = admit(&state, &good).unwrap();
     let (again, adoption) = leg_correction(8910, "2026-11-04", &[(&source, -96, EXPENSE)]);
-    assert!(CorrectionEngine::replace_legs(&corrected, id(8990), &again, &adoption).is_err());
+    refuses(
+        CorrectionEngine::replace_legs(&corrected, id(8990), &again, &adoption),
+        "active_recognition",
+    );
     let identity = identity_correction(&corrected, OLD_PURCHASE, 8920);
-    assert!(CorrectionEngine::correct_durable(&corrected, id(8930), &identity).is_err());
+    refuses(
+        CorrectionEngine::correct_durable(&corrected, id(8930), &identity),
+        "active_recognition",
+    );
 
     // The original cannot be reversed a second time.
-    assert!(AccountingAdapter::freeze(&plan.accounting, &corrected).is_err());
+    refuses(
+        AccountingAdapter::freeze(&plan.accounting, &corrected),
+        ErrorClass::InvalidReference,
+    );
     let replayed = invalidating(
         &corrected,
         plan.records.clone(),
@@ -648,7 +686,7 @@ fn cur_016_leg_pending_date_correction() {
     // refuses a commit whose new adoption drops it.
     let mut dropped = correction.clone();
     dropped.1.movement_mut().prior_pending = None;
-    assert!(replace_legs(&state, &dropped).is_err());
+    refuses(replace_legs(&state, &dropped), "status.kind.prior_pending");
     let mut records = plan.records.clone();
     for record in &mut records {
         if let AuthoritativeRecordV1::ActivityAdoption(a) = record {
@@ -700,7 +738,10 @@ fn cur_016_leg_pending_second_consumer_refused() {
     let state = authorize(&state, other, 8980, "2026-11-04");
     let mut elsewhere = pending_correction(NEW_ADOPTION, "2026-11-02", &source);
     elsewhere.1.movement_mut().prior_pending = Some(id(8980));
-    assert!(replace_legs(&state, &elsewhere).is_err());
+    refuses(
+        replace_legs(&state, &elsewhere),
+        "status.kind.prior_pending",
+    );
 
     let plan = legs_ready(
         &state,
@@ -722,7 +763,10 @@ fn cur_016_leg_pending_second_consumer_refused() {
     second.legs[0].leg.account_id = account(CARD);
     second.terms_mut().postings[0].account_id = account(CARD);
     second.movement_mut().prior_pending = Some(id(AUTHORIZATION));
-    assert!(RecognitionEngine::adopt(&later, &second).is_err());
+    refuses(
+        RecognitionEngine::adopt(&later, &second),
+        "status.kind.prior_pending",
+    );
     second.movement_mut().prior_pending = Some(id(8980));
     RecognitionEngine::adopt(&later, &second).unwrap();
 }

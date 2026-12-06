@@ -13,7 +13,7 @@ use currents_types::{
     reconciliation::ReconciliationClaimV1,
     records::{AuthoritativeRecordV1, ReviewRecordV1},
     state::{DomainState, Kind},
-    time::{Date, DateBasis, ReadBasis, TemporalValue},
+    time::{Date, DateBasis, OffsetDateTime, ReadBasis, TemporalPrecision, TemporalValue},
     walk::{Walk, Walker},
 };
 use std::collections::{BTreeMap, BTreeSet};
@@ -98,14 +98,42 @@ pub(crate) fn retired(state: &DomainState, leg: LegId) -> bool {
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
 enum Day {
     Civil(Date),
-    Other(String),
+    Other(Moment),
 }
-fn day(field: &'static str, value: &TemporalValue) -> Result<Day, EngineError> {
+/// A temporal value that is not a civil date, ordered by its fields in
+/// declaration order.
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
+enum Moment {
+    Instant {
+        utc: OffsetDateTime,
+        original_offset: Option<String>,
+        original_zone: Option<String>,
+        precision: TemporalPrecision,
+        original_text: String,
+    },
+    Unknown {
+        original_text: String,
+    },
+}
+fn day(value: &TemporalValue) -> Day {
     match value {
-        TemporalValue::Date { civil, .. } => Ok(Day::Civil(*civil)),
-        other => Ok(Day::Other(
-            serde_json::to_string(other).map_err(|_| EngineError::refused(field))?,
-        )),
+        TemporalValue::Date { civil, .. } => Day::Civil(*civil),
+        TemporalValue::Instant {
+            utc,
+            original_offset,
+            original_zone,
+            precision,
+            original_text,
+        } => Day::Other(Moment::Instant {
+            utc: *utc,
+            original_offset: original_offset.clone(),
+            original_zone: original_zone.clone(),
+            precision: *precision,
+            original_text: original_text.clone(),
+        }),
+        TemporalValue::Unknown { original_text } => Day::Other(Moment::Unknown {
+            original_text: original_text.clone(),
+        }),
     }
 }
 
@@ -160,8 +188,8 @@ impl Change {
         let key = (
             posting.account_id,
             amount.unit_id(),
-            day("effective", &posting.effective)?,
-            day("posting", &posting.posting)?,
+            day(&posting.effective),
+            day(&posting.posting),
         );
         let total = match self.net.get(&key) {
             Some(total) => total.checked_add(&amount, "amount")?,
