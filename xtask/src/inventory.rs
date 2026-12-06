@@ -332,6 +332,14 @@ pub(crate) const GATES: &[Gate] = &[
             "fixtures/planning/forecast/household.json",
         ],
     ),
+    Gate::suites(
+        "CUR-028",
+        &[
+            "crates/currents-planning/src/variable.rs",
+            "crates/currents-planning/tests/recurrence_suggestions.rs",
+            "fixtures/planning/suggestions/variable.json",
+        ],
+    ),
     Gate::suites("CUR-044", &[]),
     Gate::suites(
         "CUR-047",
@@ -1330,6 +1338,13 @@ pub(crate) const SUITES: &[Suite] = &[
             "cur_027_3_saved_run_unchanged",
             "cur_027_3_new_comparison",
         ],
+    ),
+    Suite::exact(
+        "CUR-028",
+        "currents-planning",
+        "recurrence_suggestions",
+        "",
+        &["cur_028_3_insufficient"],
     ),
     Suite::exact(
         "CUR-044",
