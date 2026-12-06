@@ -395,6 +395,13 @@ fn coverage<'a>(
     used
 }
 
+/// Whether a receipt `scope` names reports its whole interval complete by
+/// its basis, and no later receipt from that receipt's source contradicts
+/// it: the Activity claim's `IncompleteInterval` rule.
+pub(crate) fn covered(state: &DomainState, scope: &ClaimScope<'_>) -> bool {
+    coverage(state, scope).is_some_and(|(named, _)| contradictions(state, scope, named).is_empty())
+}
+
 /// The commit that recorded receipt `id`, if replay recorded it.
 fn committed(state: &DomainState, id: ReceiptId) -> Option<CommitSeq> {
     state.first_commit(id)

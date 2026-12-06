@@ -952,6 +952,7 @@ pub(crate) const SUITES: &[Suite] = &[
         "",
         &[
             "cur_020_1_review_has_no_financial_effect",
+            "cur_020_4_scoped_history",
             "cur_020_6_governing_disposition",
             "cur_020_7_review_paging",
             "cur_020_10_refund_link",
@@ -971,6 +972,7 @@ pub(crate) const SUITES: &[Suite] = &[
         "",
         &[
             "cur_020_5_review_route",
+            "cur_020_5_history_route",
             "cur_020_10_refund_route",
             "cur_020_review_scope_names_target_accounts",
             "cur_020_review_refuses_dataset_target",

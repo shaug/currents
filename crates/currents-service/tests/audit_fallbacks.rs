@@ -8,7 +8,8 @@ use currents_domain::{
 };
 use currents_planning::calendar::CalendarEngine;
 use currents_protocol::{
-    CommandBodyV1, ExplainQueryV1, OperationV1, PositionQueryV1, QueryV1, ReviewQueryV1, decode,
+    CommandBodyV1, ExplainQueryV1, HistoryQueryV1, OperationV1, PositionQueryV1, QueryV1,
+    ReviewQueryV1, decode,
 };
 // The lifecycle support names the service crate this way.
 use currents_service::{self as service_api, CommandPlanner, DomainPlanner, ImportEvidence};
@@ -39,7 +40,7 @@ use currents_types::{
     policy::{
         FreshnessSourceV1, FreshnessThresholdV1, OwnershipV1, PolicyChangeV1, SetDatasetPolicyV1,
     },
-    queries::{AccountScope, ReviewFilterV1},
+    queries::{AccountScope, HistoryFilterV1, ReviewFilterV1},
     recognition::{
         AccountOriginV1, ActivityAdoptionV1, ActivityRequestV1, CatalogRequestV1, ControlRoleV1,
         InternalAccountV1, PendingExpiryV1,
@@ -96,7 +97,7 @@ const FULL_AUDIT: &[(&str, &str)] = &[
 
 /// The operation and query kinds the domain planner refuses with
 /// `UnsupportedVersion`.
-const UNROUTED: &[&str] = &["AdoptInterpretation", "SaveForecast", "QueryHistory"];
+const UNROUTED: &[&str] = &["AdoptInterpretation", "SaveForecast"];
 
 /// Checking C, the fixture's account, with its expense, unresolved and
 /// opening accounts beside it.
@@ -936,6 +937,22 @@ async fn only_named_cases_run_the_full_audit() {
         },
     });
     w.query("QueryReview@head", review).await;
+    let history = QueryV1::QueryHistory(HistoryQueryV1 {
+        basis: read_basis(head),
+        filter: HistoryFilterV1 {
+            accounts: vec![],
+            parties: vec![],
+            categories: vec![],
+            tags: vec![],
+            dates: DateScope {
+                start: None,
+                end: None,
+                basis: DateBasis::Effective,
+            },
+            page_cursor: None,
+        },
+    });
+    w.query("QueryHistory@head", history).await;
 
     // A forecast of the commitment, through a scenario that names it.
     let OperationV1::SetScenario(mut named) = scenario(head) else {
