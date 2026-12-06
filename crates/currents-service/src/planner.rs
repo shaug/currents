@@ -5,6 +5,7 @@ use crate::{CommandPlan, CommandPlanner, ImportEvidence};
 use currents_domain::audit_trail::AuditTrail;
 use currents_domain::catalog::CatalogEngine;
 use currents_domain::correction::CorrectionEngine;
+use currents_domain::history::HistoryEngine;
 use currents_domain::investments::{BasisEngine, InvestmentEngine};
 use currents_domain::matches::MatchEngine;
 use currents_domain::organization::OrganizationEngine;
@@ -438,7 +439,7 @@ impl CommandPlanner for DomainPlanner {
     }
 
     /// Position queries and explanations answer from `state` and its trail,
-    /// and review queries from `state`. The engines refuse a basis other
+    /// and history and review queries from `state`. The engines refuse a basis other
     /// than its commit.
     fn query(
         &self,
@@ -458,6 +459,11 @@ impl CommandPlanner for DomainPlanner {
                     Some(trail),
                 )?)
             }
+            QueryV1::QueryHistory(history) => QueryOutputV1::History(HistoryEngine::query(
+                state,
+                &history.basis,
+                &history.filter,
+            )?),
             QueryV1::QueryReview(review) => {
                 QueryOutputV1::Review(ReviewEngine::query(state, &review.basis, &review.filter)?)
             }
