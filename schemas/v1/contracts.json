@@ -110358,6 +110358,44 @@
                       "maxItems": 16384,
                       "type": "array"
                     },
+                    "min_amount": {
+                      "anyOf": [
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "coefficient": {
+                              "maxLength": 40,
+                              "pattern": "^-?(0|[1-9][0-9]{0,38})$",
+                              "type": "string"
+                            },
+                            "scale": {
+                              "maximum": 18,
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "unit_id": {
+                              "format": "uuid",
+                              "not": {
+                                "const": "00000000-0000-0000-0000-000000000000"
+                              },
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "coefficient",
+                            "scale",
+                            "unit_id"
+                          ],
+                          "type": "object"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "new_counterparty": {
+                      "type": "boolean"
+                    },
                     "page_cursor": {
                       "anyOf": [
                         {
@@ -110368,6 +110406,9 @@
                           "type": "null"
                         }
                       ]
+                    },
+                    "suspected_duplicate": {
+                      "type": "boolean"
                     },
                     "targets": {
                       "items": {
@@ -110384,6 +110425,9 @@
                   "required": [
                     "targets",
                     "dispositions",
+                    "new_counterparty",
+                    "min_amount",
+                    "suspected_duplicate",
                     "page_cursor"
                   ],
                   "type": "object"
@@ -169248,6 +169292,44 @@
                               "maxItems": 16384,
                               "type": "array"
                             },
+                            "min_amount": {
+                              "anyOf": [
+                                {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "coefficient": {
+                                      "maxLength": 40,
+                                      "pattern": "^-?(0|[1-9][0-9]{0,38})$",
+                                      "type": "string"
+                                    },
+                                    "scale": {
+                                      "maximum": 18,
+                                      "minimum": 0,
+                                      "type": "integer"
+                                    },
+                                    "unit_id": {
+                                      "format": "uuid",
+                                      "not": {
+                                        "const": "00000000-0000-0000-0000-000000000000"
+                                      },
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "coefficient",
+                                    "scale",
+                                    "unit_id"
+                                  ],
+                                  "type": "object"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "new_counterparty": {
+                              "type": "boolean"
+                            },
                             "page_cursor": {
                               "anyOf": [
                                 {
@@ -169258,6 +169340,9 @@
                                   "type": "null"
                                 }
                               ]
+                            },
+                            "suspected_duplicate": {
+                              "type": "boolean"
                             },
                             "targets": {
                               "items": {
@@ -169274,6 +169359,9 @@
                           "required": [
                             "targets",
                             "dispositions",
+                            "new_counterparty",
+                            "min_amount",
+                            "suspected_duplicate",
                             "page_cursor"
                           ],
                           "type": "object"
