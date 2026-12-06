@@ -62,17 +62,20 @@ pub(crate) fn gather(
     let scenario = (records.current(request.scenario))
         .ok_or_else(|| EngineError::refused("scenario"))?
         .clone();
+    // Each identity counts once, so a repeated one is refused.
     let mut histories: Vec<Vec<&CommitmentV1>> = vec![];
+    let mut seen = BTreeSet::new();
     for v in &request.commitment_versions {
         let history = named(records.revisions(v.identity), v.version, |c| &c.revision)
-            .filter(|_| scenario.commitments.contains(&v.identity))
+            .filter(|_| scenario.commitments.contains(&v.identity) && seen.insert(v.identity))
             .ok_or_else(|| EngineError::refused("commitment_versions").naming(v.identity))?;
         histories.push(history);
     }
     let mut assumptions: Vec<ForecastAssumptionV1> = vec![];
+    let mut seen = BTreeSet::new();
     for v in &request.assumption_versions {
         let history = named(records.revisions(v.identity), v.version, |a| &a.revision)
-            .filter(|_| scenario.assumptions.contains(&v.identity))
+            .filter(|_| scenario.assumptions.contains(&v.identity) && seen.insert(v.identity))
             .ok_or_else(|| EngineError::refused("assumption_versions").naming(v.identity))?;
         assumptions.extend(history.last().map(|a| (*a).clone()));
     }

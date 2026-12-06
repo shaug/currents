@@ -3537,9 +3537,10 @@ At the state for `request.basis`, it refuses with `InvalidReference`:
 
 - a `scenario` with no current revision, naming `scenario`;
 - a commitment or assumption version whose identity the scenario's
-  `commitments` or `assumptions` list does not name, or whose identity has no
-  revision with that version, naming `commitment_versions` or
-  `assumption_versions` and the identity; and
+  `commitments` or `assumptions` list does not name, whose identity has no
+  revision with that version, or whose identity an earlier entry of the same
+  list names, naming `commitment_versions` or `assumption_versions` and the
+  identity; and
 - a `start` after the requested date, `basis.effective_scope.end`, naming
   `start`, because no position exists yet for a later day.
 

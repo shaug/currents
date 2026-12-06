@@ -340,9 +340,16 @@ async fn cur_027_route_replay_run() {
         identity: bill.id,
         version: 2,
     };
-    for (version, named) in [(outside, fixture::id(9750)), (missing, bill.id)] {
+    let named = request(head).commitment_versions;
+    let repeated = [named.clone(), named].concat();
+    let cases = [
+        (vec![outside], fixture::id(9750)),
+        (vec![missing], bill.id),
+        (repeated, bill.id),
+    ];
+    for (versions, named) in cases {
         let mut wrong = request(head);
-        wrong.commitment_versions = vec![version];
+        wrong.commitment_versions = versions;
         let refusal = refuses(forecast(&f, wrong).await, "commitment_versions");
         assert_eq!(refusal.affected_scope, [RecordId::from(named)]);
     }
