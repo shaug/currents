@@ -65,6 +65,7 @@ const REFUND_50_01: u32 = 6500;
 const REFUND_EUR: u32 = 6600;
 const PURCHASE_20: u32 = 6700;
 const PENDING_10: u32 = 6800;
+const PURCHASE_30: u32 = 6900;
 
 fn leg(n: u32) -> LegId {
     id(n + 11)
@@ -361,6 +362,37 @@ fn cur_020_10_refund_link_replays() {
     let over = link(9100, PURCHASE, &[REFUND_30, REFUND_50_01], None);
     let record = AuthoritativeRecordV1::AssociationRevision(over.revision);
     refused(&start, vec![record], "revision.legs");
+}
+
+#[test]
+fn cur_020_refund_relinks_after_purchase_retires() {
+    let (state, _) = linked();
+    // A second purchase of 30.00 USD that the 30.00 refund would cover.
+    let state = movement(&state, PURCHASE_30, -3000, CARD, EXPENSE);
+    // While the first family's purchase is live, the 30.00 refund cannot
+    // join a second family, and the refusal names the refund leg.
+    let second = link(9200, PURCHASE_30, &[REFUND_30], None);
+    let refused = refuses(IdentityEngine::associate(&state, &second), "revision.legs");
+    assert_eq!(refused.affected_scope, vec![RecordId::from(leg(REFUND_30))]);
+    // A correction retires the purchase leg and adopts a replacement.
+    let plan = moved_purchase(&state, 9300);
+    let replacement = plan
+        .records
+        .iter()
+        .find_map(|record| match record {
+            AuthoritativeRecordV1::FinancialLeg(leg) => Some(leg.id),
+            _ => None,
+        })
+        .expect("the correction adopts a replacement leg");
+    let corrected = admit(&state, &planned(&state, &plan)).unwrap();
+    // The first family links nothing, so a new family links the same refund
+    // to the replacement purchase leg.
+    let mut request = link(9500, PURCHASE, &[REFUND_30], None);
+    request.revision.legs[0] = replacement;
+    let plan = ready(&corrected, &request);
+    let relinked = admit(&corrected, &planned(&corrected, &plan)).unwrap();
+    let expected = BTreeMap::from([(leg(REFUND_30), replacement)]);
+    assert_eq!(refunds::linked(&relinked), expected);
 }
 
 /// Checking, the fixture's account.

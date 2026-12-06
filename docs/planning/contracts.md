@@ -266,19 +266,21 @@ the purchase's absolute amount. The revision's `allocations`,
 `captured_allocations`, `recognitions`, `residuals`, `superseded_adoptions`
 and `retired_recognitions` are empty and `survivor` is absent; the request's
 `events`, `legs`, `recognitions` and `remapping` are empty. A leg sits in at
-most one current `Refund` family, as its purchase or as a refund. A later
-revision keeps the purchase leg and may change the refund legs under the same
-rules. A refusal names `revision.legs` for a leg rule, `revision.kind` for a
-kind change and the field itself for a nonempty field. The plan holds the
-revision alone, invalidates nothing and has no accounting effect: each refund
-stays new activity at its own date. Replay plans the revision again from the
-prior state, and `IdentityEngine::audit` accepts the family, which owns no
-facts. `refunds::linked(state:&DomainState)->BTreeMap<LegId,LegId>` maps each
-refund leg of a current `Refund` family whose legs are all live to its
-purchase leg, and readers learn links only through it. A leg correction,
-segment replacement or duplicate merge that retires a leg of a `Refund`
-family does not refuse because of the family, which then links nothing until
-the owner revises it onto live legs.
+most one current `Refund` family whose legs are all live, as its purchase or as
+a refund. A later revision keeps the purchase leg and may change the refund
+legs under the same rules. A refusal names `revision.legs` for a leg rule,
+`revision.kind` for a kind change and the field itself for a nonempty field.
+The plan holds the revision alone, invalidates nothing and has no accounting
+effect: each refund stays new activity at its own date. Replay plans the
+revision again from the prior state, and `IdentityEngine::audit` accepts the
+family, which owns no facts.
+`refunds::linked(state:&DomainState)->BTreeMap<LegId,LegId>` maps each refund
+leg of a current `Refund` family whose legs are all live to its purchase leg,
+and readers learn links only through it. A leg correction, segment replacement
+or duplicate merge that retires a leg of a `Refund` family does not refuse
+because of the family, which then links nothing until the owner revises it onto
+live legs. Such a family also stops holding its legs, so the owner can link its
+live refund legs in a new family.
 
 Explicit Clearing and TaxPrepayment internal roles are declared Asset accounts
 with known creation boundaries, not inferred external openings. Payroll withholding
