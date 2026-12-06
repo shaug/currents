@@ -505,6 +505,31 @@
           "scenario": "00000000-0000-0000-0000-000000000001"
         },
         "expanded_inputs": {
+          "scenario": {
+            "id": "00000000-0000-0000-0000-000000000001",
+            "revision": {
+              "identity": "00000000-0000-0000-0000-000000000001",
+              "version": 1,
+              "prior": null
+            },
+            "basis": {
+              "dataset_id": "00000000-0000-0000-0000-000000000001",
+              "through_commit": "3",
+              "effective_scope": {
+                "start": null,
+                "end": null,
+                "basis": "Effective"
+              },
+              "evaluation_instant": "2026-11-09T12:00:00Z",
+              "query_semantics_version": 1,
+              "selection_policy_version": 1,
+              "unit_catalog_version": 1
+            },
+            "commitments": [
+              "00000000-0000-0000-0000-000000000001"
+            ],
+            "assumptions": []
+          },
           "commitments": [
             {
               "id": "00000000-0000-0000-0000-000000000001",
@@ -633,7 +658,8 @@
               "inclusion": "IncludedInStartingBalance",
               "pending": true
             }
-          ]
+          ],
+          "consumptions": []
         },
         "calendar_data": {
           "timezone": "Etc/UTC",
@@ -656,7 +682,10 @@
             ],
             "omitted_accounts": [],
             "starting_position_uncertainty": [
-              "synthetic missing opening"
+              {
+                "account": "00000000-0000-0000-0000-000000000001",
+                "kind": "UnknownAmount"
+              }
             ],
             "inclusion_maps": [
               {
@@ -678,10 +707,9 @@
                 "pending": true
               }
             ],
-            "assumptions": [
-              "synthetic input"
-            ],
-            "matching_conflicts": []
+            "assumptions": [],
+            "matching_conflicts": [],
+            "overdue": []
           }
         ]
       }
