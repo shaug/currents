@@ -377,6 +377,7 @@
           "prior": null
         },
         "kind": "Expense",
+        "payment": null,
         "amounts": {
           "kind": "Nominal",
           "value": {
@@ -539,6 +540,7 @@
                 "prior": null
               },
               "kind": "Expense",
+              "payment": null,
               "amounts": {
                 "kind": "Nominal",
                 "value": {
@@ -709,7 +711,11 @@
             ],
             "assumptions": [],
             "matching_conflicts": [],
-            "overdue": []
+            "overdue": [],
+            "unknown_principal": [],
+            "derived_payments": [],
+            "spending": [],
+            "opposite_accounts": []
           }
         ]
       }

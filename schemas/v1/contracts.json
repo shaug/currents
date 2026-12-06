@@ -11999,6 +11999,63 @@
                   "maxItems": 16384,
                   "type": "array"
                 },
+                "payment": {
+                  "anyOf": [
+                    {
+                      "oneOf": [
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "kind": {
+                              "const": "Fixed"
+                            },
+                            "value": {
+                              "additionalProperties": false,
+                              "properties": {},
+                              "required": [],
+                              "type": "object"
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "value"
+                          ],
+                          "type": "object"
+                        },
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "kind": {
+                              "const": "StatementBalance"
+                            },
+                            "value": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "statement_day": {
+                                  "maximum": 255,
+                                  "minimum": 0,
+                                  "type": "integer"
+                                }
+                              },
+                              "required": [
+                                "statement_day"
+                              ],
+                              "type": "object"
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "value"
+                          ],
+                          "type": "object"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
                 "provenance": {
                   "additionalProperties": false,
                   "properties": {
@@ -12552,6 +12609,7 @@
                 "calendar_data",
                 "supersession",
                 "kind",
+                "payment",
                 "amounts",
                 "legs",
                 "due_date",
@@ -14456,6 +14514,63 @@
                             "maxItems": 16384,
                             "type": "array"
                           },
+                          "payment": {
+                            "anyOf": [
+                              {
+                                "oneOf": [
+                                  {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "kind": {
+                                        "const": "Fixed"
+                                      },
+                                      "value": {
+                                        "additionalProperties": false,
+                                        "properties": {},
+                                        "required": [],
+                                        "type": "object"
+                                      }
+                                    },
+                                    "required": [
+                                      "kind",
+                                      "value"
+                                    ],
+                                    "type": "object"
+                                  },
+                                  {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "kind": {
+                                        "const": "StatementBalance"
+                                      },
+                                      "value": {
+                                        "additionalProperties": false,
+                                        "properties": {
+                                          "statement_day": {
+                                            "maximum": 255,
+                                            "minimum": 0,
+                                            "type": "integer"
+                                          }
+                                        },
+                                        "required": [
+                                          "statement_day"
+                                        ],
+                                        "type": "object"
+                                      }
+                                    },
+                                    "required": [
+                                      "kind",
+                                      "value"
+                                    ],
+                                    "type": "object"
+                                  }
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
                           "provenance": {
                             "additionalProperties": false,
                             "properties": {
@@ -15009,6 +15124,7 @@
                           "calendar_data",
                           "supersession",
                           "kind",
+                          "payment",
                           "amounts",
                           "legs",
                           "due_date",
@@ -16405,6 +16521,109 @@
                         "maxItems": 16384,
                         "type": "array"
                       },
+                      "derived_payments": {
+                        "items": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "amount": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "coefficient": {
+                                  "maxLength": 40,
+                                  "pattern": "^-?(0|[1-9][0-9]{0,38})$",
+                                  "type": "string"
+                                },
+                                "scale": {
+                                  "maximum": 18,
+                                  "minimum": 0,
+                                  "type": "integer"
+                                },
+                                "unit_id": {
+                                  "format": "uuid",
+                                  "not": {
+                                    "const": "00000000-0000-0000-0000-000000000000"
+                                  },
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "coefficient",
+                                "scale",
+                                "unit_id"
+                              ],
+                              "type": "object"
+                            },
+                            "occurrence": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "commitment_id": {
+                                  "format": "uuid",
+                                  "not": {
+                                    "const": "00000000-0000-0000-0000-000000000000"
+                                  },
+                                  "type": "string"
+                                },
+                                "ordinal": {
+                                  "maxLength": 20,
+                                  "pattern": "^(0|[1-9][0-9]{0,19})$",
+                                  "type": "string"
+                                },
+                                "series_generation": {
+                                  "maximum": 4294967295,
+                                  "minimum": 0,
+                                  "type": "integer"
+                                }
+                              },
+                              "required": [
+                                "commitment_id",
+                                "series_generation",
+                                "ordinal"
+                              ],
+                              "type": "object"
+                            },
+                            "period": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "basis": {
+                                  "enum": [
+                                    "Effective",
+                                    "Posting"
+                                  ],
+                                  "type": "string"
+                                },
+                                "end": {
+                                  "format": "date",
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
+                                },
+                                "start": {
+                                  "format": "date",
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "start",
+                                "end",
+                                "basis"
+                              ],
+                              "type": "object"
+                            }
+                          },
+                          "required": [
+                            "occurrence",
+                            "amount",
+                            "period"
+                          ],
+                          "type": "object"
+                        },
+                        "maxItems": 16384,
+                        "type": "array"
+                      },
                       "inclusion_maps": {
                         "items": {
                           "additionalProperties": false,
@@ -16748,6 +16967,17 @@
                         "maxItems": 16384,
                         "type": "array"
                       },
+                      "opposite_accounts": {
+                        "items": {
+                          "format": "uuid",
+                          "not": {
+                            "const": "00000000-0000-0000-0000-000000000000"
+                          },
+                          "type": "string"
+                        },
+                        "maxItems": 16384,
+                        "type": "array"
+                      },
                       "overdue": {
                         "items": {
                           "additionalProperties": false,
@@ -16774,6 +17004,132 @@
                             "commitment_id",
                             "series_generation",
                             "ordinal"
+                          ],
+                          "type": "object"
+                        },
+                        "maxItems": 16384,
+                        "type": "array"
+                      },
+                      "spending": {
+                        "items": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "account": {
+                              "format": "uuid",
+                              "not": {
+                                "const": "00000000-0000-0000-0000-000000000000"
+                              },
+                              "type": "string"
+                            },
+                            "amount": {
+                              "oneOf": [
+                                {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "state": {
+                                      "const": "Missing"
+                                    }
+                                  },
+                                  "required": [
+                                    "state"
+                                  ],
+                                  "type": "object"
+                                },
+                                {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "state": {
+                                      "const": "Unknown"
+                                    }
+                                  },
+                                  "required": [
+                                    "state"
+                                  ],
+                                  "type": "object"
+                                },
+                                {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "state": {
+                                      "const": "Null"
+                                    }
+                                  },
+                                  "required": [
+                                    "state"
+                                  ],
+                                  "type": "object"
+                                },
+                                {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "state": {
+                                      "const": "Absent"
+                                    }
+                                  },
+                                  "required": [
+                                    "state"
+                                  ],
+                                  "type": "object"
+                                },
+                                {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "state": {
+                                      "const": "Deleted"
+                                    }
+                                  },
+                                  "required": [
+                                    "state"
+                                  ],
+                                  "type": "object"
+                                },
+                                {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "state": {
+                                      "const": "Known"
+                                    },
+                                    "value": {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "coefficient": {
+                                          "maxLength": 40,
+                                          "pattern": "^-?(0|[1-9][0-9]{0,38})$",
+                                          "type": "string"
+                                        },
+                                        "scale": {
+                                          "maximum": 18,
+                                          "minimum": 0,
+                                          "type": "integer"
+                                        },
+                                        "unit_id": {
+                                          "format": "uuid",
+                                          "not": {
+                                            "const": "00000000-0000-0000-0000-000000000000"
+                                          },
+                                          "type": "string"
+                                        }
+                                      },
+                                      "required": [
+                                        "coefficient",
+                                        "scale",
+                                        "unit_id"
+                                      ],
+                                      "type": "object"
+                                    }
+                                  },
+                                  "required": [
+                                    "state",
+                                    "value"
+                                  ],
+                                  "type": "object"
+                                }
+                              ]
+                            }
+                          },
+                          "required": [
+                            "account",
+                            "amount"
                           ],
                           "type": "object"
                         },
@@ -16822,6 +17178,38 @@
                         "maxItems": 16384,
                         "type": "array"
                       },
+                      "unknown_principal": {
+                        "items": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "commitment_id": {
+                              "format": "uuid",
+                              "not": {
+                                "const": "00000000-0000-0000-0000-000000000000"
+                              },
+                              "type": "string"
+                            },
+                            "ordinal": {
+                              "maxLength": 20,
+                              "pattern": "^(0|[1-9][0-9]{0,19})$",
+                              "type": "string"
+                            },
+                            "series_generation": {
+                              "maximum": 4294967295,
+                              "minimum": 0,
+                              "type": "integer"
+                            }
+                          },
+                          "required": [
+                            "commitment_id",
+                            "series_generation",
+                            "ordinal"
+                          ],
+                          "type": "object"
+                        },
+                        "maxItems": 16384,
+                        "type": "array"
+                      },
                       "variant": {
                         "enum": [
                           "Base",
@@ -16842,7 +17230,11 @@
                       "inclusion_maps",
                       "assumptions",
                       "matching_conflicts",
-                      "overdue"
+                      "overdue",
+                      "unknown_principal",
+                      "derived_payments",
+                      "spending",
+                      "opposite_accounts"
                     ],
                     "type": "object"
                   },
@@ -28701,6 +29093,63 @@
                       "maxItems": 16384,
                       "type": "array"
                     },
+                    "payment": {
+                      "anyOf": [
+                        {
+                          "oneOf": [
+                            {
+                              "additionalProperties": false,
+                              "properties": {
+                                "kind": {
+                                  "const": "Fixed"
+                                },
+                                "value": {
+                                  "additionalProperties": false,
+                                  "properties": {},
+                                  "required": [],
+                                  "type": "object"
+                                }
+                              },
+                              "required": [
+                                "kind",
+                                "value"
+                              ],
+                              "type": "object"
+                            },
+                            {
+                              "additionalProperties": false,
+                              "properties": {
+                                "kind": {
+                                  "const": "StatementBalance"
+                                },
+                                "value": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "statement_day": {
+                                      "maximum": 255,
+                                      "minimum": 0,
+                                      "type": "integer"
+                                    }
+                                  },
+                                  "required": [
+                                    "statement_day"
+                                  ],
+                                  "type": "object"
+                                }
+                              },
+                              "required": [
+                                "kind",
+                                "value"
+                              ],
+                              "type": "object"
+                            }
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
                     "provenance": {
                       "additionalProperties": false,
                       "properties": {
@@ -29254,6 +29703,7 @@
                     "calendar_data",
                     "supersession",
                     "kind",
+                    "payment",
                     "amounts",
                     "legs",
                     "due_date",
@@ -31158,6 +31608,63 @@
                                 "maxItems": 16384,
                                 "type": "array"
                               },
+                              "payment": {
+                                "anyOf": [
+                                  {
+                                    "oneOf": [
+                                      {
+                                        "additionalProperties": false,
+                                        "properties": {
+                                          "kind": {
+                                            "const": "Fixed"
+                                          },
+                                          "value": {
+                                            "additionalProperties": false,
+                                            "properties": {},
+                                            "required": [],
+                                            "type": "object"
+                                          }
+                                        },
+                                        "required": [
+                                          "kind",
+                                          "value"
+                                        ],
+                                        "type": "object"
+                                      },
+                                      {
+                                        "additionalProperties": false,
+                                        "properties": {
+                                          "kind": {
+                                            "const": "StatementBalance"
+                                          },
+                                          "value": {
+                                            "additionalProperties": false,
+                                            "properties": {
+                                              "statement_day": {
+                                                "maximum": 255,
+                                                "minimum": 0,
+                                                "type": "integer"
+                                              }
+                                            },
+                                            "required": [
+                                              "statement_day"
+                                            ],
+                                            "type": "object"
+                                          }
+                                        },
+                                        "required": [
+                                          "kind",
+                                          "value"
+                                        ],
+                                        "type": "object"
+                                      }
+                                    ]
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
                               "provenance": {
                                 "additionalProperties": false,
                                 "properties": {
@@ -31711,6 +32218,7 @@
                               "calendar_data",
                               "supersession",
                               "kind",
+                              "payment",
                               "amounts",
                               "legs",
                               "due_date",
@@ -33107,6 +33615,109 @@
                             "maxItems": 16384,
                             "type": "array"
                           },
+                          "derived_payments": {
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "amount": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "coefficient": {
+                                      "maxLength": 40,
+                                      "pattern": "^-?(0|[1-9][0-9]{0,38})$",
+                                      "type": "string"
+                                    },
+                                    "scale": {
+                                      "maximum": 18,
+                                      "minimum": 0,
+                                      "type": "integer"
+                                    },
+                                    "unit_id": {
+                                      "format": "uuid",
+                                      "not": {
+                                        "const": "00000000-0000-0000-0000-000000000000"
+                                      },
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "coefficient",
+                                    "scale",
+                                    "unit_id"
+                                  ],
+                                  "type": "object"
+                                },
+                                "occurrence": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "commitment_id": {
+                                      "format": "uuid",
+                                      "not": {
+                                        "const": "00000000-0000-0000-0000-000000000000"
+                                      },
+                                      "type": "string"
+                                    },
+                                    "ordinal": {
+                                      "maxLength": 20,
+                                      "pattern": "^(0|[1-9][0-9]{0,19})$",
+                                      "type": "string"
+                                    },
+                                    "series_generation": {
+                                      "maximum": 4294967295,
+                                      "minimum": 0,
+                                      "type": "integer"
+                                    }
+                                  },
+                                  "required": [
+                                    "commitment_id",
+                                    "series_generation",
+                                    "ordinal"
+                                  ],
+                                  "type": "object"
+                                },
+                                "period": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "basis": {
+                                      "enum": [
+                                        "Effective",
+                                        "Posting"
+                                      ],
+                                      "type": "string"
+                                    },
+                                    "end": {
+                                      "format": "date",
+                                      "type": [
+                                        "string",
+                                        "null"
+                                      ]
+                                    },
+                                    "start": {
+                                      "format": "date",
+                                      "type": [
+                                        "string",
+                                        "null"
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "start",
+                                    "end",
+                                    "basis"
+                                  ],
+                                  "type": "object"
+                                }
+                              },
+                              "required": [
+                                "occurrence",
+                                "amount",
+                                "period"
+                              ],
+                              "type": "object"
+                            },
+                            "maxItems": 16384,
+                            "type": "array"
+                          },
                           "inclusion_maps": {
                             "items": {
                               "additionalProperties": false,
@@ -33450,6 +34061,17 @@
                             "maxItems": 16384,
                             "type": "array"
                           },
+                          "opposite_accounts": {
+                            "items": {
+                              "format": "uuid",
+                              "not": {
+                                "const": "00000000-0000-0000-0000-000000000000"
+                              },
+                              "type": "string"
+                            },
+                            "maxItems": 16384,
+                            "type": "array"
+                          },
                           "overdue": {
                             "items": {
                               "additionalProperties": false,
@@ -33476,6 +34098,132 @@
                                 "commitment_id",
                                 "series_generation",
                                 "ordinal"
+                              ],
+                              "type": "object"
+                            },
+                            "maxItems": 16384,
+                            "type": "array"
+                          },
+                          "spending": {
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "account": {
+                                  "format": "uuid",
+                                  "not": {
+                                    "const": "00000000-0000-0000-0000-000000000000"
+                                  },
+                                  "type": "string"
+                                },
+                                "amount": {
+                                  "oneOf": [
+                                    {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "state": {
+                                          "const": "Missing"
+                                        }
+                                      },
+                                      "required": [
+                                        "state"
+                                      ],
+                                      "type": "object"
+                                    },
+                                    {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "state": {
+                                          "const": "Unknown"
+                                        }
+                                      },
+                                      "required": [
+                                        "state"
+                                      ],
+                                      "type": "object"
+                                    },
+                                    {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "state": {
+                                          "const": "Null"
+                                        }
+                                      },
+                                      "required": [
+                                        "state"
+                                      ],
+                                      "type": "object"
+                                    },
+                                    {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "state": {
+                                          "const": "Absent"
+                                        }
+                                      },
+                                      "required": [
+                                        "state"
+                                      ],
+                                      "type": "object"
+                                    },
+                                    {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "state": {
+                                          "const": "Deleted"
+                                        }
+                                      },
+                                      "required": [
+                                        "state"
+                                      ],
+                                      "type": "object"
+                                    },
+                                    {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "state": {
+                                          "const": "Known"
+                                        },
+                                        "value": {
+                                          "additionalProperties": false,
+                                          "properties": {
+                                            "coefficient": {
+                                              "maxLength": 40,
+                                              "pattern": "^-?(0|[1-9][0-9]{0,38})$",
+                                              "type": "string"
+                                            },
+                                            "scale": {
+                                              "maximum": 18,
+                                              "minimum": 0,
+                                              "type": "integer"
+                                            },
+                                            "unit_id": {
+                                              "format": "uuid",
+                                              "not": {
+                                                "const": "00000000-0000-0000-0000-000000000000"
+                                              },
+                                              "type": "string"
+                                            }
+                                          },
+                                          "required": [
+                                            "coefficient",
+                                            "scale",
+                                            "unit_id"
+                                          ],
+                                          "type": "object"
+                                        }
+                                      },
+                                      "required": [
+                                        "state",
+                                        "value"
+                                      ],
+                                      "type": "object"
+                                    }
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "account",
+                                "amount"
                               ],
                               "type": "object"
                             },
@@ -33524,6 +34272,38 @@
                             "maxItems": 16384,
                             "type": "array"
                           },
+                          "unknown_principal": {
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "commitment_id": {
+                                  "format": "uuid",
+                                  "not": {
+                                    "const": "00000000-0000-0000-0000-000000000000"
+                                  },
+                                  "type": "string"
+                                },
+                                "ordinal": {
+                                  "maxLength": 20,
+                                  "pattern": "^(0|[1-9][0-9]{0,19})$",
+                                  "type": "string"
+                                },
+                                "series_generation": {
+                                  "maximum": 4294967295,
+                                  "minimum": 0,
+                                  "type": "integer"
+                                }
+                              },
+                              "required": [
+                                "commitment_id",
+                                "series_generation",
+                                "ordinal"
+                              ],
+                              "type": "object"
+                            },
+                            "maxItems": 16384,
+                            "type": "array"
+                          },
                           "variant": {
                             "enum": [
                               "Base",
@@ -33544,7 +34324,11 @@
                           "inclusion_maps",
                           "assumptions",
                           "matching_conflicts",
-                          "overdue"
+                          "overdue",
+                          "unknown_principal",
+                          "derived_payments",
+                          "spending",
+                          "opposite_accounts"
                         ],
                         "type": "object"
                       },
@@ -62941,6 +63725,63 @@
                         "maxItems": 16384,
                         "type": "array"
                       },
+                      "payment": {
+                        "anyOf": [
+                          {
+                            "oneOf": [
+                              {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "kind": {
+                                    "const": "Fixed"
+                                  },
+                                  "value": {
+                                    "additionalProperties": false,
+                                    "properties": {},
+                                    "required": [],
+                                    "type": "object"
+                                  }
+                                },
+                                "required": [
+                                  "kind",
+                                  "value"
+                                ],
+                                "type": "object"
+                              },
+                              {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "kind": {
+                                    "const": "StatementBalance"
+                                  },
+                                  "value": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "statement_day": {
+                                        "maximum": 255,
+                                        "minimum": 0,
+                                        "type": "integer"
+                                      }
+                                    },
+                                    "required": [
+                                      "statement_day"
+                                    ],
+                                    "type": "object"
+                                  }
+                                },
+                                "required": [
+                                  "kind",
+                                  "value"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
                       "provenance": {
                         "additionalProperties": false,
                         "properties": {
@@ -63494,6 +64335,7 @@
                       "calendar_data",
                       "supersession",
                       "kind",
+                      "payment",
                       "amounts",
                       "legs",
                       "due_date",
@@ -65398,6 +66240,63 @@
                                   "maxItems": 16384,
                                   "type": "array"
                                 },
+                                "payment": {
+                                  "anyOf": [
+                                    {
+                                      "oneOf": [
+                                        {
+                                          "additionalProperties": false,
+                                          "properties": {
+                                            "kind": {
+                                              "const": "Fixed"
+                                            },
+                                            "value": {
+                                              "additionalProperties": false,
+                                              "properties": {},
+                                              "required": [],
+                                              "type": "object"
+                                            }
+                                          },
+                                          "required": [
+                                            "kind",
+                                            "value"
+                                          ],
+                                          "type": "object"
+                                        },
+                                        {
+                                          "additionalProperties": false,
+                                          "properties": {
+                                            "kind": {
+                                              "const": "StatementBalance"
+                                            },
+                                            "value": {
+                                              "additionalProperties": false,
+                                              "properties": {
+                                                "statement_day": {
+                                                  "maximum": 255,
+                                                  "minimum": 0,
+                                                  "type": "integer"
+                                                }
+                                              },
+                                              "required": [
+                                                "statement_day"
+                                              ],
+                                              "type": "object"
+                                            }
+                                          },
+                                          "required": [
+                                            "kind",
+                                            "value"
+                                          ],
+                                          "type": "object"
+                                        }
+                                      ]
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
                                 "provenance": {
                                   "additionalProperties": false,
                                   "properties": {
@@ -65951,6 +66850,7 @@
                                 "calendar_data",
                                 "supersession",
                                 "kind",
+                                "payment",
                                 "amounts",
                                 "legs",
                                 "due_date",
@@ -67347,6 +68247,109 @@
                               "maxItems": 16384,
                               "type": "array"
                             },
+                            "derived_payments": {
+                              "items": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "amount": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "coefficient": {
+                                        "maxLength": 40,
+                                        "pattern": "^-?(0|[1-9][0-9]{0,38})$",
+                                        "type": "string"
+                                      },
+                                      "scale": {
+                                        "maximum": 18,
+                                        "minimum": 0,
+                                        "type": "integer"
+                                      },
+                                      "unit_id": {
+                                        "format": "uuid",
+                                        "not": {
+                                          "const": "00000000-0000-0000-0000-000000000000"
+                                        },
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "coefficient",
+                                      "scale",
+                                      "unit_id"
+                                    ],
+                                    "type": "object"
+                                  },
+                                  "occurrence": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "commitment_id": {
+                                        "format": "uuid",
+                                        "not": {
+                                          "const": "00000000-0000-0000-0000-000000000000"
+                                        },
+                                        "type": "string"
+                                      },
+                                      "ordinal": {
+                                        "maxLength": 20,
+                                        "pattern": "^(0|[1-9][0-9]{0,19})$",
+                                        "type": "string"
+                                      },
+                                      "series_generation": {
+                                        "maximum": 4294967295,
+                                        "minimum": 0,
+                                        "type": "integer"
+                                      }
+                                    },
+                                    "required": [
+                                      "commitment_id",
+                                      "series_generation",
+                                      "ordinal"
+                                    ],
+                                    "type": "object"
+                                  },
+                                  "period": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "basis": {
+                                        "enum": [
+                                          "Effective",
+                                          "Posting"
+                                        ],
+                                        "type": "string"
+                                      },
+                                      "end": {
+                                        "format": "date",
+                                        "type": [
+                                          "string",
+                                          "null"
+                                        ]
+                                      },
+                                      "start": {
+                                        "format": "date",
+                                        "type": [
+                                          "string",
+                                          "null"
+                                        ]
+                                      }
+                                    },
+                                    "required": [
+                                      "start",
+                                      "end",
+                                      "basis"
+                                    ],
+                                    "type": "object"
+                                  }
+                                },
+                                "required": [
+                                  "occurrence",
+                                  "amount",
+                                  "period"
+                                ],
+                                "type": "object"
+                              },
+                              "maxItems": 16384,
+                              "type": "array"
+                            },
                             "inclusion_maps": {
                               "items": {
                                 "additionalProperties": false,
@@ -67690,6 +68693,17 @@
                               "maxItems": 16384,
                               "type": "array"
                             },
+                            "opposite_accounts": {
+                              "items": {
+                                "format": "uuid",
+                                "not": {
+                                  "const": "00000000-0000-0000-0000-000000000000"
+                                },
+                                "type": "string"
+                              },
+                              "maxItems": 16384,
+                              "type": "array"
+                            },
                             "overdue": {
                               "items": {
                                 "additionalProperties": false,
@@ -67716,6 +68730,132 @@
                                   "commitment_id",
                                   "series_generation",
                                   "ordinal"
+                                ],
+                                "type": "object"
+                              },
+                              "maxItems": 16384,
+                              "type": "array"
+                            },
+                            "spending": {
+                              "items": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "account": {
+                                    "format": "uuid",
+                                    "not": {
+                                      "const": "00000000-0000-0000-0000-000000000000"
+                                    },
+                                    "type": "string"
+                                  },
+                                  "amount": {
+                                    "oneOf": [
+                                      {
+                                        "additionalProperties": false,
+                                        "properties": {
+                                          "state": {
+                                            "const": "Missing"
+                                          }
+                                        },
+                                        "required": [
+                                          "state"
+                                        ],
+                                        "type": "object"
+                                      },
+                                      {
+                                        "additionalProperties": false,
+                                        "properties": {
+                                          "state": {
+                                            "const": "Unknown"
+                                          }
+                                        },
+                                        "required": [
+                                          "state"
+                                        ],
+                                        "type": "object"
+                                      },
+                                      {
+                                        "additionalProperties": false,
+                                        "properties": {
+                                          "state": {
+                                            "const": "Null"
+                                          }
+                                        },
+                                        "required": [
+                                          "state"
+                                        ],
+                                        "type": "object"
+                                      },
+                                      {
+                                        "additionalProperties": false,
+                                        "properties": {
+                                          "state": {
+                                            "const": "Absent"
+                                          }
+                                        },
+                                        "required": [
+                                          "state"
+                                        ],
+                                        "type": "object"
+                                      },
+                                      {
+                                        "additionalProperties": false,
+                                        "properties": {
+                                          "state": {
+                                            "const": "Deleted"
+                                          }
+                                        },
+                                        "required": [
+                                          "state"
+                                        ],
+                                        "type": "object"
+                                      },
+                                      {
+                                        "additionalProperties": false,
+                                        "properties": {
+                                          "state": {
+                                            "const": "Known"
+                                          },
+                                          "value": {
+                                            "additionalProperties": false,
+                                            "properties": {
+                                              "coefficient": {
+                                                "maxLength": 40,
+                                                "pattern": "^-?(0|[1-9][0-9]{0,38})$",
+                                                "type": "string"
+                                              },
+                                              "scale": {
+                                                "maximum": 18,
+                                                "minimum": 0,
+                                                "type": "integer"
+                                              },
+                                              "unit_id": {
+                                                "format": "uuid",
+                                                "not": {
+                                                  "const": "00000000-0000-0000-0000-000000000000"
+                                                },
+                                                "type": "string"
+                                              }
+                                            },
+                                            "required": [
+                                              "coefficient",
+                                              "scale",
+                                              "unit_id"
+                                            ],
+                                            "type": "object"
+                                          }
+                                        },
+                                        "required": [
+                                          "state",
+                                          "value"
+                                        ],
+                                        "type": "object"
+                                      }
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "account",
+                                  "amount"
                                 ],
                                 "type": "object"
                               },
@@ -67764,6 +68904,38 @@
                               "maxItems": 16384,
                               "type": "array"
                             },
+                            "unknown_principal": {
+                              "items": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "commitment_id": {
+                                    "format": "uuid",
+                                    "not": {
+                                      "const": "00000000-0000-0000-0000-000000000000"
+                                    },
+                                    "type": "string"
+                                  },
+                                  "ordinal": {
+                                    "maxLength": 20,
+                                    "pattern": "^(0|[1-9][0-9]{0,19})$",
+                                    "type": "string"
+                                  },
+                                  "series_generation": {
+                                    "maximum": 4294967295,
+                                    "minimum": 0,
+                                    "type": "integer"
+                                  }
+                                },
+                                "required": [
+                                  "commitment_id",
+                                  "series_generation",
+                                  "ordinal"
+                                ],
+                                "type": "object"
+                              },
+                              "maxItems": 16384,
+                              "type": "array"
+                            },
                             "variant": {
                               "enum": [
                                 "Base",
@@ -67784,7 +68956,11 @@
                             "inclusion_maps",
                             "assumptions",
                             "matching_conflicts",
-                            "overdue"
+                            "overdue",
+                            "unknown_principal",
+                            "derived_payments",
+                            "spending",
+                            "opposite_accounts"
                           ],
                           "type": "object"
                         },
@@ -82398,6 +83574,63 @@
                         "maxItems": 16384,
                         "type": "array"
                       },
+                      "payment": {
+                        "anyOf": [
+                          {
+                            "oneOf": [
+                              {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "kind": {
+                                    "const": "Fixed"
+                                  },
+                                  "value": {
+                                    "additionalProperties": false,
+                                    "properties": {},
+                                    "required": [],
+                                    "type": "object"
+                                  }
+                                },
+                                "required": [
+                                  "kind",
+                                  "value"
+                                ],
+                                "type": "object"
+                              },
+                              {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "kind": {
+                                    "const": "StatementBalance"
+                                  },
+                                  "value": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "statement_day": {
+                                        "maximum": 255,
+                                        "minimum": 0,
+                                        "type": "integer"
+                                      }
+                                    },
+                                    "required": [
+                                      "statement_day"
+                                    ],
+                                    "type": "object"
+                                  }
+                                },
+                                "required": [
+                                  "kind",
+                                  "value"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
                       "provenance": {
                         "additionalProperties": false,
                         "properties": {
@@ -82951,6 +84184,7 @@
                       "calendar_data",
                       "supersession",
                       "kind",
+                      "payment",
                       "amounts",
                       "legs",
                       "due_date",
@@ -84855,6 +86089,63 @@
                                   "maxItems": 16384,
                                   "type": "array"
                                 },
+                                "payment": {
+                                  "anyOf": [
+                                    {
+                                      "oneOf": [
+                                        {
+                                          "additionalProperties": false,
+                                          "properties": {
+                                            "kind": {
+                                              "const": "Fixed"
+                                            },
+                                            "value": {
+                                              "additionalProperties": false,
+                                              "properties": {},
+                                              "required": [],
+                                              "type": "object"
+                                            }
+                                          },
+                                          "required": [
+                                            "kind",
+                                            "value"
+                                          ],
+                                          "type": "object"
+                                        },
+                                        {
+                                          "additionalProperties": false,
+                                          "properties": {
+                                            "kind": {
+                                              "const": "StatementBalance"
+                                            },
+                                            "value": {
+                                              "additionalProperties": false,
+                                              "properties": {
+                                                "statement_day": {
+                                                  "maximum": 255,
+                                                  "minimum": 0,
+                                                  "type": "integer"
+                                                }
+                                              },
+                                              "required": [
+                                                "statement_day"
+                                              ],
+                                              "type": "object"
+                                            }
+                                          },
+                                          "required": [
+                                            "kind",
+                                            "value"
+                                          ],
+                                          "type": "object"
+                                        }
+                                      ]
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
                                 "provenance": {
                                   "additionalProperties": false,
                                   "properties": {
@@ -85408,6 +86699,7 @@
                                 "calendar_data",
                                 "supersession",
                                 "kind",
+                                "payment",
                                 "amounts",
                                 "legs",
                                 "due_date",
@@ -86804,6 +88096,109 @@
                               "maxItems": 16384,
                               "type": "array"
                             },
+                            "derived_payments": {
+                              "items": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "amount": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "coefficient": {
+                                        "maxLength": 40,
+                                        "pattern": "^-?(0|[1-9][0-9]{0,38})$",
+                                        "type": "string"
+                                      },
+                                      "scale": {
+                                        "maximum": 18,
+                                        "minimum": 0,
+                                        "type": "integer"
+                                      },
+                                      "unit_id": {
+                                        "format": "uuid",
+                                        "not": {
+                                          "const": "00000000-0000-0000-0000-000000000000"
+                                        },
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "coefficient",
+                                      "scale",
+                                      "unit_id"
+                                    ],
+                                    "type": "object"
+                                  },
+                                  "occurrence": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "commitment_id": {
+                                        "format": "uuid",
+                                        "not": {
+                                          "const": "00000000-0000-0000-0000-000000000000"
+                                        },
+                                        "type": "string"
+                                      },
+                                      "ordinal": {
+                                        "maxLength": 20,
+                                        "pattern": "^(0|[1-9][0-9]{0,19})$",
+                                        "type": "string"
+                                      },
+                                      "series_generation": {
+                                        "maximum": 4294967295,
+                                        "minimum": 0,
+                                        "type": "integer"
+                                      }
+                                    },
+                                    "required": [
+                                      "commitment_id",
+                                      "series_generation",
+                                      "ordinal"
+                                    ],
+                                    "type": "object"
+                                  },
+                                  "period": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "basis": {
+                                        "enum": [
+                                          "Effective",
+                                          "Posting"
+                                        ],
+                                        "type": "string"
+                                      },
+                                      "end": {
+                                        "format": "date",
+                                        "type": [
+                                          "string",
+                                          "null"
+                                        ]
+                                      },
+                                      "start": {
+                                        "format": "date",
+                                        "type": [
+                                          "string",
+                                          "null"
+                                        ]
+                                      }
+                                    },
+                                    "required": [
+                                      "start",
+                                      "end",
+                                      "basis"
+                                    ],
+                                    "type": "object"
+                                  }
+                                },
+                                "required": [
+                                  "occurrence",
+                                  "amount",
+                                  "period"
+                                ],
+                                "type": "object"
+                              },
+                              "maxItems": 16384,
+                              "type": "array"
+                            },
                             "inclusion_maps": {
                               "items": {
                                 "additionalProperties": false,
@@ -87147,6 +88542,17 @@
                               "maxItems": 16384,
                               "type": "array"
                             },
+                            "opposite_accounts": {
+                              "items": {
+                                "format": "uuid",
+                                "not": {
+                                  "const": "00000000-0000-0000-0000-000000000000"
+                                },
+                                "type": "string"
+                              },
+                              "maxItems": 16384,
+                              "type": "array"
+                            },
                             "overdue": {
                               "items": {
                                 "additionalProperties": false,
@@ -87173,6 +88579,132 @@
                                   "commitment_id",
                                   "series_generation",
                                   "ordinal"
+                                ],
+                                "type": "object"
+                              },
+                              "maxItems": 16384,
+                              "type": "array"
+                            },
+                            "spending": {
+                              "items": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "account": {
+                                    "format": "uuid",
+                                    "not": {
+                                      "const": "00000000-0000-0000-0000-000000000000"
+                                    },
+                                    "type": "string"
+                                  },
+                                  "amount": {
+                                    "oneOf": [
+                                      {
+                                        "additionalProperties": false,
+                                        "properties": {
+                                          "state": {
+                                            "const": "Missing"
+                                          }
+                                        },
+                                        "required": [
+                                          "state"
+                                        ],
+                                        "type": "object"
+                                      },
+                                      {
+                                        "additionalProperties": false,
+                                        "properties": {
+                                          "state": {
+                                            "const": "Unknown"
+                                          }
+                                        },
+                                        "required": [
+                                          "state"
+                                        ],
+                                        "type": "object"
+                                      },
+                                      {
+                                        "additionalProperties": false,
+                                        "properties": {
+                                          "state": {
+                                            "const": "Null"
+                                          }
+                                        },
+                                        "required": [
+                                          "state"
+                                        ],
+                                        "type": "object"
+                                      },
+                                      {
+                                        "additionalProperties": false,
+                                        "properties": {
+                                          "state": {
+                                            "const": "Absent"
+                                          }
+                                        },
+                                        "required": [
+                                          "state"
+                                        ],
+                                        "type": "object"
+                                      },
+                                      {
+                                        "additionalProperties": false,
+                                        "properties": {
+                                          "state": {
+                                            "const": "Deleted"
+                                          }
+                                        },
+                                        "required": [
+                                          "state"
+                                        ],
+                                        "type": "object"
+                                      },
+                                      {
+                                        "additionalProperties": false,
+                                        "properties": {
+                                          "state": {
+                                            "const": "Known"
+                                          },
+                                          "value": {
+                                            "additionalProperties": false,
+                                            "properties": {
+                                              "coefficient": {
+                                                "maxLength": 40,
+                                                "pattern": "^-?(0|[1-9][0-9]{0,38})$",
+                                                "type": "string"
+                                              },
+                                              "scale": {
+                                                "maximum": 18,
+                                                "minimum": 0,
+                                                "type": "integer"
+                                              },
+                                              "unit_id": {
+                                                "format": "uuid",
+                                                "not": {
+                                                  "const": "00000000-0000-0000-0000-000000000000"
+                                                },
+                                                "type": "string"
+                                              }
+                                            },
+                                            "required": [
+                                              "coefficient",
+                                              "scale",
+                                              "unit_id"
+                                            ],
+                                            "type": "object"
+                                          }
+                                        },
+                                        "required": [
+                                          "state",
+                                          "value"
+                                        ],
+                                        "type": "object"
+                                      }
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "account",
+                                  "amount"
                                 ],
                                 "type": "object"
                               },
@@ -87221,6 +88753,38 @@
                               "maxItems": 16384,
                               "type": "array"
                             },
+                            "unknown_principal": {
+                              "items": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "commitment_id": {
+                                    "format": "uuid",
+                                    "not": {
+                                      "const": "00000000-0000-0000-0000-000000000000"
+                                    },
+                                    "type": "string"
+                                  },
+                                  "ordinal": {
+                                    "maxLength": 20,
+                                    "pattern": "^(0|[1-9][0-9]{0,19})$",
+                                    "type": "string"
+                                  },
+                                  "series_generation": {
+                                    "maximum": 4294967295,
+                                    "minimum": 0,
+                                    "type": "integer"
+                                  }
+                                },
+                                "required": [
+                                  "commitment_id",
+                                  "series_generation",
+                                  "ordinal"
+                                ],
+                                "type": "object"
+                              },
+                              "maxItems": 16384,
+                              "type": "array"
+                            },
                             "variant": {
                               "enum": [
                                 "Base",
@@ -87241,7 +88805,11 @@
                             "inclusion_maps",
                             "assumptions",
                             "matching_conflicts",
-                            "overdue"
+                            "overdue",
+                            "unknown_principal",
+                            "derived_payments",
+                            "spending",
+                            "opposite_accounts"
                           ],
                           "type": "object"
                         },
@@ -106243,6 +107811,63 @@
                                 "maxItems": 16384,
                                 "type": "array"
                               },
+                              "payment": {
+                                "anyOf": [
+                                  {
+                                    "oneOf": [
+                                      {
+                                        "additionalProperties": false,
+                                        "properties": {
+                                          "kind": {
+                                            "const": "Fixed"
+                                          },
+                                          "value": {
+                                            "additionalProperties": false,
+                                            "properties": {},
+                                            "required": [],
+                                            "type": "object"
+                                          }
+                                        },
+                                        "required": [
+                                          "kind",
+                                          "value"
+                                        ],
+                                        "type": "object"
+                                      },
+                                      {
+                                        "additionalProperties": false,
+                                        "properties": {
+                                          "kind": {
+                                            "const": "StatementBalance"
+                                          },
+                                          "value": {
+                                            "additionalProperties": false,
+                                            "properties": {
+                                              "statement_day": {
+                                                "maximum": 255,
+                                                "minimum": 0,
+                                                "type": "integer"
+                                              }
+                                            },
+                                            "required": [
+                                              "statement_day"
+                                            ],
+                                            "type": "object"
+                                          }
+                                        },
+                                        "required": [
+                                          "kind",
+                                          "value"
+                                        ],
+                                        "type": "object"
+                                      }
+                                    ]
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
                               "provenance": {
                                 "additionalProperties": false,
                                 "properties": {
@@ -106796,6 +108421,7 @@
                               "calendar_data",
                               "supersession",
                               "kind",
+                              "payment",
                               "amounts",
                               "legs",
                               "due_date",
@@ -108192,6 +109818,109 @@
                             "maxItems": 16384,
                             "type": "array"
                           },
+                          "derived_payments": {
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "amount": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "coefficient": {
+                                      "maxLength": 40,
+                                      "pattern": "^-?(0|[1-9][0-9]{0,38})$",
+                                      "type": "string"
+                                    },
+                                    "scale": {
+                                      "maximum": 18,
+                                      "minimum": 0,
+                                      "type": "integer"
+                                    },
+                                    "unit_id": {
+                                      "format": "uuid",
+                                      "not": {
+                                        "const": "00000000-0000-0000-0000-000000000000"
+                                      },
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "coefficient",
+                                    "scale",
+                                    "unit_id"
+                                  ],
+                                  "type": "object"
+                                },
+                                "occurrence": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "commitment_id": {
+                                      "format": "uuid",
+                                      "not": {
+                                        "const": "00000000-0000-0000-0000-000000000000"
+                                      },
+                                      "type": "string"
+                                    },
+                                    "ordinal": {
+                                      "maxLength": 20,
+                                      "pattern": "^(0|[1-9][0-9]{0,19})$",
+                                      "type": "string"
+                                    },
+                                    "series_generation": {
+                                      "maximum": 4294967295,
+                                      "minimum": 0,
+                                      "type": "integer"
+                                    }
+                                  },
+                                  "required": [
+                                    "commitment_id",
+                                    "series_generation",
+                                    "ordinal"
+                                  ],
+                                  "type": "object"
+                                },
+                                "period": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "basis": {
+                                      "enum": [
+                                        "Effective",
+                                        "Posting"
+                                      ],
+                                      "type": "string"
+                                    },
+                                    "end": {
+                                      "format": "date",
+                                      "type": [
+                                        "string",
+                                        "null"
+                                      ]
+                                    },
+                                    "start": {
+                                      "format": "date",
+                                      "type": [
+                                        "string",
+                                        "null"
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "start",
+                                    "end",
+                                    "basis"
+                                  ],
+                                  "type": "object"
+                                }
+                              },
+                              "required": [
+                                "occurrence",
+                                "amount",
+                                "period"
+                              ],
+                              "type": "object"
+                            },
+                            "maxItems": 16384,
+                            "type": "array"
+                          },
                           "inclusion_maps": {
                             "items": {
                               "additionalProperties": false,
@@ -108535,6 +110264,17 @@
                             "maxItems": 16384,
                             "type": "array"
                           },
+                          "opposite_accounts": {
+                            "items": {
+                              "format": "uuid",
+                              "not": {
+                                "const": "00000000-0000-0000-0000-000000000000"
+                              },
+                              "type": "string"
+                            },
+                            "maxItems": 16384,
+                            "type": "array"
+                          },
                           "overdue": {
                             "items": {
                               "additionalProperties": false,
@@ -108561,6 +110301,132 @@
                                 "commitment_id",
                                 "series_generation",
                                 "ordinal"
+                              ],
+                              "type": "object"
+                            },
+                            "maxItems": 16384,
+                            "type": "array"
+                          },
+                          "spending": {
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "account": {
+                                  "format": "uuid",
+                                  "not": {
+                                    "const": "00000000-0000-0000-0000-000000000000"
+                                  },
+                                  "type": "string"
+                                },
+                                "amount": {
+                                  "oneOf": [
+                                    {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "state": {
+                                          "const": "Missing"
+                                        }
+                                      },
+                                      "required": [
+                                        "state"
+                                      ],
+                                      "type": "object"
+                                    },
+                                    {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "state": {
+                                          "const": "Unknown"
+                                        }
+                                      },
+                                      "required": [
+                                        "state"
+                                      ],
+                                      "type": "object"
+                                    },
+                                    {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "state": {
+                                          "const": "Null"
+                                        }
+                                      },
+                                      "required": [
+                                        "state"
+                                      ],
+                                      "type": "object"
+                                    },
+                                    {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "state": {
+                                          "const": "Absent"
+                                        }
+                                      },
+                                      "required": [
+                                        "state"
+                                      ],
+                                      "type": "object"
+                                    },
+                                    {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "state": {
+                                          "const": "Deleted"
+                                        }
+                                      },
+                                      "required": [
+                                        "state"
+                                      ],
+                                      "type": "object"
+                                    },
+                                    {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "state": {
+                                          "const": "Known"
+                                        },
+                                        "value": {
+                                          "additionalProperties": false,
+                                          "properties": {
+                                            "coefficient": {
+                                              "maxLength": 40,
+                                              "pattern": "^-?(0|[1-9][0-9]{0,38})$",
+                                              "type": "string"
+                                            },
+                                            "scale": {
+                                              "maximum": 18,
+                                              "minimum": 0,
+                                              "type": "integer"
+                                            },
+                                            "unit_id": {
+                                              "format": "uuid",
+                                              "not": {
+                                                "const": "00000000-0000-0000-0000-000000000000"
+                                              },
+                                              "type": "string"
+                                            }
+                                          },
+                                          "required": [
+                                            "coefficient",
+                                            "scale",
+                                            "unit_id"
+                                          ],
+                                          "type": "object"
+                                        }
+                                      },
+                                      "required": [
+                                        "state",
+                                        "value"
+                                      ],
+                                      "type": "object"
+                                    }
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "account",
+                                "amount"
                               ],
                               "type": "object"
                             },
@@ -108609,6 +110475,38 @@
                             "maxItems": 16384,
                             "type": "array"
                           },
+                          "unknown_principal": {
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "commitment_id": {
+                                  "format": "uuid",
+                                  "not": {
+                                    "const": "00000000-0000-0000-0000-000000000000"
+                                  },
+                                  "type": "string"
+                                },
+                                "ordinal": {
+                                  "maxLength": 20,
+                                  "pattern": "^(0|[1-9][0-9]{0,19})$",
+                                  "type": "string"
+                                },
+                                "series_generation": {
+                                  "maximum": 4294967295,
+                                  "minimum": 0,
+                                  "type": "integer"
+                                }
+                              },
+                              "required": [
+                                "commitment_id",
+                                "series_generation",
+                                "ordinal"
+                              ],
+                              "type": "object"
+                            },
+                            "maxItems": 16384,
+                            "type": "array"
+                          },
                           "variant": {
                             "enum": [
                               "Base",
@@ -108629,7 +110527,11 @@
                           "inclusion_maps",
                           "assumptions",
                           "matching_conflicts",
-                          "overdue"
+                          "overdue",
+                          "unknown_principal",
+                          "derived_payments",
+                          "spending",
+                          "opposite_accounts"
                         ],
                         "type": "object"
                       },
@@ -113288,6 +115190,63 @@
                               "maxItems": 16384,
                               "type": "array"
                             },
+                            "payment": {
+                              "anyOf": [
+                                {
+                                  "oneOf": [
+                                    {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "kind": {
+                                          "const": "Fixed"
+                                        },
+                                        "value": {
+                                          "additionalProperties": false,
+                                          "properties": {},
+                                          "required": [],
+                                          "type": "object"
+                                        }
+                                      },
+                                      "required": [
+                                        "kind",
+                                        "value"
+                                      ],
+                                      "type": "object"
+                                    },
+                                    {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "kind": {
+                                          "const": "StatementBalance"
+                                        },
+                                        "value": {
+                                          "additionalProperties": false,
+                                          "properties": {
+                                            "statement_day": {
+                                              "maximum": 255,
+                                              "minimum": 0,
+                                              "type": "integer"
+                                            }
+                                          },
+                                          "required": [
+                                            "statement_day"
+                                          ],
+                                          "type": "object"
+                                        }
+                                      },
+                                      "required": [
+                                        "kind",
+                                        "value"
+                                      ],
+                                      "type": "object"
+                                    }
+                                  ]
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
                             "provenance": {
                               "additionalProperties": false,
                               "properties": {
@@ -113841,6 +115800,7 @@
                             "calendar_data",
                             "supersession",
                             "kind",
+                            "payment",
                             "amounts",
                             "legs",
                             "due_date",
@@ -115745,6 +117705,63 @@
                                         "maxItems": 16384,
                                         "type": "array"
                                       },
+                                      "payment": {
+                                        "anyOf": [
+                                          {
+                                            "oneOf": [
+                                              {
+                                                "additionalProperties": false,
+                                                "properties": {
+                                                  "kind": {
+                                                    "const": "Fixed"
+                                                  },
+                                                  "value": {
+                                                    "additionalProperties": false,
+                                                    "properties": {},
+                                                    "required": [],
+                                                    "type": "object"
+                                                  }
+                                                },
+                                                "required": [
+                                                  "kind",
+                                                  "value"
+                                                ],
+                                                "type": "object"
+                                              },
+                                              {
+                                                "additionalProperties": false,
+                                                "properties": {
+                                                  "kind": {
+                                                    "const": "StatementBalance"
+                                                  },
+                                                  "value": {
+                                                    "additionalProperties": false,
+                                                    "properties": {
+                                                      "statement_day": {
+                                                        "maximum": 255,
+                                                        "minimum": 0,
+                                                        "type": "integer"
+                                                      }
+                                                    },
+                                                    "required": [
+                                                      "statement_day"
+                                                    ],
+                                                    "type": "object"
+                                                  }
+                                                },
+                                                "required": [
+                                                  "kind",
+                                                  "value"
+                                                ],
+                                                "type": "object"
+                                              }
+                                            ]
+                                          },
+                                          {
+                                            "type": "null"
+                                          }
+                                        ]
+                                      },
                                       "provenance": {
                                         "additionalProperties": false,
                                         "properties": {
@@ -116298,6 +118315,7 @@
                                       "calendar_data",
                                       "supersession",
                                       "kind",
+                                      "payment",
                                       "amounts",
                                       "legs",
                                       "due_date",
@@ -117694,6 +119712,109 @@
                                     "maxItems": 16384,
                                     "type": "array"
                                   },
+                                  "derived_payments": {
+                                    "items": {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "amount": {
+                                          "additionalProperties": false,
+                                          "properties": {
+                                            "coefficient": {
+                                              "maxLength": 40,
+                                              "pattern": "^-?(0|[1-9][0-9]{0,38})$",
+                                              "type": "string"
+                                            },
+                                            "scale": {
+                                              "maximum": 18,
+                                              "minimum": 0,
+                                              "type": "integer"
+                                            },
+                                            "unit_id": {
+                                              "format": "uuid",
+                                              "not": {
+                                                "const": "00000000-0000-0000-0000-000000000000"
+                                              },
+                                              "type": "string"
+                                            }
+                                          },
+                                          "required": [
+                                            "coefficient",
+                                            "scale",
+                                            "unit_id"
+                                          ],
+                                          "type": "object"
+                                        },
+                                        "occurrence": {
+                                          "additionalProperties": false,
+                                          "properties": {
+                                            "commitment_id": {
+                                              "format": "uuid",
+                                              "not": {
+                                                "const": "00000000-0000-0000-0000-000000000000"
+                                              },
+                                              "type": "string"
+                                            },
+                                            "ordinal": {
+                                              "maxLength": 20,
+                                              "pattern": "^(0|[1-9][0-9]{0,19})$",
+                                              "type": "string"
+                                            },
+                                            "series_generation": {
+                                              "maximum": 4294967295,
+                                              "minimum": 0,
+                                              "type": "integer"
+                                            }
+                                          },
+                                          "required": [
+                                            "commitment_id",
+                                            "series_generation",
+                                            "ordinal"
+                                          ],
+                                          "type": "object"
+                                        },
+                                        "period": {
+                                          "additionalProperties": false,
+                                          "properties": {
+                                            "basis": {
+                                              "enum": [
+                                                "Effective",
+                                                "Posting"
+                                              ],
+                                              "type": "string"
+                                            },
+                                            "end": {
+                                              "format": "date",
+                                              "type": [
+                                                "string",
+                                                "null"
+                                              ]
+                                            },
+                                            "start": {
+                                              "format": "date",
+                                              "type": [
+                                                "string",
+                                                "null"
+                                              ]
+                                            }
+                                          },
+                                          "required": [
+                                            "start",
+                                            "end",
+                                            "basis"
+                                          ],
+                                          "type": "object"
+                                        }
+                                      },
+                                      "required": [
+                                        "occurrence",
+                                        "amount",
+                                        "period"
+                                      ],
+                                      "type": "object"
+                                    },
+                                    "maxItems": 16384,
+                                    "type": "array"
+                                  },
                                   "inclusion_maps": {
                                     "items": {
                                       "additionalProperties": false,
@@ -118037,6 +120158,17 @@
                                     "maxItems": 16384,
                                     "type": "array"
                                   },
+                                  "opposite_accounts": {
+                                    "items": {
+                                      "format": "uuid",
+                                      "not": {
+                                        "const": "00000000-0000-0000-0000-000000000000"
+                                      },
+                                      "type": "string"
+                                    },
+                                    "maxItems": 16384,
+                                    "type": "array"
+                                  },
                                   "overdue": {
                                     "items": {
                                       "additionalProperties": false,
@@ -118063,6 +120195,132 @@
                                         "commitment_id",
                                         "series_generation",
                                         "ordinal"
+                                      ],
+                                      "type": "object"
+                                    },
+                                    "maxItems": 16384,
+                                    "type": "array"
+                                  },
+                                  "spending": {
+                                    "items": {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "account": {
+                                          "format": "uuid",
+                                          "not": {
+                                            "const": "00000000-0000-0000-0000-000000000000"
+                                          },
+                                          "type": "string"
+                                        },
+                                        "amount": {
+                                          "oneOf": [
+                                            {
+                                              "additionalProperties": false,
+                                              "properties": {
+                                                "state": {
+                                                  "const": "Missing"
+                                                }
+                                              },
+                                              "required": [
+                                                "state"
+                                              ],
+                                              "type": "object"
+                                            },
+                                            {
+                                              "additionalProperties": false,
+                                              "properties": {
+                                                "state": {
+                                                  "const": "Unknown"
+                                                }
+                                              },
+                                              "required": [
+                                                "state"
+                                              ],
+                                              "type": "object"
+                                            },
+                                            {
+                                              "additionalProperties": false,
+                                              "properties": {
+                                                "state": {
+                                                  "const": "Null"
+                                                }
+                                              },
+                                              "required": [
+                                                "state"
+                                              ],
+                                              "type": "object"
+                                            },
+                                            {
+                                              "additionalProperties": false,
+                                              "properties": {
+                                                "state": {
+                                                  "const": "Absent"
+                                                }
+                                              },
+                                              "required": [
+                                                "state"
+                                              ],
+                                              "type": "object"
+                                            },
+                                            {
+                                              "additionalProperties": false,
+                                              "properties": {
+                                                "state": {
+                                                  "const": "Deleted"
+                                                }
+                                              },
+                                              "required": [
+                                                "state"
+                                              ],
+                                              "type": "object"
+                                            },
+                                            {
+                                              "additionalProperties": false,
+                                              "properties": {
+                                                "state": {
+                                                  "const": "Known"
+                                                },
+                                                "value": {
+                                                  "additionalProperties": false,
+                                                  "properties": {
+                                                    "coefficient": {
+                                                      "maxLength": 40,
+                                                      "pattern": "^-?(0|[1-9][0-9]{0,38})$",
+                                                      "type": "string"
+                                                    },
+                                                    "scale": {
+                                                      "maximum": 18,
+                                                      "minimum": 0,
+                                                      "type": "integer"
+                                                    },
+                                                    "unit_id": {
+                                                      "format": "uuid",
+                                                      "not": {
+                                                        "const": "00000000-0000-0000-0000-000000000000"
+                                                      },
+                                                      "type": "string"
+                                                    }
+                                                  },
+                                                  "required": [
+                                                    "coefficient",
+                                                    "scale",
+                                                    "unit_id"
+                                                  ],
+                                                  "type": "object"
+                                                }
+                                              },
+                                              "required": [
+                                                "state",
+                                                "value"
+                                              ],
+                                              "type": "object"
+                                            }
+                                          ]
+                                        }
+                                      },
+                                      "required": [
+                                        "account",
+                                        "amount"
                                       ],
                                       "type": "object"
                                     },
@@ -118111,6 +120369,38 @@
                                     "maxItems": 16384,
                                     "type": "array"
                                   },
+                                  "unknown_principal": {
+                                    "items": {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "commitment_id": {
+                                          "format": "uuid",
+                                          "not": {
+                                            "const": "00000000-0000-0000-0000-000000000000"
+                                          },
+                                          "type": "string"
+                                        },
+                                        "ordinal": {
+                                          "maxLength": 20,
+                                          "pattern": "^(0|[1-9][0-9]{0,19})$",
+                                          "type": "string"
+                                        },
+                                        "series_generation": {
+                                          "maximum": 4294967295,
+                                          "minimum": 0,
+                                          "type": "integer"
+                                        }
+                                      },
+                                      "required": [
+                                        "commitment_id",
+                                        "series_generation",
+                                        "ordinal"
+                                      ],
+                                      "type": "object"
+                                    },
+                                    "maxItems": 16384,
+                                    "type": "array"
+                                  },
                                   "variant": {
                                     "enum": [
                                       "Base",
@@ -118131,7 +120421,11 @@
                                   "inclusion_maps",
                                   "assumptions",
                                   "matching_conflicts",
-                                  "overdue"
+                                  "overdue",
+                                  "unknown_principal",
+                                  "derived_payments",
+                                  "spending",
+                                  "opposite_accounts"
                                 ],
                                 "type": "object"
                               },
@@ -142018,6 +144312,63 @@
                                   "maxItems": 16384,
                                   "type": "array"
                                 },
+                                "payment": {
+                                  "anyOf": [
+                                    {
+                                      "oneOf": [
+                                        {
+                                          "additionalProperties": false,
+                                          "properties": {
+                                            "kind": {
+                                              "const": "Fixed"
+                                            },
+                                            "value": {
+                                              "additionalProperties": false,
+                                              "properties": {},
+                                              "required": [],
+                                              "type": "object"
+                                            }
+                                          },
+                                          "required": [
+                                            "kind",
+                                            "value"
+                                          ],
+                                          "type": "object"
+                                        },
+                                        {
+                                          "additionalProperties": false,
+                                          "properties": {
+                                            "kind": {
+                                              "const": "StatementBalance"
+                                            },
+                                            "value": {
+                                              "additionalProperties": false,
+                                              "properties": {
+                                                "statement_day": {
+                                                  "maximum": 255,
+                                                  "minimum": 0,
+                                                  "type": "integer"
+                                                }
+                                              },
+                                              "required": [
+                                                "statement_day"
+                                              ],
+                                              "type": "object"
+                                            }
+                                          },
+                                          "required": [
+                                            "kind",
+                                            "value"
+                                          ],
+                                          "type": "object"
+                                        }
+                                      ]
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
                                 "provenance": {
                                   "additionalProperties": false,
                                   "properties": {
@@ -142571,6 +144922,7 @@
                                 "calendar_data",
                                 "supersession",
                                 "kind",
+                                "payment",
                                 "amounts",
                                 "legs",
                                 "due_date",
@@ -144475,6 +146827,63 @@
                                             "maxItems": 16384,
                                             "type": "array"
                                           },
+                                          "payment": {
+                                            "anyOf": [
+                                              {
+                                                "oneOf": [
+                                                  {
+                                                    "additionalProperties": false,
+                                                    "properties": {
+                                                      "kind": {
+                                                        "const": "Fixed"
+                                                      },
+                                                      "value": {
+                                                        "additionalProperties": false,
+                                                        "properties": {},
+                                                        "required": [],
+                                                        "type": "object"
+                                                      }
+                                                    },
+                                                    "required": [
+                                                      "kind",
+                                                      "value"
+                                                    ],
+                                                    "type": "object"
+                                                  },
+                                                  {
+                                                    "additionalProperties": false,
+                                                    "properties": {
+                                                      "kind": {
+                                                        "const": "StatementBalance"
+                                                      },
+                                                      "value": {
+                                                        "additionalProperties": false,
+                                                        "properties": {
+                                                          "statement_day": {
+                                                            "maximum": 255,
+                                                            "minimum": 0,
+                                                            "type": "integer"
+                                                          }
+                                                        },
+                                                        "required": [
+                                                          "statement_day"
+                                                        ],
+                                                        "type": "object"
+                                                      }
+                                                    },
+                                                    "required": [
+                                                      "kind",
+                                                      "value"
+                                                    ],
+                                                    "type": "object"
+                                                  }
+                                                ]
+                                              },
+                                              {
+                                                "type": "null"
+                                              }
+                                            ]
+                                          },
                                           "provenance": {
                                             "additionalProperties": false,
                                             "properties": {
@@ -145028,6 +147437,7 @@
                                           "calendar_data",
                                           "supersession",
                                           "kind",
+                                          "payment",
                                           "amounts",
                                           "legs",
                                           "due_date",
@@ -146424,6 +148834,109 @@
                                         "maxItems": 16384,
                                         "type": "array"
                                       },
+                                      "derived_payments": {
+                                        "items": {
+                                          "additionalProperties": false,
+                                          "properties": {
+                                            "amount": {
+                                              "additionalProperties": false,
+                                              "properties": {
+                                                "coefficient": {
+                                                  "maxLength": 40,
+                                                  "pattern": "^-?(0|[1-9][0-9]{0,38})$",
+                                                  "type": "string"
+                                                },
+                                                "scale": {
+                                                  "maximum": 18,
+                                                  "minimum": 0,
+                                                  "type": "integer"
+                                                },
+                                                "unit_id": {
+                                                  "format": "uuid",
+                                                  "not": {
+                                                    "const": "00000000-0000-0000-0000-000000000000"
+                                                  },
+                                                  "type": "string"
+                                                }
+                                              },
+                                              "required": [
+                                                "coefficient",
+                                                "scale",
+                                                "unit_id"
+                                              ],
+                                              "type": "object"
+                                            },
+                                            "occurrence": {
+                                              "additionalProperties": false,
+                                              "properties": {
+                                                "commitment_id": {
+                                                  "format": "uuid",
+                                                  "not": {
+                                                    "const": "00000000-0000-0000-0000-000000000000"
+                                                  },
+                                                  "type": "string"
+                                                },
+                                                "ordinal": {
+                                                  "maxLength": 20,
+                                                  "pattern": "^(0|[1-9][0-9]{0,19})$",
+                                                  "type": "string"
+                                                },
+                                                "series_generation": {
+                                                  "maximum": 4294967295,
+                                                  "minimum": 0,
+                                                  "type": "integer"
+                                                }
+                                              },
+                                              "required": [
+                                                "commitment_id",
+                                                "series_generation",
+                                                "ordinal"
+                                              ],
+                                              "type": "object"
+                                            },
+                                            "period": {
+                                              "additionalProperties": false,
+                                              "properties": {
+                                                "basis": {
+                                                  "enum": [
+                                                    "Effective",
+                                                    "Posting"
+                                                  ],
+                                                  "type": "string"
+                                                },
+                                                "end": {
+                                                  "format": "date",
+                                                  "type": [
+                                                    "string",
+                                                    "null"
+                                                  ]
+                                                },
+                                                "start": {
+                                                  "format": "date",
+                                                  "type": [
+                                                    "string",
+                                                    "null"
+                                                  ]
+                                                }
+                                              },
+                                              "required": [
+                                                "start",
+                                                "end",
+                                                "basis"
+                                              ],
+                                              "type": "object"
+                                            }
+                                          },
+                                          "required": [
+                                            "occurrence",
+                                            "amount",
+                                            "period"
+                                          ],
+                                          "type": "object"
+                                        },
+                                        "maxItems": 16384,
+                                        "type": "array"
+                                      },
                                       "inclusion_maps": {
                                         "items": {
                                           "additionalProperties": false,
@@ -146767,6 +149280,17 @@
                                         "maxItems": 16384,
                                         "type": "array"
                                       },
+                                      "opposite_accounts": {
+                                        "items": {
+                                          "format": "uuid",
+                                          "not": {
+                                            "const": "00000000-0000-0000-0000-000000000000"
+                                          },
+                                          "type": "string"
+                                        },
+                                        "maxItems": 16384,
+                                        "type": "array"
+                                      },
                                       "overdue": {
                                         "items": {
                                           "additionalProperties": false,
@@ -146793,6 +149317,132 @@
                                             "commitment_id",
                                             "series_generation",
                                             "ordinal"
+                                          ],
+                                          "type": "object"
+                                        },
+                                        "maxItems": 16384,
+                                        "type": "array"
+                                      },
+                                      "spending": {
+                                        "items": {
+                                          "additionalProperties": false,
+                                          "properties": {
+                                            "account": {
+                                              "format": "uuid",
+                                              "not": {
+                                                "const": "00000000-0000-0000-0000-000000000000"
+                                              },
+                                              "type": "string"
+                                            },
+                                            "amount": {
+                                              "oneOf": [
+                                                {
+                                                  "additionalProperties": false,
+                                                  "properties": {
+                                                    "state": {
+                                                      "const": "Missing"
+                                                    }
+                                                  },
+                                                  "required": [
+                                                    "state"
+                                                  ],
+                                                  "type": "object"
+                                                },
+                                                {
+                                                  "additionalProperties": false,
+                                                  "properties": {
+                                                    "state": {
+                                                      "const": "Unknown"
+                                                    }
+                                                  },
+                                                  "required": [
+                                                    "state"
+                                                  ],
+                                                  "type": "object"
+                                                },
+                                                {
+                                                  "additionalProperties": false,
+                                                  "properties": {
+                                                    "state": {
+                                                      "const": "Null"
+                                                    }
+                                                  },
+                                                  "required": [
+                                                    "state"
+                                                  ],
+                                                  "type": "object"
+                                                },
+                                                {
+                                                  "additionalProperties": false,
+                                                  "properties": {
+                                                    "state": {
+                                                      "const": "Absent"
+                                                    }
+                                                  },
+                                                  "required": [
+                                                    "state"
+                                                  ],
+                                                  "type": "object"
+                                                },
+                                                {
+                                                  "additionalProperties": false,
+                                                  "properties": {
+                                                    "state": {
+                                                      "const": "Deleted"
+                                                    }
+                                                  },
+                                                  "required": [
+                                                    "state"
+                                                  ],
+                                                  "type": "object"
+                                                },
+                                                {
+                                                  "additionalProperties": false,
+                                                  "properties": {
+                                                    "state": {
+                                                      "const": "Known"
+                                                    },
+                                                    "value": {
+                                                      "additionalProperties": false,
+                                                      "properties": {
+                                                        "coefficient": {
+                                                          "maxLength": 40,
+                                                          "pattern": "^-?(0|[1-9][0-9]{0,38})$",
+                                                          "type": "string"
+                                                        },
+                                                        "scale": {
+                                                          "maximum": 18,
+                                                          "minimum": 0,
+                                                          "type": "integer"
+                                                        },
+                                                        "unit_id": {
+                                                          "format": "uuid",
+                                                          "not": {
+                                                            "const": "00000000-0000-0000-0000-000000000000"
+                                                          },
+                                                          "type": "string"
+                                                        }
+                                                      },
+                                                      "required": [
+                                                        "coefficient",
+                                                        "scale",
+                                                        "unit_id"
+                                                      ],
+                                                      "type": "object"
+                                                    }
+                                                  },
+                                                  "required": [
+                                                    "state",
+                                                    "value"
+                                                  ],
+                                                  "type": "object"
+                                                }
+                                              ]
+                                            }
+                                          },
+                                          "required": [
+                                            "account",
+                                            "amount"
                                           ],
                                           "type": "object"
                                         },
@@ -146841,6 +149491,38 @@
                                         "maxItems": 16384,
                                         "type": "array"
                                       },
+                                      "unknown_principal": {
+                                        "items": {
+                                          "additionalProperties": false,
+                                          "properties": {
+                                            "commitment_id": {
+                                              "format": "uuid",
+                                              "not": {
+                                                "const": "00000000-0000-0000-0000-000000000000"
+                                              },
+                                              "type": "string"
+                                            },
+                                            "ordinal": {
+                                              "maxLength": 20,
+                                              "pattern": "^(0|[1-9][0-9]{0,19})$",
+                                              "type": "string"
+                                            },
+                                            "series_generation": {
+                                              "maximum": 4294967295,
+                                              "minimum": 0,
+                                              "type": "integer"
+                                            }
+                                          },
+                                          "required": [
+                                            "commitment_id",
+                                            "series_generation",
+                                            "ordinal"
+                                          ],
+                                          "type": "object"
+                                        },
+                                        "maxItems": 16384,
+                                        "type": "array"
+                                      },
                                       "variant": {
                                         "enum": [
                                           "Base",
@@ -146861,7 +149543,11 @@
                                       "inclusion_maps",
                                       "assumptions",
                                       "matching_conflicts",
-                                      "overdue"
+                                      "overdue",
+                                      "unknown_principal",
+                                      "derived_payments",
+                                      "spending",
+                                      "opposite_accounts"
                                     ],
                                     "type": "object"
                                   },
@@ -175493,6 +178179,63 @@
                                         "maxItems": 16384,
                                         "type": "array"
                                       },
+                                      "payment": {
+                                        "anyOf": [
+                                          {
+                                            "oneOf": [
+                                              {
+                                                "additionalProperties": false,
+                                                "properties": {
+                                                  "kind": {
+                                                    "const": "Fixed"
+                                                  },
+                                                  "value": {
+                                                    "additionalProperties": false,
+                                                    "properties": {},
+                                                    "required": [],
+                                                    "type": "object"
+                                                  }
+                                                },
+                                                "required": [
+                                                  "kind",
+                                                  "value"
+                                                ],
+                                                "type": "object"
+                                              },
+                                              {
+                                                "additionalProperties": false,
+                                                "properties": {
+                                                  "kind": {
+                                                    "const": "StatementBalance"
+                                                  },
+                                                  "value": {
+                                                    "additionalProperties": false,
+                                                    "properties": {
+                                                      "statement_day": {
+                                                        "maximum": 255,
+                                                        "minimum": 0,
+                                                        "type": "integer"
+                                                      }
+                                                    },
+                                                    "required": [
+                                                      "statement_day"
+                                                    ],
+                                                    "type": "object"
+                                                  }
+                                                },
+                                                "required": [
+                                                  "kind",
+                                                  "value"
+                                                ],
+                                                "type": "object"
+                                              }
+                                            ]
+                                          },
+                                          {
+                                            "type": "null"
+                                          }
+                                        ]
+                                      },
                                       "provenance": {
                                         "additionalProperties": false,
                                         "properties": {
@@ -176046,6 +178789,7 @@
                                       "calendar_data",
                                       "supersession",
                                       "kind",
+                                      "payment",
                                       "amounts",
                                       "legs",
                                       "due_date",
@@ -177442,6 +180186,109 @@
                                     "maxItems": 16384,
                                     "type": "array"
                                   },
+                                  "derived_payments": {
+                                    "items": {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "amount": {
+                                          "additionalProperties": false,
+                                          "properties": {
+                                            "coefficient": {
+                                              "maxLength": 40,
+                                              "pattern": "^-?(0|[1-9][0-9]{0,38})$",
+                                              "type": "string"
+                                            },
+                                            "scale": {
+                                              "maximum": 18,
+                                              "minimum": 0,
+                                              "type": "integer"
+                                            },
+                                            "unit_id": {
+                                              "format": "uuid",
+                                              "not": {
+                                                "const": "00000000-0000-0000-0000-000000000000"
+                                              },
+                                              "type": "string"
+                                            }
+                                          },
+                                          "required": [
+                                            "coefficient",
+                                            "scale",
+                                            "unit_id"
+                                          ],
+                                          "type": "object"
+                                        },
+                                        "occurrence": {
+                                          "additionalProperties": false,
+                                          "properties": {
+                                            "commitment_id": {
+                                              "format": "uuid",
+                                              "not": {
+                                                "const": "00000000-0000-0000-0000-000000000000"
+                                              },
+                                              "type": "string"
+                                            },
+                                            "ordinal": {
+                                              "maxLength": 20,
+                                              "pattern": "^(0|[1-9][0-9]{0,19})$",
+                                              "type": "string"
+                                            },
+                                            "series_generation": {
+                                              "maximum": 4294967295,
+                                              "minimum": 0,
+                                              "type": "integer"
+                                            }
+                                          },
+                                          "required": [
+                                            "commitment_id",
+                                            "series_generation",
+                                            "ordinal"
+                                          ],
+                                          "type": "object"
+                                        },
+                                        "period": {
+                                          "additionalProperties": false,
+                                          "properties": {
+                                            "basis": {
+                                              "enum": [
+                                                "Effective",
+                                                "Posting"
+                                              ],
+                                              "type": "string"
+                                            },
+                                            "end": {
+                                              "format": "date",
+                                              "type": [
+                                                "string",
+                                                "null"
+                                              ]
+                                            },
+                                            "start": {
+                                              "format": "date",
+                                              "type": [
+                                                "string",
+                                                "null"
+                                              ]
+                                            }
+                                          },
+                                          "required": [
+                                            "start",
+                                            "end",
+                                            "basis"
+                                          ],
+                                          "type": "object"
+                                        }
+                                      },
+                                      "required": [
+                                        "occurrence",
+                                        "amount",
+                                        "period"
+                                      ],
+                                      "type": "object"
+                                    },
+                                    "maxItems": 16384,
+                                    "type": "array"
+                                  },
                                   "inclusion_maps": {
                                     "items": {
                                       "additionalProperties": false,
@@ -177785,6 +180632,17 @@
                                     "maxItems": 16384,
                                     "type": "array"
                                   },
+                                  "opposite_accounts": {
+                                    "items": {
+                                      "format": "uuid",
+                                      "not": {
+                                        "const": "00000000-0000-0000-0000-000000000000"
+                                      },
+                                      "type": "string"
+                                    },
+                                    "maxItems": 16384,
+                                    "type": "array"
+                                  },
                                   "overdue": {
                                     "items": {
                                       "additionalProperties": false,
@@ -177811,6 +180669,132 @@
                                         "commitment_id",
                                         "series_generation",
                                         "ordinal"
+                                      ],
+                                      "type": "object"
+                                    },
+                                    "maxItems": 16384,
+                                    "type": "array"
+                                  },
+                                  "spending": {
+                                    "items": {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "account": {
+                                          "format": "uuid",
+                                          "not": {
+                                            "const": "00000000-0000-0000-0000-000000000000"
+                                          },
+                                          "type": "string"
+                                        },
+                                        "amount": {
+                                          "oneOf": [
+                                            {
+                                              "additionalProperties": false,
+                                              "properties": {
+                                                "state": {
+                                                  "const": "Missing"
+                                                }
+                                              },
+                                              "required": [
+                                                "state"
+                                              ],
+                                              "type": "object"
+                                            },
+                                            {
+                                              "additionalProperties": false,
+                                              "properties": {
+                                                "state": {
+                                                  "const": "Unknown"
+                                                }
+                                              },
+                                              "required": [
+                                                "state"
+                                              ],
+                                              "type": "object"
+                                            },
+                                            {
+                                              "additionalProperties": false,
+                                              "properties": {
+                                                "state": {
+                                                  "const": "Null"
+                                                }
+                                              },
+                                              "required": [
+                                                "state"
+                                              ],
+                                              "type": "object"
+                                            },
+                                            {
+                                              "additionalProperties": false,
+                                              "properties": {
+                                                "state": {
+                                                  "const": "Absent"
+                                                }
+                                              },
+                                              "required": [
+                                                "state"
+                                              ],
+                                              "type": "object"
+                                            },
+                                            {
+                                              "additionalProperties": false,
+                                              "properties": {
+                                                "state": {
+                                                  "const": "Deleted"
+                                                }
+                                              },
+                                              "required": [
+                                                "state"
+                                              ],
+                                              "type": "object"
+                                            },
+                                            {
+                                              "additionalProperties": false,
+                                              "properties": {
+                                                "state": {
+                                                  "const": "Known"
+                                                },
+                                                "value": {
+                                                  "additionalProperties": false,
+                                                  "properties": {
+                                                    "coefficient": {
+                                                      "maxLength": 40,
+                                                      "pattern": "^-?(0|[1-9][0-9]{0,38})$",
+                                                      "type": "string"
+                                                    },
+                                                    "scale": {
+                                                      "maximum": 18,
+                                                      "minimum": 0,
+                                                      "type": "integer"
+                                                    },
+                                                    "unit_id": {
+                                                      "format": "uuid",
+                                                      "not": {
+                                                        "const": "00000000-0000-0000-0000-000000000000"
+                                                      },
+                                                      "type": "string"
+                                                    }
+                                                  },
+                                                  "required": [
+                                                    "coefficient",
+                                                    "scale",
+                                                    "unit_id"
+                                                  ],
+                                                  "type": "object"
+                                                }
+                                              },
+                                              "required": [
+                                                "state",
+                                                "value"
+                                              ],
+                                              "type": "object"
+                                            }
+                                          ]
+                                        }
+                                      },
+                                      "required": [
+                                        "account",
+                                        "amount"
                                       ],
                                       "type": "object"
                                     },
@@ -177859,6 +180843,38 @@
                                     "maxItems": 16384,
                                     "type": "array"
                                   },
+                                  "unknown_principal": {
+                                    "items": {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "commitment_id": {
+                                          "format": "uuid",
+                                          "not": {
+                                            "const": "00000000-0000-0000-0000-000000000000"
+                                          },
+                                          "type": "string"
+                                        },
+                                        "ordinal": {
+                                          "maxLength": 20,
+                                          "pattern": "^(0|[1-9][0-9]{0,19})$",
+                                          "type": "string"
+                                        },
+                                        "series_generation": {
+                                          "maximum": 4294967295,
+                                          "minimum": 0,
+                                          "type": "integer"
+                                        }
+                                      },
+                                      "required": [
+                                        "commitment_id",
+                                        "series_generation",
+                                        "ordinal"
+                                      ],
+                                      "type": "object"
+                                    },
+                                    "maxItems": 16384,
+                                    "type": "array"
+                                  },
                                   "variant": {
                                     "enum": [
                                       "Base",
@@ -177879,7 +180895,11 @@
                                   "inclusion_maps",
                                   "assumptions",
                                   "matching_conflicts",
-                                  "overdue"
+                                  "overdue",
+                                  "unknown_principal",
+                                  "derived_payments",
+                                  "spending",
+                                  "opposite_accounts"
                                 ],
                                 "type": "object"
                               },

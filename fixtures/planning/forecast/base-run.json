@@ -1,5 +1,5 @@
 {
-  "id": "cce8e986-cd66-8205-a203-7149b10645cd",
+  "id": "ed62b29a-ba00-8a2e-8aff-a6ac66973dbe",
   "request": {
     "basis": {
       "dataset_id": "00000000-0000-0000-0000-000000000001",
@@ -79,6 +79,7 @@
         },
         "supersession": null,
         "kind": "Expense",
+        "payment": null,
         "amounts": {
           "kind": "Nominal",
           "value": {
@@ -876,7 +877,957 @@
           "series_generation": 1,
           "ordinal": "1"
         }
-      ]
+      ],
+      "unknown_principal": [],
+      "derived_payments": [],
+      "spending": [
+        {
+          "account": "00000000-0000-0000-0000-000000000010",
+          "amount": {
+            "state": "Known",
+            "value": {
+              "coefficient": "1500",
+              "scale": 0,
+              "unit_id": "00000000-0000-0000-0000-000000000001"
+            }
+          }
+        }
+      ],
+      "opposite_accounts": []
+    },
+    {
+      "variant": "Downside",
+      "daily_balances": [
+        {
+          "account": "00000000-0000-0000-0000-000000000010",
+          "date": "2024-01-31",
+          "amount": {
+            "state": "Known",
+            "value": {
+              "coefficient": "4500",
+              "scale": 0,
+              "unit_id": "00000000-0000-0000-0000-000000000001"
+            }
+          }
+        },
+        {
+          "account": "00000000-0000-0000-0000-000000000010",
+          "date": "2024-02-01",
+          "amount": {
+            "state": "Known",
+            "value": {
+              "coefficient": "4500",
+              "scale": 0,
+              "unit_id": "00000000-0000-0000-0000-000000000001"
+            }
+          }
+        },
+        {
+          "account": "00000000-0000-0000-0000-000000000010",
+          "date": "2024-02-02",
+          "amount": {
+            "state": "Known",
+            "value": {
+              "coefficient": "4500",
+              "scale": 0,
+              "unit_id": "00000000-0000-0000-0000-000000000001"
+            }
+          }
+        },
+        {
+          "account": "00000000-0000-0000-0000-000000000010",
+          "date": "2024-02-03",
+          "amount": {
+            "state": "Known",
+            "value": {
+              "coefficient": "4500",
+              "scale": 0,
+              "unit_id": "00000000-0000-0000-0000-000000000001"
+            }
+          }
+        },
+        {
+          "account": "00000000-0000-0000-0000-000000000010",
+          "date": "2024-02-04",
+          "amount": {
+            "state": "Known",
+            "value": {
+              "coefficient": "4500",
+              "scale": 0,
+              "unit_id": "00000000-0000-0000-0000-000000000001"
+            }
+          }
+        },
+        {
+          "account": "00000000-0000-0000-0000-000000000010",
+          "date": "2024-02-05",
+          "amount": {
+            "state": "Known",
+            "value": {
+              "coefficient": "4500",
+              "scale": 0,
+              "unit_id": "00000000-0000-0000-0000-000000000001"
+            }
+          }
+        },
+        {
+          "account": "00000000-0000-0000-0000-000000000010",
+          "date": "2024-02-06",
+          "amount": {
+            "state": "Known",
+            "value": {
+              "coefficient": "4500",
+              "scale": 0,
+              "unit_id": "00000000-0000-0000-0000-000000000001"
+            }
+          }
+        },
+        {
+          "account": "00000000-0000-0000-0000-000000000010",
+          "date": "2024-02-07",
+          "amount": {
+            "state": "Known",
+            "value": {
+              "coefficient": "4500",
+              "scale": 0,
+              "unit_id": "00000000-0000-0000-0000-000000000001"
+            }
+          }
+        },
+        {
+          "account": "00000000-0000-0000-0000-000000000010",
+          "date": "2024-02-08",
+          "amount": {
+            "state": "Known",
+            "value": {
+              "coefficient": "4500",
+              "scale": 0,
+              "unit_id": "00000000-0000-0000-0000-000000000001"
+            }
+          }
+        },
+        {
+          "account": "00000000-0000-0000-0000-000000000010",
+          "date": "2024-02-09",
+          "amount": {
+            "state": "Known",
+            "value": {
+              "coefficient": "4500",
+              "scale": 0,
+              "unit_id": "00000000-0000-0000-0000-000000000001"
+            }
+          }
+        },
+        {
+          "account": "00000000-0000-0000-0000-000000000010",
+          "date": "2024-02-10",
+          "amount": {
+            "state": "Known",
+            "value": {
+              "coefficient": "4500",
+              "scale": 0,
+              "unit_id": "00000000-0000-0000-0000-000000000001"
+            }
+          }
+        },
+        {
+          "account": "00000000-0000-0000-0000-000000000010",
+          "date": "2024-02-11",
+          "amount": {
+            "state": "Known",
+            "value": {
+              "coefficient": "4500",
+              "scale": 0,
+              "unit_id": "00000000-0000-0000-0000-000000000001"
+            }
+          }
+        },
+        {
+          "account": "00000000-0000-0000-0000-000000000010",
+          "date": "2024-02-12",
+          "amount": {
+            "state": "Known",
+            "value": {
+              "coefficient": "4500",
+              "scale": 0,
+              "unit_id": "00000000-0000-0000-0000-000000000001"
+            }
+          }
+        },
+        {
+          "account": "00000000-0000-0000-0000-000000000010",
+          "date": "2024-02-13",
+          "amount": {
+            "state": "Known",
+            "value": {
+              "coefficient": "4500",
+              "scale": 0,
+              "unit_id": "00000000-0000-0000-0000-000000000001"
+            }
+          }
+        },
+        {
+          "account": "00000000-0000-0000-0000-000000000010",
+          "date": "2024-02-14",
+          "amount": {
+            "state": "Known",
+            "value": {
+              "coefficient": "4500",
+              "scale": 0,
+              "unit_id": "00000000-0000-0000-0000-000000000001"
+            }
+          }
+        },
+        {
+          "account": "00000000-0000-0000-0000-000000000010",
+          "date": "2024-02-15",
+          "amount": {
+            "state": "Known",
+            "value": {
+              "coefficient": "3500",
+              "scale": 0,
+              "unit_id": "00000000-0000-0000-0000-000000000001"
+            }
+          }
+        },
+        {
+          "account": "00000000-0000-0000-0000-000000000010",
+          "date": "2024-02-16",
+          "amount": {
+            "state": "Known",
+            "value": {
+              "coefficient": "3500",
+              "scale": 0,
+              "unit_id": "00000000-0000-0000-0000-000000000001"
+            }
+          }
+        },
+        {
+          "account": "00000000-0000-0000-0000-000000000010",
+          "date": "2024-02-17",
+          "amount": {
+            "state": "Known",
+            "value": {
+              "coefficient": "3500",
+              "scale": 0,
+              "unit_id": "00000000-0000-0000-0000-000000000001"
+            }
+          }
+        },
+        {
+          "account": "00000000-0000-0000-0000-000000000010",
+          "date": "2024-02-18",
+          "amount": {
+            "state": "Known",
+            "value": {
+              "coefficient": "3500",
+              "scale": 0,
+              "unit_id": "00000000-0000-0000-0000-000000000001"
+            }
+          }
+        },
+        {
+          "account": "00000000-0000-0000-0000-000000000010",
+          "date": "2024-02-19",
+          "amount": {
+            "state": "Known",
+            "value": {
+              "coefficient": "3500",
+              "scale": 0,
+              "unit_id": "00000000-0000-0000-0000-000000000001"
+            }
+          }
+        },
+        {
+          "account": "00000000-0000-0000-0000-000000000010",
+          "date": "2024-02-20",
+          "amount": {
+            "state": "Known",
+            "value": {
+              "coefficient": "3500",
+              "scale": 0,
+              "unit_id": "00000000-0000-0000-0000-000000000001"
+            }
+          }
+        },
+        {
+          "account": "00000000-0000-0000-0000-000000000010",
+          "date": "2024-02-21",
+          "amount": {
+            "state": "Known",
+            "value": {
+              "coefficient": "3500",
+              "scale": 0,
+              "unit_id": "00000000-0000-0000-0000-000000000001"
+            }
+          }
+        },
+        {
+          "account": "00000000-0000-0000-0000-000000000010",
+          "date": "2024-02-22",
+          "amount": {
+            "state": "Known",
+            "value": {
+              "coefficient": "3500",
+              "scale": 0,
+              "unit_id": "00000000-0000-0000-0000-000000000001"
+            }
+          }
+        },
+        {
+          "account": "00000000-0000-0000-0000-000000000010",
+          "date": "2024-02-23",
+          "amount": {
+            "state": "Known",
+            "value": {
+              "coefficient": "3500",
+              "scale": 0,
+              "unit_id": "00000000-0000-0000-0000-000000000001"
+            }
+          }
+        },
+        {
+          "account": "00000000-0000-0000-0000-000000000010",
+          "date": "2024-02-24",
+          "amount": {
+            "state": "Known",
+            "value": {
+              "coefficient": "3500",
+              "scale": 0,
+              "unit_id": "00000000-0000-0000-0000-000000000001"
+            }
+          }
+        },
+        {
+          "account": "00000000-0000-0000-0000-000000000010",
+          "date": "2024-02-25",
+          "amount": {
+            "state": "Known",
+            "value": {
+              "coefficient": "3500",
+              "scale": 0,
+              "unit_id": "00000000-0000-0000-0000-000000000001"
+            }
+          }
+        },
+        {
+          "account": "00000000-0000-0000-0000-000000000010",
+          "date": "2024-02-26",
+          "amount": {
+            "state": "Known",
+            "value": {
+              "coefficient": "3500",
+              "scale": 0,
+              "unit_id": "00000000-0000-0000-0000-000000000001"
+            }
+          }
+        },
+        {
+          "account": "00000000-0000-0000-0000-000000000010",
+          "date": "2024-02-27",
+          "amount": {
+            "state": "Known",
+            "value": {
+              "coefficient": "3500",
+              "scale": 0,
+              "unit_id": "00000000-0000-0000-0000-000000000001"
+            }
+          }
+        },
+        {
+          "account": "00000000-0000-0000-0000-000000000010",
+          "date": "2024-02-28",
+          "amount": {
+            "state": "Known",
+            "value": {
+              "coefficient": "3500",
+              "scale": 0,
+              "unit_id": "00000000-0000-0000-0000-000000000001"
+            }
+          }
+        },
+        {
+          "account": "00000000-0000-0000-0000-000000000010",
+          "date": "2024-02-29",
+          "amount": {
+            "state": "Known",
+            "value": {
+              "coefficient": "3500",
+              "scale": 0,
+              "unit_id": "00000000-0000-0000-0000-000000000001"
+            }
+          }
+        }
+      ],
+      "minimum_balances": [
+        {
+          "account": "00000000-0000-0000-0000-000000000010",
+          "date": {
+            "state": "Known",
+            "value": "2024-02-15"
+          },
+          "amount": {
+            "state": "Known",
+            "value": {
+              "coefficient": "3500",
+              "scale": 0,
+              "unit_id": "00000000-0000-0000-0000-000000000001"
+            }
+          }
+        }
+      ],
+      "coverage": [
+        {
+          "scope": {
+            "start": "2024-01-31",
+            "end": "2024-02-29",
+            "basis": "Effective"
+          },
+          "status": "Complete"
+        }
+      ],
+      "unknown_accounts": [],
+      "omitted_accounts": [],
+      "starting_position_uncertainty": [],
+      "inclusion_maps": [
+        {
+          "id": "00000000-0000-0000-0000-000000000500",
+          "occurrence": {
+            "commitment_id": "00000000-0000-0000-0000-000000000100",
+            "series_generation": 1,
+            "ordinal": "2"
+          },
+          "planned_leg": "00000000-0000-0000-0000-000000000110",
+          "economic_leg": "00000000-0000-0000-0000-000000000600",
+          "allocation_version": 1,
+          "amount": {
+            "coefficient": "-200",
+            "scale": 0,
+            "unit_id": "00000000-0000-0000-0000-000000000001"
+          },
+          "inclusion": "AfterStartingBoundary",
+          "pending": false
+        },
+        {
+          "id": "00000000-0000-0000-0000-000000000501",
+          "occurrence": {
+            "commitment_id": "00000000-0000-0000-0000-000000000100",
+            "series_generation": 1,
+            "ordinal": "2"
+          },
+          "planned_leg": "00000000-0000-0000-0000-000000000110",
+          "economic_leg": "00000000-0000-0000-0000-000000000601",
+          "allocation_version": 1,
+          "amount": {
+            "coefficient": "-300",
+            "scale": 0,
+            "unit_id": "00000000-0000-0000-0000-000000000001"
+          },
+          "inclusion": "AfterStartingBoundary",
+          "pending": true
+        }
+      ],
+      "assumptions": [
+        {
+          "assumption": "00000000-0000-0000-0000-000000000300",
+          "status": "Listed"
+        },
+        {
+          "assumption": "00000000-0000-0000-0000-000000000301",
+          "status": "Missing"
+        }
+      ],
+      "matching_conflicts": [],
+      "overdue": [
+        {
+          "commitment_id": "00000000-0000-0000-0000-000000000100",
+          "series_generation": 1,
+          "ordinal": "1"
+        }
+      ],
+      "unknown_principal": [],
+      "derived_payments": [],
+      "spending": [
+        {
+          "account": "00000000-0000-0000-0000-000000000010",
+          "amount": {
+            "state": "Known",
+            "value": {
+              "coefficient": "1500",
+              "scale": 0,
+              "unit_id": "00000000-0000-0000-0000-000000000001"
+            }
+          }
+        }
+      ],
+      "opposite_accounts": []
+    },
+    {
+      "variant": "Upside",
+      "daily_balances": [
+        {
+          "account": "00000000-0000-0000-0000-000000000010",
+          "date": "2024-01-31",
+          "amount": {
+            "state": "Known",
+            "value": {
+              "coefficient": "4500",
+              "scale": 0,
+              "unit_id": "00000000-0000-0000-0000-000000000001"
+            }
+          }
+        },
+        {
+          "account": "00000000-0000-0000-0000-000000000010",
+          "date": "2024-02-01",
+          "amount": {
+            "state": "Known",
+            "value": {
+              "coefficient": "4500",
+              "scale": 0,
+              "unit_id": "00000000-0000-0000-0000-000000000001"
+            }
+          }
+        },
+        {
+          "account": "00000000-0000-0000-0000-000000000010",
+          "date": "2024-02-02",
+          "amount": {
+            "state": "Known",
+            "value": {
+              "coefficient": "4500",
+              "scale": 0,
+              "unit_id": "00000000-0000-0000-0000-000000000001"
+            }
+          }
+        },
+        {
+          "account": "00000000-0000-0000-0000-000000000010",
+          "date": "2024-02-03",
+          "amount": {
+            "state": "Known",
+            "value": {
+              "coefficient": "4500",
+              "scale": 0,
+              "unit_id": "00000000-0000-0000-0000-000000000001"
+            }
+          }
+        },
+        {
+          "account": "00000000-0000-0000-0000-000000000010",
+          "date": "2024-02-04",
+          "amount": {
+            "state": "Known",
+            "value": {
+              "coefficient": "4500",
+              "scale": 0,
+              "unit_id": "00000000-0000-0000-0000-000000000001"
+            }
+          }
+        },
+        {
+          "account": "00000000-0000-0000-0000-000000000010",
+          "date": "2024-02-05",
+          "amount": {
+            "state": "Known",
+            "value": {
+              "coefficient": "4500",
+              "scale": 0,
+              "unit_id": "00000000-0000-0000-0000-000000000001"
+            }
+          }
+        },
+        {
+          "account": "00000000-0000-0000-0000-000000000010",
+          "date": "2024-02-06",
+          "amount": {
+            "state": "Known",
+            "value": {
+              "coefficient": "4500",
+              "scale": 0,
+              "unit_id": "00000000-0000-0000-0000-000000000001"
+            }
+          }
+        },
+        {
+          "account": "00000000-0000-0000-0000-000000000010",
+          "date": "2024-02-07",
+          "amount": {
+            "state": "Known",
+            "value": {
+              "coefficient": "4500",
+              "scale": 0,
+              "unit_id": "00000000-0000-0000-0000-000000000001"
+            }
+          }
+        },
+        {
+          "account": "00000000-0000-0000-0000-000000000010",
+          "date": "2024-02-08",
+          "amount": {
+            "state": "Known",
+            "value": {
+              "coefficient": "4500",
+              "scale": 0,
+              "unit_id": "00000000-0000-0000-0000-000000000001"
+            }
+          }
+        },
+        {
+          "account": "00000000-0000-0000-0000-000000000010",
+          "date": "2024-02-09",
+          "amount": {
+            "state": "Known",
+            "value": {
+              "coefficient": "4500",
+              "scale": 0,
+              "unit_id": "00000000-0000-0000-0000-000000000001"
+            }
+          }
+        },
+        {
+          "account": "00000000-0000-0000-0000-000000000010",
+          "date": "2024-02-10",
+          "amount": {
+            "state": "Known",
+            "value": {
+              "coefficient": "4500",
+              "scale": 0,
+              "unit_id": "00000000-0000-0000-0000-000000000001"
+            }
+          }
+        },
+        {
+          "account": "00000000-0000-0000-0000-000000000010",
+          "date": "2024-02-11",
+          "amount": {
+            "state": "Known",
+            "value": {
+              "coefficient": "4500",
+              "scale": 0,
+              "unit_id": "00000000-0000-0000-0000-000000000001"
+            }
+          }
+        },
+        {
+          "account": "00000000-0000-0000-0000-000000000010",
+          "date": "2024-02-12",
+          "amount": {
+            "state": "Known",
+            "value": {
+              "coefficient": "4500",
+              "scale": 0,
+              "unit_id": "00000000-0000-0000-0000-000000000001"
+            }
+          }
+        },
+        {
+          "account": "00000000-0000-0000-0000-000000000010",
+          "date": "2024-02-13",
+          "amount": {
+            "state": "Known",
+            "value": {
+              "coefficient": "4500",
+              "scale": 0,
+              "unit_id": "00000000-0000-0000-0000-000000000001"
+            }
+          }
+        },
+        {
+          "account": "00000000-0000-0000-0000-000000000010",
+          "date": "2024-02-14",
+          "amount": {
+            "state": "Known",
+            "value": {
+              "coefficient": "4500",
+              "scale": 0,
+              "unit_id": "00000000-0000-0000-0000-000000000001"
+            }
+          }
+        },
+        {
+          "account": "00000000-0000-0000-0000-000000000010",
+          "date": "2024-02-15",
+          "amount": {
+            "state": "Known",
+            "value": {
+              "coefficient": "3500",
+              "scale": 0,
+              "unit_id": "00000000-0000-0000-0000-000000000001"
+            }
+          }
+        },
+        {
+          "account": "00000000-0000-0000-0000-000000000010",
+          "date": "2024-02-16",
+          "amount": {
+            "state": "Known",
+            "value": {
+              "coefficient": "3500",
+              "scale": 0,
+              "unit_id": "00000000-0000-0000-0000-000000000001"
+            }
+          }
+        },
+        {
+          "account": "00000000-0000-0000-0000-000000000010",
+          "date": "2024-02-17",
+          "amount": {
+            "state": "Known",
+            "value": {
+              "coefficient": "3500",
+              "scale": 0,
+              "unit_id": "00000000-0000-0000-0000-000000000001"
+            }
+          }
+        },
+        {
+          "account": "00000000-0000-0000-0000-000000000010",
+          "date": "2024-02-18",
+          "amount": {
+            "state": "Known",
+            "value": {
+              "coefficient": "3500",
+              "scale": 0,
+              "unit_id": "00000000-0000-0000-0000-000000000001"
+            }
+          }
+        },
+        {
+          "account": "00000000-0000-0000-0000-000000000010",
+          "date": "2024-02-19",
+          "amount": {
+            "state": "Known",
+            "value": {
+              "coefficient": "3500",
+              "scale": 0,
+              "unit_id": "00000000-0000-0000-0000-000000000001"
+            }
+          }
+        },
+        {
+          "account": "00000000-0000-0000-0000-000000000010",
+          "date": "2024-02-20",
+          "amount": {
+            "state": "Known",
+            "value": {
+              "coefficient": "3500",
+              "scale": 0,
+              "unit_id": "00000000-0000-0000-0000-000000000001"
+            }
+          }
+        },
+        {
+          "account": "00000000-0000-0000-0000-000000000010",
+          "date": "2024-02-21",
+          "amount": {
+            "state": "Known",
+            "value": {
+              "coefficient": "3500",
+              "scale": 0,
+              "unit_id": "00000000-0000-0000-0000-000000000001"
+            }
+          }
+        },
+        {
+          "account": "00000000-0000-0000-0000-000000000010",
+          "date": "2024-02-22",
+          "amount": {
+            "state": "Known",
+            "value": {
+              "coefficient": "3500",
+              "scale": 0,
+              "unit_id": "00000000-0000-0000-0000-000000000001"
+            }
+          }
+        },
+        {
+          "account": "00000000-0000-0000-0000-000000000010",
+          "date": "2024-02-23",
+          "amount": {
+            "state": "Known",
+            "value": {
+              "coefficient": "3500",
+              "scale": 0,
+              "unit_id": "00000000-0000-0000-0000-000000000001"
+            }
+          }
+        },
+        {
+          "account": "00000000-0000-0000-0000-000000000010",
+          "date": "2024-02-24",
+          "amount": {
+            "state": "Known",
+            "value": {
+              "coefficient": "3500",
+              "scale": 0,
+              "unit_id": "00000000-0000-0000-0000-000000000001"
+            }
+          }
+        },
+        {
+          "account": "00000000-0000-0000-0000-000000000010",
+          "date": "2024-02-25",
+          "amount": {
+            "state": "Known",
+            "value": {
+              "coefficient": "3500",
+              "scale": 0,
+              "unit_id": "00000000-0000-0000-0000-000000000001"
+            }
+          }
+        },
+        {
+          "account": "00000000-0000-0000-0000-000000000010",
+          "date": "2024-02-26",
+          "amount": {
+            "state": "Known",
+            "value": {
+              "coefficient": "3500",
+              "scale": 0,
+              "unit_id": "00000000-0000-0000-0000-000000000001"
+            }
+          }
+        },
+        {
+          "account": "00000000-0000-0000-0000-000000000010",
+          "date": "2024-02-27",
+          "amount": {
+            "state": "Known",
+            "value": {
+              "coefficient": "3500",
+              "scale": 0,
+              "unit_id": "00000000-0000-0000-0000-000000000001"
+            }
+          }
+        },
+        {
+          "account": "00000000-0000-0000-0000-000000000010",
+          "date": "2024-02-28",
+          "amount": {
+            "state": "Known",
+            "value": {
+              "coefficient": "3500",
+              "scale": 0,
+              "unit_id": "00000000-0000-0000-0000-000000000001"
+            }
+          }
+        },
+        {
+          "account": "00000000-0000-0000-0000-000000000010",
+          "date": "2024-02-29",
+          "amount": {
+            "state": "Known",
+            "value": {
+              "coefficient": "3500",
+              "scale": 0,
+              "unit_id": "00000000-0000-0000-0000-000000000001"
+            }
+          }
+        }
+      ],
+      "minimum_balances": [
+        {
+          "account": "00000000-0000-0000-0000-000000000010",
+          "date": {
+            "state": "Known",
+            "value": "2024-02-15"
+          },
+          "amount": {
+            "state": "Known",
+            "value": {
+              "coefficient": "3500",
+              "scale": 0,
+              "unit_id": "00000000-0000-0000-0000-000000000001"
+            }
+          }
+        }
+      ],
+      "coverage": [
+        {
+          "scope": {
+            "start": "2024-01-31",
+            "end": "2024-02-29",
+            "basis": "Effective"
+          },
+          "status": "Complete"
+        }
+      ],
+      "unknown_accounts": [],
+      "omitted_accounts": [],
+      "starting_position_uncertainty": [],
+      "inclusion_maps": [
+        {
+          "id": "00000000-0000-0000-0000-000000000500",
+          "occurrence": {
+            "commitment_id": "00000000-0000-0000-0000-000000000100",
+            "series_generation": 1,
+            "ordinal": "2"
+          },
+          "planned_leg": "00000000-0000-0000-0000-000000000110",
+          "economic_leg": "00000000-0000-0000-0000-000000000600",
+          "allocation_version": 1,
+          "amount": {
+            "coefficient": "-200",
+            "scale": 0,
+            "unit_id": "00000000-0000-0000-0000-000000000001"
+          },
+          "inclusion": "AfterStartingBoundary",
+          "pending": false
+        },
+        {
+          "id": "00000000-0000-0000-0000-000000000501",
+          "occurrence": {
+            "commitment_id": "00000000-0000-0000-0000-000000000100",
+            "series_generation": 1,
+            "ordinal": "2"
+          },
+          "planned_leg": "00000000-0000-0000-0000-000000000110",
+          "economic_leg": "00000000-0000-0000-0000-000000000601",
+          "allocation_version": 1,
+          "amount": {
+            "coefficient": "-300",
+            "scale": 0,
+            "unit_id": "00000000-0000-0000-0000-000000000001"
+          },
+          "inclusion": "AfterStartingBoundary",
+          "pending": true
+        }
+      ],
+      "assumptions": [
+        {
+          "assumption": "00000000-0000-0000-0000-000000000300",
+          "status": "Listed"
+        },
+        {
+          "assumption": "00000000-0000-0000-0000-000000000301",
+          "status": "Missing"
+        }
+      ],
+      "matching_conflicts": [],
+      "overdue": [
+        {
+          "commitment_id": "00000000-0000-0000-0000-000000000100",
+          "series_generation": 1,
+          "ordinal": "1"
+        }
+      ],
+      "unknown_principal": [],
+      "derived_payments": [],
+      "spending": [
+        {
+          "account": "00000000-0000-0000-0000-000000000010",
+          "amount": {
+            "state": "Known",
+            "value": {
+              "coefficient": "1500",
+              "scale": 0,
+              "unit_id": "00000000-0000-0000-0000-000000000001"
+            }
+          }
+        }
+      ],
+      "opposite_accounts": []
     }
   ]
 }

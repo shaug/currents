@@ -1,8 +1,10 @@
-//! CUR-027 base forecasts through `ForecastEngine::run`, over the synthetic
-//! inputs in `fixtures/planning/forecast`. No test opens a service.
+//! CUR-027 forecasts through `ForecastEngine::run`, over the synthetic inputs
+//! in `fixtures/planning/forecast`. No test opens a service.
 #[path = "../../currents-domain/tests/support/refusal.rs"]
 mod refusal;
-use currents_planning::forecast::ForecastEngine;
+use currents_planning::{
+    calendar::CalendarEngine, commitments::CommitmentEngine, forecast::ForecastEngine,
+};
 use currents_types::{
     amount::Amount,
     errors::ErrorClass,
@@ -10,11 +12,14 @@ use currents_types::{
     ids::{AccountId, Id},
     measure::Money,
     planning::{
-        AssumptionStatusV1, CivilDateV1, ExpandedForecastInputsV1, ForecastOutputV1,
-        ForecastRequestV1, ForecastRunV1, ForecastStartingPositionV1, PlannedLegV1,
+        AssumptionStatusV1, CardPaymentRuleV1, CivilDateV1, CommitmentKindV1,
+        ExpandedForecastInputsV1, ForecastOutputV1, ForecastRequestV1, ForecastRunV1,
+        ForecastStartingPositionV1, ForecastVariantV1, OccurrenceKeyV1, PlannedLegV1,
         PlanningAmountsV1, PlanningEmptyV1, PlanningExceptionActionV1, PlanningExceptionV1,
-        PlanningReplacementV1, SettlementRuleV1, StartingInclusionV1, StartingUncertaintyKindV1,
+        PlanningReplacementV1, SettlementRangeV1, SettlementRuleV1, StartingInclusionV1,
+        StartingUncertaintyKindV1, StatementDayV1,
     },
+    state::DomainState,
     time::SourceValue,
 };
 use refusal::refuses;
@@ -30,17 +35,79 @@ fn date(s: &str) -> CivilDateV1 {
 fn usd(n: i128) -> Amount {
     Amount::new(n, 0, id(1)).unwrap()
 }
-fn fixture() -> (ForecastRequestV1, ExpandedForecastInputsV1) {
-    let mut f: serde_json::Value = serde_json::from_str(include_str!(
-        "../../../fixtures/planning/forecast/inputs.json"
-    ))
-    .unwrap();
+fn read(text: &str) -> (ForecastRequestV1, ExpandedForecastInputsV1) {
+    let mut f: serde_json::Value = serde_json::from_str(text).unwrap();
     let request = serde_json::from_value(f["request"].take()).unwrap();
     (request, serde_json::from_value(f["inputs"].take()).unwrap())
 }
+fn fixture() -> (ForecastRequestV1, ExpandedForecastInputsV1) {
+    read(include_str!(
+        "../../../fixtures/planning/forecast/inputs.json"
+    ))
+}
+/// A household with checking, savings, a card and a loan, and one commitment
+/// of each kind.
+fn household() -> (ForecastRequestV1, ExpandedForecastInputsV1) {
+    read(include_str!(
+        "../../../fixtures/planning/forecast/household.json"
+    ))
+}
+const SAVINGS: u32 = 20;
+const CARD: u32 = 30;
+const LOAN: u32 = 40;
+const TRANSFER: u32 = 101;
+const CARD_PAYMENT: u32 = 106;
+const LOAN_PAYMENT: u32 = 107;
+/// The run's `Base`, `Downside` and `Upside` outputs.
+fn variants(
+    request: &ForecastRequestV1,
+    inputs: &ExpandedForecastInputsV1,
+) -> [ForecastOutputV1; 3] {
+    let run = ForecastEngine::run(request, inputs).unwrap();
+    let names: Vec<_> = run.outputs.iter().map(|o| o.variant).collect();
+    use ForecastVariantV1::{Base, Downside, Upside};
+    assert_eq!(names, [Base, Downside, Upside]);
+    run.outputs.try_into().unwrap()
+}
+/// The amount each day moves the account's balance, keyed by day.
+fn moves(output: &ForecastOutputV1, account: u32) -> Vec<(String, Amount)> {
+    let days = balances(output, account);
+    (days.windows(2))
+        .filter_map(|w| {
+            let (before, after) = (w[0].1.unwrap(), w[1].1.unwrap());
+            let change = after
+                .checked_add(&before.checked_neg().unwrap(), "test")
+                .unwrap();
+            (change.coefficient() != 0).then(|| (w[1].0.clone(), change))
+        })
+        .collect()
+}
+fn last(output: &ForecastOutputV1, account: u32) -> Amount {
+    on(output, account, "2024-02-29")
+}
+fn spending(output: &ForecastOutputV1, account: u32) -> SourceValue<Money> {
+    (output.spending.iter())
+        .find(|s| s.account == id(account))
+        .unwrap()
+        .amount
+        .clone()
+}
+fn spent(n: i128) -> SourceValue<Money> {
+    SourceValue::Known(Money::new(n, 0, id(1)).unwrap())
+}
+fn key(commitment: u32) -> OccurrenceKeyV1 {
+    OccurrenceKeyV1 {
+        commitment_id: id(commitment),
+        series_generation: 1,
+        ordinal: currents_types::ids::Ordinal(0),
+    }
+}
+fn moved(day: &str, n: i128) -> (String, Amount) {
+    (day.to_string(), usd(n))
+}
 fn base(request: &ForecastRequestV1, inputs: &ExpandedForecastInputsV1) -> ForecastOutputV1 {
     let mut run = ForecastEngine::run(request, inputs).unwrap();
-    assert_eq!(run.outputs.len(), 1);
+    assert_eq!(run.outputs.len(), 3);
     run.outputs.remove(0)
 }
 /// The account's balance on each horizon day, `None` where it is unknown.
@@ -287,4 +354,152 @@ fn cur_027_base_run() {
     let mut later = request.clone();
     later.start = date("2024-02-01");
     assert_ne!(ForecastEngine::run(&later, &inputs).unwrap().id, run.id);
+}
+
+#[test]
+fn cur_027_1() {
+    let (request, inputs) = household();
+    let [base, downside, upside] = variants(&request, &inputs);
+
+    // Criterion 1: the transfer leaves checking on February 5 and reaches
+    // savings two days later, for 1,000, in every variant.
+    for output in [&base, &downside, &upside] {
+        assert!(moves(output, CHECKING).contains(&moved("2024-02-05", -1000)));
+        assert!(moves(output, SAVINGS).contains(&moved("2024-02-07", 1000)));
+    }
+    // A receiving leg that can settle before its sending leg is refused.
+    let mut early = inputs.clone();
+    let receiving = &mut early.occurrences[0].legs[1];
+    receiving.settlement = SettlementRuleV1::Range(SettlementRangeV1 {
+        earliest: date("2024-02-04"),
+        latest: date("2024-02-07"),
+    });
+    let error = refuses(ForecastEngine::run(&request, &early), "commitments");
+    assert_eq!(error.class, ErrorClass::InvalidReference);
+    assert_eq!(error.affected_scope, [id(TRANSFER)]);
+
+    // Criterion 2: the downside takes the larger expense on its earliest day
+    // and the smaller income on its latest, and lowers checking and savings.
+    assert_eq!(
+        moves(&downside, CHECKING),
+        [
+            moved("2024-02-05", -1000),
+            moved("2024-02-08", -600),
+            moved("2024-02-20", -400),
+            moved("2024-02-25", -500)
+        ]
+    );
+    assert!(moves(&downside, SAVINGS).contains(&moved("2024-02-17", 1800)));
+    assert!(moves(&upside, SAVINGS).contains(&moved("2024-02-13", 2200)));
+    assert_eq!(
+        (last(&base, CHECKING), last(&downside, CHECKING)),
+        (usd(2900), usd(2500))
+    );
+    assert_eq!(
+        (last(&base, SAVINGS), last(&downside, SAVINGS)),
+        (usd(4000), usd(3800))
+    );
+    // The groceries settle after the statement day in the base and before it
+    // in the downside, so the downside's payment covers them and the card
+    // ends the horizon higher.
+    assert!(moves(&base, CARD).contains(&moved("2024-02-12", -250)));
+    assert!(moves(&downside, CARD).contains(&moved("2024-02-09", -300)));
+    assert_eq!(
+        (last(&base, CARD), last(&downside, CARD)),
+        (usd(-250), usd(0))
+    );
+    assert_eq!(downside.opposite_accounts, [id::<AccountId>(CARD)]);
+    assert!(base.opposite_accounts.is_empty());
+    // In the upside every account ends at least as well off as in the base.
+    assert!(upside.opposite_accounts.is_empty());
+    assert_eq!(last(&upside, CARD), usd(-200));
+}
+
+#[test]
+fn cur_027_2() {
+    let (request, inputs) = household();
+    let [base, downside, upside] = variants(&request, &inputs);
+
+    // Criterion 3: the fuel purchase lowers the card by 100 and adds 100 to
+    // its spending; the card payment moves checking and the card by the same
+    // amount and adds no spending.
+    assert_eq!(moves(&base, CARD)[0], moved("2024-02-03", -100));
+    assert!(moves(&base, CARD).contains(&moved("2024-02-20", 100)));
+    assert!(moves(&base, CHECKING).contains(&moved("2024-02-20", -100)));
+    assert_eq!(spending(&base, CARD), spent(350));
+    assert_eq!(
+        (spending(&downside, CARD), spending(&upside, CARD)),
+        (spent(400), spent(300))
+    );
+    assert!(!base.spending.iter().any(|s| s.account == id(SAVINGS)));
+
+    // Criterion 4: each variant's payment is its purchases from the run's
+    // start through the February 10 statement day.
+    let payments: Vec<_> = [&base, &downside, &upside]
+        .iter()
+        .map(|o| {
+            assert_eq!(o.derived_payments.len(), 1);
+            let p = &o.derived_payments[0];
+            assert_eq!(p.occurrence, key(CARD_PAYMENT));
+            let period = (p.period.start.unwrap(), p.period.end.unwrap());
+            assert_eq!(period, (date("2024-01-31").0, date("2024-02-10").0));
+            p.amount.amount()
+        })
+        .collect();
+    assert_eq!(payments, [usd(100), usd(400), usd(100)]);
+    // A statement day of 31 is February 29 in February, which falls after
+    // the payment's due date, so the period ends on January 31.
+    let mut clamped = inputs.clone();
+    clamped.commitments[5].payment = Some(CardPaymentRuleV1::StatementBalance(StatementDayV1 {
+        statement_day: 31,
+    }));
+    let [clamped, ..] = variants(&request, &clamped);
+    let period = &clamped.derived_payments[0].period;
+    assert_eq!(period.end, Some(date("2024-01-31").0));
+    assert_eq!(clamped.derived_payments[0].amount.amount(), usd(0));
+
+    // Criterion 5: the loan leg pays 400 of principal, and the other 100 is
+    // checking's spending beside the 500 utilities bill.
+    assert!(moves(&base, LOAN).contains(&moved("2024-02-25", 400)));
+    assert_eq!(spending(&base, CHECKING), spent(600));
+    assert_eq!(spending(&downside, CHECKING), spent(700));
+    assert!(base.unknown_principal.is_empty());
+    // Without a loan leg, the split is unknown.
+    let mut unsplit = inputs.clone();
+    unsplit.occurrences[6].legs.truncate(1);
+    unsplit.consumptions.pop();
+    for output in variants(&request, &unsplit) {
+        assert_eq!(output.unknown_principal, [key(LOAN_PAYMENT)]);
+        assert_eq!(spending(&output, CHECKING), SourceValue::Unknown);
+    }
+}
+
+#[test]
+fn cur_027_card_payment_rule() {
+    // Criterion 6: a card payment without a rule, a rule on an expense and a
+    // statement day outside 1 to 31 are refused on `payment`.
+    let (request, inputs) = household();
+    let (zone, bytes) = jiff_tzdb::get("America/New_York").unwrap();
+    let engine =
+        CommitmentEngine::new(CalendarEngine::new(zone, jiff_tzdb::VERSION, bytes).unwrap());
+    let payment = inputs.commitments[5].clone();
+    assert_eq!(payment.kind, CommitmentKindV1::CardPayment);
+    let mut no_rule = payment.clone();
+    no_rule.payment = None;
+    let mut expense = inputs.commitments[1].clone();
+    expense.payment = Some(CardPaymentRuleV1::Fixed(PlanningEmptyV1 {}));
+    let mut day = payment.clone();
+    day.payment = Some(CardPaymentRuleV1::StatementBalance(StatementDayV1 {
+        statement_day: 32,
+    }));
+    for case in [no_rule, expense, day] {
+        let error = refuses(engine.set(&DomainState::default(), &case), "payment");
+        assert_eq!(error.class, ErrorClass::InvalidReference);
+    }
+    // A transfer whose legs do not sum to zero is refused on `commitments`.
+    let mut uneven = inputs.clone();
+    uneven.commitments[0].legs[1].amounts =
+        PlanningAmountsV1::Nominal(Money::new(900, 0, id(1)).unwrap());
+    let error = refuses(ForecastEngine::run(&request, &uneven), "commitments");
+    assert_eq!(error.affected_scope, [id(TRANSFER)]);
 }

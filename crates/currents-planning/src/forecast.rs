@@ -1,17 +1,20 @@
-//! The C12 base forecast: each account's daily balances over a horizon, from
-//! inputs the service gathers. It reads no state or clock and writes nothing.
-use crate::calendar::horizon_end;
+//! The C12 forecast: each account's daily balances over a horizon in the
+//! base, downside and upside variants, from inputs the service gathers. It
+//! reads no state or clock and writes nothing.
+use crate::calendar::{horizon_end, statement_period};
 use currents_types::{
     amount::Amount,
     errors::EngineError,
     evidence::{CoverageStatus, CoverageV1},
-    ids::{AccountId, ForecastRunId, RecordId},
+    ids::{AccountId, CommitmentId, ForecastRunId, PlannedLegId, RecordId},
     measure::Money,
     planning::{
-        AssumptionStatusV1, CivilDateV1, ExpandedForecastInputsV1, ForecastAssumptionStatusV1,
+        AssumptionStatusV1, CardPaymentRuleV1, CivilDateV1, CommitmentKindV1, CommitmentV1,
+        DerivedPaymentV1, ExpandedForecastInputsV1, ForecastAssumptionStatusV1,
         ForecastCalendarDataV1, ForecastDailyBalanceV1, ForecastMinimumV1, ForecastMonthsV1,
-        ForecastOutputV1, ForecastRequestV1, ForecastRunV1, ForecastStartingPositionV1,
-        ForecastVariantV1, OccurrenceKeyV1, OccurrenceV1, PlannedLegConsumptionV1,
+        ForecastOutputV1, ForecastRequestV1, ForecastRunV1, ForecastSpendingV1,
+        ForecastStartingPositionV1, ForecastVariantV1, OccurrenceKeyV1, OccurrenceV1,
+        PlannedLegConsumptionV1, PlannedLegV1, PlanningAmountsV1, SettlementRuleV1,
         StartingInclusionV1, StartingUncertaintyKindV1, StartingUncertaintyV1,
     },
     time::{Date, DateBasis, DateScope, SourceValue},
@@ -28,9 +31,9 @@ const ALGORITHM_VERSION: u32 = 1;
 /// Runs forecasts over gathered inputs.
 pub struct ForecastEngine;
 impl ForecastEngine {
-    /// The base forecast of `request` over `inputs`, which the service
-    /// gathers at `request.basis`. Equal requests and inputs give an equal
-    /// run, including its ID.
+    /// The `Base`, `Downside` and `Upside` forecasts of `request` over
+    /// `inputs`, which the service gathers at `request.basis`. Equal requests
+    /// and inputs give an equal run, including its ID.
     pub fn run(
         request: &ForecastRequestV1,
         inputs: &ExpandedForecastInputsV1,
@@ -47,14 +50,21 @@ impl ForecastEngine {
         while let Some(next) = days.last().and_then(|d| d.next_day()).filter(|d| *d <= end) {
             days.push(next);
         }
-        let output = base(inputs, &days)?;
+        let base = output(inputs, &days, ForecastVariantV1::Base)?;
+        let mut outputs = vec![];
+        for variant in [ForecastVariantV1::Downside, ForecastVariantV1::Upside] {
+            let mut other = output(inputs, &days, variant)?;
+            other.opposite_accounts = opposite(&base, &other, &days)?;
+            outputs.push(other);
+        }
+        outputs.insert(0, base);
         Ok(ForecastRunV1 {
             id: run_id(request, inputs)?,
             request: request.clone(),
             expanded_inputs: inputs.clone(),
             calendar_data,
             algorithm_version: ALGORITHM_VERSION,
-            outputs: vec![output],
+            outputs,
         })
     }
 }
@@ -101,7 +111,328 @@ fn check(
     if !(inputs.starting_positions.iter()).all(|p| seen.insert(p.account)) {
         return Err(EngineError::refused("starting_positions"));
     }
+    check_transfers(inputs)?;
     Ok((*first.calendar_data).clone())
+}
+
+/// Refuses a transfer or card payment whose legs' base amounts do not sum
+/// to zero or whose receiving leg can settle before its sending leg, and a
+/// statement-balance payment without exactly one sending and one receiving
+/// leg.
+fn check_transfers(inputs: &ExpandedForecastInputsV1) -> Result<(), EngineError> {
+    use CommitmentKindV1::{CardPayment, Transfer};
+    for c in &inputs.commitments {
+        if !matches!(c.kind, Transfer | CardPayment) {
+            continue;
+        }
+        let refused = || EngineError::refused("commitments").naming(c.id);
+        let statement = matches!(c.payment, Some(CardPaymentRuleV1::StatementBalance(_)));
+        let replaced = (c.exceptions.iter()).map(|e| e.action.legs());
+        for legs in std::iter::once(&c.legs[..]).chain(replaced) {
+            let Some((first, rest)) = legs.split_first() else {
+                continue;
+            };
+            let mut sum = amount(&first.amounts, ForecastVariantV1::Base);
+            for leg in rest {
+                let a = amount(&leg.amounts, ForecastVariantV1::Base);
+                sum = sum.checked_add(&a, "commitments").map_err(|_| refused())?;
+            }
+            let receiving = legs.iter().filter(|l| sign(l) > 0).count();
+            if sum.coefficient() != 0 || (statement && (legs.len() != 2 || receiving != 1)) {
+                return Err(refused());
+            }
+        }
+    }
+    for o in &inputs.occurrences {
+        let c = commitment(inputs, &o.key)?;
+        if !matches!(c.kind, Transfer | CardPayment) {
+            continue;
+        }
+        for r in o.legs.iter().filter(|l| sign(l) > 0) {
+            for s in o.legs.iter().filter(|l| sign(l) < 0) {
+                if own_range(o, r).0 < own_range(o, s).1 {
+                    return Err(EngineError::refused("commitments").naming(c.id));
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The input commitment of an occurrence.
+fn commitment<'a>(
+    inputs: &'a ExpandedForecastInputsV1,
+    key: &OccurrenceKeyV1,
+) -> Result<&'a CommitmentV1, EngineError> {
+    (inputs.commitments.iter())
+        .find(|c| c.revision.identity == key.commitment_id)
+        .ok_or_else(|| EngineError::refused("occurrences").naming(key.commitment_id))
+}
+
+/// The sign of a leg's base amount.
+fn sign(leg: &PlannedLegV1) -> i128 {
+    amount(&leg.amounts, ForecastVariantV1::Base)
+        .coefficient()
+        .signum()
+}
+
+/// A leg's amount in a variant: the low bound of a range in `Downside`, the
+/// high bound in `Upside`, and the base otherwise.
+fn amount(amounts: &PlanningAmountsV1, variant: ForecastVariantV1) -> Amount {
+    match (amounts, variant) {
+        (PlanningAmountsV1::Nominal(nominal), _) => nominal.amount(),
+        (PlanningAmountsV1::Range(r), ForecastVariantV1::Downside) => r.low.amount(),
+        (PlanningAmountsV1::Range(r), ForecastVariantV1::Upside) => r.high.amount(),
+        (PlanningAmountsV1::Range(r), ForecastVariantV1::Base) => r.base.amount(),
+    }
+}
+
+/// A leg's own settlement range, which expansion resolves, or its
+/// occurrence's due date when the leg holds no range.
+fn own_range(o: &OccurrenceV1, leg: &PlannedLegV1) -> (Date, Date) {
+    match &leg.settlement {
+        SettlementRuleV1::Range(r) => (r.earliest.0, r.latest.0),
+        _ => (o.due_date.0, o.due_date.0),
+    }
+}
+
+/// The days from `from` to `to`.
+fn days_between(from: Date, to: Date) -> Result<i32, EngineError> {
+    (to.to_julian_day())
+        .checked_sub(from.to_julian_day())
+        .ok_or_else(EngineError::precision)
+}
+
+/// `date` moved by `days`.
+fn shift(date: Date, days: i32) -> Result<Date, EngineError> {
+    (date.to_julian_day().checked_add(days))
+        .and_then(|day| Date::from_julian_day(day).ok())
+        .ok_or_else(EngineError::precision)
+}
+
+/// A leg's earliest, base and latest dates: its occurrence's, each moved by
+/// the leg's own offset from the due date. The base date is the due date
+/// clamped into the occurrence's settlement range, moved by the leg's offset
+/// nearest zero.
+fn leg_dates(o: &OccurrenceV1, leg: &PlannedLegV1) -> Result<(Date, Date, Date), EngineError> {
+    let due = o.due_date.0;
+    let range = &o.settlement_range;
+    let (from, to) = own_range(o, leg);
+    let (early, late) = (days_between(due, from)?, days_between(due, to)?);
+    let base = shift(
+        due.max(range.earliest.0).min(range.latest.0),
+        0.max(early).min(late),
+    )?;
+    Ok((
+        shift(range.earliest.0, early)?,
+        base,
+        shift(range.latest.0, late)?,
+    ))
+}
+
+/// The key of one planned leg of one occurrence.
+type Slot = (CommitmentId, u32, u64, PlannedLegId);
+/// Each planned leg's amount and date in one variant.
+type Legs = BTreeMap<Slot, (Amount, Date)>;
+fn slot(key: &OccurrenceKeyV1, leg: PlannedLegId) -> Slot {
+    (key.commitment_id, key.series_generation, key.ordinal.0, leg)
+}
+
+/// Each planned leg's amount and date in one variant, and the variant's
+/// statement-balance payments. An external leg takes the variant's bound,
+/// and its outflow settles on its earliest date in `Downside` and its latest
+/// in `Upside`, an inflow the other way round. Every other leg keeps its base
+/// amount and date, except that a statement-balance payment carries the
+/// variant's card purchases in its statement period.
+fn planned(
+    inputs: &ExpandedForecastInputsV1,
+    variant: ForecastVariantV1,
+    days: &[Date],
+) -> Result<(Legs, Vec<DerivedPaymentV1>), EngineError> {
+    use CommitmentKindV1::{CardPurchase, Expense, Income};
+    use ForecastVariantV1::{Base, Downside, Upside};
+    let mut legs = BTreeMap::new();
+    for o in &inputs.occurrences {
+        let external = matches!(
+            commitment(inputs, &o.key)?.kind,
+            Expense | Income | CardPurchase
+        );
+        for leg in &o.legs {
+            let (earliest, base, latest) = leg_dates(o, leg)?;
+            let date = match (external, variant, sign(leg)) {
+                (true, Downside, -1) | (true, Upside, 1) => earliest,
+                (true, Downside, 1) | (true, Upside, -1) => latest,
+                _ => base,
+            };
+            let variant = if external { variant } else { Base };
+            legs.insert(slot(&o.key, leg.id), (amount(&leg.amounts, variant), date));
+        }
+    }
+    let (Some(first), Some(last)) = (days.first(), days.last()) else {
+        return Ok((legs, vec![]));
+    };
+    let mut derived = vec![];
+    for o in &inputs.occurrences {
+        let c = commitment(inputs, &o.key)?;
+        let Some(CardPaymentRuleV1::StatementBalance(rule)) = &c.payment else {
+            continue;
+        };
+        let refused = || EngineError::refused("commitments").naming(c.id);
+        let card = o.legs.iter().find(|l| sign(l) > 0).ok_or_else(refused)?;
+        let (from, to) = statement_period(o.due_date.0, rule.statement_day)?;
+        let (from, to) = (from.max(*first), to.min(*last));
+        let mut total = Amount::zero(amount(&card.amounts, Base).unit_id());
+        for p in &inputs.occurrences {
+            if commitment(inputs, &p.key)?.kind != CardPurchase {
+                continue;
+            }
+            for leg in p.legs.iter().filter(|l| l.account_id == card.account_id) {
+                let Some((a, date)) = legs.get(&slot(&p.key, leg.id)) else {
+                    continue;
+                };
+                if (from..=to).contains(date) {
+                    total = total.checked_add(a, "commitments").map_err(|_| refused())?;
+                }
+            }
+        }
+        let payment = total.checked_neg()?;
+        for leg in &o.legs {
+            if let Some(entry) = legs.get_mut(&slot(&o.key, leg.id)) {
+                entry.0 = if leg.id == card.id { payment } else { total };
+            }
+        }
+        derived.push(DerivedPaymentV1 {
+            occurrence: o.key.clone(),
+            amount: money(payment)?,
+            period: DateScope {
+                start: Some(from),
+                end: Some(to),
+                basis: DateBasis::Effective,
+            },
+        });
+    }
+    Ok((legs, derived))
+}
+
+fn money(a: Amount) -> Result<Money, EngineError> {
+    Money::new(a.coefficient(), a.scale(), a.unit_id())
+}
+
+/// What `expected` leaves after `matched`, never past zero.
+fn rest(expected: Amount, matched: Amount) -> Result<Amount, EngineError> {
+    let left = expected.checked_add(&matched.checked_neg()?, "consumptions")?;
+    let sign = left.coefficient().signum();
+    Ok(if sign == expected.coefficient().signum() {
+        left
+    } else {
+        Amount::zero(expected.unit_id())
+    })
+}
+
+/// Each paying account's external outflows dated in the horizon, as a
+/// positive amount, and the loan payments with no principal leg. A loan
+/// payment's interest is what its principal legs leave of its paying leg; a
+/// loan payment in the horizon without a principal leg leaves its account's
+/// spending unknown.
+fn spending(
+    inputs: &ExpandedForecastInputsV1,
+    legs: &Legs,
+    days: &[Date],
+) -> Result<(Vec<ForecastSpendingV1>, Vec<OccurrenceKeyV1>), EngineError> {
+    use CommitmentKindV1::{CardPurchase, DebtPayment, Expense, Income};
+    type Spent = BTreeMap<AccountId, Option<Amount>>;
+    let horizon = |date: &Date| days.first() <= Some(date) && Some(date) <= days.last();
+    let add = |spent: &mut Spent, account: AccountId, outflow: Amount, date: &Date| {
+        let unit = outflow.unit_id();
+        let entry = spent.entry(account).or_insert(Some(Amount::zero(unit)));
+        if let Some(sum) = entry
+            && horizon(date)
+            && outflow.coefficient() < 0
+        {
+            *sum = sum.checked_add(&outflow, "commitments")?;
+        }
+        Ok::<_, EngineError>(())
+    };
+    let mut spent = Spent::new();
+    let mut unknown = vec![];
+    for o in &inputs.occurrences {
+        let kind = commitment(inputs, &o.key)?.kind;
+        let planned = |leg: &PlannedLegV1| {
+            (legs.get(&slot(&o.key, leg.id))).ok_or_else(|| EngineError::refused("occurrences"))
+        };
+        match kind {
+            Expense | Income | CardPurchase => {
+                for leg in o.legs.iter().filter(|l| sign(l) < 0) {
+                    let (a, date) = planned(leg)?;
+                    add(&mut spent, leg.account_id, *a, date)?;
+                }
+            }
+            DebtPayment => {
+                let Some(paying) = o.legs.iter().find(|l| sign(l) < 0) else {
+                    continue;
+                };
+                let (_, date) = planned(paying)?;
+                if o.legs.len() == 1 {
+                    unknown.push(o.key.clone());
+                    if horizon(date) {
+                        spent.insert(paying.account_id, None);
+                    }
+                    continue;
+                }
+                let mut interest = Amount::zero(planned(paying)?.0.unit_id());
+                for leg in &o.legs {
+                    interest = interest.checked_add(&planned(leg)?.0, "commitments")?;
+                }
+                add(&mut spent, paying.account_id, interest, date)?;
+            }
+            _ => {}
+        }
+    }
+    unknown.sort_by_key(|k| (k.commitment_id, k.series_generation, k.ordinal.0));
+    unknown.dedup();
+    let spending = (spent.into_iter())
+        .map(|(account, sum)| {
+            let amount = match sum {
+                Some(sum) => SourceValue::Known(money(sum.checked_neg()?)?),
+                None => SourceValue::Unknown,
+            };
+            Ok(ForecastSpendingV1 { account, amount })
+        })
+        .collect::<Result<_, EngineError>>()?;
+    Ok((spending, unknown))
+}
+
+/// The accounts whose balance on the horizon's last day is higher in a
+/// `Downside` output, or lower in an `Upside` one, than in `base`.
+fn opposite(
+    base: &ForecastOutputV1,
+    other: &ForecastOutputV1,
+    days: &[Date],
+) -> Result<Vec<AccountId>, EngineError> {
+    let last = |o: &ForecastOutputV1| -> BTreeMap<AccountId, Money> {
+        (o.daily_balances.iter())
+            .filter(|b| Some(&b.date.0) == days.last())
+            .filter_map(|b| match b.amount {
+                SourceValue::Known(m) => Some((b.account, m)),
+                _ => None,
+            })
+            .collect()
+    };
+    let before = last(base);
+    let worse = match other.variant {
+        ForecastVariantV1::Downside => Ordering::Greater,
+        ForecastVariantV1::Upside => Ordering::Less,
+        ForecastVariantV1::Base => return Ok(vec![]),
+    };
+    let mut accounts = vec![];
+    for (account, balance) in last(other) {
+        if let Some(b) = before.get(&account)
+            && balance.checked_cmp(b, "consumptions")? == worse
+        {
+            accounts.push(account);
+        }
+    }
+    Ok(accounts)
 }
 
 /// The input occurrence `c` names and the account of the planned leg it
@@ -128,7 +459,13 @@ struct Account<'a> {
     moves: Vec<(Date, Amount)>,
 }
 
-fn base(inputs: &ExpandedForecastInputsV1, days: &[Date]) -> Result<ForecastOutputV1, EngineError> {
+fn output(
+    inputs: &ExpandedForecastInputsV1,
+    days: &[Date],
+    variant: ForecastVariantV1,
+) -> Result<ForecastOutputV1, EngineError> {
+    let (legs, derived_payments) = planned(inputs, variant, days)?;
+    let (spending, unknown_principal) = spending(inputs, &legs, days)?;
     let mut accounts: BTreeMap<AccountId, Account<'_>> = (inputs.starting_positions.iter())
         .map(|p| {
             let labels = p.uncertainty.iter().copied().collect();
@@ -169,15 +506,22 @@ fn base(inputs: &ExpandedForecastInputsV1, days: &[Date]) -> Result<ForecastOutp
             a.moves.push((next, c.applied));
             a.moves.push((next, c.pending));
         }
-        if c.residual.coefficient() == 0 {
+        let (expected, date) = (legs.get(&slot(&occurrence.key, c.planned_leg)))
+            .ok_or_else(|| EngineError::refused("consumptions"))?;
+        let residual = if *expected == c.expected {
+            c.residual
+        } else {
+            let mut matched = c.included;
+            for part in [&c.applied, &c.pending, &c.unknown] {
+                matched = matched.checked_add(part, "consumptions")?;
+            }
+            rest(*expected, matched)?
+        };
+        if residual.coefficient() == 0 {
             continue;
         }
-        let range = &occurrence.settlement_range;
-        let base_date = (occurrence.due_date.0)
-            .max(range.earliest.0)
-            .min(range.latest.0);
-        if base_date > as_of {
-            a.moves.push((base_date, c.residual));
+        if *date > as_of {
+            a.moves.push((*date, residual));
         } else if !overdue.contains(&c.occurrence) {
             overdue.push(c.occurrence.clone());
         }
@@ -185,7 +529,7 @@ fn base(inputs: &ExpandedForecastInputsV1, days: &[Date]) -> Result<ForecastOutp
     overdue.sort_by_key(|k| (k.commitment_id, k.series_generation, k.ordinal.0));
 
     let mut output = ForecastOutputV1 {
-        variant: ForecastVariantV1::Base,
+        variant,
         daily_balances: vec![],
         minimum_balances: vec![],
         coverage: vec![],
@@ -210,6 +554,10 @@ fn base(inputs: &ExpandedForecastInputsV1, days: &[Date]) -> Result<ForecastOutp
             .map(|m| RecordId::from(m.id))
             .collect(),
         overdue,
+        unknown_principal,
+        derived_payments,
+        spending,
+        opposite_accounts: vec![],
     };
     let mut known_days = 0_usize;
     for id in &covered {

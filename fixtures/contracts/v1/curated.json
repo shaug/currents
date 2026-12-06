@@ -14,6 +14,7 @@
       "exceptions": [],
       "id": "00000000-0000-0000-0000-000000000001",
       "kind": "Expense",
+      "payment": null,
       "legs": [],
       "provenance": {
         "authority": "Owner",
@@ -1312,6 +1313,7 @@
       "exceptions": [],
       "id": "00000000-0000-0000-0000-000000000001",
       "kind": "Expense",
+      "payment": null,
       "legs": [],
       "provenance": {
         "authority": "Owner",
