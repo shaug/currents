@@ -21,7 +21,7 @@ use currents_types::{
     state::DomainState,
     time::{Date, DateBasis},
 };
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 pub struct MatchEngine;
 
@@ -107,7 +107,9 @@ impl MatchEngine {
     /// including a pending match that the posted leg carries or that stays
     /// unresolved on its hold, and one stored under a key that `key` maps to
     /// the occurrence's. A stored match decides no starting inclusion, so
-    /// `inclusion` must be `Unknown`.
+    /// `inclusion` must be `Unknown`. It reads only the matches on the
+    /// economic leg, the hold legs it replaced and the legs those holds
+    /// posted as, so matches on other legs add nothing to its cost.
     pub fn set(
         state: &DomainState,
         m: &OccurrenceMatchV1,
@@ -150,7 +152,11 @@ impl MatchEngine {
         {
             return Err(EngineError::refused("amount"));
         }
-        let active = active(state, key)?;
+        let mut stored = BTreeMap::new();
+        for id in touching(state, leg)? {
+            stored.extend(state.records().matching(id).map(|m| (m.id, m)));
+        }
+        let active = active(state, key, stored.into_values())?;
         let mut prior = None;
         for (a, standing) in &active {
             if a.occurrence != m.occurrence || a.planned_leg != m.planned_leg {
@@ -216,7 +222,12 @@ impl MatchEngine {
         use StartingInclusionV1::{AfterStartingBoundary, IncludedInStartingBalance, Unknown};
         let mut map = vec![];
         let dated = |leg: &FinancialLegV1| civil_date(boundary.basis, &leg.effective, &leg.posting);
-        for (m, standing) in active(state, key)? {
+        // The map holds every active match, so it reads every stored match.
+        // It reads them by kind rather than through the leg index, which
+        // would only list the same matches leg by leg and need re-sorting
+        // into ID order.
+        let stored = state.records().of::<OccurrenceMatchV1>();
+        for (m, standing) in active(state, key, stored)? {
             let leg: &FinancialLegV1 = (state.records().find(m.economic_leg))
                 .ok_or_else(|| EngineError::refused("economic_leg").naming(m.id))?;
             let day = dated(leg);
@@ -298,8 +309,11 @@ impl MatchEngine {
     }
 }
 
-/// Each match that is not invalidated, whose occurrence `key` still resolves
-/// and whose economic leg is not released, with how it stands, in ID order.
+/// Each match of `stored` that is not invalidated, whose occurrence `key`
+/// still resolves and whose economic leg is not released, with how it
+/// stands, in ID order. `stored` comes in ID order, and what a match takes is
+/// right when `stored` holds every match on the legs `touching` names for
+/// its leg.
 /// Each names its occurrence's active key. A match on a hold that posted as
 /// one live leg on the hold's account and in its direction is carried to that
 /// leg, with the posted amount when it allocated the whole hold or more than
@@ -313,16 +327,17 @@ impl MatchEngine {
 /// ID order. The unresolved matches of one hold together take at most what
 /// those legs have left between them. A match with nothing left is not
 /// active.
-fn active(
+fn active<'s>(
     state: &DomainState,
     key: ActiveKey<'_>,
+    stored: impl IntoIterator<Item = &'s OccurrenceMatchV1>,
 ) -> Result<Vec<(OccurrenceMatchV1, Standing)>, EngineError> {
     let mut active = vec![];
     let mut used = Used::default();
     let mut released = vec![];
     // Each stored key resolves once, however many matches name it.
     let mut keys: BTreeMap<(CommitmentId, u32, u64), Option<OccurrenceKeyV1>> = BTreeMap::new();
-    for stored in state.records().of::<OccurrenceMatchV1>() {
+    for stored in stored {
         if state.invalidated().contains_key(&stored.id.into()) {
             continue;
         }
@@ -359,7 +374,8 @@ fn active(
         active.push((OccurrenceMatchV1 { amount, ..m }, standing));
     }
     for m in released {
-        let Some((held, legs)) = successors(state, &m)? else {
+        let sign = m.amount.coefficient().signum();
+        let Some((held, legs)) = successors(state, m.economic_leg, sign)? else {
             continue;
         };
         match legs.as_slice() {
@@ -448,23 +464,27 @@ pub(crate) fn matched_legs(
     m: &OccurrenceMatchV1,
 ) -> Result<Vec<LegId>, EngineError> {
     Ok(match lifecycle(state, m.economic_leg)? {
-        Lifecycle::Released => successors(state, m)?.map_or_else(Vec::new, |(_, legs)| {
-            legs.iter().map(|leg| leg.id).collect()
-        }),
+        Lifecycle::Released => {
+            (successors(state, m.economic_leg, m.amount.coefficient().signum())?)
+                .map_or_else(Vec::new, |(_, legs)| {
+                    legs.iter().map(|leg| leg.id).collect()
+                })
+        }
         _ => vec![m.economic_leg],
     })
 }
 
-/// The hold leg of `m`, a match on a released leg, and the live legs on the
-/// hold's account and in its direction of every posted adoption that names
-/// the hold's adoption as its prior. `None` when the leg is no hold's, or the
-/// hold expired.
-fn successors<'s>(
-    state: &'s DomainState,
-    m: &OccurrenceMatchV1,
-) -> Result<Option<(&'s FinancialLegV1, Vec<&'s FinancialLegV1>)>, EngineError> {
+/// The hold leg `leg`, the leg of a match whose amount has sign `sign`, and
+/// the live legs on the hold's account and in that direction of every posted
+/// adoption that names the hold's adoption as its prior. `None` when the leg
+/// is no hold's, or the hold expired.
+fn successors(
+    state: &DomainState,
+    leg: LegId,
+    sign: i128,
+) -> Result<Option<(&FinancialLegV1, Vec<&FinancialLegV1>)>, EngineError> {
     let records = state.records();
-    let Some(held) = records.find(m.economic_leg) else {
+    let Some(held) = records.find(leg) else {
         return Ok(None);
     };
     let held: &FinancialLegV1 = held;
@@ -479,7 +499,6 @@ fn successors<'s>(
             _ => {}
         }
     }
-    let sign = m.amount.coefficient().signum();
     let mut legs = vec![];
     for id in posted.into_iter().flat_map(|a| &a.legs) {
         let Some(leg) = records.find(*id) else {
@@ -494,6 +513,23 @@ fn successors<'s>(
         }
     }
     Ok(Some((held, legs)))
+}
+
+/// The legs whose matches decide what each match on live leg `leg` takes:
+/// the leg itself, the hold legs it replaced and the legs those holds posted
+/// as. A match takes from its own leg, from the one posted leg it is carried
+/// to, or, unresolved, from its hold leg with room from each of the hold's
+/// posted legs, so no match on another leg changes what these take.
+fn touching(state: &DomainState, leg: &FinancialLegV1) -> Result<BTreeSet<LegId>, EngineError> {
+    let sign = leg.movement.coefficient().signum();
+    let mut legs = BTreeSet::from([leg.id]);
+    for held in holds(state, leg) {
+        legs.insert(held.id);
+        if let Some((_, posted)) = successors(state, held.id, sign)? {
+            legs.extend(posted.into_iter().map(|p| p.id));
+        }
+    }
+    Ok(legs)
 }
 
 /// The hold legs that posted leg `leg` replaced: the legs on its account

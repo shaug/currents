@@ -226,8 +226,9 @@ kinds!(
 /// each facet, the observation versions with each source and original ID,
 /// the import receipts from each source, the legs on each account, the legs
 /// that allocate each observation, the recognitions that list each leg, the
-/// organization assignments that hold each leg, and the adoptions and trades
-/// that post each recognition. Every read keeps ID order, so the records of
+/// organization assignments that hold each leg, the adoptions and trades
+/// that post each recognition, and the occurrence matches on each leg. Every
+/// read keeps ID order, so the records of
 /// one kind come in the order a scan of every record gives them.
 ///
 /// `insert` and `remove` keep the index current. A record borrowed for
@@ -263,6 +264,8 @@ struct Index {
     /// Each posted adoption that names a pending adoption as its prior, and
     /// each expiry of a pending adoption, by that pending adoption.
     consuming: BTreeMap<RecordId, BTreeSet<RecordId>>,
+    /// Each occurrence match, by the economic leg it names.
+    matching: BTreeMap<LegId, BTreeSet<RecordId>>,
 }
 /// The identity and version of a record on the shared revision shape.
 fn revision(record: &AuthoritativeRecordV1) -> Option<(RecordId, u32)> {
@@ -375,6 +378,12 @@ fn consumed_pending(record: &AuthoritativeRecordV1) -> Option<RecordId> {
         _ => None,
     }
 }
+fn matched_leg(record: &AuthoritativeRecordV1) -> Option<LegId> {
+    match record {
+        AuthoritativeRecordV1::OccurrenceMatch(m) => Some(m.economic_leg),
+        _ => None,
+    }
+}
 fn assigned_legs(record: &AuthoritativeRecordV1) -> &[LegId] {
     match record {
         AuthoritativeRecordV1::OrganizationAssignment(a) => &a.legs,
@@ -435,6 +444,9 @@ impl Index {
         if let Some(pending) = consumed_pending(record) {
             self.consuming.entry(pending).or_default().insert(id);
         }
+        if let Some(leg) = matched_leg(record) {
+            self.matching.entry(leg).or_default().insert(id);
+        }
     }
     fn remove(&mut self, id: RecordId, record: &AuthoritativeRecordV1) {
         drop_id(&mut self.kinds, record.kind(), id);
@@ -479,6 +491,9 @@ impl Index {
         }
         if let Some(pending) = consumed_pending(record) {
             drop_id(&mut self.consuming, pending, id);
+        }
+        if let Some(leg) = matched_leg(record) {
+            drop_id(&mut self.matching, leg, id);
         }
     }
 }
@@ -683,6 +698,15 @@ impl Records {
     ) -> impl DoubleEndedIterator<Item = &AuthoritativeRecordV1> + Clone {
         self.listed(self.index().consuming.get(&pending.into()))
             .map(|(_, record)| record)
+    }
+    /// Every occurrence match that names `leg` as its economic leg, in ID
+    /// order, including invalidated ones.
+    pub fn matching(
+        &self,
+        leg: LegId,
+    ) -> impl DoubleEndedIterator<Item = &OccurrenceMatchV1> + Clone {
+        self.listed(self.index().matching.get(&leg))
+            .filter_map(|(_, record)| OccurrenceMatchV1::of(record))
     }
     /// Every organization assignment that holds `leg`, with the ID it is
     /// stored under, in ID order.
