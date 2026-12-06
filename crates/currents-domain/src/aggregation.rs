@@ -843,27 +843,44 @@ fn transfers(
     Ok(Some((low, high)))
 }
 
-/// The transfers that move funds between two counted components at
-/// different shares, with what the household gained or lost (ruling G5 on
-/// #33), and how many more each sending component has. Each sending leg
-/// pairs with each receiving leg on another counted amount. The pair's
-/// amount is the receiving leg's movement when the transfer has one sending
-/// leg, else the sending leg's outflow when it has one receiving leg; with
-/// several of each, pairing would need owned-share allocations, so the
-/// transfer adds nothing. A pair is listed only while its two counted
-/// amounts hold it differently. A pair that both amounts hold alike is
-/// counted under its sending component, unless both exclude it: then it
-/// has not reached the total yet. The entries never change the total.
-fn ownership_effects(
+/// How the two counted amounts of a transfer pair hold it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Holds {
+    /// The two legs' memberships differ, so the amounts may hold the
+    /// transfer differently. The position response lists the pair.
+    Differently,
+    /// Both legs are included or both unknown. The position response counts
+    /// the pair under its sending component.
+    Alike,
+}
+
+/// One sending leg and one receiving leg of a current transfer between two
+/// counted components at different shares (ruling G5 on #33).
+pub(crate) struct TransferPair {
+    pub(crate) effect: OwnershipEffectV1,
+    pub(crate) sent: LegId,
+    pub(crate) received: LegId,
+    pub(crate) holds: Holds,
+}
+
+/// Every pair of the current transfers between two counted components at
+/// different shares, with what the household gained or lost and how the
+/// two counted amounts hold it. Each sending leg pairs with each receiving
+/// leg on another counted amount. The pair's amount is the receiving leg's
+/// movement when the transfer has one sending leg, else the sending leg's
+/// outflow when it has one receiving leg; with several of each, pairing
+/// would need owned-share allocations, so the transfer has no pair. A pair
+/// whose legs are both excluded is left out: no counted amount holds the
+/// transfer yet. The pairs never change the total.
+fn pairs(
     state: &DomainState,
     day: Date,
     currency: UnitId,
     counted: &BTreeMap<AccountId, Counted<'_>>,
-) -> Result<(Vec<OwnershipEffectV1>, BTreeMap<ComponentId, u32>), EngineError> {
-    let mut effects = Vec::new();
-    let mut unlisted = BTreeMap::new();
+) -> Result<Vec<TransferPair>, EngineError> {
+    let mut found = Vec::new();
     if counted.is_empty() {
-        return Ok((effects, unlisted));
+        return Ok(found);
     }
     for head in &transfer_heads(state) {
         let (sending, receiving): (Vec<_>, Vec<_>) = moving_legs(state, head)?
@@ -886,14 +903,12 @@ fn ownership_effects(
                     (_, 1) => sent.movement.checked_neg()?,
                     _ => continue,
                 };
-                let holds = member(state, day, head, sent, from.basis)?;
-                if holds == member(state, day, head, received, to.basis)? {
-                    if holds != Member::Excluded {
-                        let n: &mut u32 = unlisted.entry(from.component).or_default();
-                        *n = n.checked_add(1).ok_or_else(EngineError::precision)?;
-                    }
-                    continue;
-                }
+                let held = member(state, day, head, sent, from.basis)?;
+                let holds = match member(state, day, head, received, to.basis)? {
+                    m if m != held => Holds::Differently,
+                    Member::Excluded => continue,
+                    _ => Holds::Alike,
+                };
                 // A leg in another currency, which a converted component can
                 // now hold, leaves the change unknown (ruling G8 on #32).
                 let in_currency = [amount, sent.movement, received.movement]
@@ -905,19 +920,24 @@ fn ownership_effects(
                     }
                     _ => SourceValue::Unknown,
                 };
-                effects.push(OwnershipEffectV1 {
-                    association: head.id,
-                    sending: from.component,
-                    receiving: to.component,
-                    amount,
-                    sending_share: from.share,
-                    receiving_share: to.share,
-                    household_change: change,
+                found.push(TransferPair {
+                    effect: OwnershipEffectV1 {
+                        association: head.id,
+                        sending: from.component,
+                        receiving: to.component,
+                        amount,
+                        sending_share: from.share,
+                        receiving_share: to.share,
+                        household_change: change,
+                    },
+                    sent: sent.id,
+                    received: received.id,
+                    holds,
                 });
             }
         }
     }
-    Ok((effects, unlisted))
+    Ok(found)
 }
 
 /// The household aggregate and what it reads besides the components'
@@ -925,10 +945,9 @@ fn ownership_effects(
 pub(crate) struct Household {
     pub(crate) aggregate: AggregateV1,
     pub(crate) conversions: Vec<ConversionV1>,
-    pub(crate) ownership_effects: Vec<OwnershipEffectV1>,
-    /// How many ownership effects each sending component has that
-    /// `ownership_effects` does not list.
-    pub(crate) unlisted_effects: BTreeMap<ComponentId, u32>,
+    /// The pairs of the transfers between counted components at different
+    /// shares, in revision ID order.
+    pub(crate) pairs: Vec<TransferPair>,
     pub(crate) valuations: Vec<HoldingValuationV1>,
 }
 
@@ -1073,13 +1092,11 @@ pub(crate) fn aggregate(
                 obstructions,
             },
             conversions,
-            ownership_effects: Vec::new(),
-            unlisted_effects: BTreeMap::new(),
+            pairs: Vec::new(),
             valuations,
         });
     };
-    let (ownership_effects, unlisted_effects) =
-        ownership_effects(state, day, reporting.id, &counted)?;
+    let pairs = pairs(state, day, reporting.id, &counted)?;
     let adjusted = transfers(state, day, &reporting, &counted)?;
     let aggregate = match adjusted {
         Some((low, high)) if omitted.is_empty() => {
@@ -1117,8 +1134,7 @@ pub(crate) fn aggregate(
     Ok(Household {
         aggregate,
         conversions,
-        ownership_effects,
-        unlisted_effects,
+        pairs,
         valuations,
     })
 }

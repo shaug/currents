@@ -22,6 +22,9 @@ pub const PAGE_BYTES: usize = 768 * 1024;
 pub enum Listing {
     Review,
     Legs,
+    Balances,
+    ManualObservations,
+    OwnershipEffects,
 }
 
 impl Listing {
@@ -29,6 +32,9 @@ impl Listing {
         match self {
             Self::Review => "Review",
             Self::Legs => "Legs",
+            Self::Balances => "Balances",
+            Self::ManualObservations => "ManualObservations",
+            Self::OwnershipEffects => "OwnershipEffects",
         }
     }
 }

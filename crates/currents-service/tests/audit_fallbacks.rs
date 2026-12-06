@@ -37,7 +37,7 @@ use currents_types::{
     policy::{
         FreshnessSourceV1, FreshnessThresholdV1, OwnershipV1, PolicyChangeV1, SetDatasetPolicyV1,
     },
-    queries::{AccountScope, HistoryFilterV1, ReviewFilterV1},
+    queries::{AccountScope, HistoryFilterV1, HistoryListingV1, ReviewFilterV1},
     recognition::{
         AccountOriginV1, ActivityAdoptionV1, ActivityRequestV1, CatalogRequestV1, ControlRoleV1,
         InternalAccountV1, PendingExpiryV1,
@@ -937,7 +937,9 @@ async fn only_named_cases_run_the_full_audit() {
     let history = QueryV1::QueryHistory(HistoryQueryV1 {
         basis: read_basis(head),
         filter: HistoryFilterV1 {
+            listing: HistoryListingV1::Legs,
             accounts: vec![],
+            components: vec![],
             parties: vec![],
             categories: vec![],
             tags: vec![],
