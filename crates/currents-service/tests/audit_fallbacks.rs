@@ -934,24 +934,33 @@ async fn only_named_cases_run_the_full_audit() {
         },
     });
     w.query("QueryReview@head", review).await;
-    let history = QueryV1::QueryHistory(HistoryQueryV1 {
-        basis: read_basis(head),
-        filter: HistoryFilterV1 {
-            listing: HistoryListingV1::Legs,
-            accounts: vec![],
-            components: vec![],
-            parties: vec![],
-            categories: vec![],
-            tags: vec![],
-            dates: DateScope {
-                start: None,
-                end: None,
-                basis: DateBasis::Effective,
-            },
-            page_cursor: None,
+    let legs = HistoryFilterV1 {
+        listing: HistoryListingV1::Legs,
+        accounts: vec![],
+        components: vec![],
+        parties: vec![],
+        categories: vec![],
+        tags: vec![],
+        dates: DateScope {
+            start: None,
+            end: None,
+            basis: DateBasis::Effective,
         },
-    });
-    w.query("QueryHistory@head", history).await;
+        page_cursor: None,
+    };
+    // The ownership effects listing reads the position of every component.
+    let effects = HistoryFilterV1 {
+        listing: HistoryListingV1::OwnershipEffects,
+        dates: read_basis(head).effective_scope,
+        ..legs.clone()
+    };
+    for (key, filter) in [("head", legs), ("effects", effects)] {
+        let history = QueryV1::QueryHistory(HistoryQueryV1 {
+            basis: read_basis(head),
+            filter,
+        });
+        w.query(&format!("QueryHistory@{key}"), history).await;
+    }
 
     // Every fixture kind has a sample or is refused as unrouted.
     let trail = AuditTrail::verified(&state).unwrap();

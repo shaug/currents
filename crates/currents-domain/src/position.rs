@@ -816,11 +816,13 @@ impl PositionEngine {
 
     /// The pairs of the current transfers between the household's counted
     /// components on `day`, as the position query of every component reads
-    /// them at `basis`'s commit and evaluation instant, in revision ID order.
+    /// them at `basis`'s commit and evaluation instant, for a prefix that
+    /// `trail`, when given, describes, in revision ID order.
     pub(crate) fn transfer_pairs(
         state: &DomainState,
         basis: &ReadBasis,
         day: Date,
+        trail: Option<&AuditTrail>,
     ) -> Result<Vec<TransferPair>, EngineError> {
         let basis = ReadBasis {
             effective_scope: DateScope {
@@ -841,7 +843,7 @@ impl PositionEngine {
         };
         let policy = PolicyEngine::governing(state, day)?;
         let components = catalogs(state, ids)?;
-        Ok(Self::answer(state, &basis, &scope, components, None, &policy)?.pairs)
+        Ok(Self::answer(state, &basis, &scope, components, trail, &policy)?.pairs)
     }
 
     /// The position of `components`, which `scope` names, under `policy`,

@@ -4,6 +4,7 @@
 //! do not cover; or the balances, manual observations or ownership effects
 //! of named components that the position response only counts.
 use crate::activity_predicate::civil_date;
+use crate::audit_trail::AuditTrail;
 use crate::dependencies::{self, ClaimScope, covered, current_index, live};
 use crate::organization::{ResolvedFieldV1, Resolver, descendants, matched};
 use crate::paging::{Listing, PAGE_ITEMS, Pager};
@@ -42,6 +43,17 @@ impl HistoryEngine {
         state: &DomainState,
         basis: &ReadBasis,
         filter: &HistoryFilterV1,
+    ) -> Result<HistoryResponseV1, EngineError> {
+        Self::query_traced(state, basis, filter, None)
+    }
+
+    /// `query` for a prefix that `trail`, when given, describes, as
+    /// `PositionEngine::query_traced` reads it.
+    pub fn query_traced(
+        state: &DomainState,
+        basis: &ReadBasis,
+        filter: &HistoryFilterV1,
+        trail: Option<&AuditTrail>,
     ) -> Result<HistoryResponseV1, EngineError> {
         if basis.through_commit != state.through() {
             return Err(dependencies::stale());
@@ -127,18 +139,19 @@ impl HistoryEngine {
                     return Err(EngineError::refused("dates"));
                 };
                 type Key = (ComponentId, AssociationId, LegId, LegId);
-                let found: Vec<(Key, _)> = PositionEngine::transfer_pairs(state, basis, day)?
-                    .into_iter()
-                    .filter(|p| {
-                        named.contains(&p.effect.sending) || named.contains(&p.effect.receiving)
-                    })
-                    .map(|p| {
-                        (
-                            (p.effect.sending, p.effect.association, p.sent, p.received),
-                            p.effect,
-                        )
-                    })
-                    .collect();
+                let found: Vec<(Key, _)> =
+                    PositionEngine::transfer_pairs(state, basis, day, trail)?
+                        .into_iter()
+                        .filter(|p| {
+                            named.contains(&p.effect.sending) || named.contains(&p.effect.receiving)
+                        })
+                        .map(|p| {
+                            (
+                                (p.effect.sending, p.effect.association, p.sent, p.received),
+                                p.effect,
+                            )
+                        })
+                        .collect();
                 let pager = Pager::new(Listing::OwnershipEffects, basis, &json!(unpaged))?;
                 (page.ownership_effects, page.next_cursor) = paged(&pager, cursor, found)?;
             }
