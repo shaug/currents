@@ -379,8 +379,8 @@ fn cur_016_replacement_refuses_cross_account_and_dependents() {
     );
     assert_eq!(snapshot(&state), before);
 
-    // An organization record, review record or forecast run that names the
-    // account, the old opening or one of its legs.
+    // An organization record or forecast run that names the account, the
+    // old opening or one of its legs.
     let TemporalValue::Date { civil, .. } = date("2026-11-02") else {
         panic!("civil date")
     };
@@ -392,11 +392,6 @@ fn cur_016_replacement_refuses_cross_account_and_dependents() {
             targets: vec![id(OLD_OPENING)],
         };
         dependents.push(AuthoritativeRecordV1::Organization(organization));
-    }
-    if let AuthoritativeRecordV1::Review(mut review) = fixture_record("Review") {
-        review.id = id(3403);
-        review.targets = vec![id(701)];
-        dependents.push(AuthoritativeRecordV1::Review(review));
     }
     if let AuthoritativeRecordV1::ForecastRun(mut run) = fixture_record("ForecastRun") {
         run.id = id(3404);
@@ -411,7 +406,7 @@ fn cur_016_replacement_refuses_cross_account_and_dependents() {
             });
         dependents.push(AuthoritativeRecordV1::ForecastRun(run));
     }
-    assert_eq!(dependents.len(), 3);
+    assert_eq!(dependents.len(), 2);
     for dependent in dependents {
         let mut state = anchored();
         let request = replacement(&mut state, 3400, "2026-10-30", &[(-100, "2026-10-31")]);

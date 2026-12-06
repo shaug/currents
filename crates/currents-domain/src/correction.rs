@@ -27,7 +27,7 @@ use currents_types::{
         ActivityAdoptionV1, ActivityKindV1, ActivityRequestV1, ActivityStatusV1,
         MovementActivityV1, PostedActivityV1, RecognitionTermsV1, SourceFacetBindingV1,
     },
-    records::{AuthoritativeRecordV1, ReviewRecordV1},
+    records::AuthoritativeRecordV1,
     results::{AccountingIntent, DecisionPlan, DomainCommitV1},
     state::DomainState,
     time::Date,
@@ -761,8 +761,8 @@ fn fresh_revision(
     Ok(())
 }
 
-/// Refuse a correction of `original` that association, review or segment
-/// records depend on, and any correction while a forecast run exists.
+/// Refuse a correction of `original` that association or segment records
+/// depend on, and any correction while a forecast run exists.
 /// `owner`, an adoption or a trade, holds the `legs`.
 fn refuse_dependents(
     state: &DomainState,
@@ -773,10 +773,6 @@ fn refuse_dependents(
 ) -> Result<(), EngineError> {
     let root = chains.root_of(original);
     let in_family = |candidate: &RecognitionId| chains.root_of(*candidate) == root;
-    let target_in_family = |candidate: &RecordId| {
-        matches!(state.records().get(candidate),
-            Some(AuthoritativeRecordV1::Recognition(r)) if in_family(&r.id))
-    };
     let records = state.records();
     if records.of::<ForecastRunV1>().next().is_some()
         // A `Refund` family links nothing once a leg retires (C07).
@@ -788,13 +784,6 @@ fn refuse_dependents(
                         .iter()
                         .any(|&a| RecordId::from(a) == owner)
                     || a.legs.iter().any(|leg| legs.contains(leg)))
-        })
-        || records.of::<ReviewRecordV1>().any(|review| {
-            review.targets.iter().any(target_in_family)
-                || review.targets.contains(&owner)
-                || legs
-                    .iter()
-                    .any(|leg| review.targets.contains(&RecordId::from(*leg)))
         })
         || records.of::<AccountingSegmentV1>().any(|s| {
             in_family(&s.opening)
