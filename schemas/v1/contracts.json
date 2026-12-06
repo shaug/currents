@@ -98079,6 +98079,210 @@
     "HistoryResponseV1": {
       "additionalProperties": false,
       "properties": {
+        "balances": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "amount": {
+                "additionalProperties": false,
+                "properties": {
+                  "coefficient": {
+                    "maxLength": 40,
+                    "pattern": "^-?(0|[1-9][0-9]{0,38})$",
+                    "type": "string"
+                  },
+                  "scale": {
+                    "maximum": 18,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "unit_id": {
+                    "format": "uuid",
+                    "not": {
+                      "const": "00000000-0000-0000-0000-000000000000"
+                    },
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "coefficient",
+                  "scale",
+                  "unit_id"
+                ],
+                "type": "object"
+              },
+              "as_of": {
+                "oneOf": [
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "civil": {
+                        "format": "date",
+                        "type": "string"
+                      },
+                      "kind": {
+                        "const": "Date"
+                      },
+                      "original_text": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "civil",
+                      "original_text"
+                    ],
+                    "type": "object"
+                  },
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "kind": {
+                        "const": "Instant"
+                      },
+                      "original_offset": {
+                        "anyOf": [
+                          {
+                            "maxLength": 1048576,
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "original_text": {
+                        "type": "string"
+                      },
+                      "original_zone": {
+                        "anyOf": [
+                          {
+                            "maxLength": 1048576,
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "precision": {
+                        "enum": [
+                          "Second",
+                          "Millisecond",
+                          "Microsecond",
+                          "Nanosecond",
+                          "Unknown"
+                        ],
+                        "type": "string"
+                      },
+                      "utc": {
+                        "format": "date-time",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "utc",
+                      "original_offset",
+                      "original_zone",
+                      "precision",
+                      "original_text"
+                    ],
+                    "type": "object"
+                  },
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "kind": {
+                        "const": "Unknown"
+                      },
+                      "original_text": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "original_text"
+                    ],
+                    "type": "object"
+                  }
+                ]
+              },
+              "component": {
+                "format": "uuid",
+                "not": {
+                  "const": "00000000-0000-0000-0000-000000000000"
+                },
+                "type": "string"
+              },
+              "id": {
+                "format": "uuid",
+                "not": {
+                  "const": "00000000-0000-0000-0000-000000000000"
+                },
+                "type": "string"
+              },
+              "kind": {
+                "enum": [
+                  "Posted",
+                  "Available",
+                  "Statement",
+                  "Payoff",
+                  "AccruedInterest",
+                  "Unknown"
+                ],
+                "type": "string"
+              },
+              "source": {
+                "additionalProperties": false,
+                "properties": {
+                  "connection_id": {
+                    "format": "uuid",
+                    "not": {
+                      "const": "00000000-0000-0000-0000-000000000000"
+                    },
+                    "type": "string"
+                  },
+                  "device_id": {
+                    "anyOf": [
+                      {
+                        "format": "uuid",
+                        "not": {
+                          "const": "00000000-0000-0000-0000-000000000000"
+                        },
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "source": {
+                    "maxLength": 1048576,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "source",
+                  "connection_id",
+                  "device_id"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "id",
+              "component",
+              "amount",
+              "kind",
+              "as_of",
+              "source"
+            ],
+            "type": "object"
+          },
+          "maxItems": 16384,
+          "type": "array"
+        },
         "basis": {
           "additionalProperties": false,
           "properties": {
@@ -98590,6 +98794,264 @@
           "maxItems": 16384,
           "type": "array"
         },
+        "manual_observations": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "amount": {
+                "additionalProperties": false,
+                "properties": {
+                  "coefficient": {
+                    "maxLength": 40,
+                    "pattern": "^-?(0|[1-9][0-9]{0,38})$",
+                    "type": "string"
+                  },
+                  "scale": {
+                    "maximum": 18,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "unit_id": {
+                    "format": "uuid",
+                    "not": {
+                      "const": "00000000-0000-0000-0000-000000000000"
+                    },
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "coefficient",
+                  "scale",
+                  "unit_id"
+                ],
+                "type": "object"
+              },
+              "as_of": {
+                "oneOf": [
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "civil": {
+                        "format": "date",
+                        "type": "string"
+                      },
+                      "kind": {
+                        "const": "Date"
+                      },
+                      "original_text": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "civil",
+                      "original_text"
+                    ],
+                    "type": "object"
+                  },
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "kind": {
+                        "const": "Instant"
+                      },
+                      "original_offset": {
+                        "anyOf": [
+                          {
+                            "maxLength": 1048576,
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "original_text": {
+                        "type": "string"
+                      },
+                      "original_zone": {
+                        "anyOf": [
+                          {
+                            "maxLength": 1048576,
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "precision": {
+                        "enum": [
+                          "Second",
+                          "Millisecond",
+                          "Microsecond",
+                          "Nanosecond",
+                          "Unknown"
+                        ],
+                        "type": "string"
+                      },
+                      "utc": {
+                        "format": "date-time",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "utc",
+                      "original_offset",
+                      "original_zone",
+                      "precision",
+                      "original_text"
+                    ],
+                    "type": "object"
+                  },
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "kind": {
+                        "const": "Unknown"
+                      },
+                      "original_text": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "original_text"
+                    ],
+                    "type": "object"
+                  }
+                ]
+              },
+              "component": {
+                "format": "uuid",
+                "not": {
+                  "const": "00000000-0000-0000-0000-000000000000"
+                },
+                "type": "string"
+              },
+              "id": {
+                "format": "uuid",
+                "not": {
+                  "const": "00000000-0000-0000-0000-000000000000"
+                },
+                "type": "string"
+              },
+              "method": {
+                "maxLength": 1048576,
+                "type": "string"
+              },
+              "ownership_share": {
+                "oneOf": [
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "state": {
+                        "const": "Missing"
+                      }
+                    },
+                    "required": [
+                      "state"
+                    ],
+                    "type": "object"
+                  },
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "state": {
+                        "const": "Unknown"
+                      }
+                    },
+                    "required": [
+                      "state"
+                    ],
+                    "type": "object"
+                  },
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "state": {
+                        "const": "Null"
+                      }
+                    },
+                    "required": [
+                      "state"
+                    ],
+                    "type": "object"
+                  },
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "state": {
+                        "const": "Absent"
+                      }
+                    },
+                    "required": [
+                      "state"
+                    ],
+                    "type": "object"
+                  },
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "state": {
+                        "const": "Deleted"
+                      }
+                    },
+                    "required": [
+                      "state"
+                    ],
+                    "type": "object"
+                  },
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "state": {
+                        "const": "Known"
+                      },
+                      "value": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "denominator": {
+                            "maxLength": 19,
+                            "pattern": "^[1-9][0-9]{0,18}$",
+                            "type": "string"
+                          },
+                          "numerator": {
+                            "maxLength": 20,
+                            "pattern": "^(0|-?[1-9][0-9]{0,18})$",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "numerator",
+                          "denominator"
+                        ],
+                        "type": "object"
+                      }
+                    },
+                    "required": [
+                      "state",
+                      "value"
+                    ],
+                    "type": "object"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "component",
+              "amount",
+              "as_of",
+              "method",
+              "ownership_share"
+            ],
+            "type": "object"
+          },
+          "maxItems": 16384,
+          "type": "array"
+        },
         "next_cursor": {
           "anyOf": [
             {
@@ -98600,6 +99062,219 @@
               "type": "null"
             }
           ]
+        },
+        "ownership_effects": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "amount": {
+                "additionalProperties": false,
+                "properties": {
+                  "coefficient": {
+                    "maxLength": 40,
+                    "pattern": "^-?(0|[1-9][0-9]{0,38})$",
+                    "type": "string"
+                  },
+                  "scale": {
+                    "maximum": 18,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "unit_id": {
+                    "format": "uuid",
+                    "not": {
+                      "const": "00000000-0000-0000-0000-000000000000"
+                    },
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "coefficient",
+                  "scale",
+                  "unit_id"
+                ],
+                "type": "object"
+              },
+              "association": {
+                "format": "uuid",
+                "not": {
+                  "const": "00000000-0000-0000-0000-000000000000"
+                },
+                "type": "string"
+              },
+              "household_change": {
+                "oneOf": [
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "state": {
+                        "const": "Missing"
+                      }
+                    },
+                    "required": [
+                      "state"
+                    ],
+                    "type": "object"
+                  },
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "state": {
+                        "const": "Unknown"
+                      }
+                    },
+                    "required": [
+                      "state"
+                    ],
+                    "type": "object"
+                  },
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "state": {
+                        "const": "Null"
+                      }
+                    },
+                    "required": [
+                      "state"
+                    ],
+                    "type": "object"
+                  },
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "state": {
+                        "const": "Absent"
+                      }
+                    },
+                    "required": [
+                      "state"
+                    ],
+                    "type": "object"
+                  },
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "state": {
+                        "const": "Deleted"
+                      }
+                    },
+                    "required": [
+                      "state"
+                    ],
+                    "type": "object"
+                  },
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "state": {
+                        "const": "Known"
+                      },
+                      "value": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "coefficient": {
+                            "maxLength": 40,
+                            "pattern": "^-?(0|[1-9][0-9]{0,38})$",
+                            "type": "string"
+                          },
+                          "scale": {
+                            "maximum": 18,
+                            "minimum": 0,
+                            "type": "integer"
+                          },
+                          "unit_id": {
+                            "format": "uuid",
+                            "not": {
+                              "const": "00000000-0000-0000-0000-000000000000"
+                            },
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "coefficient",
+                          "scale",
+                          "unit_id"
+                        ],
+                        "type": "object"
+                      }
+                    },
+                    "required": [
+                      "state",
+                      "value"
+                    ],
+                    "type": "object"
+                  }
+                ]
+              },
+              "receiving": {
+                "format": "uuid",
+                "not": {
+                  "const": "00000000-0000-0000-0000-000000000000"
+                },
+                "type": "string"
+              },
+              "receiving_share": {
+                "additionalProperties": false,
+                "properties": {
+                  "denominator": {
+                    "maxLength": 19,
+                    "pattern": "^[1-9][0-9]{0,18}$",
+                    "type": "string"
+                  },
+                  "numerator": {
+                    "maxLength": 20,
+                    "pattern": "^(0|-?[1-9][0-9]{0,18})$",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "numerator",
+                  "denominator"
+                ],
+                "type": "object"
+              },
+              "sending": {
+                "format": "uuid",
+                "not": {
+                  "const": "00000000-0000-0000-0000-000000000000"
+                },
+                "type": "string"
+              },
+              "sending_share": {
+                "additionalProperties": false,
+                "properties": {
+                  "denominator": {
+                    "maxLength": 19,
+                    "pattern": "^[1-9][0-9]{0,18}$",
+                    "type": "string"
+                  },
+                  "numerator": {
+                    "maxLength": 20,
+                    "pattern": "^(0|-?[1-9][0-9]{0,18})$",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "numerator",
+                  "denominator"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "association",
+              "sending",
+              "receiving",
+              "amount",
+              "sending_share",
+              "receiving_share",
+              "household_change"
+            ],
+            "type": "object"
+          },
+          "maxItems": 16384,
+          "type": "array"
         },
         "unknown_date_bucket": {
           "items": {
@@ -98961,6 +99636,9 @@
         "items",
         "unknown_date_bucket",
         "incomplete_buckets",
+        "balances",
+        "manual_observations",
+        "ownership_effects",
         "next_cursor"
       ],
       "type": "object"
@@ -105398,6 +106076,210 @@
                 "value": {
                   "additionalProperties": false,
                   "properties": {
+                    "balances": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "amount": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "coefficient": {
+                                "maxLength": 40,
+                                "pattern": "^-?(0|[1-9][0-9]{0,38})$",
+                                "type": "string"
+                              },
+                              "scale": {
+                                "maximum": 18,
+                                "minimum": 0,
+                                "type": "integer"
+                              },
+                              "unit_id": {
+                                "format": "uuid",
+                                "not": {
+                                  "const": "00000000-0000-0000-0000-000000000000"
+                                },
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "coefficient",
+                              "scale",
+                              "unit_id"
+                            ],
+                            "type": "object"
+                          },
+                          "as_of": {
+                            "oneOf": [
+                              {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "civil": {
+                                    "format": "date",
+                                    "type": "string"
+                                  },
+                                  "kind": {
+                                    "const": "Date"
+                                  },
+                                  "original_text": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "kind",
+                                  "civil",
+                                  "original_text"
+                                ],
+                                "type": "object"
+                              },
+                              {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "kind": {
+                                    "const": "Instant"
+                                  },
+                                  "original_offset": {
+                                    "anyOf": [
+                                      {
+                                        "maxLength": 1048576,
+                                        "type": "string"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "original_text": {
+                                    "type": "string"
+                                  },
+                                  "original_zone": {
+                                    "anyOf": [
+                                      {
+                                        "maxLength": 1048576,
+                                        "type": "string"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "precision": {
+                                    "enum": [
+                                      "Second",
+                                      "Millisecond",
+                                      "Microsecond",
+                                      "Nanosecond",
+                                      "Unknown"
+                                    ],
+                                    "type": "string"
+                                  },
+                                  "utc": {
+                                    "format": "date-time",
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "kind",
+                                  "utc",
+                                  "original_offset",
+                                  "original_zone",
+                                  "precision",
+                                  "original_text"
+                                ],
+                                "type": "object"
+                              },
+                              {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "kind": {
+                                    "const": "Unknown"
+                                  },
+                                  "original_text": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "kind",
+                                  "original_text"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          },
+                          "component": {
+                            "format": "uuid",
+                            "not": {
+                              "const": "00000000-0000-0000-0000-000000000000"
+                            },
+                            "type": "string"
+                          },
+                          "id": {
+                            "format": "uuid",
+                            "not": {
+                              "const": "00000000-0000-0000-0000-000000000000"
+                            },
+                            "type": "string"
+                          },
+                          "kind": {
+                            "enum": [
+                              "Posted",
+                              "Available",
+                              "Statement",
+                              "Payoff",
+                              "AccruedInterest",
+                              "Unknown"
+                            ],
+                            "type": "string"
+                          },
+                          "source": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "connection_id": {
+                                "format": "uuid",
+                                "not": {
+                                  "const": "00000000-0000-0000-0000-000000000000"
+                                },
+                                "type": "string"
+                              },
+                              "device_id": {
+                                "anyOf": [
+                                  {
+                                    "format": "uuid",
+                                    "not": {
+                                      "const": "00000000-0000-0000-0000-000000000000"
+                                    },
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "source": {
+                                "maxLength": 1048576,
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "source",
+                              "connection_id",
+                              "device_id"
+                            ],
+                            "type": "object"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "component",
+                          "amount",
+                          "kind",
+                          "as_of",
+                          "source"
+                        ],
+                        "type": "object"
+                      },
+                      "maxItems": 16384,
+                      "type": "array"
+                    },
                     "basis": {
                       "additionalProperties": false,
                       "properties": {
@@ -105909,6 +106791,264 @@
                       "maxItems": 16384,
                       "type": "array"
                     },
+                    "manual_observations": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "amount": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "coefficient": {
+                                "maxLength": 40,
+                                "pattern": "^-?(0|[1-9][0-9]{0,38})$",
+                                "type": "string"
+                              },
+                              "scale": {
+                                "maximum": 18,
+                                "minimum": 0,
+                                "type": "integer"
+                              },
+                              "unit_id": {
+                                "format": "uuid",
+                                "not": {
+                                  "const": "00000000-0000-0000-0000-000000000000"
+                                },
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "coefficient",
+                              "scale",
+                              "unit_id"
+                            ],
+                            "type": "object"
+                          },
+                          "as_of": {
+                            "oneOf": [
+                              {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "civil": {
+                                    "format": "date",
+                                    "type": "string"
+                                  },
+                                  "kind": {
+                                    "const": "Date"
+                                  },
+                                  "original_text": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "kind",
+                                  "civil",
+                                  "original_text"
+                                ],
+                                "type": "object"
+                              },
+                              {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "kind": {
+                                    "const": "Instant"
+                                  },
+                                  "original_offset": {
+                                    "anyOf": [
+                                      {
+                                        "maxLength": 1048576,
+                                        "type": "string"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "original_text": {
+                                    "type": "string"
+                                  },
+                                  "original_zone": {
+                                    "anyOf": [
+                                      {
+                                        "maxLength": 1048576,
+                                        "type": "string"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "precision": {
+                                    "enum": [
+                                      "Second",
+                                      "Millisecond",
+                                      "Microsecond",
+                                      "Nanosecond",
+                                      "Unknown"
+                                    ],
+                                    "type": "string"
+                                  },
+                                  "utc": {
+                                    "format": "date-time",
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "kind",
+                                  "utc",
+                                  "original_offset",
+                                  "original_zone",
+                                  "precision",
+                                  "original_text"
+                                ],
+                                "type": "object"
+                              },
+                              {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "kind": {
+                                    "const": "Unknown"
+                                  },
+                                  "original_text": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "kind",
+                                  "original_text"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          },
+                          "component": {
+                            "format": "uuid",
+                            "not": {
+                              "const": "00000000-0000-0000-0000-000000000000"
+                            },
+                            "type": "string"
+                          },
+                          "id": {
+                            "format": "uuid",
+                            "not": {
+                              "const": "00000000-0000-0000-0000-000000000000"
+                            },
+                            "type": "string"
+                          },
+                          "method": {
+                            "maxLength": 1048576,
+                            "type": "string"
+                          },
+                          "ownership_share": {
+                            "oneOf": [
+                              {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "state": {
+                                    "const": "Missing"
+                                  }
+                                },
+                                "required": [
+                                  "state"
+                                ],
+                                "type": "object"
+                              },
+                              {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "state": {
+                                    "const": "Unknown"
+                                  }
+                                },
+                                "required": [
+                                  "state"
+                                ],
+                                "type": "object"
+                              },
+                              {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "state": {
+                                    "const": "Null"
+                                  }
+                                },
+                                "required": [
+                                  "state"
+                                ],
+                                "type": "object"
+                              },
+                              {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "state": {
+                                    "const": "Absent"
+                                  }
+                                },
+                                "required": [
+                                  "state"
+                                ],
+                                "type": "object"
+                              },
+                              {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "state": {
+                                    "const": "Deleted"
+                                  }
+                                },
+                                "required": [
+                                  "state"
+                                ],
+                                "type": "object"
+                              },
+                              {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "state": {
+                                    "const": "Known"
+                                  },
+                                  "value": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "denominator": {
+                                        "maxLength": 19,
+                                        "pattern": "^[1-9][0-9]{0,18}$",
+                                        "type": "string"
+                                      },
+                                      "numerator": {
+                                        "maxLength": 20,
+                                        "pattern": "^(0|-?[1-9][0-9]{0,18})$",
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "numerator",
+                                      "denominator"
+                                    ],
+                                    "type": "object"
+                                  }
+                                },
+                                "required": [
+                                  "state",
+                                  "value"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "component",
+                          "amount",
+                          "as_of",
+                          "method",
+                          "ownership_share"
+                        ],
+                        "type": "object"
+                      },
+                      "maxItems": 16384,
+                      "type": "array"
+                    },
                     "next_cursor": {
                       "anyOf": [
                         {
@@ -105919,6 +107059,219 @@
                           "type": "null"
                         }
                       ]
+                    },
+                    "ownership_effects": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "amount": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "coefficient": {
+                                "maxLength": 40,
+                                "pattern": "^-?(0|[1-9][0-9]{0,38})$",
+                                "type": "string"
+                              },
+                              "scale": {
+                                "maximum": 18,
+                                "minimum": 0,
+                                "type": "integer"
+                              },
+                              "unit_id": {
+                                "format": "uuid",
+                                "not": {
+                                  "const": "00000000-0000-0000-0000-000000000000"
+                                },
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "coefficient",
+                              "scale",
+                              "unit_id"
+                            ],
+                            "type": "object"
+                          },
+                          "association": {
+                            "format": "uuid",
+                            "not": {
+                              "const": "00000000-0000-0000-0000-000000000000"
+                            },
+                            "type": "string"
+                          },
+                          "household_change": {
+                            "oneOf": [
+                              {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "state": {
+                                    "const": "Missing"
+                                  }
+                                },
+                                "required": [
+                                  "state"
+                                ],
+                                "type": "object"
+                              },
+                              {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "state": {
+                                    "const": "Unknown"
+                                  }
+                                },
+                                "required": [
+                                  "state"
+                                ],
+                                "type": "object"
+                              },
+                              {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "state": {
+                                    "const": "Null"
+                                  }
+                                },
+                                "required": [
+                                  "state"
+                                ],
+                                "type": "object"
+                              },
+                              {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "state": {
+                                    "const": "Absent"
+                                  }
+                                },
+                                "required": [
+                                  "state"
+                                ],
+                                "type": "object"
+                              },
+                              {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "state": {
+                                    "const": "Deleted"
+                                  }
+                                },
+                                "required": [
+                                  "state"
+                                ],
+                                "type": "object"
+                              },
+                              {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "state": {
+                                    "const": "Known"
+                                  },
+                                  "value": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "coefficient": {
+                                        "maxLength": 40,
+                                        "pattern": "^-?(0|[1-9][0-9]{0,38})$",
+                                        "type": "string"
+                                      },
+                                      "scale": {
+                                        "maximum": 18,
+                                        "minimum": 0,
+                                        "type": "integer"
+                                      },
+                                      "unit_id": {
+                                        "format": "uuid",
+                                        "not": {
+                                          "const": "00000000-0000-0000-0000-000000000000"
+                                        },
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "coefficient",
+                                      "scale",
+                                      "unit_id"
+                                    ],
+                                    "type": "object"
+                                  }
+                                },
+                                "required": [
+                                  "state",
+                                  "value"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          },
+                          "receiving": {
+                            "format": "uuid",
+                            "not": {
+                              "const": "00000000-0000-0000-0000-000000000000"
+                            },
+                            "type": "string"
+                          },
+                          "receiving_share": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "denominator": {
+                                "maxLength": 19,
+                                "pattern": "^[1-9][0-9]{0,18}$",
+                                "type": "string"
+                              },
+                              "numerator": {
+                                "maxLength": 20,
+                                "pattern": "^(0|-?[1-9][0-9]{0,18})$",
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "numerator",
+                              "denominator"
+                            ],
+                            "type": "object"
+                          },
+                          "sending": {
+                            "format": "uuid",
+                            "not": {
+                              "const": "00000000-0000-0000-0000-000000000000"
+                            },
+                            "type": "string"
+                          },
+                          "sending_share": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "denominator": {
+                                "maxLength": 19,
+                                "pattern": "^[1-9][0-9]{0,18}$",
+                                "type": "string"
+                              },
+                              "numerator": {
+                                "maxLength": 20,
+                                "pattern": "^(0|-?[1-9][0-9]{0,18})$",
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "numerator",
+                              "denominator"
+                            ],
+                            "type": "object"
+                          }
+                        },
+                        "required": [
+                          "association",
+                          "sending",
+                          "receiving",
+                          "amount",
+                          "sending_share",
+                          "receiving_share",
+                          "household_change"
+                        ],
+                        "type": "object"
+                      },
+                      "maxItems": 16384,
+                      "type": "array"
                     },
                     "unknown_date_bucket": {
                       "items": {
@@ -106280,6 +107633,9 @@
                     "items",
                     "unknown_date_bucket",
                     "incomplete_buckets",
+                    "balances",
+                    "manual_observations",
+                    "ownership_effects",
                     "next_cursor"
                   ],
                   "type": "object"
@@ -111959,6 +113315,17 @@
                       "maxItems": 16384,
                       "type": "array"
                     },
+                    "components": {
+                      "items": {
+                        "format": "uuid",
+                        "not": {
+                          "const": "00000000-0000-0000-0000-000000000000"
+                        },
+                        "type": "string"
+                      },
+                      "maxItems": 16384,
+                      "type": "array"
+                    },
                     "dates": {
                       "additionalProperties": false,
                       "properties": {
@@ -111990,6 +113357,15 @@
                         "basis"
                       ],
                       "type": "object"
+                    },
+                    "listing": {
+                      "enum": [
+                        "Legs",
+                        "Balances",
+                        "ManualObservations",
+                        "OwnershipEffects"
+                      ],
+                      "type": "string"
                     },
                     "page_cursor": {
                       "anyOf": [
@@ -112026,7 +113402,9 @@
                     }
                   },
                   "required": [
+                    "listing",
                     "accounts",
+                    "components",
                     "parties",
                     "categories",
                     "tags",
@@ -171677,6 +173055,17 @@
                               "maxItems": 16384,
                               "type": "array"
                             },
+                            "components": {
+                              "items": {
+                                "format": "uuid",
+                                "not": {
+                                  "const": "00000000-0000-0000-0000-000000000000"
+                                },
+                                "type": "string"
+                              },
+                              "maxItems": 16384,
+                              "type": "array"
+                            },
                             "dates": {
                               "additionalProperties": false,
                               "properties": {
@@ -171708,6 +173097,15 @@
                                 "basis"
                               ],
                               "type": "object"
+                            },
+                            "listing": {
+                              "enum": [
+                                "Legs",
+                                "Balances",
+                                "ManualObservations",
+                                "OwnershipEffects"
+                              ],
+                              "type": "string"
                             },
                             "page_cursor": {
                               "anyOf": [
@@ -171744,7 +173142,9 @@
                             }
                           },
                           "required": [
+                            "listing",
                             "accounts",
+                            "components",
                             "parties",
                             "categories",
                             "tags",
@@ -176135,6 +177535,210 @@
                         "value": {
                           "additionalProperties": false,
                           "properties": {
+                            "balances": {
+                              "items": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "amount": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "coefficient": {
+                                        "maxLength": 40,
+                                        "pattern": "^-?(0|[1-9][0-9]{0,38})$",
+                                        "type": "string"
+                                      },
+                                      "scale": {
+                                        "maximum": 18,
+                                        "minimum": 0,
+                                        "type": "integer"
+                                      },
+                                      "unit_id": {
+                                        "format": "uuid",
+                                        "not": {
+                                          "const": "00000000-0000-0000-0000-000000000000"
+                                        },
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "coefficient",
+                                      "scale",
+                                      "unit_id"
+                                    ],
+                                    "type": "object"
+                                  },
+                                  "as_of": {
+                                    "oneOf": [
+                                      {
+                                        "additionalProperties": false,
+                                        "properties": {
+                                          "civil": {
+                                            "format": "date",
+                                            "type": "string"
+                                          },
+                                          "kind": {
+                                            "const": "Date"
+                                          },
+                                          "original_text": {
+                                            "type": "string"
+                                          }
+                                        },
+                                        "required": [
+                                          "kind",
+                                          "civil",
+                                          "original_text"
+                                        ],
+                                        "type": "object"
+                                      },
+                                      {
+                                        "additionalProperties": false,
+                                        "properties": {
+                                          "kind": {
+                                            "const": "Instant"
+                                          },
+                                          "original_offset": {
+                                            "anyOf": [
+                                              {
+                                                "maxLength": 1048576,
+                                                "type": "string"
+                                              },
+                                              {
+                                                "type": "null"
+                                              }
+                                            ]
+                                          },
+                                          "original_text": {
+                                            "type": "string"
+                                          },
+                                          "original_zone": {
+                                            "anyOf": [
+                                              {
+                                                "maxLength": 1048576,
+                                                "type": "string"
+                                              },
+                                              {
+                                                "type": "null"
+                                              }
+                                            ]
+                                          },
+                                          "precision": {
+                                            "enum": [
+                                              "Second",
+                                              "Millisecond",
+                                              "Microsecond",
+                                              "Nanosecond",
+                                              "Unknown"
+                                            ],
+                                            "type": "string"
+                                          },
+                                          "utc": {
+                                            "format": "date-time",
+                                            "type": "string"
+                                          }
+                                        },
+                                        "required": [
+                                          "kind",
+                                          "utc",
+                                          "original_offset",
+                                          "original_zone",
+                                          "precision",
+                                          "original_text"
+                                        ],
+                                        "type": "object"
+                                      },
+                                      {
+                                        "additionalProperties": false,
+                                        "properties": {
+                                          "kind": {
+                                            "const": "Unknown"
+                                          },
+                                          "original_text": {
+                                            "type": "string"
+                                          }
+                                        },
+                                        "required": [
+                                          "kind",
+                                          "original_text"
+                                        ],
+                                        "type": "object"
+                                      }
+                                    ]
+                                  },
+                                  "component": {
+                                    "format": "uuid",
+                                    "not": {
+                                      "const": "00000000-0000-0000-0000-000000000000"
+                                    },
+                                    "type": "string"
+                                  },
+                                  "id": {
+                                    "format": "uuid",
+                                    "not": {
+                                      "const": "00000000-0000-0000-0000-000000000000"
+                                    },
+                                    "type": "string"
+                                  },
+                                  "kind": {
+                                    "enum": [
+                                      "Posted",
+                                      "Available",
+                                      "Statement",
+                                      "Payoff",
+                                      "AccruedInterest",
+                                      "Unknown"
+                                    ],
+                                    "type": "string"
+                                  },
+                                  "source": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "connection_id": {
+                                        "format": "uuid",
+                                        "not": {
+                                          "const": "00000000-0000-0000-0000-000000000000"
+                                        },
+                                        "type": "string"
+                                      },
+                                      "device_id": {
+                                        "anyOf": [
+                                          {
+                                            "format": "uuid",
+                                            "not": {
+                                              "const": "00000000-0000-0000-0000-000000000000"
+                                            },
+                                            "type": "string"
+                                          },
+                                          {
+                                            "type": "null"
+                                          }
+                                        ]
+                                      },
+                                      "source": {
+                                        "maxLength": 1048576,
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "source",
+                                      "connection_id",
+                                      "device_id"
+                                    ],
+                                    "type": "object"
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "component",
+                                  "amount",
+                                  "kind",
+                                  "as_of",
+                                  "source"
+                                ],
+                                "type": "object"
+                              },
+                              "maxItems": 16384,
+                              "type": "array"
+                            },
                             "basis": {
                               "additionalProperties": false,
                               "properties": {
@@ -176646,6 +178250,264 @@
                               "maxItems": 16384,
                               "type": "array"
                             },
+                            "manual_observations": {
+                              "items": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "amount": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "coefficient": {
+                                        "maxLength": 40,
+                                        "pattern": "^-?(0|[1-9][0-9]{0,38})$",
+                                        "type": "string"
+                                      },
+                                      "scale": {
+                                        "maximum": 18,
+                                        "minimum": 0,
+                                        "type": "integer"
+                                      },
+                                      "unit_id": {
+                                        "format": "uuid",
+                                        "not": {
+                                          "const": "00000000-0000-0000-0000-000000000000"
+                                        },
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "coefficient",
+                                      "scale",
+                                      "unit_id"
+                                    ],
+                                    "type": "object"
+                                  },
+                                  "as_of": {
+                                    "oneOf": [
+                                      {
+                                        "additionalProperties": false,
+                                        "properties": {
+                                          "civil": {
+                                            "format": "date",
+                                            "type": "string"
+                                          },
+                                          "kind": {
+                                            "const": "Date"
+                                          },
+                                          "original_text": {
+                                            "type": "string"
+                                          }
+                                        },
+                                        "required": [
+                                          "kind",
+                                          "civil",
+                                          "original_text"
+                                        ],
+                                        "type": "object"
+                                      },
+                                      {
+                                        "additionalProperties": false,
+                                        "properties": {
+                                          "kind": {
+                                            "const": "Instant"
+                                          },
+                                          "original_offset": {
+                                            "anyOf": [
+                                              {
+                                                "maxLength": 1048576,
+                                                "type": "string"
+                                              },
+                                              {
+                                                "type": "null"
+                                              }
+                                            ]
+                                          },
+                                          "original_text": {
+                                            "type": "string"
+                                          },
+                                          "original_zone": {
+                                            "anyOf": [
+                                              {
+                                                "maxLength": 1048576,
+                                                "type": "string"
+                                              },
+                                              {
+                                                "type": "null"
+                                              }
+                                            ]
+                                          },
+                                          "precision": {
+                                            "enum": [
+                                              "Second",
+                                              "Millisecond",
+                                              "Microsecond",
+                                              "Nanosecond",
+                                              "Unknown"
+                                            ],
+                                            "type": "string"
+                                          },
+                                          "utc": {
+                                            "format": "date-time",
+                                            "type": "string"
+                                          }
+                                        },
+                                        "required": [
+                                          "kind",
+                                          "utc",
+                                          "original_offset",
+                                          "original_zone",
+                                          "precision",
+                                          "original_text"
+                                        ],
+                                        "type": "object"
+                                      },
+                                      {
+                                        "additionalProperties": false,
+                                        "properties": {
+                                          "kind": {
+                                            "const": "Unknown"
+                                          },
+                                          "original_text": {
+                                            "type": "string"
+                                          }
+                                        },
+                                        "required": [
+                                          "kind",
+                                          "original_text"
+                                        ],
+                                        "type": "object"
+                                      }
+                                    ]
+                                  },
+                                  "component": {
+                                    "format": "uuid",
+                                    "not": {
+                                      "const": "00000000-0000-0000-0000-000000000000"
+                                    },
+                                    "type": "string"
+                                  },
+                                  "id": {
+                                    "format": "uuid",
+                                    "not": {
+                                      "const": "00000000-0000-0000-0000-000000000000"
+                                    },
+                                    "type": "string"
+                                  },
+                                  "method": {
+                                    "maxLength": 1048576,
+                                    "type": "string"
+                                  },
+                                  "ownership_share": {
+                                    "oneOf": [
+                                      {
+                                        "additionalProperties": false,
+                                        "properties": {
+                                          "state": {
+                                            "const": "Missing"
+                                          }
+                                        },
+                                        "required": [
+                                          "state"
+                                        ],
+                                        "type": "object"
+                                      },
+                                      {
+                                        "additionalProperties": false,
+                                        "properties": {
+                                          "state": {
+                                            "const": "Unknown"
+                                          }
+                                        },
+                                        "required": [
+                                          "state"
+                                        ],
+                                        "type": "object"
+                                      },
+                                      {
+                                        "additionalProperties": false,
+                                        "properties": {
+                                          "state": {
+                                            "const": "Null"
+                                          }
+                                        },
+                                        "required": [
+                                          "state"
+                                        ],
+                                        "type": "object"
+                                      },
+                                      {
+                                        "additionalProperties": false,
+                                        "properties": {
+                                          "state": {
+                                            "const": "Absent"
+                                          }
+                                        },
+                                        "required": [
+                                          "state"
+                                        ],
+                                        "type": "object"
+                                      },
+                                      {
+                                        "additionalProperties": false,
+                                        "properties": {
+                                          "state": {
+                                            "const": "Deleted"
+                                          }
+                                        },
+                                        "required": [
+                                          "state"
+                                        ],
+                                        "type": "object"
+                                      },
+                                      {
+                                        "additionalProperties": false,
+                                        "properties": {
+                                          "state": {
+                                            "const": "Known"
+                                          },
+                                          "value": {
+                                            "additionalProperties": false,
+                                            "properties": {
+                                              "denominator": {
+                                                "maxLength": 19,
+                                                "pattern": "^[1-9][0-9]{0,18}$",
+                                                "type": "string"
+                                              },
+                                              "numerator": {
+                                                "maxLength": 20,
+                                                "pattern": "^(0|-?[1-9][0-9]{0,18})$",
+                                                "type": "string"
+                                              }
+                                            },
+                                            "required": [
+                                              "numerator",
+                                              "denominator"
+                                            ],
+                                            "type": "object"
+                                          }
+                                        },
+                                        "required": [
+                                          "state",
+                                          "value"
+                                        ],
+                                        "type": "object"
+                                      }
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "component",
+                                  "amount",
+                                  "as_of",
+                                  "method",
+                                  "ownership_share"
+                                ],
+                                "type": "object"
+                              },
+                              "maxItems": 16384,
+                              "type": "array"
+                            },
                             "next_cursor": {
                               "anyOf": [
                                 {
@@ -176656,6 +178518,219 @@
                                   "type": "null"
                                 }
                               ]
+                            },
+                            "ownership_effects": {
+                              "items": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "amount": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "coefficient": {
+                                        "maxLength": 40,
+                                        "pattern": "^-?(0|[1-9][0-9]{0,38})$",
+                                        "type": "string"
+                                      },
+                                      "scale": {
+                                        "maximum": 18,
+                                        "minimum": 0,
+                                        "type": "integer"
+                                      },
+                                      "unit_id": {
+                                        "format": "uuid",
+                                        "not": {
+                                          "const": "00000000-0000-0000-0000-000000000000"
+                                        },
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "coefficient",
+                                      "scale",
+                                      "unit_id"
+                                    ],
+                                    "type": "object"
+                                  },
+                                  "association": {
+                                    "format": "uuid",
+                                    "not": {
+                                      "const": "00000000-0000-0000-0000-000000000000"
+                                    },
+                                    "type": "string"
+                                  },
+                                  "household_change": {
+                                    "oneOf": [
+                                      {
+                                        "additionalProperties": false,
+                                        "properties": {
+                                          "state": {
+                                            "const": "Missing"
+                                          }
+                                        },
+                                        "required": [
+                                          "state"
+                                        ],
+                                        "type": "object"
+                                      },
+                                      {
+                                        "additionalProperties": false,
+                                        "properties": {
+                                          "state": {
+                                            "const": "Unknown"
+                                          }
+                                        },
+                                        "required": [
+                                          "state"
+                                        ],
+                                        "type": "object"
+                                      },
+                                      {
+                                        "additionalProperties": false,
+                                        "properties": {
+                                          "state": {
+                                            "const": "Null"
+                                          }
+                                        },
+                                        "required": [
+                                          "state"
+                                        ],
+                                        "type": "object"
+                                      },
+                                      {
+                                        "additionalProperties": false,
+                                        "properties": {
+                                          "state": {
+                                            "const": "Absent"
+                                          }
+                                        },
+                                        "required": [
+                                          "state"
+                                        ],
+                                        "type": "object"
+                                      },
+                                      {
+                                        "additionalProperties": false,
+                                        "properties": {
+                                          "state": {
+                                            "const": "Deleted"
+                                          }
+                                        },
+                                        "required": [
+                                          "state"
+                                        ],
+                                        "type": "object"
+                                      },
+                                      {
+                                        "additionalProperties": false,
+                                        "properties": {
+                                          "state": {
+                                            "const": "Known"
+                                          },
+                                          "value": {
+                                            "additionalProperties": false,
+                                            "properties": {
+                                              "coefficient": {
+                                                "maxLength": 40,
+                                                "pattern": "^-?(0|[1-9][0-9]{0,38})$",
+                                                "type": "string"
+                                              },
+                                              "scale": {
+                                                "maximum": 18,
+                                                "minimum": 0,
+                                                "type": "integer"
+                                              },
+                                              "unit_id": {
+                                                "format": "uuid",
+                                                "not": {
+                                                  "const": "00000000-0000-0000-0000-000000000000"
+                                                },
+                                                "type": "string"
+                                              }
+                                            },
+                                            "required": [
+                                              "coefficient",
+                                              "scale",
+                                              "unit_id"
+                                            ],
+                                            "type": "object"
+                                          }
+                                        },
+                                        "required": [
+                                          "state",
+                                          "value"
+                                        ],
+                                        "type": "object"
+                                      }
+                                    ]
+                                  },
+                                  "receiving": {
+                                    "format": "uuid",
+                                    "not": {
+                                      "const": "00000000-0000-0000-0000-000000000000"
+                                    },
+                                    "type": "string"
+                                  },
+                                  "receiving_share": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "denominator": {
+                                        "maxLength": 19,
+                                        "pattern": "^[1-9][0-9]{0,18}$",
+                                        "type": "string"
+                                      },
+                                      "numerator": {
+                                        "maxLength": 20,
+                                        "pattern": "^(0|-?[1-9][0-9]{0,18})$",
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "numerator",
+                                      "denominator"
+                                    ],
+                                    "type": "object"
+                                  },
+                                  "sending": {
+                                    "format": "uuid",
+                                    "not": {
+                                      "const": "00000000-0000-0000-0000-000000000000"
+                                    },
+                                    "type": "string"
+                                  },
+                                  "sending_share": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "denominator": {
+                                        "maxLength": 19,
+                                        "pattern": "^[1-9][0-9]{0,18}$",
+                                        "type": "string"
+                                      },
+                                      "numerator": {
+                                        "maxLength": 20,
+                                        "pattern": "^(0|-?[1-9][0-9]{0,18})$",
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "numerator",
+                                      "denominator"
+                                    ],
+                                    "type": "object"
+                                  }
+                                },
+                                "required": [
+                                  "association",
+                                  "sending",
+                                  "receiving",
+                                  "amount",
+                                  "sending_share",
+                                  "receiving_share",
+                                  "household_change"
+                                ],
+                                "type": "object"
+                              },
+                              "maxItems": 16384,
+                              "type": "array"
                             },
                             "unknown_date_bucket": {
                               "items": {
@@ -177017,6 +179092,9 @@
                             "items",
                             "unknown_date_bucket",
                             "incomplete_buckets",
+                            "balances",
+                            "manual_observations",
+                            "ownership_effects",
                             "next_cursor"
                           ],
                           "type": "object"

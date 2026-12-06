@@ -40,11 +40,13 @@
       "filter": {
         "accounts": [],
         "categories": [],
+        "components": [],
         "dates": {
           "basis": "Effective",
           "end": "2026-11-09",
           "start": "2026-11-09"
         },
+        "listing": "Legs",
         "page_cursor": null,
         "parties": [],
         "tags": []

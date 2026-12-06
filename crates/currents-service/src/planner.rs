@@ -447,9 +447,9 @@ impl CommandPlanner for DomainPlanner {
         })
     }
 
-    /// Position queries and explanations answer from `state` and its trail,
-    /// and history and review queries from `state`. The engines refuse a basis other
-    /// than its commit.
+    /// Position queries, explanations and history queries answer from
+    /// `state` and its trail, and review queries from `state`. The engines
+    /// refuse a basis other than its commit.
     fn query(
         &self,
         query: &QueryV1,
@@ -468,10 +468,11 @@ impl CommandPlanner for DomainPlanner {
                     Some(trail),
                 )?)
             }
-            QueryV1::QueryHistory(history) => QueryOutputV1::History(HistoryEngine::query(
+            QueryV1::QueryHistory(history) => QueryOutputV1::History(HistoryEngine::query_traced(
                 state,
                 &history.basis,
                 &history.filter,
+                Some(trail),
             )?),
             QueryV1::QueryReview(review) => {
                 QueryOutputV1::Review(ReviewEngine::query(state, &review.basis, &review.filter)?)

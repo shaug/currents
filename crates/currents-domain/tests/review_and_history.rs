@@ -12,6 +12,7 @@ use currents_domain::{
     catalog::CatalogEngine,
     correction::{CorrectionEngine, CorrectionPreviewV1},
     history::HistoryEngine,
+    manual::ManualEngine,
     organization::{OrganizationEngine, ResolvedFieldV1},
     position::PositionEngine,
     recognition::RecognitionEngine,
@@ -25,22 +26,25 @@ use currents_types::{
     associations::{AssociationRequestV1, AssociationRevisionV1},
     errors::ErrorClass,
     evidence::{
-        CoverageStatus, CoverageV1, ImportReceiptV1, ImportResult, ObservationKind,
+        BalanceKindV1, CoverageStatus, CoverageV1, ImportReceiptV1, ImportResult, ObservationKind,
         RelationshipKind, ReportedFieldV1, SourceAliasV1, SourceIdentityV1,
     },
-    ids::{AccountId, ClaimId, LegId, ObservationId, RecordId, UnitId},
+    ids::{AccountId, ClaimId, ComponentId, Fraction, LegId, ObservationId, RecordId, UnitId},
     ledger::{
         AccountClass, AuthorityKind, CorrectionV1, DecisionKind, NormalSign, UnitCatalogV1,
         UnitDefinition, UnitKind,
     },
+    manual::ManualPositionV1,
     organization::{
         CategoryPortionV1, LegValueRequestV1, LegValueV1, OrganizationAssignmentV1,
         OrganizationChangeV1, OrganizationFieldV1, OrganizationKindV1, OrganizationRecordV1,
         OverrideActionV1, ValueChangeV1,
     },
+    policy::PolicyReferenceV1,
     queries::{
-        AccountScope, HistoryFilterV1, HistoryResponseV1, IncompleteBucketV1, MissingInputV1,
-        ReviewFilterV1, ReviewItemV1, ReviewResponseV1, UnreviewedActivityV1,
+        AccountScope, HistoryFilterV1, HistoryListingV1, HistoryResponseV1, IncompleteBucketV1,
+        MissingInputV1, OwnershipEffectV1, PositionResponseV1, ReviewFilterV1, ReviewItemV1,
+        ReviewResponseV1, UnreviewedActivityV1,
     },
     recognition::{ControlRoleV1, SourceFacetBindingV1},
     reconciliation::{ReconciliationKindV1, ReconciliationRequestV1},
@@ -48,7 +52,7 @@ use currents_types::{
     requests::ReviewDispositionV1,
     results::{AccountingIntent, DecisionPlan, NoEffectV1},
     state::DomainState,
-    time::{DateBasis, DateScope, ReadBasis, SourceValue, TemporalValue},
+    time::{Date, DateBasis, DateScope, ReadBasis, SourceValue, TemporalValue},
 };
 use serde_json::json;
 use std::collections::BTreeMap;
@@ -873,27 +877,34 @@ fn synthetic() -> SourceIdentityV1 {
 /// synthetic source.
 fn registered() -> DomainState {
     let mut state = accounts();
+    aliased(&mut state, COVERED, "covered", Fraction::ONE);
+    state
+}
+
+/// Declare asset account `n`, owned at `share`, whose catalog aliases the
+/// synthetic source's `original_id`.
+fn aliased(state: &mut DomainState, n: u32, original_id: &str, share: Fraction) {
     let mut request = fixture::catalog();
-    request.revision_id = id(COVERED + 2);
-    request.catalog.component_id = id(COVERED + 1);
-    request.catalog.account_id = account(COVERED);
-    request.ownership.account_id = account(COVERED);
+    request.revision_id = id(n + 2);
+    request.catalog.component_id = id(n + 1);
+    request.catalog.account_id = account(n);
+    request.ownership.account_id = account(n);
+    request.ownership.share = share;
     request.catalog.aliases = vec![SourceAliasV1 {
         source: synthetic(),
-        original_id: "covered".into(),
+        original_id: original_id.into(),
     }];
-    let plan = CatalogEngine::set(&state, &request).unwrap();
-    fixture::apply(&mut state, &plan);
+    let plan = CatalogEngine::set(state, &request).unwrap();
+    fixture::apply(state, &plan);
     state.accounting_mut().unwrap().accounts.insert(
-        account(COVERED),
+        account(n),
         NativeAccountMappingV1 {
-            account_id: account(COVERED),
+            account_id: account(n),
             unit_id: id(1),
             account_class: AccountClass::Asset,
-            path: format!("Currents:A{}", id::<RecordId>(COVERED).uuid().simple()),
+            path: format!("Currents:A{}", id::<RecordId>(n).uuid().simple()),
         },
     );
-    state
 }
 
 /// `state` after one commit that recognizes one event with a −1 USD leg on
@@ -1008,6 +1019,22 @@ fn imported(
 fn register(accounts: &[u32], start: Option<&str>, end: Option<&str>) -> HistoryFilterV1 {
     HistoryFilterV1 {
         accounts: accounts.iter().map(|n| account(*n)).collect(),
+        ..listing(HistoryListingV1::Legs, &[], start, end)
+    }
+}
+
+/// A `listing` filter on the components of `accounts` from `start` through
+/// `end` by effective date.
+fn listing(
+    listing: HistoryListingV1,
+    accounts: &[u32],
+    start: Option<&str>,
+    end: Option<&str>,
+) -> HistoryFilterV1 {
+    HistoryFilterV1 {
+        listing,
+        accounts: vec![],
+        components: accounts.iter().map(|n| component(*n)).collect(),
         parties: vec![],
         categories: vec![],
         tags: vec![],
@@ -1460,6 +1487,116 @@ fn cur_020_8_replacement_ignores_reviews() {
     assert_eq!(replaced.records()[&id(9000)], state.records()[&id(9000)]);
 }
 
+// Asset accounts the evidence listings read: SAVINGS with many balances, a
+// half-owned HALF, and HOUSE, which holds manual observations.
+const SAVINGS: u32 = 20;
+const HALF: u32 = 25;
+const HOUSE: u32 = 55;
+// The first balance observation on SAVINGS; they step by 2.
+const BALANCES: u32 = 200_000;
+// A transfer from SAVINGS to HALF: its movements, its two balances and its
+// association.
+const SEND: u32 = 8100;
+const RECEIVE: u32 = 8200;
+const SENT_BALANCE: u32 = 8300;
+const RECEIVED_BALANCE: u32 = 8400;
+const SAVINGS_TO_HALF: u32 = 8500;
+
+fn component(n: u32) -> ComponentId {
+    id(n + 1)
+}
+
+/// A temporal value that is not a civil date: an instant, or unknown.
+fn not_civil(instant: bool) -> TemporalValue {
+    serde_json::from_value(if instant {
+        json!({"kind": "Instant", "utc": "2026-06-01T12:00:00Z", "original_offset": null,
+            "original_zone": null, "precision": "Second", "original_text": "June 1"})
+    } else {
+        json!({"kind": "Unknown", "original_text": "sometime"})
+    })
+    .unwrap()
+}
+
+/// Posted balance observation `n` of `value` USD as of `as_of`, which the
+/// synthetic source reports under `original_id`.
+fn balance(state: &mut DomainState, n: u32, original_id: &str, value: i128, as_of: TemporalValue) {
+    dated(state, n, value, "2026-11-01", ObservationKind::Balance);
+    let records = state.records_mut();
+    let Some(AuthoritativeRecordV1::ObservationVersion(observation)) = records.get_mut(&id(n))
+    else {
+        panic!("observation missing")
+    };
+    observation.original_ids = vec![original_id.into()];
+    observation.temporal = as_of.clone();
+    let Some(AuthoritativeRecordV1::AddressedParseProduct(product)) = records.get_mut(&id(n + 1))
+    else {
+        panic!("parse product missing")
+    };
+    product.product.facets[0].temporal = as_of;
+    product.balance_kinds[0].kind = BalanceKindV1::Posted;
+}
+
+/// The position of `accounts` on 2026-11-30.
+fn position(state: &DomainState, accounts: &[u32]) -> PositionResponseV1 {
+    let scope = AccountScope {
+        accounts: vec![],
+        components: accounts.iter().map(|n| component(*n)).collect(),
+    };
+    PositionEngine::query(state, &read_basis(state), &scope).unwrap()
+}
+
+/// `page`'s length in its listing's list, after checking that every other
+/// list is empty.
+fn only(page: &HistoryResponseV1, listing: HistoryListingV1) -> usize {
+    let lengths = [
+        (
+            HistoryListingV1::Legs,
+            page.items.len() + page.unknown_date_bucket.len(),
+        ),
+        (HistoryListingV1::Balances, page.balances.len()),
+        (
+            HistoryListingV1::ManualObservations,
+            page.manual_observations.len(),
+        ),
+        (
+            HistoryListingV1::OwnershipEffects,
+            page.ownership_effects.len(),
+        ),
+    ];
+    for (other, length) in lengths.iter().filter(|(l, _)| *l != listing) {
+        assert_eq!(*length, 0, "{other:?} is not empty");
+    }
+    assert!(page.incomplete_buckets.is_empty());
+    lengths.iter().find(|(l, _)| *l == listing).unwrap().1
+}
+
+/// SAVINGS with balances `0..count`: the first two as of an unknown date
+/// and an instant, the last as of 2026-11-28, and the others on days in
+/// January through October out of ID order.
+fn savings(count: u32) -> DomainState {
+    let mut state = accounts();
+    aliased(&mut state, SAVINGS, "savings", Fraction::ONE);
+    for i in 0..count {
+        let as_of = match i {
+            0 | 1 => not_civil(i == 1),
+            _ if i == count - 1 => fixture::date("2026-11-28"),
+            _ => {
+                let julian =
+                    civil("2026-01-01").to_julian_day() + i32::try_from(i * 7 % 300).unwrap();
+                fixture::date(&Date::from_julian_day(julian).unwrap().to_string())
+            }
+        };
+        balance(
+            &mut state,
+            BALANCES + 2 * i,
+            "savings",
+            i128::from(i),
+            as_of,
+        );
+    }
+    state
+}
+
 // The filter tests' parties and aliases. Party P's sources report "P CO".
 // Both P and Q have an alias "SHARED", so a source that reports it has
 // conflicting parties.
@@ -1536,6 +1673,227 @@ fn inbox() -> DomainState {
         state = described(&state, n, cents, on, counter, day, description);
     }
     state
+}
+
+#[test]
+fn cur_020_4_balances_listing() {
+    let state = savings(2_000);
+
+    // The position lists the latest balance and counts the other 1,999.
+    let response = position(&state, &[SAVINGS]);
+    let latest: ObservationId = id(BALANCES + 2 * 1_999);
+    assert_eq!(
+        response.assertions.iter().map(|a| a.id).collect::<Vec<_>>(),
+        [latest]
+    );
+    assert_eq!(response.unlisted[0].assertions, 1_999);
+
+    // The listing pages through all 2,000 in four pages of 500: dated
+    // balances by date and then ID, and the two with unknown as-of dates
+    // last, though their IDs are the smallest.
+    let filter = listing(HistoryListingV1::Balances, &[SAVINGS], None, None);
+    let pages = history_pages(&state, &filter);
+    let sizes: Vec<usize> = pages
+        .iter()
+        .map(|p| only(p, HistoryListingV1::Balances))
+        .collect();
+    assert_eq!(sizes, [500; 4]);
+    let listed: Vec<ObservationId> = pages
+        .iter()
+        .flat_map(|p| p.balances.iter().map(|b| b.id))
+        .collect();
+    let mut expected: Vec<(Option<Date>, ObservationId)> = (2..2_000)
+        .map(|i| {
+            let observation = state.records().find(id::<ObservationId>(BALANCES + 2 * i));
+            let TemporalValue::Date { civil, .. } = observation.unwrap().temporal else {
+                unreachable!()
+            };
+            (Some(civil), id(BALANCES + 2 * i))
+        })
+        .collect();
+    expected.sort();
+    expected.extend([0, 1].map(|i| (None, id(BALANCES + 2 * i))));
+    assert_eq!(listed, expected.iter().map(|(_, o)| *o).collect::<Vec<_>>());
+
+    // The cursors are stable: the same query pages the same way.
+    assert_eq!(history_pages(&state, &filter), pages);
+}
+
+/// Record the owner's observation `n` of HOUSE's `value` USD as of `day`,
+/// replacing `prior` when given.
+fn observed(
+    state: &DomainState,
+    n: u32,
+    value: i128,
+    day: &str,
+    prior: Option<u32>,
+) -> DomainState {
+    let request = ManualPositionV1 {
+        id: id(n),
+        prior_observation: prior.map(id),
+        component: component(HOUSE),
+        amount: usd(value),
+        as_of: fixture::date(day),
+        method: "appraisal".into(),
+        evidence: vec![],
+        ownership_share: SourceValue::Known(Fraction::ONE),
+    };
+    let plan = ManualEngine::observe(state, &request).unwrap();
+    admit(state, &planned(state, &plan)).unwrap()
+}
+
+#[test]
+fn cur_020_4_manual_observations_listing() {
+    let mut state = accounts();
+    declare(&mut state, HOUSE, None);
+    for (n, value, day, prior) in [
+        (9100, 30_000_000, "2026-11-20", None),
+        (9110, 29_000_000, "2026-11-02", None),
+        (9120, 29_500_000, "2026-11-10", None),
+        (9130, 29_600_000, "2026-11-12", Some(9120)),
+        (9140, 31_000_000, "2026-12-15", None),
+        (9150, 28_000_000, "2026-10-01", None),
+    ] {
+        state = observed(&state, n, value, day, prior);
+    }
+
+    // November's current observations come in date order. The revised one
+    // and those dated outside November are left out.
+    let filter = listing(
+        HistoryListingV1::ManualObservations,
+        &[HOUSE],
+        Some("2026-11-01"),
+        Some("2026-11-30"),
+    );
+    let page = history(&state, &filter);
+    assert_eq!(only(&page, HistoryListingV1::ManualObservations), 3);
+    assert_eq!(
+        page.manual_observations
+            .iter()
+            .map(|o| (o.id, o.as_of.clone()))
+            .collect::<Vec<_>>(),
+        [
+            (9110, "2026-11-02"),
+            (9130, "2026-11-12"),
+            (9100, "2026-11-20")
+        ]
+        .map(|(n, day)| (id(n), fixture::date(day)))
+    );
+    assert_eq!(page.next_cursor, None);
+}
+
+/// Transfer association `n` from leg `sent` to leg `received`.
+fn transfer(n: u32, sent: LegId, received: LegId) -> AuthoritativeRecordV1 {
+    AuthoritativeRecordV1::AssociationRevision(AssociationRevisionV1 {
+        id: id(n),
+        revision: RevisionV1::first(id(n)),
+        kind: RelationshipKind::Transfer,
+        legs: vec![sent, received],
+        allocations: vec![],
+        captured_allocations: vec![],
+        recognitions: vec![],
+        residuals: vec![usd(0)],
+        superseded_adoptions: vec![],
+        survivor: None,
+        retired_recognitions: vec![],
+        interpretation: interpretation(),
+        governing_policy: PolicyReferenceV1 {
+            identity: id(104),
+            version: 1,
+        },
+    })
+}
+
+#[test]
+fn cur_020_4_ownership_effects_listing() {
+    // 1,000.00 moves on 2026-11-05 from SAVINGS, owned whole, to HALF,
+    // owned half. Each account's balance as of that day holds it.
+    let mut state = accounts();
+    aliased(&mut state, SAVINGS, "savings", Fraction::ONE);
+    aliased(&mut state, HALF, "half", Fraction::new(1, 2).unwrap());
+    state = movement(&state, SEND, -100_000, SAVINGS, EXPENSE);
+    state = movement(&state, RECEIVE, 100_000, HALF, EXPENSE);
+    let day = || fixture::date("2026-11-05");
+    balance(&mut state, SENT_BALANCE, "savings", 9_000, day());
+    balance(&mut state, RECEIVED_BALANCE, "half", 5_000, day());
+    let association = transfer(SAVINGS_TO_HALF, leg(SEND), leg(RECEIVE));
+    state.records_mut().insert(association);
+
+    // Both legs' memberships are included, so the position counts the pair
+    // under SAVINGS and does not list it.
+    let response = position(&state, &[SAVINGS, HALF]);
+    assert!(response.ownership_effects.is_empty());
+    assert_eq!(response.unlisted[0].ownership_effects, 1);
+
+    // The listing lists it on 2026-11-30, whether the filter names either
+    // component or none.
+    let pair = OwnershipEffectV1 {
+        association: id(SAVINGS_TO_HALF),
+        sending: component(SAVINGS),
+        receiving: component(HALF),
+        amount: usd(100_000),
+        sending_share: Fraction::ONE,
+        receiving_share: Fraction::new(1, 2).unwrap(),
+        household_change: SourceValue::Known(usd(-50_000)),
+    };
+    for named in [&[][..], &[SAVINGS], &[HALF]] {
+        let filter = listing(
+            HistoryListingV1::OwnershipEffects,
+            named,
+            None,
+            Some("2026-11-30"),
+        );
+        let page = history(&state, &filter);
+        assert_eq!(only(&page, HistoryListingV1::OwnershipEffects), 1);
+        assert_eq!(page.ownership_effects, std::slice::from_ref(&pair));
+    }
+    // A component on neither side names no pair.
+    let filter = listing(
+        HistoryListingV1::OwnershipEffects,
+        &[CARD],
+        None,
+        Some("2026-11-30"),
+    );
+    assert!(history(&state, &filter).ownership_effects.is_empty());
+}
+
+#[test]
+fn cur_020_4_listing_refusals() {
+    let state = savings(501);
+    let query =
+        |filter: &HistoryFilterV1| HistoryEngine::query(&state, &read_basis(&state), filter);
+
+    // A Balances cursor belongs to the Balances listing.
+    let balances = listing(
+        HistoryListingV1::Balances,
+        &[SAVINGS],
+        None,
+        Some("2026-11-30"),
+    );
+    let cursor = history(&state, &balances).next_cursor;
+    assert!(cursor.is_some());
+    let mut effects = balances.clone();
+    effects.listing = HistoryListingV1::OwnershipEffects;
+    effects.page_cursor = cursor;
+    refuses(query(&effects), "page_cursor");
+
+    // Ownership effects need the last day of `dates`.
+    let open = listing(HistoryListingV1::OwnershipEffects, &[SAVINGS], None, None);
+    refuses(query(&open), "dates");
+
+    // A component ID that names no component is refused with the ID.
+    let mut unknown = balances.clone();
+    unknown.components = vec![id(9_999)];
+    let refused = refuses(query(&unknown), "components");
+    assert_eq!(refused.affected_scope, [id::<RecordId>(9_999)]);
+
+    // Each listing refuses the filter fields it does not read.
+    let mut accounts = balances.clone();
+    accounts.accounts = vec![account(SAVINGS)];
+    refuses(query(&accounts), "accounts");
+    let mut legs = balances;
+    legs.listing = HistoryListingV1::Legs;
+    refuses(query(&legs), "components");
 }
 
 /// The legs of the movements `ns`, as targets in ID order.
