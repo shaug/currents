@@ -262,7 +262,7 @@ impl CommandPlanner for DomainPlanner {
             OperationV1::SetRuleGrant(grant) => {
                 (RuleEvaluator::grant(state, grant)?, Organization, None)
             }
-            // A review record posts nothing and names no account.
+            // A review record posts nothing.
             OperationV1::SetReviewDisposition(request) => (
                 ReviewEngine::set(state, derived_id(body.command_id, 400_000)?, request)?,
                 Review,
@@ -298,7 +298,16 @@ impl CommandPlanner for DomainPlanner {
             }
         }
         // Metadata-only changes still disclose the affected financial account.
-        for record in &decision_plan.records {
+        // A review record names the accounts its target records name.
+        let targets = decision_plan
+            .records
+            .iter()
+            .flat_map(|record| match record {
+                AuthoritativeRecordV1::Review(review) => review.targets.as_slice(),
+                _ => &[],
+            });
+        let targets = targets.filter_map(|target| state.records().get(target));
+        for record in decision_plan.records.iter().chain(targets) {
             match record {
                 AuthoritativeRecordV1::AccountCatalogRevision(r) => accounts.push(r.account_id),
                 AuthoritativeRecordV1::FinancialLeg(leg) => accounts.push(leg.account_id),

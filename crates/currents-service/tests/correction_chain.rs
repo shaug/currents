@@ -636,20 +636,19 @@ async fn cur_016_2_live_tip_can_be_corrected_again_without_a_supersession_cycle(
     no_live_tip.accounting_mut().unwrap().reversed.insert(tip);
     refuses(RecognitionEngine::audit(&no_live_tip), "prior_recognition");
 
-    let mut historical_dependency = current.clone();
-    historical_dependency
+    // A review record that flags the chain's root does not block a later
+    // correction.
+    let mut reviewed = current.clone();
+    reviewed
         .records_mut()
         .insert(AuthoritativeRecordV1::Review(ReviewRecordV1 {
             id: fixture::id(53_060),
             targets: vec![RecordId::from(root)],
             disposition: ReviewDisposition::Flagged,
-            reason: "archived dependency cannot be silently remapped".into(),
+            reason: "synthetic flag on the chain's root".into(),
         }));
-    let late = fresh_correction(&historical_dependency, tip, 9700);
-    refuses(
-        prepare(&historical_dependency, &late, 53_070).map(drop),
-        ErrorClass::UnsupportedVersion,
-    );
+    let late = fresh_correction(&reviewed, tip, 9700);
+    prepare(&reviewed, &late, 53_070).map(drop).unwrap();
 }
 
 #[tokio::test]

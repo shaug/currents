@@ -1,22 +1,36 @@
-//! CUR-020 review and history through one real encrypted service: the
-//! `SetReviewDisposition` route, the `QueryReview` and `QueryHistory`
-//! answers and refund links.
+//! CUR-020 review and history: the `SetReviewDisposition` route, the
+//! `QueryReview` and `QueryHistory` answers and refund links through one real
+//! encrypted service, and review previews planned from in-memory state.
+use admission::refusal::refuses;
+use currents_domain::audit_trail::AuditTrail;
 use currents_domain::{history::HistoryEngine, refunds};
-use currents_protocol::{HistoryQueryV1, OperationV1, QueryOutputV1, QueryV1, ReviewQueryV1};
-use currents_service as service_api;
+use currents_protocol::{
+    CommandBodyV1, HistoryQueryV1, OperationV1, ProtocolVersion, QueryOutputV1, QueryV1,
+    ReviewQueryV1,
+};
+use currents_service::{self as service_api, CommandPlan, CommandPlanner, DomainPlanner};
 use currents_types::{
     associations::{AssociationRequestV1, AssociationRevisionV1},
+    errors::{EngineError, ErrorClass},
     evidence::{ObservationKind, RelationshipKind},
-    ids::{CommandId, LegId, RecordId, ReviewId},
+    ids::{AccountId, CommandId, LegId, RecordId, ReviewId},
     ledger::DecisionKind,
-    queries::{HistoryFilterV1, ReviewFilterV1},
+    policy::DatasetDefinitionV1,
+    queries::{HistoryFilterV1, ReviewFilterV1, ReviewItemV1},
     recognition::SourceFacetBindingV1,
     records::{AuthoritativeRecordV1, ReviewDisposition, ReviewRecordV1, RevisionV1},
     requests::ReviewDispositionV1,
+    state::DomainState,
 };
 use std::collections::BTreeMap;
 use std::sync::atomic::Ordering::SeqCst;
 
+#[path = "../../currents-domain/tests/support/admission.rs"]
+#[allow(dead_code)]
+mod admission;
+#[path = "../../currents-domain/tests/support/corrections.rs"]
+#[allow(dead_code)]
+mod corrections;
 #[path = "../../currents-domain/tests/support/recognition.rs"]
 #[allow(dead_code)]
 mod fixture;
@@ -52,7 +66,7 @@ async fn cur_020_5_review_route() {
     let result = submit(&mut f, 57_001, operation).await;
     let review: ReviewId = support::id(57_001 + 400_000);
     assert_eq!(result.effects.records, [RecordId::from(review)]);
-    assert!(result.effects.accounts.is_empty());
+    assert_eq!(result.effects.accounts, [fixture::id::<AccountId>(10)]);
     f.assert_decided(support::id::<CommandId>(57_001), DecisionKind::Review, None);
     let expected = ReviewRecordV1 {
         id: review,
@@ -79,7 +93,8 @@ async fn cur_020_5_review_route() {
     let QueryOutputV1::Review(page) = response.output else {
         panic!("a review page")
     };
-    assert_eq!((page.items, page.next_cursor), (vec![expected], None));
+    let expected = vec![ReviewItemV1::Recorded(expected)];
+    assert_eq!((page.items, page.next_cursor), (expected, None));
     f.service.close().await.unwrap();
 }
 
@@ -196,4 +211,57 @@ async fn cur_020_10_refund_route() {
     assert_eq!(refunds::linked(&state), expected);
     // The link adds no native operation.
     assert_eq!(f.prefix().await.native_head, before);
+}
+
+/// The plan a preview of a review of `targets` at `state` shows, planned
+/// with no service.
+fn review_preview(state: &DomainState, targets: Vec<RecordId>) -> Result<CommandPlan, EngineError> {
+    let body = CommandBodyV1 {
+        protocol_version: ProtocolVersion,
+        dataset_id: dataset(state),
+        command_id: fixture::id(58_000),
+        expected_head: state.through(),
+        operation: OperationV1::SetReviewDisposition(ReviewDispositionV1 {
+            targets,
+            disposition: ReviewDisposition::Reviewed,
+            reason: "synthetic review".into(),
+        }),
+    };
+    let trail = AuditTrail::verified(state).unwrap();
+    DomainPlanner.prepare(&body, state, &trail, None, None)
+}
+
+fn dataset(state: &DomainState) -> currents_types::ids::DatasetId {
+    let mut datasets = state.records().of::<DatasetDefinitionV1>();
+    datasets.next().expect("one dataset").id
+}
+
+#[test]
+fn cur_020_review_scope_names_target_accounts() {
+    // A card purchase on the card account and a purchase on checking.
+    let state = corrections::card_purchase();
+    let state = corrections::purchase(&state, 4100, "2026-11-10");
+    let card: LegId = fixture::id(corrections::CARD_PURCHASE + 11);
+    let checking: LegId = fixture::id(4111);
+    for leg in [card, checking] {
+        assert!(state.records().find(leg).is_some());
+    }
+
+    // A review of the two legs names both accounts in its approval scope.
+    let plan = review_preview(&state, vec![checking.into(), card.into()]).unwrap();
+    let mut expected = vec![
+        corrections::account(10),
+        corrections::account(corrections::CARD),
+    ];
+    expected.sort();
+    assert_eq!(plan.approval_scope.accounts, expected);
+}
+
+#[test]
+fn cur_020_review_refuses_dataset_target() {
+    let state = corrections::card_purchase();
+    let target: RecordId = dataset(&state).into();
+    let refused = refuses(review_preview(&state, vec![target]).map(drop), "targets");
+    assert_eq!(refused.class, ErrorClass::InvalidReference);
+    assert_eq!(refused.affected_scope, [target]);
 }
