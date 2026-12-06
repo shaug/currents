@@ -2008,10 +2008,9 @@ them. Party and category reports, including party and category trends, leave
 out every moving leg of a current `Transfer` family, the legs `moving_legs`
 gives; a transfer's fee leg stays in. Cash flow and account trends read every
 live leg on their accounts, transfers included. A leg counts when its civil
-date on
-`dates.basis` falls between `dates.start` and `dates.end`, both inclusive. A
-leg with no civil date on that basis counts in `unknown_date`, grouped the
-same way, whatever its date.
+date on `dates.basis` falls between `dates.start` and `dates.end`, both
+inclusive. A leg with no civil date on that basis counts in `unknown_date`,
+grouped the same way, whatever its date.
 
 `RefundDatingV1` is `ActualDate` or `Restated`. With `ActualDate`, a refund
 leg counts at its own date in its own group. With `Restated`, each refund leg
@@ -2027,8 +2026,9 @@ with no link counts at its own date in its own group. The refund leg keeps
 its own dates and postings. `Restated` with `CashFlowByAccount` or an
 `Account` trend fails with `InvalidReference` naming `refunds`.
 
-`ReportRowV1 { group:ReportGroupV1, outflow:Amount, inflow:Amount,
-net:Amount, legs:u32 }` sums one group's legs in one unit. `ReportGroupV1` is
+`ReportRowV1 { group:ReportGroupV1, month:Option<CivilDateV1>,
+outflow:Amount, inflow:Amount, net:Amount, legs:u32 }` sums one group's legs
+in one unit. `ReportGroupV1` is
 `Party(OrganizationId)`, `Category(OrganizationId)`, `Account(AccountId)`,
 `Unresolved` or `Unknown`.
 
