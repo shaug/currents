@@ -1,5 +1,6 @@
-//! CUR-027: `RunForecast` through the real encrypted service, over inputs
-//! the service gathers from its verified state. All input is synthetic.
+//! CUR-027: `RunForecast`, `SaveForecast` and `CompareForecast` through the
+//! real encrypted service, over inputs the service gathers from its verified
+//! state. All input is synthetic.
 use currents_planning::{
     calendar::CalendarEngine, commitments::CommitmentEngine, forecast::ForecastEngine,
 };
@@ -13,20 +14,21 @@ use currents_types::{
     evidence::{
         BalanceFacetKindV1, BalanceKindV1, ObservationKind, SourceAliasV1, SourceIdentityV1,
     },
-    ids::{AccountId, CommitSeq, DatasetId, RecordId},
+    ids::{AccountId, CommitSeq, DatasetId, ForecastRunId, RecordId},
     ledger::{CorrectionChangeV1, CorrectionRequestV1, CorrectionV1, DecisionKind},
     planning::{
         AssumptionVersionV1, CivilDateV1, CommitmentKindV1, CommitmentV1, CommitmentVersionV1,
-        ForecastAssumptionV1, ForecastMonthsV1, ForecastRequestV1, ForecastRunV1,
-        ForecastVariantV1, MonthlyRecurrenceV1, OccurrenceMatchV1, OccurrenceV1, PlanningAmountsV1,
-        RecurrenceDayV1, RecurrenceV1, ScenarioV1, StartingInclusionV1, StartingUncertaintyKindV1,
+        ForecastAssumptionV1, ForecastComparisonRequestV1, ForecastComparisonV1, ForecastMonthsV1,
+        ForecastRequestV1, ForecastRunV1, ForecastVariantV1, MonthlyRecurrenceV1,
+        OccurrenceMatchV1, OccurrenceStatusV1, OccurrenceV1, PlanningAmountsV1, RecurrenceDayV1,
+        RecurrenceV1, ScenarioV1, StartingInclusionV1, StartingUncertaintyKindV1,
     },
     recognition::ActivityRequestV1,
     records::{AuthoritativeRecordV1, RevisionV1},
     state::DomainState,
     time::{DateBasis, DateScope, ReadBasis, SourceValue},
 };
-use std::sync::Arc;
+use std::sync::{Arc, atomic::Ordering::SeqCst};
 
 #[path = "../../currents-domain/tests/support/recognition.rs"]
 #[allow(dead_code)]
@@ -54,6 +56,8 @@ const BALANCE: u32 = 3000;
 /// The CSV row of -96 USD on checking on 10 November. Its adoption is
 /// `ROW + 100` and its leg `ROW + 101`.
 const ROW: u32 = 200;
+/// The adoption that corrects the payment's date. Its leg is `MOVED + 1`.
+const MOVED: u32 = 9900;
 
 /// The operation of the golden command `kind` in the contract fixtures.
 fn golden(kind: &str) -> OperationV1 {
@@ -81,6 +85,11 @@ fn calendar() -> CalendarEngine {
 
 /// A monthly transfer of 100 USD from checking to savings on the 10th.
 fn transfer() -> CommitmentV1 {
+    transfer_of(100)
+}
+
+/// A monthly transfer of `dollars` USD from checking to savings on the 10th.
+fn transfer_of(dollars: i128) -> CommitmentV1 {
     let OperationV1::SetCommitment(mut c) = golden("SetCommitment") else {
         panic!("a commitment")
     };
@@ -88,7 +97,7 @@ fn transfer() -> CommitmentV1 {
     c.id = fixture::id(9700);
     c.revision = RevisionV1::first(c.id);
     c.kind = CommitmentKindV1::Transfer;
-    c.amounts = PlanningAmountsV1::Nominal(fixture::dollars(100));
+    c.amounts = PlanningAmountsV1::Nominal(fixture::dollars(dollars));
     c.recurrence = RecurrenceV1::Monthly(MonthlyRecurrenceV1 {
         interval: 1,
         day: Some(RecurrenceDayV1::Day(10)),
@@ -98,7 +107,7 @@ fn transfer() -> CommitmentV1 {
     let mut sent = c.legs[0].clone();
     sent.id = fixture::id(9701);
     sent.account_id = fixture::id(CHECKING);
-    sent.amounts = PlanningAmountsV1::Nominal(fixture::dollars(-100));
+    sent.amounts = PlanningAmountsV1::Nominal(fixture::dollars(-dollars));
     let mut received = sent.clone();
     received.id = fixture::id(9702);
     received.account_id = fixture::id(SAVINGS);
@@ -203,11 +212,9 @@ fn payment(n: u32, day: &str) -> ActivityRequestV1 {
     paid
 }
 
-/// Checking's 1000 USD balance on 5 November, the 96 USD payment on
-/// 10 November, the transfer, the assumption and their scenario, and the
-/// payment's match to the transfer's first checking leg, in a service at
-/// `path`.
-async fn household(path: &std::path::Path) -> Household {
+/// Checking's 1000 USD balance on 5 November, `bill`, the assumption and
+/// their scenario, in a service at `path`.
+async fn planned(path: &std::path::Path, bill: &CommitmentV1) -> (support::Fixture, ScenarioV1) {
     let balance = RetainedEvidence {
         n: BALANCE,
         value: 1000,
@@ -252,12 +259,6 @@ async fn household(path: &std::path::Path) -> Household {
     savings.ownership.account_id = savings.catalog.account_id;
     savings.catalog.display_name = "Synthetic savings".into();
     submit(&mut f, 61_001, OperationV1::SetAccountCatalog(savings)).await;
-
-    // The payment posts after the balance's boundary.
-    publish_csv(&mut f, ROW, "1", "2026-11-10").await;
-    let paid = payment(ROW + 100, "2026-11-10");
-    submit(&mut f, 61_002, OperationV1::AdoptActivity(paid)).await;
-    let bill = transfer();
     submit(&mut f, 61_003, OperationV1::SetCommitment(bill.clone())).await;
     submit(
         &mut f,
@@ -273,25 +274,54 @@ async fn household(path: &std::path::Path) -> Household {
         assumptions: vec![fixture::id(9710)],
     };
     submit(&mut f, 61_005, OperationV1::SetScenario(scenario.clone())).await;
+    (f, scenario)
+}
+
+/// Posts the 96 USD payment from checking on 10 November, after the
+/// balance's boundary.
+async fn pay(f: &mut support::Fixture) {
+    publish_csv(f, ROW, "1", "2026-11-10").await;
+    let paid = payment(ROW + 100, "2026-11-10");
+    submit(f, 61_002, OperationV1::AdoptActivity(paid)).await;
+}
+
+/// The occurrences of `bill` over the three months from 5 November.
+fn occurrences(bill: &CommitmentV1) -> Vec<OccurrenceV1> {
+    CommitmentEngine::new(calendar())
+        .expand_history([bill], day("2026-11-05").0, 3)
+        .unwrap()
+}
+
+/// Match `n` of `amount` USD of economic leg `leg` to the first transfer's
+/// checking leg.
+fn allocation(bill: &CommitmentV1, n: u32, leg: u32, amount: i128) -> OccurrenceMatchV1 {
+    OccurrenceMatchV1 {
+        id: fixture::id(n),
+        occurrence: occurrences(bill)[0].key.clone(),
+        planned_leg: fixture::id(9701),
+        economic_leg: fixture::id(leg),
+        allocation_version: 1,
+        amount: fixture::amount(amount),
+        inclusion: StartingInclusionV1::Unknown,
+        pending: false,
+    }
+}
+
+/// Checking's 1000 USD balance on 5 November, the transfer, the assumption
+/// and their scenario, the 96 USD payment on 10 November and its match to
+/// the transfer's first checking leg, in a service at `path`.
+async fn household(path: &std::path::Path) -> Household {
+    let bill = transfer();
+    let (mut f, scenario) = planned(path, &bill).await;
+    pay(&mut f).await;
     let unmatched = f.state().through();
 
     // The payment matches 96 USD of the transfer's checking leg on
     // 10 November.
-    let occurrences = CommitmentEngine::new(calendar())
-        .expand_history([&bill], day("2026-11-05").0, 3)
-        .unwrap();
+    let occurrences = occurrences(&bill);
     let due: Vec<_> = occurrences.iter().map(|o| o.due_date).collect();
     assert_eq!(due, ["2026-11-10", "2026-12-10", "2027-01-10"].map(day));
-    let allocation = OccurrenceMatchV1 {
-        id: fixture::id(9800),
-        occurrence: occurrences[0].key.clone(),
-        planned_leg: fixture::id(9701),
-        economic_leg: fixture::id(ROW + 101),
-        allocation_version: 1,
-        amount: fixture::amount(-96),
-        inclusion: StartingInclusionV1::Unknown,
-        pending: false,
-    };
+    let allocation = allocation(&bill, 9800, ROW + 101, -96);
     submit(
         &mut f,
         61_006,
@@ -306,6 +336,45 @@ async fn household(path: &std::path::Path) -> Household {
         occurrences,
         unmatched,
     }
+}
+
+/// The correction that moves the payment to 11 November with new legs, the
+/// checking leg `MOVED + 1`.
+fn moved() -> CorrectionRequestV1 {
+    let moved = payment(MOVED, "2026-11-11");
+    CorrectionRequestV1 {
+        revision: fixture::id(9910),
+        correction: CorrectionV1 {
+            active_recognition: payment(ROW + 100, "2026-11-10")
+                .terms()
+                .unwrap()
+                .recognition_id,
+            replacement: vec![fixture::recognized(&moved)],
+            remapping: vec![],
+            reason: "Correct the payment's date".into(),
+        },
+        change: CorrectionChangeV1::Legs(Box::new(moved)),
+    }
+}
+
+/// The comparison the service answers for saved run `run` at `through`.
+async fn compare(
+    f: &support::Fixture,
+    through: CommitSeq,
+    run: ForecastRunId,
+) -> Result<ForecastComparisonV1, EngineError> {
+    let compare = ForecastComparisonRequestV1 {
+        basis: read_basis(through),
+        run,
+    };
+    let response = f
+        .service
+        .query(f.ctx(), QueryV1::CompareForecast(compare))
+        .await?;
+    let QueryOutputV1::ForecastComparison(comparison) = response.output else {
+        panic!("a comparison")
+    };
+    Ok(comparison)
 }
 
 /// Previews saving `run` as command `n` at the service's head.
@@ -510,20 +579,6 @@ async fn cur_027_3_saved_run_unchanged() {
     // A correction moves the payment to 11 November with new legs. It
     // retires the matched leg the run's inputs name, which invalidates the
     // match and leaves the run as it was.
-    let moved = payment(9900, "2026-11-11");
-    let correction = CorrectionRequestV1 {
-        revision: fixture::id(9910),
-        correction: CorrectionV1 {
-            active_recognition: payment(ROW + 100, "2026-11-10")
-                .terms()
-                .unwrap()
-                .recognition_id,
-            replacement: vec![fixture::recognized(&moved)],
-            remapping: vec![],
-            reason: "Correct the payment's date".into(),
-        },
-        change: CorrectionChangeV1::Legs(Box::new(moved)),
-    };
     let leg = allocation.economic_leg;
     assert!(
         run.expanded_inputs
@@ -531,7 +586,7 @@ async fn cur_027_3_saved_run_unchanged() {
             .iter()
             .any(|m| m.economic_leg == leg)
     );
-    submit(&mut f, 61_201, OperationV1::CorrectRecognition(correction)).await;
+    submit(&mut f, 61_201, OperationV1::CorrectRecognition(moved())).await;
     let state = f.state();
     assert!(state.invalidated().contains_key(&allocation.id.into()));
     assert_eq!(saved(&state, &run), saved_bytes(&run));
@@ -552,6 +607,67 @@ async fn cur_027_3_saved_run_unchanged() {
     // its bytes.
     reopen(&mut f).await;
     assert_eq!(saved(&f.state(), &run), saved_bytes(&run));
+}
+
+#[tokio::test]
+async fn cur_027_3_new_comparison() {
+    let dir = tempfile::tempdir().unwrap();
+    // The transfer's checking leg expects exactly the 96 USD payment.
+    let bill = transfer_of(96);
+    let (mut f, _) = planned(&dir.path().join("compared.db"), &bill).await;
+    f.host.every_record.store(true, SeqCst);
+    let saved_at = f.state().through();
+    let (_, run) = forecast(&f, request(saved_at)).await.unwrap();
+    save(&mut f, 61_300, &run).await;
+
+    // Criterion 1: after the payment posts and meets the first transfer, a
+    // comparison at the later basis gives checking's saved prediction and
+    // actual balance on the actual's date in each variant, and the matched
+    // occurrence as `Met`.
+    pay(&mut f).await;
+    let met = allocation(&bill, 9800, ROW + 101, -96);
+    submit(&mut f, 61_301, OperationV1::SetOccurrenceMatch(met)).await;
+    let comparison = compare(&f, f.state().through(), run.id).await.unwrap();
+    assert_eq!(comparison.run, run.id);
+    let balances: Vec<_> = (comparison.balances.iter())
+        .map(|b| (b.variant, b.account, b.date, &b.predicted, &b.actual))
+        .collect();
+    let thousand = SourceValue::Known(fixture::dollars(1000));
+    let checking: AccountId = fixture::id(CHECKING);
+    let row = |variant| (variant, checking, day("2026-11-05"), &thousand, &thousand);
+    use ForecastVariantV1::{Base, Downside, Upside};
+    assert_eq!(balances, [row(Base), row(Downside), row(Upside)]);
+    let statuses =
+        |c: &ForecastComparisonV1| -> Vec<_> { c.occurrences.iter().map(|o| o.status).collect() };
+    use OccurrenceStatusV1::{Met, Open, PartlyMet};
+    assert_eq!(statuses(&comparison), [Met, Open, Open]);
+    let expected = fixture::amount(-96);
+    assert!(
+        comparison
+            .occurrences
+            .iter()
+            .all(|o| o.expected == expected)
+    );
+
+    // Criterion 2: a correction moves the payment with new legs, which
+    // reopens the transfer, and the replacement leg meets 90 of its 96. Each
+    // later basis gives a new comparison, and the saved run keeps its bytes.
+    submit(&mut f, 61_302, OperationV1::CorrectRecognition(moved())).await;
+    let reopened = compare(&f, f.state().through(), run.id).await.unwrap();
+    assert_eq!(statuses(&reopened), [Open, Open, Open]);
+    let partial = allocation(&bill, 9801, MOVED + 1, -90);
+    submit(&mut f, 61_303, OperationV1::SetOccurrenceMatch(partial)).await;
+    let partly = compare(&f, f.state().through(), run.id).await.unwrap();
+    assert_eq!(statuses(&partly), [PartlyMet, Open, Open]);
+    assert_eq!(partly.balances, comparison.balances);
+    assert_eq!(saved(&f.state(), &run), saved_bytes(&run));
+
+    // A run the state does not save at the basis is refused on `run`: one
+    // with no record, and this run before its save.
+    let missing = fixture::id::<ForecastRunId>(9999);
+    let refusal = refuses(compare(&f, f.state().through(), missing).await, "run");
+    assert_eq!(refusal.affected_scope, [RecordId::from(missing)]);
+    refuses(compare(&f, saved_at, run.id).await, "run");
 }
 
 #[tokio::test]

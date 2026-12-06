@@ -251,6 +251,31 @@ dto!(ForecastSpendingV1 {
 });
 dto!(ForecastOutputV1 { variant:ForecastVariantV1, daily_balances:Vec<ForecastDailyBalanceV1>, minimum_balances:Vec<ForecastMinimumV1>, coverage:Vec<CoverageV1>, unknown_accounts:Vec<AccountId>, omitted_accounts:Vec<AccountId>, starting_position_uncertainty:Vec<StartingUncertaintyV1>, inclusion_maps:Vec<OccurrenceMatchV1>, assumptions:Vec<ForecastAssumptionStatusV1>, matching_conflicts:Vec<RecordId>, overdue:Vec<OccurrenceKeyV1>, unknown_principal:Vec<OccurrenceKeyV1>, derived_payments:Vec<DerivedPaymentV1>, spending:Vec<ForecastSpendingV1>, opposite_accounts:Vec<AccountId> });
 dto!(ForecastRunV1 { id:ForecastRunId, request:ForecastRequestV1, expanded_inputs:ExpandedForecastInputsV1, calendar_data:ForecastCalendarDataV1, algorithm_version:u32, outputs:Vec<ForecastOutputV1> });
+// Compares saved run `run` with a run of its request at `basis`.
+dto!(ForecastComparisonRequestV1 {
+    basis: ReadBasis,
+    run: ForecastRunId
+});
+// One account's saved prediction beside its actual balance, on the date of
+// its current starting position.
+dto!(BalanceComparisonV1 { variant:ForecastVariantV1, account:AccountId, date:CivilDateV1, predicted:SourceValue<Money>, actual:SourceValue<Money> });
+// `NotActive` marks an occurrence the current run no longer consumes.
+choices!(OccurrenceStatusV1 {
+    Met,
+    PartlyMet,
+    Exceeded,
+    Open,
+    Overdue,
+    NotActive
+});
+// One saved consumption's planned leg, with the status the current run gives.
+dto!(OccurrenceComparisonV1 {
+    occurrence: OccurrenceKeyV1,
+    planned_leg: PlannedLegId,
+    expected: Amount,
+    status: OccurrenceStatusV1
+});
+dto!(ForecastComparisonV1 { run:ForecastRunId, balances:Vec<BalanceComparisonV1>, occurrences:Vec<OccurrenceComparisonV1> });
 // Each version has its own ID, as a commitment's does. `commitments` names
 // commitment identities and `assumptions` names assumption identities.
 dto!(ScenarioV1 { id:ScenarioId, revision:RevisionV1<ScenarioId>, basis:ReadBasis, commitments:Vec<CommitmentId>, assumptions:Vec<AssumptionId> });
