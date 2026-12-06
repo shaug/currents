@@ -167,9 +167,9 @@
     },
     {
       "name": "jiff",
-      "version": "1.0.2",
-      "source": "https://static.crates.io/crates/jiff/jiff-1.0.2.crate",
-      "sha256": "c5e77cbfb9fff4798e283c2d69dff39fc2c45e7da017e5ce95b654e46ea41236",
+      "version": "1.1.0",
+      "source": "https://static.crates.io/crates/jiff/jiff-1.1.0.crate",
+      "sha256": "379ed44bd4e16d3926160e2b3a78b79ca0952ef5c037f124f554842ba272ef92",
       "license": "Unlicense OR MIT",
       "rust_version": "1.85",
       "features": [
@@ -673,10 +673,10 @@
     },
     {
       "name": "jiff",
-      "version": "1.0.2",
-      "source": "https://static.crates.io/crates/jiff/jiff-1.0.2.crate",
-      "sha256": "c5e77cbfb9fff4798e283c2d69dff39fc2c45e7da017e5ce95b654e46ea41236",
-      "path": "jiff-1.0.2.crate"
+      "version": "1.1.0",
+      "source": "https://static.crates.io/crates/jiff/jiff-1.1.0.crate",
+      "sha256": "379ed44bd4e16d3926160e2b3a78b79ca0952ef5c037f124f554842ba272ef92",
+      "path": "jiff-1.1.0.crate"
     },
     {
       "name": "jiff-tzdb",
