@@ -933,6 +933,9 @@ async fn only_named_cases_run_the_full_audit() {
         filter: ReviewFilterV1 {
             targets: vec![],
             dispositions: vec![],
+            new_counterparty: false,
+            min_amount: None,
+            suspected_duplicate: false,
             page_cursor: None,
         },
     });
