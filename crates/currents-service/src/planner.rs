@@ -18,6 +18,7 @@ use currents_domain::segments::SegmentEngine;
 use currents_planning::{
     calendar::CalendarEngine,
     commitments::CommitmentEngine,
+    forecast::ForecastEngine,
     scenarios::{AssumptionEngine, ScenarioEngine},
 };
 use currents_protocol::{
@@ -30,7 +31,7 @@ use currents_types::{
     ids::{AccountId, CommandId, Id, LegId},
     ledger::{AuthorityKind, CorrectionChangeV1, DecisionKind},
     organization::RuleScopeV1,
-    planning::CommitmentV1,
+    planning::{CommitmentV1, ForecastRequestV1},
     policy::SetDatasetPolicyV1,
     reconciliation::ReconciliationClaimV1,
     records::AuthoritativeRecordV1,
@@ -479,6 +480,23 @@ impl CommandPlanner for DomainPlanner {
             // The service reports its own health on every response.
             health: vec![],
             output,
+        })
+    }
+
+    /// A forecast runs over the inputs gathered from `state`.
+    fn forecast(
+        &self,
+        request: &ForecastRequestV1,
+        state: &DomainState,
+        trail: &AuditTrail,
+        calendars: &[CalendarEngine],
+    ) -> Result<QueryResponseV1, EngineError> {
+        let inputs = crate::forecast_inputs::gather(request, state, trail, calendars)?;
+        Ok(QueryResponseV1 {
+            processed_head: state.through(),
+            basis: request.basis.clone(),
+            health: vec![],
+            output: QueryOutputV1::Forecast(ForecastEngine::run(request, &inputs)?),
         })
     }
 }

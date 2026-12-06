@@ -4,7 +4,10 @@ use currents_domain::audit_trail::AuditTrail;
 use currents_planning::calendar::CalendarEngine;
 use currents_protocol::{CommandBodyV1, QueryResponseV1, QueryV1};
 use currents_service::{CommandPlan, CommandPlanner, DomainPlanner, ImportEvidence};
-use currents_types::{errors::EngineError, records::AuthoritativeRecordV1, state::DomainState};
+use currents_types::{
+    errors::EngineError, planning::ForecastRequestV1, records::AuthoritativeRecordV1,
+    state::DomainState,
+};
 use std::{collections::BTreeSet, sync::Mutex};
 
 /// The domain planner, which also plans each sampled command or query again
@@ -104,6 +107,22 @@ impl CommandPlanner for Traced {
         };
         let real = DomainPlanner.query(query, state, trail);
         let copy = DomainPlanner.query(query, &unauditable(state), trail);
+        self.check(key, &real, copy);
+        real
+    }
+
+    fn forecast(
+        &self,
+        request: &ForecastRequestV1,
+        state: &DomainState,
+        trail: &AuditTrail,
+        calendars: &[CalendarEngine],
+    ) -> Result<QueryResponseV1, EngineError> {
+        let Some(key) = self.key(&"RunForecast".into()) else {
+            return DomainPlanner.forecast(request, state, trail, calendars);
+        };
+        let real = DomainPlanner.forecast(request, state, trail, calendars);
+        let copy = DomainPlanner.forecast(request, &unauditable(state), trail, calendars);
         self.check(key, &real, copy);
         real
     }
