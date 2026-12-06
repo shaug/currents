@@ -229,7 +229,7 @@ pub(crate) fn statement_period(due: Date, statement_day: u8) -> Result<(Date, Da
     let start = (on(month_before(end)?)?.tomorrow()).map_err(|_| EngineError::precision())?;
     Ok((from_civil(start)?, from_civil(end)?))
 }
-fn to_civil(d: Date) -> Result<civil::Date, EngineError> {
+pub(crate) fn to_civil(d: Date) -> Result<civil::Date, EngineError> {
     civil::Date::new(
         i16::try_from(d.year()).map_err(|_| EngineError::precision())?,
         d.month() as i8,
@@ -237,7 +237,7 @@ fn to_civil(d: Date) -> Result<civil::Date, EngineError> {
     )
     .map_err(|_| EngineError::precision())
 }
-fn from_civil(d: civil::Date) -> Result<Date, EngineError> {
+pub(crate) fn from_civil(d: civil::Date) -> Result<Date, EngineError> {
     Date::from_ordinal_date(
         i32::from(d.year()),
         u16::try_from(d.day_of_year()).map_err(|_| EngineError::precision())?,
