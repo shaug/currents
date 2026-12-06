@@ -7,10 +7,7 @@ use currents_domain::{
     matches::{MatchEngine, StartingBoundary},
     position::PositionEngine,
 };
-use currents_planning::{
-    calendar::CalendarEngine,
-    commitments::{CommitmentEngine, resolve_occurrence},
-};
+use currents_planning::{calendar::CalendarEngine, commitments::CommitmentEngine};
 use currents_types::{
     amount::Amount,
     errors::{EngineError, ErrorClass},
@@ -21,7 +18,7 @@ use currents_types::{
     planning::{
         CivilDateV1, CommitmentV1, ExpandedForecastInputsV1, ForecastAssumptionV1,
         ForecastCalendarDataV1, ForecastMonthsV1, ForecastRequestV1, ForecastStartingPositionV1,
-        OccurrenceKeyV1, PlannedLegConsumptionV1, StartingUncertaintyKindV1,
+        PlannedLegConsumptionV1, StartingUncertaintyKindV1,
     },
     queries::{AccountScope, AggregateObstructionV1, AggregateV1, MissingInputV1},
     records::RevisionV1,
@@ -250,8 +247,7 @@ fn starting(
         uncertainty.push(StartingUncertaintyKindV1::BoundaryBeforeStart);
     }
 
-    let key =
-        |k: &OccurrenceKeyV1| resolve_occurrence(state.records().revisions(k.commitment_id), k);
+    let key = crate::replay::active_keys(state);
     let on_account = |m: &currents_types::planning::OccurrenceMatchV1| {
         let leg: Option<&FinancialLegV1> = state.records().find(m.economic_leg);
         leg.is_some_and(|l| l.account_id == account)
