@@ -141,8 +141,6 @@ fn day(value: &TemporalValue) -> Day {
 pub(crate) struct Change {
     /// Net amount by account, unit, effective date and posting date.
     net: BTreeMap<(AccountId, UnitId, Day, Day), Amount>,
-    /// Every account a reversed or added posting touches.
-    accounts: BTreeSet<AccountId>,
     /// Every retired identity: records, legs and postings.
     retired: BTreeSet<uuid::Uuid>,
     retired_legs: BTreeSet<LegId>,
@@ -159,7 +157,6 @@ impl Change {
     ) -> Result<Self, EngineError> {
         let mut change = Self {
             net: BTreeMap::new(),
-            accounts: BTreeSet::new(),
             retired: records.into_iter().map(RecordId::uuid).collect(),
             retired_legs: legs.into_iter().collect(),
         };
@@ -184,7 +181,6 @@ impl Change {
         Ok(change)
     }
     fn add(&mut self, posting: &PostingV1, amount: Amount) -> Result<(), EngineError> {
-        self.accounts.insert(posting.account_id);
         let key = (
             posting.account_id,
             amount.unit_id(),

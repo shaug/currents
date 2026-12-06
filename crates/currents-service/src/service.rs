@@ -449,8 +449,6 @@ impl Service {
             .map_err(|_| error(ErrorClass::IncompleteBasis))?;
         Ok(self.current(&projection)?.state.clone())
     }
-    /// Runs `read` on the exact-current verified projection and its trail,
-    /// without copying them, after any commit or step in progress.
     /// The calendar of each commitment revision `request` names, restored
     /// before planning as `SetCommitment` restores its own.
     async fn forecast_calendars(
@@ -466,6 +464,8 @@ impl Service {
         }
         Ok(calendars)
     }
+    /// Runs `read` on the exact-current verified projection and its trail,
+    /// without copying them, after any commit or step in progress.
     async fn with_verified_projection<T>(
         &self,
         read: impl FnOnce(&Verified) -> T,
