@@ -3,29 +3,34 @@
 //! none of their rules.
 use currents_domain::{
     audit_trail::AuditTrail,
-    catalog::CatalogEngine,
+    catalog::{self, CatalogEngine},
     matches::{MatchEngine, StartingBoundary},
     position::PositionEngine,
+    suggestion_inputs::{VariableLegs, variable_legs},
 };
-use currents_planning::{calendar::CalendarEngine, commitments::CommitmentEngine};
+use currents_planning::{
+    calendar::{CalendarEngine, horizon_end},
+    commitments::CommitmentEngine,
+};
 use currents_types::{
     amount::Amount,
     errors::{EngineError, ErrorClass},
     evidence::BalanceKindV1,
-    ids::{AccountId, RecordId},
-    ledger::{AccountComponentV1, FinancialLegV1, NormalSign},
+    ids::{AccountId, LegId, RecordId},
+    ledger::{AccountComponentV1, FinancialLegV1, NormalSign, UnitDefinition},
     measure::Money,
     planning::{
-        CivilDateV1, CommitmentV1, ExpandedForecastInputsV1, ForecastAssumptionV1,
-        ForecastCalendarDataV1, ForecastMonthsV1, ForecastRequestV1, ForecastRunV1,
-        ForecastStartingPositionV1, PlannedLegConsumptionV1, StartingUncertaintyKindV1,
+        AssumptionActualV1, CivilDateV1, CommitmentV1, ExpandedForecastInputsV1,
+        ForecastAssumptionV1, ForecastCalendarDataV1, ForecastMonthsV1, ForecastRequestV1,
+        ForecastRunV1, ForecastStartingPositionV1, PlannedLegConsumptionV1, PlanningAmountsV1,
+        StartingUncertaintyKindV1, UnclassifiedLegV1, VariableLegV1,
     },
     queries::{AccountScope, AggregateObstructionV1, AggregateV1, MissingInputV1},
     records::RevisionV1,
     state::DomainState,
     time::{Date, DateBasis, SourceValue, TemporalValue},
 };
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet, btree_map};
 
 /// The calendar data of each commitment revision `request` names that
 /// `state` holds, once each. The service restores these calendars before it
@@ -134,8 +139,12 @@ pub(crate) fn gather(
         accounts.extend(c.legs.iter().chain(exception_legs).map(|l| l.account_id));
     }
     let mut starting_positions = vec![];
+    let mut boundaries = BTreeMap::new();
     for account in accounts {
-        starting_positions.extend(starting(state, trail, request, account)?);
+        if let Some((position, basis)) = starting(state, trail, request, account)? {
+            boundaries.insert(account, basis);
+            starting_positions.push(position);
+        }
     }
     let mut matches: Vec<_> = (starting_positions.iter())
         .flat_map(|p| p.inclusion_map.iter().cloned())
@@ -163,6 +172,23 @@ pub(crate) fn gather(
             });
         }
     }
+    let end = horizon_end(request.start.0, months)?;
+    let (assumption_actuals, unclassified_legs) =
+        actuals(state, &assumptions, &starting_positions, &boundaries, end)?;
+    let mut units = BTreeMap::new();
+    for a in &assumptions {
+        let amounts = match &a.amounts {
+            PlanningAmountsV1::Nominal(m) => vec![m.unit_id()],
+            PlanningAmountsV1::Range(r) => {
+                vec![r.low.unit_id(), r.base.unit_id(), r.high.unit_id()]
+            }
+        };
+        for unit in amounts {
+            if let btree_map::Entry::Vacant(slot) = units.entry(unit) {
+                slot.insert(catalog::unit(state, unit)?);
+            }
+        }
+    }
     Ok(ExpandedForecastInputsV1 {
         scenario,
         commitments,
@@ -171,7 +197,79 @@ pub(crate) fn gather(
         starting_positions,
         matches,
         consumptions,
+        assumption_actuals,
+        unclassified_legs,
+        units: units.into_values().collect::<Vec<UnitDefinition>>(),
     })
+}
+
+/// The legs each assumption reads as actual spending, in assumption, date
+/// and leg order, and the legs whose category is not known, in leg order.
+/// The suggestions' variable-spending filter picks an account's legs. An
+/// assumption whose account has a starting position reads those in its
+/// category, or those with no known category when it has none, that the
+/// starting amount does not hold, dated on or before `end` and inside its
+/// dates, except its exclusions. The legs with no known category that pass
+/// the same tests are unclassified, once each. `boundaries` gives the basis
+/// that dates each position's boundary.
+fn actuals(
+    state: &DomainState,
+    assumptions: &[ForecastAssumptionV1],
+    starting_positions: &[ForecastStartingPositionV1],
+    boundaries: &BTreeMap<AccountId, DateBasis>,
+    end: Date,
+) -> Result<(Vec<AssumptionActualV1>, Vec<UnclassifiedLegV1>), EngineError> {
+    let key = crate::replay::active_keys(state);
+    let mut by_account: BTreeMap<AccountId, VariableLegs> = BTreeMap::new();
+    let mut found = vec![];
+    let mut unclassified: BTreeMap<LegId, UnclassifiedLegV1> = BTreeMap::new();
+    for a in assumptions {
+        let Some(p) = (starting_positions.iter()).find(|p| p.account == a.account) else {
+            continue;
+        };
+        let legs = match by_account.entry(a.account) {
+            btree_map::Entry::Occupied(legs) => legs.into_mut(),
+            btree_map::Entry::Vacant(slot) => slot.insert(variable_legs(state, a.account, &key)?),
+        };
+        // As for a match at a posted or statement boundary, the starting
+        // amount holds no pending leg and no leg dated after `as_of` on the
+        // boundary's basis.
+        let basis = boundaries.get(&a.account).copied();
+        let after = |l: &VariableLegV1| {
+            let leg: Option<&FinancialLegV1> = state.records().find(l.leg);
+            let dated = |leg: &FinancialLegV1| match basis {
+                Some(DateBasis::Effective) => civil(&leg.effective),
+                Some(DateBasis::Posting) => civil(&leg.posting),
+                None => None,
+            };
+            l.pending || leg.and_then(dated).is_some_and(|day| day > p.as_of.0)
+        };
+        let within = |l: &VariableLegV1| after(l) && l.date.0 <= end && a.dates.contains(l.date.0);
+        for l in legs.unknown.iter().filter(|l| within(l)) {
+            unclassified.entry(l.leg).or_insert(UnclassifiedLegV1 {
+                account: a.account,
+                leg: l.leg,
+                date: l.date,
+                amount: l.amount,
+            });
+        }
+        let read = match a.category {
+            Some(category) => legs.in_category(category),
+            None => &legs.unknown,
+        };
+        for l in read {
+            if within(l) && !a.exclusions.contains(&l.leg) {
+                found.push(AssumptionActualV1 {
+                    assumption: a.revision.identity,
+                    leg: l.leg,
+                    date: l.date,
+                    amount: l.amount,
+                });
+            }
+        }
+    }
+    found.sort_by_key(|x| (x.assumption, x.date.0, x.leg));
+    Ok((found, unclassified.into_values().collect()))
 }
 
 /// The revisions of one identity up to and including `version`, oldest
@@ -189,15 +287,16 @@ fn named<'a, R: 'a, I: Copy>(
 }
 
 /// The starting position of `account` from its own position query at the
-/// request's basis, or `None` when the account has neither a selected
-/// posted or statement balance nor an anchored balance. A query of one
+/// request's basis, with the basis that dates its boundary, or `None` when
+/// the account has neither a selected posted or statement balance nor an
+/// anchored balance. A query of one
 /// account lists only that account's missing inputs and obstructions.
 fn starting(
     state: &DomainState,
     trail: &AuditTrail,
     request: &ForecastRequestV1,
     account: AccountId,
-) -> Result<Option<ForecastStartingPositionV1>, EngineError> {
+) -> Result<Option<(ForecastStartingPositionV1, DateBasis)>, EngineError> {
     use BalanceKindV1::{Posted, Statement};
     let scope = AccountScope {
         accounts: vec![account],
@@ -279,14 +378,15 @@ fn starting(
         .into_iter()
         .filter(on_account)
         .collect();
-    Ok(Some(ForecastStartingPositionV1 {
+    let position = ForecastStartingPositionV1 {
         account,
         as_of: CivilDateV1(boundary.as_of),
         amount: money(amount)?,
         selected_basis,
         inclusion_map,
         uncertainty,
-    }))
+    };
+    Ok(Some((position, boundary.basis)))
 }
 
 /// The civil date `time` names, if it names one.

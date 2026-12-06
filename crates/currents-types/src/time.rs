@@ -166,6 +166,13 @@ pub struct DateScope {
     pub end: Option<Date>,
     pub basis: DateBasis,
 }
+impl DateScope {
+    /// Whether `day` falls on or after `start` and on or before `end`, where
+    /// a missing bound leaves that side open.
+    pub fn contains(&self, day: Date) -> bool {
+        self.start.is_none_or(|start| start <= day) && self.end.is_none_or(|end| day <= end)
+    }
+}
 mod optional_date {
     use super::*;
     pub fn serialize<S: Serializer>(v: &Option<Date>, s: S) -> Result<S::Ok, S::Error> {

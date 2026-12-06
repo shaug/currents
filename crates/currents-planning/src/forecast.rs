@@ -6,7 +6,7 @@ use currents_types::{
     amount::Amount,
     errors::EngineError,
     evidence::{CoverageStatus, CoverageV1},
-    ids::{AccountId, CommitmentId, ForecastRunId, PlannedLegId, RecordId},
+    ids::{AccountId, CommitmentId, ForecastRunId, LegId, PlannedLegId, RecordId, UnitId},
     measure::Money,
     planning::{
         AssumptionStatusV1, CardPaymentRuleV1, CivilDateV1, CommitmentKindV1, CommitmentV1,
@@ -15,10 +15,11 @@ use currents_types::{
         ForecastOutputV1, ForecastRequestV1, ForecastRunV1, ForecastSpendingV1,
         ForecastStartingPositionV1, ForecastVariantV1, OccurrenceKeyV1, OccurrenceV1,
         PlannedLegConsumptionV1, PlannedLegV1, PlanningAmountsV1, SettlementRuleV1,
-        StartingInclusionV1, StartingUncertaintyKindV1, StartingUncertaintyV1,
+        StartingInclusionV1, StartingUncertaintyKindV1, StartingUncertaintyV1, VariableDayV1,
     },
     records::AuthoritativeRecordV1,
     results::{AccountingIntent, DecisionPlan, NoEffectV1},
+    rounding::largest_remainder,
     state::DomainState,
     time::{Date, DateBasis, DateScope, SourceValue},
 };
@@ -113,6 +114,7 @@ fn check(
     request: &ForecastRequestV1,
     inputs: &ExpandedForecastInputsV1,
 ) -> Result<ForecastCalendarDataV1, EngineError> {
+    use ForecastVariantV1::{Base, Downside, Upside};
     let scenario = &inputs.scenario;
     if scenario.revision.identity != request.scenario {
         return Err(EngineError::refused("scenario").naming(scenario.id));
@@ -129,6 +131,14 @@ fn check(
     for a in &inputs.assumptions {
         if !scenario.assumptions.contains(&a.revision.identity) {
             return Err(EngineError::refused("assumptions").naming(a.id));
+        }
+        for variant in [Base, Downside, Upside] {
+            exponent(inputs, amount(&a.amounts, variant).unit_id()).map_err(|e| e.naming(a.id))?;
+        }
+    }
+    for actual in &inputs.assumption_actuals {
+        if !(inputs.assumptions.iter()).any(|a| a.revision.identity == actual.assumption) {
+            return Err(EngineError::refused("assumption_actuals").naming(actual.assumption));
         }
     }
     let input = |key: &OccurrenceKeyV1| {
@@ -362,11 +372,13 @@ fn rest(expected: Amount, matched: Amount) -> Result<Amount, EngineError> {
 /// positive amount, and the loan payments with no principal leg. A loan
 /// payment's interest is what its principal legs leave of its paying leg; a
 /// loan payment in the horizon without a principal leg leaves its account's
-/// spending unknown.
+/// spending unknown. `variable` holds the assumptions' moves, which count
+/// on their accounts.
 fn spending(
     inputs: &ExpandedForecastInputsV1,
     legs: &Legs,
     days: &[Date],
+    variable: &[Move],
 ) -> Result<(Vec<ForecastSpendingV1>, Vec<OccurrenceKeyV1>), EngineError> {
     use CommitmentKindV1::{CardPurchase, DebtPayment, Expense, Income};
     type Spent = BTreeMap<AccountId, Option<Amount>>;
@@ -383,6 +395,9 @@ fn spending(
         Ok::<_, EngineError>(())
     };
     let mut spent = Spent::new();
+    for (account, date, amount) in variable {
+        add(&mut spent, *account, *amount, date)?;
+    }
     let mut unknown = vec![];
     for o in &inputs.occurrences {
         let kind = commitment(inputs, &o.key)?.kind;
@@ -494,7 +509,6 @@ fn output(
     variant: ForecastVariantV1,
 ) -> Result<ForecastOutputV1, EngineError> {
     let (legs, derived_payments) = planned(inputs, variant, days)?;
-    let (spending, unknown_principal) = spending(inputs, &legs, days)?;
     let mut accounts: BTreeMap<AccountId, Account<'_>> = (inputs.starting_positions.iter())
         .map(|p| {
             let labels = p.uncertainty.iter().copied().collect();
@@ -506,7 +520,10 @@ fn output(
             (p.account, account)
         })
         .collect();
+    let (variable_days, variable) = allocate(inputs, &mut accounts, days, variant)?;
+    let (spending, unknown_principal) = spending(inputs, &legs, days, &variable)?;
     let mut covered: BTreeSet<AccountId> = accounts.keys().copied().collect();
+    covered.extend(inputs.assumptions.iter().map(|a| a.account));
     for c in &inputs.commitments {
         let exception_legs = c.exceptions.iter().flat_map(|e| e.action.legs());
         covered.extend(
@@ -590,6 +607,13 @@ fn output(
         derived_payments,
         spending,
         opposite_accounts: vec![],
+        variable_days,
+        variable_warnings: {
+            let mut legs: Vec<LegId> = (inputs.unclassified_legs.iter()).map(|l| l.leg).collect();
+            legs.sort();
+            legs.dedup();
+            legs
+        },
     };
     let mut known_days = 0_usize;
     for id in &covered {
@@ -652,6 +676,137 @@ fn output(
         },
     });
     Ok(output)
+}
+
+/// An amount one account moves on one date.
+type Move = (AccountId, Date, Amount);
+
+/// Each assumption's days in `variant`, in assumption and date order, and
+/// the moves they add to their accounts: each actual on its own date and
+/// each day's residual. An actual in the other direction from the share
+/// consumes none of it and is all variance. A day after its account's `as_of`, on or before the
+/// horizon's last day and inside the assumption's dates gets its share of
+/// the month. An assumption whose account has no starting position spreads
+/// nothing. One in another unit than its account's starting amount or one of
+/// its actuals labels the account `UnitMismatch` and spreads nothing.
+fn allocate(
+    inputs: &ExpandedForecastInputsV1,
+    accounts: &mut BTreeMap<AccountId, Account<'_>>,
+    days: &[Date],
+    variant: ForecastVariantV1,
+) -> Result<(Vec<VariableDayV1>, Vec<Move>), EngineError> {
+    let (Some(first), Some(end)) = (days.first(), days.last()) else {
+        return Ok((vec![], vec![]));
+    };
+    let mut rows = vec![];
+    let mut moves = vec![];
+    for a in &inputs.assumptions {
+        let Some(account) = accounts.get_mut(&a.account) else {
+            continue;
+        };
+        let monthly = amount(&a.amounts, variant);
+        let unit = monthly.unit_id();
+        let actuals: Vec<_> = (inputs.assumption_actuals.iter())
+            .filter(|x| x.assumption == a.revision.identity)
+            .collect();
+        let start = match &account.position.amount {
+            SourceValue::Known(start) => Some(start.unit_id()),
+            _ => None,
+        };
+        if start.is_some_and(|u| u != unit) || actuals.iter().any(|x| x.amount.unit_id() != unit) {
+            account
+                .labels
+                .insert(StartingUncertaintyKindV1::UnitMismatch);
+            continue;
+        }
+        let exponent = exponent(inputs, unit)?;
+        // An actual the starting amount does not hold but that is dated on
+        // or before `as_of`, such as a pending leg, moves on the day after
+        // and consumes no share, because its day has none.
+        let as_of = account.position.as_of.0;
+        let after = as_of.next_day().ok_or_else(EngineError::precision)?;
+        let mut added = vec![];
+        for x in &actuals {
+            added.push((x.date.0.max(after), x.amount));
+        }
+        let mut month = Some(first.replace_day(1).map_err(|_| EngineError::precision())?);
+        while let Some(day_one) = month.filter(|d| d <= end) {
+            let shares = daily_shares(monthly, exponent, day_one)?;
+            month = shares.last().and_then(|(d, _)| d.next_day());
+            for (day, share) in shares {
+                if day <= as_of || day > *end || !a.dates.contains(day) {
+                    continue;
+                }
+                let mut actual = Amount::zero(unit);
+                for x in actuals.iter().filter(|x| x.date.0 == day) {
+                    actual = actual.checked_add(&x.amount, "assumption_actuals")?;
+                }
+                // Only spending in the share's direction consumes it; an
+                // inflow such as a refund leaves the share whole.
+                let residual = if actual.coefficient().signum() == share.coefficient().signum() {
+                    rest(share, actual)?
+                } else {
+                    share
+                };
+                let consumed = share.checked_add(&residual.checked_neg()?, "assumptions")?;
+                let variance = actual.checked_add(&consumed.checked_neg()?, "assumptions")?;
+                if residual.coefficient() != 0 {
+                    added.push((day, residual));
+                }
+                rows.push(VariableDayV1 {
+                    assumption: a.revision.identity,
+                    account: a.account,
+                    category: a.category,
+                    date: CivilDateV1(day),
+                    share,
+                    actual,
+                    residual,
+                    variance,
+                });
+            }
+        }
+        account.moves.extend(added.iter().copied());
+        moves.extend(
+            added
+                .into_iter()
+                .map(|(day, amount)| (a.account, day, amount)),
+        );
+    }
+    rows.sort_by_key(|r| (r.assumption, r.date.0));
+    Ok((rows, moves))
+}
+
+/// The exponent of `unit`'s definition in the inputs.
+fn exponent(inputs: &ExpandedForecastInputsV1, unit: UnitId) -> Result<u8, EngineError> {
+    (inputs.units.iter())
+        .find(|u| u.id == unit)
+        .map(|u| u.exponent)
+        .ok_or_else(|| EngineError::refused("units"))
+}
+
+/// `monthly` split over each day of the month that starts on `day_one`, in
+/// equal shares at the unit's `exponent` decimal places, or the amount's
+/// own when it has more, by largest remainder, so a tie goes to the earlier
+/// day.
+fn daily_shares(
+    monthly: Amount,
+    exponent: u8,
+    day_one: Date,
+) -> Result<Vec<(Date, Amount)>, EngineError> {
+    let mut month = vec![day_one];
+    while let Some(next) = (month.last().and_then(|d| d.next_day())).filter(|d| d.day() != 1) {
+        month.push(next);
+    }
+    let scale = exponent.max(monthly.scale());
+    let total = monthly.coefficient_at(scale)?;
+    let magnitude = total.checked_abs().ok_or_else(EngineError::precision)?;
+    let split = largest_remainder(magnitude, &vec![1; month.len()], "assumptions")?;
+    (month.into_iter().zip(split.shares))
+        .map(|(day, units)| {
+            let signed = (units.checked_mul(total.signum())).ok_or_else(EngineError::precision)?;
+            Ok((day, Amount::new(signed, scale, monthly.unit_id())?))
+        })
+        .collect()
 }
 
 /// Each day's balance: unknown before `as_of`, and from then on `start` plus

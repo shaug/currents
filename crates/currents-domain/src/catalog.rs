@@ -43,7 +43,8 @@ pub(crate) fn known_time(time: &TemporalValue) -> bool {
         TemporalValue::Date { .. } | TemporalValue::Instant { .. }
     )
 }
-pub(crate) fn unit(state: &DomainState, id: UnitId) -> Result<UnitDefinition, EngineError> {
+/// The catalog's definition of unit `id`.
+pub fn unit(state: &DomainState, id: UnitId) -> Result<UnitDefinition, EngineError> {
     unit_in(state.records().into(), id)
 }
 /// The account's components, in ID order.

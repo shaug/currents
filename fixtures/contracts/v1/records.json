@@ -496,6 +496,7 @@
         "timezone_data_version": "synthetic"
       },
       "expanded_inputs": {
+        "assumption_actuals": [],
         "assumptions": [],
         "commitments": [],
         "consumptions": [],
@@ -524,7 +525,9 @@
             "version": 1
           }
         },
-        "starting_positions": []
+        "starting_positions": [],
+        "unclassified_legs": [],
+        "units": []
       },
       "id": "00000000-0000-0000-0000-000000000001",
       "outputs": [],
