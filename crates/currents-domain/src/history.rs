@@ -4,7 +4,7 @@
 //! cover.
 use crate::activity_predicate::civil_date;
 use crate::dependencies::{self, ClaimScope, covered, current_index, live};
-use crate::organization::{ResolvedFieldV1, Resolver, descendants};
+use crate::organization::{ResolvedFieldV1, Resolver, descendants, matched};
 use crate::paging::{Listing, PAGE_ITEMS, Pager};
 use currents_types::{
     amount::Amount,
@@ -177,7 +177,8 @@ fn inside(dates: &DateScope, day: Date) -> bool {
 
 /// The amount `leg` lists when its party, category and tags pass, or none.
 /// Its movement, except that under a category filter a split lists the
-/// exact sum of its portions under the named categories.
+/// exact sum of its portions under the named categories, as `select` counts
+/// it.
 fn passes(
     resolver: &Resolver<'_>,
     leg: &FinancialLegV1,
@@ -185,44 +186,26 @@ fn passes(
     categories: &BTreeSet<OrganizationId>,
     tags: &BTreeSet<OrganizationId>,
 ) -> Result<Option<Amount>, EngineError> {
-    let reference = |resolved: &ResolvedFieldV1, under: &BTreeSet<OrganizationId>| {
-        matches!(resolved, ResolvedFieldV1::Known {
+    if !parties.is_empty() {
+        let party = resolver.resolve(leg.id, OrganizationFieldV1::Party)?;
+        let named = matches!(&party, ResolvedFieldV1::Known {
             value: OrganizationValueV1::Reference(value), ..
-        } if under.contains(value))
-    };
-    if !parties.is_empty()
-        && !reference(
-            &resolver.resolve(leg.id, OrganizationFieldV1::Party)?,
-            parties,
-        )
-    {
-        return Ok(None);
-    }
-    let mut amount = leg.movement;
-    if !categories.is_empty() {
-        let resolved = resolver.resolve(leg.id, OrganizationFieldV1::Category)?;
-        if let ResolvedFieldV1::Split { portions, .. } = &resolved {
-            let mut sum = None;
-            for portion in portions.iter().filter(|p| categories.contains(&p.category)) {
-                sum = Some(match sum {
-                    None => portion.amount,
-                    Some(sum) => portion.amount.checked_add(&sum, "portions")?,
-                });
-            }
-            let Some(sum) = sum else {
-                return Ok(None);
-            };
-            amount = sum;
-        } else if !reference(&resolved, categories) {
+        } if parties.contains(value));
+        if !named {
             return Ok(None);
         }
     }
+    let mut amount = leg.movement;
+    if !categories.is_empty() {
+        let category = resolver.resolve(leg.id, OrganizationFieldV1::Category)?;
+        match matched(leg.movement, &category, categories)? {
+            Some(under) => amount = under,
+            None => return Ok(None),
+        }
+    }
     if !tags.is_empty() {
-        let tagged = match resolver.resolve(leg.id, OrganizationFieldV1::Tag)? {
-            ResolvedFieldV1::Tags { tags: held, .. } => held.iter().any(|t| tags.contains(t)),
-            _ => false,
-        };
-        if !tagged {
+        let tagged = resolver.resolve(leg.id, OrganizationFieldV1::Tag)?;
+        if matched(leg.movement, &tagged, tags)?.is_none() {
             return Ok(None);
         }
     }
