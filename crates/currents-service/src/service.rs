@@ -5,7 +5,7 @@ use crate::{
     commands::*,
     verified_prefix::{Basis, Verified, refused},
 };
-use currents_domain::rules::RuleEvaluator;
+use currents_domain::{audit_trail::AuditTrail, rules::RuleEvaluator};
 use currents_planning::calendar::CalendarEngine;
 use currents_protocol::{
     AuthorizationEnvelope, CanonicalLimits, CommandBodyV1, MAX_MESSAGE_BYTES, OperationV1,
@@ -1272,7 +1272,12 @@ impl Service {
         let _writer = self.inner.serial.lock().await;
         self.authenticate(&ctx, None)?;
         self.inner.host.authorize_query(&ctx, &query)?;
-        let prefix = self.prefix()?;
+        // A forecast restores calendars, which have no basis without a
+        // verified prefix.
+        let prefix = match &query {
+            QueryV1::RunForecast(_) => self.basis()?,
+            _ => self.prefix()?,
+        };
         let basis = query.basis().through_commit;
         // A basis past the head names a commit the service has not processed.
         if basis.0 > prefix.through.0 {
@@ -1287,11 +1292,30 @@ impl Service {
                 .writer();
             self.finish_step(writer).await?;
         }
+        // A forecast restores the calendar of each commitment revision it
+        // names before planning, as `SetCommitment` does.
+        let mut calendars = vec![];
+        if let QueryV1::RunForecast(request) = &query {
+            let wanted = self
+                .with_verified_projection(|v| crate::forecast_inputs::calendars(&v.state, request))
+                .await?;
+            for data in &wanted {
+                calendars.push(self.retained_calendar(data).await?);
+            }
+        }
+        let answer = |state: &DomainState, trail: &AuditTrail| {
+            let planner = &self.inner.planner;
+            match &query {
+                QueryV1::RunForecast(request) => {
+                    planner.forecast(request, state, trail, &calendars)
+                }
+                _ => planner.query(&query, state, trail),
+            }
+        };
         let mut response = self
             .with_verified_projection(|verified| {
-                let planner = &self.inner.planner;
                 if basis == verified.state.through() {
-                    return planner.query(&query, &verified.state, &verified.trail);
+                    return answer(&verified.state, &verified.trail);
                 }
                 // An earlier basis reads the state as it was at that commit,
                 // with the pending adoptions the trail gives for it. After a
@@ -1302,8 +1326,8 @@ impl Service {
                     .at(basis)
                     .ok_or_else(|| error(ErrorClass::IntegrityFailure))?;
                 match verified.trail.at(&verified.state, &earlier) {
-                    Some(trail) => planner.query(&query, &earlier, &trail),
-                    None => planner.query(&query, &earlier, &verified.trail),
+                    Some(trail) => answer(&earlier, &trail),
+                    None => answer(&earlier, &verified.trail),
                 }
             })
             .await??;
