@@ -209,8 +209,14 @@ fn leg_dates(o: &OccurrenceV1, leg: &PlannedLegV1) -> (Date, Date, Date) {
 
 /// The key of one planned leg of one occurrence.
 type Slot = (CommitmentId, u32, u64, PlannedLegId);
-/// Each planned leg's amount and date in one variant.
-type Legs = BTreeMap<Slot, (Amount, Date)>;
+/// One planned leg in one variant: its amount, the date it settles and its
+/// base date, which decides whether it is overdue.
+struct Planned {
+    amount: Amount,
+    date: Date,
+    base: Date,
+}
+type Legs = BTreeMap<Slot, Planned>;
 fn slot(key: &OccurrenceKeyV1, leg: PlannedLegId) -> Slot {
     (key.commitment_id, key.series_generation, key.ordinal.0, leg)
 }
@@ -218,9 +224,10 @@ fn slot(key: &OccurrenceKeyV1, leg: PlannedLegId) -> Slot {
 /// Each planned leg's amount and date in one variant, and the variant's
 /// statement-balance payments. An external leg takes the variant's bound,
 /// and its outflow settles on its earliest date in `Downside` and its latest
-/// in `Upside`, an inflow the other way round. Every other leg keeps its base
-/// amount and date, except that a statement-balance payment carries the
-/// variant's card purchases in its statement period.
+/// in `Upside`, an inflow the other way round, but never before the start
+/// when its base date is not. Every other leg keeps its base amount and
+/// date, except that a statement-balance payment carries the variant's card
+/// purchases in its statement period.
 fn planned(
     inputs: &ExpandedForecastInputsV1,
     variant: ForecastVariantV1,
@@ -228,7 +235,10 @@ fn planned(
 ) -> Result<(Legs, Vec<DerivedPaymentV1>), EngineError> {
     use CommitmentKindV1::{CardPurchase, Expense, Income};
     use ForecastVariantV1::{Base, Downside, Upside};
-    let mut legs = BTreeMap::new();
+    let (Some(first), Some(last)) = (days.first(), days.last()) else {
+        return Ok((Legs::new(), vec![]));
+    };
+    let mut legs = Legs::new();
     for o in &inputs.occurrences {
         let external = matches!(
             commitment(inputs, &o.key)?.kind,
@@ -241,13 +251,16 @@ fn planned(
                 (true, Downside, 1) | (true, Upside, -1) => latest,
                 _ => base,
             };
+            let date = if base < *first {
+                base
+            } else {
+                date.max(*first)
+            };
             let variant = if external { variant } else { Base };
-            legs.insert(slot(&o.key, leg.id), (amount(&leg.amounts, variant), date));
+            let amount = amount(&leg.amounts, variant);
+            legs.insert(slot(&o.key, leg.id), Planned { amount, date, base });
         }
     }
-    let (Some(first), Some(last)) = (days.first(), days.last()) else {
-        return Ok((legs, vec![]));
-    };
     let mut derived = vec![];
     for o in &inputs.occurrences {
         let c = commitment(inputs, &o.key)?;
@@ -264,10 +277,11 @@ fn planned(
                 continue;
             }
             for leg in p.legs.iter().filter(|l| l.account_id == card.account_id) {
-                let Some((a, date)) = legs.get(&slot(&p.key, leg.id)) else {
+                let Some(purchase) = legs.get(&slot(&p.key, leg.id)) else {
                     continue;
                 };
-                if (from..=to).contains(date) {
+                if (from..=to).contains(&purchase.date) {
+                    let a = &purchase.amount;
                     total = total.checked_add(a, "commitments").map_err(|_| refused())?;
                 }
             }
@@ -275,7 +289,7 @@ fn planned(
         let payment = total.checked_neg()?;
         for leg in &o.legs {
             if let Some(entry) = legs.get_mut(&slot(&o.key, leg.id)) {
-                entry.0 = if leg.id == card.id { payment } else { total };
+                entry.amount = if leg.id == card.id { payment } else { total };
             }
         }
         derived.push(DerivedPaymentV1 {
@@ -340,15 +354,15 @@ fn spending(
         match kind {
             Expense | Income | CardPurchase => {
                 for leg in o.legs.iter().filter(|l| sign(l) < 0) {
-                    let (a, date) = planned(leg)?;
-                    add(&mut spent, leg.account_id, *a, date)?;
+                    let p = planned(leg)?;
+                    add(&mut spent, leg.account_id, p.amount, &p.date)?;
                 }
             }
             DebtPayment => {
                 let Some(paying) = o.legs.iter().find(|l| sign(l) < 0) else {
                     continue;
                 };
-                let (_, date) = planned(paying)?;
+                let date = &planned(paying)?.date;
                 if o.legs.len() == 1 {
                     unknown.push(o.key.clone());
                     if horizon(date) {
@@ -356,9 +370,9 @@ fn spending(
                     }
                     continue;
                 }
-                let mut interest = Amount::zero(planned(paying)?.0.unit_id());
+                let mut interest = Amount::zero(planned(paying)?.amount.unit_id());
                 for leg in &o.legs {
-                    interest = interest.checked_add(&planned(leg)?.0, "commitments")?;
+                    interest = interest.checked_add(&planned(leg)?.amount, "commitments")?;
                 }
                 add(&mut spent, paying.account_id, interest, date)?;
             }
@@ -483,22 +497,25 @@ fn output(
             a.moves.push((next, c.applied));
             a.moves.push((next, c.pending));
         }
-        let (expected, date) = (legs.get(&slot(&occurrence.key, c.planned_leg)))
+        let leg = (legs.get(&slot(&occurrence.key, c.planned_leg)))
             .ok_or_else(|| EngineError::refused("consumptions"))?;
-        let residual = if *expected == c.expected {
+        let residual = if leg.amount == c.expected {
             c.residual
         } else {
             let mut matched = c.included;
             for part in [&c.applied, &c.pending, &c.unknown] {
                 matched = matched.checked_add(part, "consumptions")?;
             }
-            rest(*expected, matched)?
+            rest(leg.amount, matched)?
         };
         if residual.coefficient() == 0 {
             continue;
         }
-        if *date > as_of {
-            a.moves.push((*date, residual));
+        // The base date decides whether a residual is overdue; one that is
+        // not moves on its variant date, but never on or before `as_of`.
+        if leg.base > as_of {
+            let date = as_of.next_day().map_or(leg.date, |next| leg.date.max(next));
+            a.moves.push((date, residual));
         } else if !overdue.contains(&c.occurrence) {
             overdue.push(c.occurrence.clone());
         }

@@ -419,6 +419,21 @@ fn cur_027_1() {
         (last(&base, SAVINGS), last(&downside, SAVINGS)),
         (usd(4000), usd(3800))
     );
+    // A range that opens before the starting boundary still moves the
+    // downside's larger bill, on the first day, and leaves nothing overdue.
+    let mut early = inputs.clone();
+    early.occurrences[1].settlement_range.earliest = date("2024-01-29");
+    let [early_base, early_downside, _] = variants(&request, &early);
+    assert_eq!(on(&early_downside, CHECKING, "2024-01-31"), usd(4400));
+    assert_eq!(last(&early_downside, CHECKING), usd(2500));
+    assert!(early_downside.overdue.is_empty());
+    assert!(
+        early_downside
+            .opposite_accounts
+            .iter()
+            .all(|a| *a != id(CHECKING))
+    );
+    assert_eq!(last(&early_base, CHECKING), usd(2900));
     // The groceries settle after the statement day in the base and before it
     // in the downside, so the downside's payment covers them and the card
     // ends the horizon higher.
