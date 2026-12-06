@@ -23,7 +23,7 @@ use currents_types::{
     },
     ledger::AuthorityKind,
     organization::RuleAdoptionRequestV1,
-    planning::{ForecastRequestV1, ForecastRunV1},
+    planning::{ForecastRequestV1, ForecastRunV1, OccurrenceStatusV1},
     records::{AuthoritativeRecordV1, DecisionEnvelopeV1},
     results::{CommandResultV1, CommandState, DomainCommitV1, NativeHead, RuleRunV1},
     state::DomainState,
@@ -1384,7 +1384,16 @@ impl Service {
                 let QueryOutputV1::Forecast(current) = &response.output else {
                     return Err(error(ErrorClass::IntegrityFailure));
                 };
-                let comparison = ForecastEngine::compare(&saved, current)?;
+                let mut comparison = ForecastEngine::compare(&saved, current)?;
+                // The request names the saved revisions, so a later revision
+                // that skips, retires or remaps an occurrence leaves its
+                // consumption in the run. Such an occurrence is not active.
+                let active = crate::replay::active_keys(state);
+                for row in &mut comparison.occurrences {
+                    if active(&row.occurrence)?.as_ref() != Some(&row.occurrence) {
+                        row.status = OccurrenceStatusV1::NotActive;
+                    }
+                }
                 response.output = QueryOutputV1::ForecastComparison(comparison);
             }
             Ok(response)

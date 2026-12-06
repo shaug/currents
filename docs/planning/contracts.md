@@ -3789,7 +3789,11 @@ the run, an ID that names no saved run there. It builds the current request
 from the saved request with the query's `basis`, restores that request's
 calendars and answers it as it answers `RunForecast`, so without a verified
 prefix the query fails with `IncompleteBasis`. The answer is
-`ForecastEngine::compare(saved, current)`. A comparison writes nothing,
+`ForecastEngine::compare(saved, current)`, with one change: an occurrence
+that `resolve_occurrence` over its commitment's revisions at `basis` no
+longer resolves to its own key is `NotActive`. The request names the saved
+revisions, so a later revision that skips, retires or remaps an occurrence
+leaves its consumption in the current run. A comparison writes nothing,
 invokes no recognition and reads no clock.
 
 `ForecastComparisonV1 { run, balances:Vec<BalanceComparisonV1>, occurrences:Vec<OccurrenceComparisonV1> }`

@@ -20,8 +20,9 @@ use currents_types::{
         AssumptionVersionV1, CivilDateV1, CommitmentKindV1, CommitmentV1, CommitmentVersionV1,
         ForecastAssumptionV1, ForecastComparisonRequestV1, ForecastComparisonV1, ForecastMonthsV1,
         ForecastRequestV1, ForecastRunV1, ForecastVariantV1, MonthlyRecurrenceV1,
-        OccurrenceMatchV1, OccurrenceStatusV1, OccurrenceV1, PlanningAmountsV1, RecurrenceDayV1,
-        RecurrenceV1, ScenarioV1, StartingInclusionV1, StartingUncertaintyKindV1,
+        OccurrenceMatchV1, OccurrenceStatusV1, OccurrenceV1, PlanningAmountsV1, PlanningEmptyV1,
+        PlanningExceptionActionV1, PlanningExceptionV1, RecurrenceDayV1, RecurrenceV1, ScenarioV1,
+        StartingInclusionV1, StartingUncertaintyKindV1,
     },
     recognition::ActivityRequestV1,
     records::{AuthoritativeRecordV1, RevisionV1},
@@ -639,7 +640,7 @@ async fn cur_027_3_new_comparison() {
     assert_eq!(balances, [row(Base), row(Downside), row(Upside)]);
     let statuses =
         |c: &ForecastComparisonV1| -> Vec<_> { c.occurrences.iter().map(|o| o.status).collect() };
-    use OccurrenceStatusV1::{Met, Open, PartlyMet};
+    use OccurrenceStatusV1::{Met, NotActive, Open, PartlyMet};
     assert_eq!(statuses(&comparison), [Met, Open, Open]);
     let expected = fixture::amount(-96);
     assert!(
@@ -660,6 +661,25 @@ async fn cur_027_3_new_comparison() {
     let partly = compare(&f, f.state().through(), run.id).await.unwrap();
     assert_eq!(statuses(&partly), [PartlyMet, Open, Open]);
     assert_eq!(partly.balances, comparison.balances);
+    assert_eq!(saved(&f.state(), &run), saved_bytes(&run));
+
+    // Criterion 3: a later revision skips December's transfer, which is
+    // `NotActive` from the next basis on.
+    let mut skipping = bill.clone();
+    skipping.id = fixture::id(9705);
+    skipping.revision = RevisionV1 {
+        version: 2,
+        prior: Some(bill.id),
+        ..bill.revision
+    };
+    skipping.exceptions = vec![PlanningExceptionV1 {
+        ordinal: occurrences(&bill)[1].key.ordinal,
+        action: PlanningExceptionActionV1::Skip(PlanningEmptyV1 {}),
+        reason: "Skip December".into(),
+    }];
+    submit(&mut f, 61_304, OperationV1::SetCommitment(skipping)).await;
+    let skipped = compare(&f, f.state().through(), run.id).await.unwrap();
+    assert_eq!(statuses(&skipped), [PartlyMet, NotActive, Open]);
     assert_eq!(saved(&f.state(), &run), saved_bytes(&run));
 
     // A run the state does not save at the basis is refused on `run`: one
