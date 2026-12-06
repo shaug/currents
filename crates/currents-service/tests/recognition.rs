@@ -1,4 +1,7 @@
 //! Actual encrypted Service preview/submit qualification. All input is synthetic.
+#[path = "../../currents-domain/tests/support/refusal.rs"]
+mod refusal;
+use refusal::{Refusal, refuses};
 #[path = "../../currents-domain/tests/support/recognition.rs"]
 #[allow(dead_code)]
 mod data;
@@ -287,7 +290,10 @@ async fn cur_013_catalog_commands_service() {
     let mut premature = f.body(100);
     premature.expected_head = before.through;
     premature.operation = OperationV1::AdoptActivity(data::posted(binding(210, -96), 400, 30));
-    assert!(f.service.preview(f.ctx(), premature).await.is_err());
+    refuses(
+        f.service.preview(f.ctx(), premature).await,
+        ErrorClass::IncompleteBasis,
+    );
     assert_eq!(f.prefix().await, before);
     let request = data::catalog();
     let result = submit(&mut f, 101, OperationV1::SetAccountCatalog(request.clone())).await;
@@ -340,17 +346,25 @@ async fn catalog_authority_and_ownership_negatives_leave_exact_prefix_unchanged(
         ErrorClass::Unauthorized
     );
     f.host.revoked.store(false, Ordering::SeqCst);
-    for (numerator, denominator, account) in [(-1, 1, 10), (2, 1, 10), (1, 1, 99)] {
+    for (numerator, denominator, account, field) in [
+        (-1, 1, 10, "ownership"),
+        (2, 1, 10, "ownership"),
+        (1, 1, 99, "ownership.account_id"),
+    ] {
         let mut invalid = valid.clone();
         invalid.ownership.share = Fraction::new(numerator, denominator).unwrap();
         invalid.ownership.account_id = data::id::<AccountId>(account);
         body.operation = OperationV1::SetAccountCatalog(invalid);
-        assert!(f.service.preview(f.ctx(), body.clone()).await.is_err());
+        refuses(f.service.preview(f.ctx(), body.clone()).await, field);
         assert_eq!(f.prefix().await, before);
     }
     let mut wire = serde_json::to_value(&valid).unwrap();
     wire.as_object_mut().unwrap().remove("ownership");
-    assert!(serde_json::from_value::<CatalogRequestV1>(wire).is_err());
+    let missing = serde_json::from_value::<CatalogRequestV1>(wire).unwrap_err();
+    assert!(
+        missing.to_string().contains("missing field `ownership`"),
+        "{missing}"
+    );
     assert_eq!(f.prefix().await, before);
     submit(&mut f, 111, OperationV1::SetAccountCatalog(valid.clone())).await;
     let accepted = f.prefix().await;
@@ -360,7 +374,7 @@ async fn catalog_authority_and_ownership_negatives_leave_exact_prefix_unchanged(
     change.ownership.share = Fraction::new(1, 2).unwrap();
     body.expected_head = accepted.through;
     body.operation = OperationV1::SetAccountCatalog(change);
-    assert!(f.service.preview(f.ctx(), body).await.is_err());
+    refuses(f.service.preview(f.ctx(), body).await, "ownership");
     assert_eq!(f.prefix().await, accepted);
     f.service.close().await.unwrap();
 }
@@ -454,7 +468,7 @@ async fn cur_013_1_service_pending_posted_reopen_and_no_double_money() {
     assert!(RecognitionEngine::pending(&state).unwrap().is_empty());
     let entries = &state.accounting().unwrap().recognitions;
     assert_eq!(entries.len(), 1);
-    let entry = &entries[&data::id::<RecognitionId>(403)][0];
+    let entry = &entries[&data::id::<RecognitionId>(403)];
     assert_eq!(entry.postings.len(), 2);
     assert_eq!(entry.postings[0].original.amount, data::amount(-96));
     for record in [200, 201, 210, 211, 300, 301, 302] {
@@ -464,15 +478,21 @@ async fn cur_013_1_service_pending_posted_reopen_and_no_double_money() {
     let after_enrichment = f.prefix().await;
     assert_eq!(after_enrichment.native_head, accepted.native_head);
     let accepted = after_enrichment;
-    for request in [
-        posted,
-        data::posted(binding(210, -96), 500, 30),
-        data::posted(binding(220, -96), 600, 30),
+    for (request, field) in [
+        (posted, "adoption_id"),
+        (
+            data::posted(binding(210, -96), 500, 30),
+            "legs.sources.facet",
+        ),
+        (
+            data::posted(binding(220, -96), 600, 30),
+            "legs.sources.facet",
+        ),
     ] {
         let mut body = f.body(203);
         body.expected_head = accepted.through;
         body.operation = OperationV1::AdoptActivity(request);
-        assert!(f.service.preview(f.ctx(), body).await.is_err());
+        refuses(f.service.preview(f.ctx(), body).await, field);
         assert_eq!(f.prefix().await, accepted);
     }
     // All authority and original source content survive a second encrypted reopen.
@@ -719,17 +739,20 @@ async fn cur_013_2_service_corroboration_is_one_entry() {
     submit(&mut f, 301, OperationV1::AdoptActivity(request.clone())).await;
     let state = f.state();
     assert_eq!(state.accounting().unwrap().recognitions.len(), 1);
-    let entry = &state.accounting().unwrap().recognitions[&data::id::<RecognitionId>(403)][0];
+    let entry = &state.accounting().unwrap().recognitions[&data::id::<RecognitionId>(403)];
     assert_eq!(entry.postings[0].original.amount, data::amount(-96));
     let before = f.prefix().await;
     let mut same_leg = data::posted(binding(210, -96), 500, 30);
     same_leg.legs[0].leg.id = request.legs[0].leg.id;
     same_leg.event.legs = request.event.legs;
-    for request in [same_leg, data::posted(corroboration, 600, 30)] {
+    for (request, field) in [
+        (same_leg, "adoption_id"),
+        (data::posted(corroboration, 600, 30), "legs.sources.facet"),
+    ] {
         let mut body = f.body(302);
         body.expected_head = before.through;
         body.operation = OperationV1::AdoptActivity(request);
-        assert!(f.service.preview(f.ctx(), body).await.is_err());
+        refuses(f.service.preview(f.ctx(), body).await, field);
         assert_eq!(f.prefix().await, before);
     }
     f.service.close().await.unwrap();
@@ -763,7 +786,7 @@ async fn cur_013_3_service_unknown_and_supported_openings_are_distinct() {
         let entries = &state.accounting().unwrap().recognitions;
         assert_eq!(entries.len(), 1);
         assert_eq!(
-            entries[&data::id::<RecognitionId>(703)][0].postings[0]
+            entries[&data::id::<RecognitionId>(703)].postings[0]
                 .original
                 .amount,
             data::amount(3300)
@@ -787,7 +810,10 @@ async fn cur_013_3_service_unknown_and_supported_openings_are_distinct() {
             let mut body = f.body(402);
             body.expected_head = before.through;
             body.operation = OperationV1::AdoptActivity(data::posted(binding(210, -96), 800, 30));
-            assert!(f.service.preview(f.ctx(), body).await.is_err());
+            refuses(
+                f.service.preview(f.ctx(), body).await,
+                ErrorClass::IncompleteBasis,
+            );
             assert_eq!(f.prefix().await, before);
         }
         f.service.close().await.unwrap();
@@ -801,43 +827,46 @@ async fn cur_013_4_service_invalid_money_never_changes_domain_or_native_head() {
     declare_activity_accounts(&mut f).await;
     let before = f.prefix().await;
     let valid = data::posted(binding(210, -96), 400, 30);
-    let mut invalid = Vec::new();
+    let mut invalid: Vec<(ActivityRequestV1, Refusal)> = Vec::new();
     let mut r = valid.clone();
     r.terms_mut().postings.pop();
-    invalid.push(r);
+    invalid.push((r, "status.terms.postings".into()));
     let mut r = valid.clone();
     r.terms_mut().postings.clear();
-    invalid.push(r);
+    invalid.push((r, "status.terms.postings".into()));
     let mut r = valid.clone();
     r.terms_mut().postings[1].amount = data::amount(95);
-    invalid.push(r);
+    invalid.push((r, "status.terms.postings".into()));
     let mut r = valid.clone();
     r.terms_mut().postings[0].amount = Amount::new(-96001, 3, data::id::<UnitId>(1)).unwrap();
-    invalid.push(r);
+    invalid.push((r, ErrorClass::PrecisionOrOverflow.into()));
     let mut r = valid.clone();
     let posting = &mut r.terms_mut().postings[0];
     posting.amount = data::in_unit(posting.amount, data::id::<UnitId>(999));
-    invalid.push(r);
+    invalid.push((r, ErrorClass::IncompleteBasis.into()));
     let mut r = valid.clone();
     r.terms_mut().bookkeeping_date = TemporalValue::Unknown {
         original_text: "absent".into(),
     };
-    invalid.push(r);
+    invalid.push((r, ErrorClass::IncompleteBasis.into()));
     let mut r = valid.clone();
     r.terms_mut().date_policy = DatePolicyReferenceV1 {
         identity: data::id(104),
         version: 1,
     };
-    invalid.push(r);
+    invalid.push((r, ErrorClass::IncompleteBasis.into()));
     let mut r = data::posted(binding(260, 3300), 700, 50);
     r.set_movement();
-    invalid.push(r);
-    for request in invalid {
+    invalid.push((r, "legs.sources.facet".into()));
+    for (request, refusal) in invalid {
         let mut body = f.body(501);
         body.expected_head = before.through;
         body.operation = OperationV1::AdoptActivity(request);
-        assert!(f.service.preview(f.ctx(), body.clone()).await.is_err());
-        assert!(f.service.submit(f.ctx(), body, f.auth(None)).await.is_err());
+        refuses(f.service.preview(f.ctx(), body.clone()).await, refusal);
+        refuses(
+            f.service.submit(f.ctx(), body, f.auth(None)).await,
+            ErrorClass::Unauthorized,
+        );
         assert_eq!(f.prefix().await, before);
     }
     // Positive control: the accepted shape still executes after every rejected request.
@@ -900,7 +929,7 @@ async fn persisted_catalog_and_adoption_references_reject_wrong_kind_atomically(
                 },
             })
             .await;
-        assert!(result.is_err());
+        refuses(rolled_back(result), ErrorClass::InvalidReference);
         assert_eq!(store.writer().audited_prefix().await.unwrap(), before);
     }
     store.close().await.unwrap();
@@ -1046,7 +1075,7 @@ async fn historical_adoption_keeps_exact_policy_versions_after_later_policy_reco
         .collect();
     assert_eq!(versions, [(1, data::id(104)), (2, data::id(9104))]);
     assert_eq!(
-        state.accounting().unwrap().recognitions[&data::id::<RecognitionId>(403)][0].date_policy,
+        state.accounting().unwrap().recognitions[&data::id::<RecognitionId>(403)].date_policy,
         first
     );
     // The reopened state holds both date-policy revisions; the state at the
@@ -1067,7 +1096,10 @@ async fn historical_adoption_keeps_exact_policy_versions_after_later_policy_reco
         panic!()
     };
     a.governing_policy.version = 3;
-    assert!(RecognitionEngine::audit(&state).is_err());
+    refuses(
+        RecognitionEngine::audit(&state),
+        ErrorClass::IncompleteBasis,
+    );
     store.close().await.unwrap();
 }
 
@@ -1121,8 +1153,11 @@ async fn coherent_catalog_corruption_cannot_activate_replay_projection() {
     store.close().await.unwrap();
     f.service = f.reopen().await;
     let destination = open(&dir.path().join("rejected-shadow.db")).await;
-    assert!(f.service.recover_into(destination).await.is_err());
-    assert!(f.service.verified_projection().is_err());
+    refuses(
+        f.service.recover_into(destination).await,
+        "catalog.account_class",
+    );
+    refuses(f.service.verified_projection(), ErrorClass::IncompleteBasis);
     f.service.close().await.unwrap();
 }
 
@@ -1139,16 +1174,22 @@ fn anchor_opening_request() -> ActivityRequestV1 {
     request
 }
 
-async fn reject_anchor_dates(f: &mut Fixture, request: ActivityRequestV1, n: u128) {
+async fn reject_anchor_dates(
+    f: &mut Fixture,
+    request: ActivityRequestV1,
+    n: u128,
+    refusal: impl Into<Refusal>,
+) {
     let before = f.prefix().await;
     let mut body = f.body(n);
     body.expected_head = before.through;
     body.operation = OperationV1::AdoptActivity(request);
-    assert!(
-        f.service.preview(f.ctx(), body.clone()).await.is_err(),
-        "mismatched native posting dates must not receive an approvable preview"
+    // Mismatched native posting dates must not receive an approvable preview
+    refuses(f.service.preview(f.ctx(), body.clone()).await, refusal);
+    refuses(
+        f.service.submit(f.ctx(), body, f.auth(None)).await,
+        ErrorClass::Unauthorized,
     );
-    assert!(f.service.submit(f.ctx(), body, f.auth(None)).await.is_err());
     assert_eq!(f.prefix().await, before);
 }
 
@@ -1164,7 +1205,7 @@ async fn anchor_posting_date_service_opening_rejects_mismatch() {
         for p in &mut bad.terms_mut().postings {
             p.effective = data::date(day);
         }
-        reject_anchor_dates(&mut f, bad, 410 + i as u128).await;
+        reject_anchor_dates(&mut f, bad, 410 + i as u128, "status.terms.postings").await;
     }
     assert_eq!(f.prefix().await, before);
     submit(
@@ -1203,7 +1244,7 @@ async fn anchor_posting_date_service_activity_rejects_before_or_at_cutoff() {
         for p in &mut bad.terms_mut().postings {
             p.effective = data::date(day);
         }
-        reject_anchor_dates(&mut f, bad, 440 + i as u128).await;
+        reject_anchor_dates(&mut f, bad, 440 + i as u128, ErrorClass::IncompleteBasis).await;
     }
     assert_eq!(f.prefix().await, before);
     submit(&mut f, 450, OperationV1::AdoptActivity(valid)).await;
@@ -1318,7 +1359,7 @@ async fn catalog_batch_recovery(case: CatalogBatchCase) {
     // Storage defines each version of a catalog chain once, so a fork never
     // commits.
     if matches!(case, CatalogBatchCase::SiblingFork) {
-        assert!(appended.is_err());
+        refuses(rolled_back(appended), ErrorClass::IntegrityFailure);
         assert_eq!(store.writer().audited_prefix().await.unwrap(), before);
         store.close().await.unwrap();
         return;
@@ -1343,11 +1384,9 @@ async fn catalog_batch_recovery(case: CatalogBatchCase) {
             second
         );
     } else {
-        assert!(
-            result.is_err(),
-            "combined invalid catalog must not activate recovery"
-        );
-        assert!(f.service.verified_projection().is_err());
+        // A combined invalid catalog must not activate recovery
+        refuses(result, "catalog.aliases");
+        refuses(f.service.verified_projection(), ErrorClass::IncompleteBasis);
     }
     f.service.close().await.unwrap();
 }
@@ -1363,4 +1402,12 @@ async fn catalog_batch_alias_collision_cannot_activate_recovery() {
 #[tokio::test]
 async fn catalog_batch_independent_revisions_recover() {
     catalog_batch_recovery(CatalogBatchCase::Independent).await;
+}
+
+/// The refusal of a commit that definitely rolled back.
+fn rolled_back<T>(result: Result<T, currents_storage::CommitFailure>) -> Result<T, EngineError> {
+    result.map_err(|failure| match failure {
+        currents_storage::CommitFailure::DefinitelyRolledBack(error) => error,
+        unknown => panic!("expected a rollback: {unknown:?}"),
+    })
 }

@@ -225,9 +225,10 @@ kinds!(
 /// observation version, the adoptions with an opening, the records that bind
 /// each facet, the observation versions with each source and original ID,
 /// the import receipts from each source, the legs on each account, the legs
-/// that allocate each observation, the recognitions that list each leg and
-/// the organization assignments that hold each leg. Every read keeps ID order, so the records of one kind come in the order a
-/// scan of every record gives them.
+/// that allocate each observation, the recognitions that list each leg, the
+/// organization assignments that hold each leg, and the adoptions and trades
+/// that post each recognition. Every read keeps ID order, so the records of
+/// one kind come in the order a scan of every record gives them.
 ///
 /// `insert` and `remove` keep the index current. A record borrowed for
 /// change must keep its ID but may change its kind, so `get_mut` and
@@ -256,6 +257,9 @@ struct Index {
     assignments: BTreeMap<LegId, BTreeSet<RecordId>>,
     /// Each activity adoption, by every leg it lists.
     adopting: BTreeMap<LegId, BTreeSet<RecordId>>,
+    /// Each posted activity adoption and each trade, by the recognition it
+    /// posts.
+    owning: BTreeMap<RecognitionId, BTreeSet<RecordId>>,
     /// Each posted adoption that names a pending adoption as its prior, and
     /// each expiry of a pending adoption, by that pending adoption.
     consuming: BTreeMap<RecordId, BTreeSet<RecordId>>,
@@ -355,6 +359,14 @@ fn adopted_legs(record: &AuthoritativeRecordV1) -> &[LegId] {
         _ => &[],
     }
 }
+/// The recognition a posted adoption or a trade posts.
+fn posted_recognition(record: &AuthoritativeRecordV1) -> Option<RecognitionId> {
+    match record {
+        AuthoritativeRecordV1::ActivityAdoption(a) => a.recognition(),
+        AuthoritativeRecordV1::Trade(t) => Some(t.recognition),
+        _ => None,
+    }
+}
 /// The pending adoption a posted adoption or an expiry consumes.
 fn consumed_pending(record: &AuthoritativeRecordV1) -> Option<RecordId> {
     match record {
@@ -417,6 +429,9 @@ impl Index {
         for leg in adopted_legs(record) {
             self.adopting.entry(*leg).or_default().insert(id);
         }
+        if let Some(recognition) = posted_recognition(record) {
+            self.owning.entry(recognition).or_default().insert(id);
+        }
         if let Some(pending) = consumed_pending(record) {
             self.consuming.entry(pending).or_default().insert(id);
         }
@@ -458,6 +473,9 @@ impl Index {
         }
         for leg in adopted_legs(record) {
             drop_id(&mut self.adopting, *leg, id);
+        }
+        if let Some(recognition) = posted_recognition(record) {
+            drop_id(&mut self.owning, recognition, id);
         }
         if let Some(pending) = consumed_pending(record) {
             drop_id(&mut self.consuming, pending, id);
@@ -647,6 +665,15 @@ impl Records {
     ) -> impl DoubleEndedIterator<Item = &ActivityAdoptionV1> + Clone {
         self.listed(self.index().adopting.get(&leg))
             .filter_map(|(_, record)| ActivityAdoptionV1::of(record))
+    }
+    /// Every posted activity adoption and every trade that posts
+    /// `recognition`, in ID order.
+    pub fn owning(
+        &self,
+        recognition: RecognitionId,
+    ) -> impl DoubleEndedIterator<Item = &AuthoritativeRecordV1> + Clone {
+        self.listed(self.index().owning.get(&recognition))
+            .map(|(_, record)| record)
     }
     /// Every posted adoption that names pending adoption `pending` as its
     /// prior, and every expiry of it, in ID order.

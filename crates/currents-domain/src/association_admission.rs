@@ -233,16 +233,11 @@ pub(crate) fn initial(
         if crate::investments::quantity::holds_quantity(state, original)? {
             return Err(EngineError::version());
         }
-        let entries = index
+        let entry = index
             .recognitions
             .get(id)
             .ok_or_else(|| EngineError::refused("revision.retired_recognitions").naming(*id))?;
-        if entries.is_empty()
-            || index.reversed.contains(id)
-            || entries
-                .iter()
-                .any(|e| e.recognition_id != *id || e.reverses.is_some())
-        {
+        if index.reversed.contains(id) || entry.recognition_id != *id || entry.reverses.is_some() {
             return Err(EngineError::refused("revision.retired_recognitions").naming(*id));
         }
     }

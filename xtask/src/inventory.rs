@@ -608,6 +608,7 @@ pub(crate) const SUITES: &[Suite] = &[
             "cur_016_1_post_cutoff_activity_untouched",
             "cur_016_1_old_inclusion_map_moves",
             "cur_016_1_partial_or_changed_reemission_refused",
+            "cur_016_reemission_refuses_held_posting_ids",
             "cur_016_1_cross_account_residual_blocks",
             "cur_016_1_cross_account_replay",
             "cur_016_claims_outside_change_stay_current",
@@ -638,6 +639,7 @@ pub(crate) const SUITES: &[Suite] = &[
         &[
             "cur_016_identity_correction_and_claims",
             "cur_016_unsupported_dependents_still_refuse",
+            "cur_016_correction_refuses_held_posting_ids",
             "cur_016_leg_provider_revision",
             "cur_016_leg_date_correction",
             "cur_016_leg_split",

@@ -354,11 +354,12 @@ async fn cur_024_wire_commands() {
     assert_eq!(unresolved.account, account(U));
     assert_eq!(unresolved.amount, fixture::dollars(250));
     // The payment's one native entry posts to C, M, F and U and never to I.
-    let entries =
+    let entry =
         &live.accounting().unwrap().recognitions[&fixture::id::<RecognitionId>(RECOGNITION)];
-    let mut posted: Vec<AccountId> = entries
+    let mut posted: Vec<AccountId> = entry
+        .postings
         .iter()
-        .flat_map(|e| e.postings.iter().map(|p| p.original.account_id))
+        .map(|p| p.original.account_id)
         .collect();
     posted.sort();
     let mut expected = vec![account(C), account(M), account(F), account(U)];
@@ -599,11 +600,11 @@ async fn cur_023_wire_exchange() {
     assert_eq!(status.remainder.amount().coefficient(), 0);
     // Its one native entry posts each currency against its own control
     // account: A and XU in USD, E and XE in EUR.
-    let entries =
+    let entry =
         &live.accounting().unwrap().recognitions[&fixture::id::<RecognitionId>(EXCHANGE + 4)];
-    let mut posted: Vec<(AccountId, UnitId)> = entries
+    let mut posted: Vec<(AccountId, UnitId)> = entry
+        .postings
         .iter()
-        .flat_map(|e| e.postings.iter())
         .map(|p| (p.original.account_id, p.original.amount.unit_id()))
         .collect();
     posted.sort();

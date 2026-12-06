@@ -2477,11 +2477,11 @@ fn moves(
 fn balance_through(state: &DomainState, account: u32, day: &str, unit: u32) -> Amount {
     let index = state.accounting().unwrap();
     let mut total = Amount::zero(unit_id(unit));
-    for (id, entries) in &index.recognitions {
+    for (id, entry) in &index.recognitions {
         if index.reversed.contains(id) {
             continue;
         }
-        for posting in entries.iter().flat_map(|e| &e.postings) {
+        for posting in &entry.postings {
             let posting = &posting.original;
             let TemporalValue::Date { civil: on, .. } = posting.effective else {
                 panic!("a civil date")
