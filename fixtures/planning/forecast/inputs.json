@@ -78,6 +78,7 @@
         },
         "supersession": null,
         "kind": "Expense",
+        "payment": null,
         "amounts": {
           "kind": "Nominal",
           "value": {
