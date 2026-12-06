@@ -1,0 +1,1539 @@
+{
+  "request": {
+    "basis": {
+      "dataset_id": "00000000-0000-0000-0000-000000000001",
+      "through_commit": "40",
+      "effective_scope": {
+        "start": null,
+        "end": null,
+        "basis": "Effective"
+      },
+      "evaluation_instant": "2024-01-31T12:00:00Z",
+      "query_semantics_version": 1,
+      "selection_policy_version": 1,
+      "unit_catalog_version": 1
+    },
+    "start": "2024-01-31",
+    "months": 1,
+    "commitment_versions": [
+      {
+        "identity": "00000000-0000-0000-0000-000000000101",
+        "version": 1
+      },
+      {
+        "identity": "00000000-0000-0000-0000-000000000102",
+        "version": 1
+      },
+      {
+        "identity": "00000000-0000-0000-0000-000000000103",
+        "version": 1
+      },
+      {
+        "identity": "00000000-0000-0000-0000-000000000104",
+        "version": 1
+      },
+      {
+        "identity": "00000000-0000-0000-0000-000000000105",
+        "version": 1
+      },
+      {
+        "identity": "00000000-0000-0000-0000-000000000106",
+        "version": 1
+      },
+      {
+        "identity": "00000000-0000-0000-0000-000000000107",
+        "version": 1
+      }
+    ],
+    "assumption_versions": [],
+    "scenario": "00000000-0000-0000-0000-000000000200"
+  },
+  "inputs": {
+    "scenario": {
+      "id": "00000000-0000-0000-0000-000000000200",
+      "revision": {
+        "identity": "00000000-0000-0000-0000-000000000200",
+        "version": 1,
+        "prior": null
+      },
+      "basis": {
+        "dataset_id": "00000000-0000-0000-0000-000000000001",
+        "through_commit": "40",
+        "effective_scope": {
+          "start": null,
+          "end": null,
+          "basis": "Effective"
+        },
+        "evaluation_instant": "2024-01-31T12:00:00Z",
+        "query_semantics_version": 1,
+        "selection_policy_version": 1,
+        "unit_catalog_version": 1
+      },
+      "commitments": [
+        "00000000-0000-0000-0000-000000000101",
+        "00000000-0000-0000-0000-000000000102",
+        "00000000-0000-0000-0000-000000000103",
+        "00000000-0000-0000-0000-000000000104",
+        "00000000-0000-0000-0000-000000000105",
+        "00000000-0000-0000-0000-000000000106",
+        "00000000-0000-0000-0000-000000000107"
+      ],
+      "assumptions": []
+    },
+    "commitments": [
+      {
+        "id": "00000000-0000-0000-0000-000000000101",
+        "revision": {
+          "identity": "00000000-0000-0000-0000-000000000101",
+          "version": 1,
+          "prior": null
+        },
+        "series_generation": 1,
+        "calendar_data": {
+          "timezone": "America/New_York",
+          "timezone_data_version": "synthetic-2024",
+          "timezone_data": {
+            "digest": "a4d26868017c0ccffe2efe50944ef4211834660cca834c6e9f86dec6a88246fa",
+            "byte_count": "6",
+            "media_type": "application/tzif"
+          }
+        },
+        "supersession": null,
+        "kind": "Transfer",
+        "payment": null,
+        "amounts": {
+          "kind": "Nominal",
+          "value": {
+            "coefficient": "-1000",
+            "scale": 0,
+            "unit_id": "00000000-0000-0000-0000-000000000001"
+          }
+        },
+        "legs": [
+          {
+            "id": "00000000-0000-0000-0000-000000001011",
+            "account_id": "00000000-0000-0000-0000-000000000010",
+            "amounts": {
+              "kind": "Nominal",
+              "value": {
+                "coefficient": "-1000",
+                "scale": 0,
+                "unit_id": "00000000-0000-0000-0000-000000000001"
+              }
+            },
+            "settlement": {
+              "kind": "SameDay",
+              "value": {}
+            }
+          },
+          {
+            "id": "00000000-0000-0000-0000-000000001012",
+            "account_id": "00000000-0000-0000-0000-000000000020",
+            "amounts": {
+              "kind": "Nominal",
+              "value": {
+                "coefficient": "1000",
+                "scale": 0,
+                "unit_id": "00000000-0000-0000-0000-000000000001"
+              }
+            },
+            "settlement": {
+              "kind": "Range",
+              "value": {
+                "earliest": "2024-02-07",
+                "latest": "2024-02-07"
+              }
+            }
+          }
+        ],
+        "due_date": "2024-02-05",
+        "settlement": {
+          "kind": "SameDay",
+          "value": {}
+        },
+        "recurrence": {
+          "kind": "Once",
+          "value": {}
+        },
+        "start": "2024-02-05",
+        "end": null,
+        "exceptions": [],
+        "provenance": {
+          "kind": "Planning",
+          "authority": "Owner",
+          "evidence": [
+            "00000000-0000-0000-0000-000000000001"
+          ],
+          "reason": "synthetic savings transfer"
+        }
+      },
+      {
+        "id": "00000000-0000-0000-0000-000000000102",
+        "revision": {
+          "identity": "00000000-0000-0000-0000-000000000102",
+          "version": 1,
+          "prior": null
+        },
+        "series_generation": 1,
+        "calendar_data": {
+          "timezone": "America/New_York",
+          "timezone_data_version": "synthetic-2024",
+          "timezone_data": {
+            "digest": "a4d26868017c0ccffe2efe50944ef4211834660cca834c6e9f86dec6a88246fa",
+            "byte_count": "6",
+            "media_type": "application/tzif"
+          }
+        },
+        "supersession": null,
+        "kind": "Expense",
+        "payment": null,
+        "amounts": {
+          "kind": "Range",
+          "value": {
+            "low": {
+              "coefficient": "-600",
+              "scale": 0,
+              "unit_id": "00000000-0000-0000-0000-000000000001"
+            },
+            "base": {
+              "coefficient": "-500",
+              "scale": 0,
+              "unit_id": "00000000-0000-0000-0000-000000000001"
+            },
+            "high": {
+              "coefficient": "-400",
+              "scale": 0,
+              "unit_id": "00000000-0000-0000-0000-000000000001"
+            }
+          }
+        },
+        "legs": [
+          {
+            "id": "00000000-0000-0000-0000-000000001021",
+            "account_id": "00000000-0000-0000-0000-000000000010",
+            "amounts": {
+              "kind": "Range",
+              "value": {
+                "low": {
+                  "coefficient": "-600",
+                  "scale": 0,
+                  "unit_id": "00000000-0000-0000-0000-000000000001"
+                },
+                "base": {
+                  "coefficient": "-500",
+                  "scale": 0,
+                  "unit_id": "00000000-0000-0000-0000-000000000001"
+                },
+                "high": {
+                  "coefficient": "-400",
+                  "scale": 0,
+                  "unit_id": "00000000-0000-0000-0000-000000000001"
+                }
+              }
+            },
+            "settlement": {
+              "kind": "SameDay",
+              "value": {}
+            }
+          }
+        ],
+        "due_date": "2024-02-10",
+        "settlement": {
+          "kind": "Range",
+          "value": {
+            "earliest": "2024-02-08",
+            "latest": "2024-02-12"
+          }
+        },
+        "recurrence": {
+          "kind": "Once",
+          "value": {}
+        },
+        "start": "2024-02-10",
+        "end": null,
+        "exceptions": [],
+        "provenance": {
+          "kind": "Planning",
+          "authority": "Owner",
+          "evidence": [
+            "00000000-0000-0000-0000-000000000001"
+          ],
+          "reason": "synthetic utilities"
+        }
+      },
+      {
+        "id": "00000000-0000-0000-0000-000000000103",
+        "revision": {
+          "identity": "00000000-0000-0000-0000-000000000103",
+          "version": 1,
+          "prior": null
+        },
+        "series_generation": 1,
+        "calendar_data": {
+          "timezone": "America/New_York",
+          "timezone_data_version": "synthetic-2024",
+          "timezone_data": {
+            "digest": "a4d26868017c0ccffe2efe50944ef4211834660cca834c6e9f86dec6a88246fa",
+            "byte_count": "6",
+            "media_type": "application/tzif"
+          }
+        },
+        "supersession": null,
+        "kind": "Income",
+        "payment": null,
+        "amounts": {
+          "kind": "Range",
+          "value": {
+            "low": {
+              "coefficient": "1800",
+              "scale": 0,
+              "unit_id": "00000000-0000-0000-0000-000000000001"
+            },
+            "base": {
+              "coefficient": "2000",
+              "scale": 0,
+              "unit_id": "00000000-0000-0000-0000-000000000001"
+            },
+            "high": {
+              "coefficient": "2200",
+              "scale": 0,
+              "unit_id": "00000000-0000-0000-0000-000000000001"
+            }
+          }
+        },
+        "legs": [
+          {
+            "id": "00000000-0000-0000-0000-000000001031",
+            "account_id": "00000000-0000-0000-0000-000000000020",
+            "amounts": {
+              "kind": "Range",
+              "value": {
+                "low": {
+                  "coefficient": "1800",
+                  "scale": 0,
+                  "unit_id": "00000000-0000-0000-0000-000000000001"
+                },
+                "base": {
+                  "coefficient": "2000",
+                  "scale": 0,
+                  "unit_id": "00000000-0000-0000-0000-000000000001"
+                },
+                "high": {
+                  "coefficient": "2200",
+                  "scale": 0,
+                  "unit_id": "00000000-0000-0000-0000-000000000001"
+                }
+              }
+            },
+            "settlement": {
+              "kind": "SameDay",
+              "value": {}
+            }
+          }
+        ],
+        "due_date": "2024-02-15",
+        "settlement": {
+          "kind": "Range",
+          "value": {
+            "earliest": "2024-02-13",
+            "latest": "2024-02-17"
+          }
+        },
+        "recurrence": {
+          "kind": "Once",
+          "value": {}
+        },
+        "start": "2024-02-15",
+        "end": null,
+        "exceptions": [],
+        "provenance": {
+          "kind": "Planning",
+          "authority": "Owner",
+          "evidence": [
+            "00000000-0000-0000-0000-000000000001"
+          ],
+          "reason": "synthetic interest and dividends"
+        }
+      },
+      {
+        "id": "00000000-0000-0000-0000-000000000104",
+        "revision": {
+          "identity": "00000000-0000-0000-0000-000000000104",
+          "version": 1,
+          "prior": null
+        },
+        "series_generation": 1,
+        "calendar_data": {
+          "timezone": "America/New_York",
+          "timezone_data_version": "synthetic-2024",
+          "timezone_data": {
+            "digest": "a4d26868017c0ccffe2efe50944ef4211834660cca834c6e9f86dec6a88246fa",
+            "byte_count": "6",
+            "media_type": "application/tzif"
+          }
+        },
+        "supersession": null,
+        "kind": "CardPurchase",
+        "payment": null,
+        "amounts": {
+          "kind": "Range",
+          "value": {
+            "low": {
+              "coefficient": "-300",
+              "scale": 0,
+              "unit_id": "00000000-0000-0000-0000-000000000001"
+            },
+            "base": {
+              "coefficient": "-250",
+              "scale": 0,
+              "unit_id": "00000000-0000-0000-0000-000000000001"
+            },
+            "high": {
+              "coefficient": "-200",
+              "scale": 0,
+              "unit_id": "00000000-0000-0000-0000-000000000001"
+            }
+          }
+        },
+        "legs": [
+          {
+            "id": "00000000-0000-0000-0000-000000001041",
+            "account_id": "00000000-0000-0000-0000-000000000030",
+            "amounts": {
+              "kind": "Range",
+              "value": {
+                "low": {
+                  "coefficient": "-300",
+                  "scale": 0,
+                  "unit_id": "00000000-0000-0000-0000-000000000001"
+                },
+                "base": {
+                  "coefficient": "-250",
+                  "scale": 0,
+                  "unit_id": "00000000-0000-0000-0000-000000000001"
+                },
+                "high": {
+                  "coefficient": "-200",
+                  "scale": 0,
+                  "unit_id": "00000000-0000-0000-0000-000000000001"
+                }
+              }
+            },
+            "settlement": {
+              "kind": "SameDay",
+              "value": {}
+            }
+          }
+        ],
+        "due_date": "2024-02-12",
+        "settlement": {
+          "kind": "Range",
+          "value": {
+            "earliest": "2024-02-09",
+            "latest": "2024-02-13"
+          }
+        },
+        "recurrence": {
+          "kind": "Once",
+          "value": {}
+        },
+        "start": "2024-02-12",
+        "end": null,
+        "exceptions": [],
+        "provenance": {
+          "kind": "Planning",
+          "authority": "Owner",
+          "evidence": [
+            "00000000-0000-0000-0000-000000000001"
+          ],
+          "reason": "synthetic groceries"
+        }
+      },
+      {
+        "id": "00000000-0000-0000-0000-000000000105",
+        "revision": {
+          "identity": "00000000-0000-0000-0000-000000000105",
+          "version": 1,
+          "prior": null
+        },
+        "series_generation": 1,
+        "calendar_data": {
+          "timezone": "America/New_York",
+          "timezone_data_version": "synthetic-2024",
+          "timezone_data": {
+            "digest": "a4d26868017c0ccffe2efe50944ef4211834660cca834c6e9f86dec6a88246fa",
+            "byte_count": "6",
+            "media_type": "application/tzif"
+          }
+        },
+        "supersession": null,
+        "kind": "CardPurchase",
+        "payment": null,
+        "amounts": {
+          "kind": "Nominal",
+          "value": {
+            "coefficient": "-100",
+            "scale": 0,
+            "unit_id": "00000000-0000-0000-0000-000000000001"
+          }
+        },
+        "legs": [
+          {
+            "id": "00000000-0000-0000-0000-000000001051",
+            "account_id": "00000000-0000-0000-0000-000000000030",
+            "amounts": {
+              "kind": "Nominal",
+              "value": {
+                "coefficient": "-100",
+                "scale": 0,
+                "unit_id": "00000000-0000-0000-0000-000000000001"
+              }
+            },
+            "settlement": {
+              "kind": "SameDay",
+              "value": {}
+            }
+          }
+        ],
+        "due_date": "2024-02-03",
+        "settlement": {
+          "kind": "SameDay",
+          "value": {}
+        },
+        "recurrence": {
+          "kind": "Once",
+          "value": {}
+        },
+        "start": "2024-02-03",
+        "end": null,
+        "exceptions": [],
+        "provenance": {
+          "kind": "Planning",
+          "authority": "Owner",
+          "evidence": [
+            "00000000-0000-0000-0000-000000000001"
+          ],
+          "reason": "synthetic fuel"
+        }
+      },
+      {
+        "id": "00000000-0000-0000-0000-000000000106",
+        "revision": {
+          "identity": "00000000-0000-0000-0000-000000000106",
+          "version": 1,
+          "prior": null
+        },
+        "series_generation": 1,
+        "calendar_data": {
+          "timezone": "America/New_York",
+          "timezone_data_version": "synthetic-2024",
+          "timezone_data": {
+            "digest": "a4d26868017c0ccffe2efe50944ef4211834660cca834c6e9f86dec6a88246fa",
+            "byte_count": "6",
+            "media_type": "application/tzif"
+          }
+        },
+        "supersession": null,
+        "kind": "CardPayment",
+        "payment": {
+          "kind": "StatementBalance",
+          "value": {
+            "statement_day": 10
+          }
+        },
+        "amounts": {
+          "kind": "Nominal",
+          "value": {
+            "coefficient": "-200",
+            "scale": 0,
+            "unit_id": "00000000-0000-0000-0000-000000000001"
+          }
+        },
+        "legs": [
+          {
+            "id": "00000000-0000-0000-0000-000000001061",
+            "account_id": "00000000-0000-0000-0000-000000000010",
+            "amounts": {
+              "kind": "Nominal",
+              "value": {
+                "coefficient": "-200",
+                "scale": 0,
+                "unit_id": "00000000-0000-0000-0000-000000000001"
+              }
+            },
+            "settlement": {
+              "kind": "SameDay",
+              "value": {}
+            }
+          },
+          {
+            "id": "00000000-0000-0000-0000-000000001062",
+            "account_id": "00000000-0000-0000-0000-000000000030",
+            "amounts": {
+              "kind": "Nominal",
+              "value": {
+                "coefficient": "200",
+                "scale": 0,
+                "unit_id": "00000000-0000-0000-0000-000000000001"
+              }
+            },
+            "settlement": {
+              "kind": "SameDay",
+              "value": {}
+            }
+          }
+        ],
+        "due_date": "2024-02-20",
+        "settlement": {
+          "kind": "SameDay",
+          "value": {}
+        },
+        "recurrence": {
+          "kind": "Once",
+          "value": {}
+        },
+        "start": "2024-02-20",
+        "end": null,
+        "exceptions": [],
+        "provenance": {
+          "kind": "Planning",
+          "authority": "Owner",
+          "evidence": [
+            "00000000-0000-0000-0000-000000000001"
+          ],
+          "reason": "synthetic card autopay"
+        }
+      },
+      {
+        "id": "00000000-0000-0000-0000-000000000107",
+        "revision": {
+          "identity": "00000000-0000-0000-0000-000000000107",
+          "version": 1,
+          "prior": null
+        },
+        "series_generation": 1,
+        "calendar_data": {
+          "timezone": "America/New_York",
+          "timezone_data_version": "synthetic-2024",
+          "timezone_data": {
+            "digest": "a4d26868017c0ccffe2efe50944ef4211834660cca834c6e9f86dec6a88246fa",
+            "byte_count": "6",
+            "media_type": "application/tzif"
+          }
+        },
+        "supersession": null,
+        "kind": "DebtPayment",
+        "payment": null,
+        "amounts": {
+          "kind": "Nominal",
+          "value": {
+            "coefficient": "-500",
+            "scale": 0,
+            "unit_id": "00000000-0000-0000-0000-000000000001"
+          }
+        },
+        "legs": [
+          {
+            "id": "00000000-0000-0000-0000-000000001071",
+            "account_id": "00000000-0000-0000-0000-000000000010",
+            "amounts": {
+              "kind": "Nominal",
+              "value": {
+                "coefficient": "-500",
+                "scale": 0,
+                "unit_id": "00000000-0000-0000-0000-000000000001"
+              }
+            },
+            "settlement": {
+              "kind": "SameDay",
+              "value": {}
+            }
+          },
+          {
+            "id": "00000000-0000-0000-0000-000000001072",
+            "account_id": "00000000-0000-0000-0000-000000000040",
+            "amounts": {
+              "kind": "Nominal",
+              "value": {
+                "coefficient": "400",
+                "scale": 0,
+                "unit_id": "00000000-0000-0000-0000-000000000001"
+              }
+            },
+            "settlement": {
+              "kind": "SameDay",
+              "value": {}
+            }
+          }
+        ],
+        "due_date": "2024-02-25",
+        "settlement": {
+          "kind": "SameDay",
+          "value": {}
+        },
+        "recurrence": {
+          "kind": "Once",
+          "value": {}
+        },
+        "start": "2024-02-25",
+        "end": null,
+        "exceptions": [],
+        "provenance": {
+          "kind": "Planning",
+          "authority": "Owner",
+          "evidence": [
+            "00000000-0000-0000-0000-000000000001"
+          ],
+          "reason": "synthetic loan payment"
+        }
+      }
+    ],
+    "occurrences": [
+      {
+        "key": {
+          "commitment_id": "00000000-0000-0000-0000-000000000101",
+          "series_generation": 1,
+          "ordinal": "0"
+        },
+        "version": 1,
+        "legs": [
+          {
+            "id": "00000000-0000-0000-0000-000000001011",
+            "account_id": "00000000-0000-0000-0000-000000000010",
+            "amounts": {
+              "kind": "Nominal",
+              "value": {
+                "coefficient": "-1000",
+                "scale": 0,
+                "unit_id": "00000000-0000-0000-0000-000000000001"
+              }
+            },
+            "settlement": {
+              "kind": "Range",
+              "value": {
+                "earliest": "2024-02-05",
+                "latest": "2024-02-05"
+              }
+            }
+          },
+          {
+            "id": "00000000-0000-0000-0000-000000001012",
+            "account_id": "00000000-0000-0000-0000-000000000020",
+            "amounts": {
+              "kind": "Nominal",
+              "value": {
+                "coefficient": "1000",
+                "scale": 0,
+                "unit_id": "00000000-0000-0000-0000-000000000001"
+              }
+            },
+            "settlement": {
+              "kind": "Range",
+              "value": {
+                "earliest": "2024-02-07",
+                "latest": "2024-02-07"
+              }
+            }
+          }
+        ],
+        "due_date": "2024-02-05",
+        "settlement_range": {
+          "earliest": "2024-02-05",
+          "latest": "2024-02-05"
+        }
+      },
+      {
+        "key": {
+          "commitment_id": "00000000-0000-0000-0000-000000000102",
+          "series_generation": 1,
+          "ordinal": "0"
+        },
+        "version": 1,
+        "legs": [
+          {
+            "id": "00000000-0000-0000-0000-000000001021",
+            "account_id": "00000000-0000-0000-0000-000000000010",
+            "amounts": {
+              "kind": "Range",
+              "value": {
+                "low": {
+                  "coefficient": "-600",
+                  "scale": 0,
+                  "unit_id": "00000000-0000-0000-0000-000000000001"
+                },
+                "base": {
+                  "coefficient": "-500",
+                  "scale": 0,
+                  "unit_id": "00000000-0000-0000-0000-000000000001"
+                },
+                "high": {
+                  "coefficient": "-400",
+                  "scale": 0,
+                  "unit_id": "00000000-0000-0000-0000-000000000001"
+                }
+              }
+            },
+            "settlement": {
+              "kind": "Range",
+              "value": {
+                "earliest": "2024-02-10",
+                "latest": "2024-02-10"
+              }
+            }
+          }
+        ],
+        "due_date": "2024-02-10",
+        "settlement_range": {
+          "earliest": "2024-02-08",
+          "latest": "2024-02-12"
+        }
+      },
+      {
+        "key": {
+          "commitment_id": "00000000-0000-0000-0000-000000000103",
+          "series_generation": 1,
+          "ordinal": "0"
+        },
+        "version": 1,
+        "legs": [
+          {
+            "id": "00000000-0000-0000-0000-000000001031",
+            "account_id": "00000000-0000-0000-0000-000000000020",
+            "amounts": {
+              "kind": "Range",
+              "value": {
+                "low": {
+                  "coefficient": "1800",
+                  "scale": 0,
+                  "unit_id": "00000000-0000-0000-0000-000000000001"
+                },
+                "base": {
+                  "coefficient": "2000",
+                  "scale": 0,
+                  "unit_id": "00000000-0000-0000-0000-000000000001"
+                },
+                "high": {
+                  "coefficient": "2200",
+                  "scale": 0,
+                  "unit_id": "00000000-0000-0000-0000-000000000001"
+                }
+              }
+            },
+            "settlement": {
+              "kind": "Range",
+              "value": {
+                "earliest": "2024-02-15",
+                "latest": "2024-02-15"
+              }
+            }
+          }
+        ],
+        "due_date": "2024-02-15",
+        "settlement_range": {
+          "earliest": "2024-02-13",
+          "latest": "2024-02-17"
+        }
+      },
+      {
+        "key": {
+          "commitment_id": "00000000-0000-0000-0000-000000000104",
+          "series_generation": 1,
+          "ordinal": "0"
+        },
+        "version": 1,
+        "legs": [
+          {
+            "id": "00000000-0000-0000-0000-000000001041",
+            "account_id": "00000000-0000-0000-0000-000000000030",
+            "amounts": {
+              "kind": "Range",
+              "value": {
+                "low": {
+                  "coefficient": "-300",
+                  "scale": 0,
+                  "unit_id": "00000000-0000-0000-0000-000000000001"
+                },
+                "base": {
+                  "coefficient": "-250",
+                  "scale": 0,
+                  "unit_id": "00000000-0000-0000-0000-000000000001"
+                },
+                "high": {
+                  "coefficient": "-200",
+                  "scale": 0,
+                  "unit_id": "00000000-0000-0000-0000-000000000001"
+                }
+              }
+            },
+            "settlement": {
+              "kind": "Range",
+              "value": {
+                "earliest": "2024-02-12",
+                "latest": "2024-02-12"
+              }
+            }
+          }
+        ],
+        "due_date": "2024-02-12",
+        "settlement_range": {
+          "earliest": "2024-02-09",
+          "latest": "2024-02-13"
+        }
+      },
+      {
+        "key": {
+          "commitment_id": "00000000-0000-0000-0000-000000000105",
+          "series_generation": 1,
+          "ordinal": "0"
+        },
+        "version": 1,
+        "legs": [
+          {
+            "id": "00000000-0000-0000-0000-000000001051",
+            "account_id": "00000000-0000-0000-0000-000000000030",
+            "amounts": {
+              "kind": "Nominal",
+              "value": {
+                "coefficient": "-100",
+                "scale": 0,
+                "unit_id": "00000000-0000-0000-0000-000000000001"
+              }
+            },
+            "settlement": {
+              "kind": "Range",
+              "value": {
+                "earliest": "2024-02-03",
+                "latest": "2024-02-03"
+              }
+            }
+          }
+        ],
+        "due_date": "2024-02-03",
+        "settlement_range": {
+          "earliest": "2024-02-03",
+          "latest": "2024-02-03"
+        }
+      },
+      {
+        "key": {
+          "commitment_id": "00000000-0000-0000-0000-000000000106",
+          "series_generation": 1,
+          "ordinal": "0"
+        },
+        "version": 1,
+        "legs": [
+          {
+            "id": "00000000-0000-0000-0000-000000001061",
+            "account_id": "00000000-0000-0000-0000-000000000010",
+            "amounts": {
+              "kind": "Nominal",
+              "value": {
+                "coefficient": "-200",
+                "scale": 0,
+                "unit_id": "00000000-0000-0000-0000-000000000001"
+              }
+            },
+            "settlement": {
+              "kind": "Range",
+              "value": {
+                "earliest": "2024-02-20",
+                "latest": "2024-02-20"
+              }
+            }
+          },
+          {
+            "id": "00000000-0000-0000-0000-000000001062",
+            "account_id": "00000000-0000-0000-0000-000000000030",
+            "amounts": {
+              "kind": "Nominal",
+              "value": {
+                "coefficient": "200",
+                "scale": 0,
+                "unit_id": "00000000-0000-0000-0000-000000000001"
+              }
+            },
+            "settlement": {
+              "kind": "Range",
+              "value": {
+                "earliest": "2024-02-20",
+                "latest": "2024-02-20"
+              }
+            }
+          }
+        ],
+        "due_date": "2024-02-20",
+        "settlement_range": {
+          "earliest": "2024-02-20",
+          "latest": "2024-02-20"
+        }
+      },
+      {
+        "key": {
+          "commitment_id": "00000000-0000-0000-0000-000000000107",
+          "series_generation": 1,
+          "ordinal": "0"
+        },
+        "version": 1,
+        "legs": [
+          {
+            "id": "00000000-0000-0000-0000-000000001071",
+            "account_id": "00000000-0000-0000-0000-000000000010",
+            "amounts": {
+              "kind": "Nominal",
+              "value": {
+                "coefficient": "-500",
+                "scale": 0,
+                "unit_id": "00000000-0000-0000-0000-000000000001"
+              }
+            },
+            "settlement": {
+              "kind": "Range",
+              "value": {
+                "earliest": "2024-02-25",
+                "latest": "2024-02-25"
+              }
+            }
+          },
+          {
+            "id": "00000000-0000-0000-0000-000000001072",
+            "account_id": "00000000-0000-0000-0000-000000000040",
+            "amounts": {
+              "kind": "Nominal",
+              "value": {
+                "coefficient": "400",
+                "scale": 0,
+                "unit_id": "00000000-0000-0000-0000-000000000001"
+              }
+            },
+            "settlement": {
+              "kind": "Range",
+              "value": {
+                "earliest": "2024-02-25",
+                "latest": "2024-02-25"
+              }
+            }
+          }
+        ],
+        "due_date": "2024-02-25",
+        "settlement_range": {
+          "earliest": "2024-02-25",
+          "latest": "2024-02-25"
+        }
+      }
+    ],
+    "assumptions": [],
+    "starting_positions": [
+      {
+        "account": "00000000-0000-0000-0000-000000000010",
+        "as_of": "2024-01-30",
+        "amount": {
+          "state": "Known",
+          "value": {
+            "coefficient": "5000",
+            "scale": 0,
+            "unit_id": "00000000-0000-0000-0000-000000000001"
+          }
+        },
+        "selected_basis": [
+          "00000000-0000-0000-0000-000000000410"
+        ],
+        "inclusion_map": [],
+        "uncertainty": []
+      },
+      {
+        "account": "00000000-0000-0000-0000-000000000020",
+        "as_of": "2024-01-30",
+        "amount": {
+          "state": "Known",
+          "value": {
+            "coefficient": "1000",
+            "scale": 0,
+            "unit_id": "00000000-0000-0000-0000-000000000001"
+          }
+        },
+        "selected_basis": [
+          "00000000-0000-0000-0000-000000000420"
+        ],
+        "inclusion_map": [],
+        "uncertainty": []
+      },
+      {
+        "account": "00000000-0000-0000-0000-000000000030",
+        "as_of": "2024-01-30",
+        "amount": {
+          "state": "Known",
+          "value": {
+            "coefficient": "0",
+            "scale": 0,
+            "unit_id": "00000000-0000-0000-0000-000000000001"
+          }
+        },
+        "selected_basis": [
+          "00000000-0000-0000-0000-000000000430"
+        ],
+        "inclusion_map": [],
+        "uncertainty": []
+      },
+      {
+        "account": "00000000-0000-0000-0000-000000000040",
+        "as_of": "2024-01-30",
+        "amount": {
+          "state": "Known",
+          "value": {
+            "coefficient": "-10000",
+            "scale": 0,
+            "unit_id": "00000000-0000-0000-0000-000000000001"
+          }
+        },
+        "selected_basis": [
+          "00000000-0000-0000-0000-000000000440"
+        ],
+        "inclusion_map": [],
+        "uncertainty": []
+      }
+    ],
+    "matches": [],
+    "consumptions": [
+      {
+        "occurrence": {
+          "commitment_id": "00000000-0000-0000-0000-000000000101",
+          "series_generation": 1,
+          "ordinal": "0"
+        },
+        "planned_leg": "00000000-0000-0000-0000-000000001011",
+        "expected": {
+          "coefficient": "-1000",
+          "scale": 0,
+          "unit_id": "00000000-0000-0000-0000-000000000001"
+        },
+        "included": {
+          "coefficient": "0",
+          "scale": 0,
+          "unit_id": "00000000-0000-0000-0000-000000000001"
+        },
+        "applied": {
+          "coefficient": "0",
+          "scale": 0,
+          "unit_id": "00000000-0000-0000-0000-000000000001"
+        },
+        "pending": {
+          "coefficient": "0",
+          "scale": 0,
+          "unit_id": "00000000-0000-0000-0000-000000000001"
+        },
+        "unknown": {
+          "coefficient": "0",
+          "scale": 0,
+          "unit_id": "00000000-0000-0000-0000-000000000001"
+        },
+        "residual": {
+          "coefficient": "-1000",
+          "scale": 0,
+          "unit_id": "00000000-0000-0000-0000-000000000001"
+        },
+        "variance": {
+          "coefficient": "0",
+          "scale": 0,
+          "unit_id": "00000000-0000-0000-0000-000000000001"
+        },
+        "overdue": false
+      },
+      {
+        "occurrence": {
+          "commitment_id": "00000000-0000-0000-0000-000000000101",
+          "series_generation": 1,
+          "ordinal": "0"
+        },
+        "planned_leg": "00000000-0000-0000-0000-000000001012",
+        "expected": {
+          "coefficient": "1000",
+          "scale": 0,
+          "unit_id": "00000000-0000-0000-0000-000000000001"
+        },
+        "included": {
+          "coefficient": "0",
+          "scale": 0,
+          "unit_id": "00000000-0000-0000-0000-000000000001"
+        },
+        "applied": {
+          "coefficient": "0",
+          "scale": 0,
+          "unit_id": "00000000-0000-0000-0000-000000000001"
+        },
+        "pending": {
+          "coefficient": "0",
+          "scale": 0,
+          "unit_id": "00000000-0000-0000-0000-000000000001"
+        },
+        "unknown": {
+          "coefficient": "0",
+          "scale": 0,
+          "unit_id": "00000000-0000-0000-0000-000000000001"
+        },
+        "residual": {
+          "coefficient": "1000",
+          "scale": 0,
+          "unit_id": "00000000-0000-0000-0000-000000000001"
+        },
+        "variance": {
+          "coefficient": "0",
+          "scale": 0,
+          "unit_id": "00000000-0000-0000-0000-000000000001"
+        },
+        "overdue": false
+      },
+      {
+        "occurrence": {
+          "commitment_id": "00000000-0000-0000-0000-000000000102",
+          "series_generation": 1,
+          "ordinal": "0"
+        },
+        "planned_leg": "00000000-0000-0000-0000-000000001021",
+        "expected": {
+          "coefficient": "-500",
+          "scale": 0,
+          "unit_id": "00000000-0000-0000-0000-000000000001"
+        },
+        "included": {
+          "coefficient": "0",
+          "scale": 0,
+          "unit_id": "00000000-0000-0000-0000-000000000001"
+        },
+        "applied": {
+          "coefficient": "0",
+          "scale": 0,
+          "unit_id": "00000000-0000-0000-0000-000000000001"
+        },
+        "pending": {
+          "coefficient": "0",
+          "scale": 0,
+          "unit_id": "00000000-0000-0000-0000-000000000001"
+        },
+        "unknown": {
+          "coefficient": "0",
+          "scale": 0,
+          "unit_id": "00000000-0000-0000-0000-000000000001"
+        },
+        "residual": {
+          "coefficient": "-500",
+          "scale": 0,
+          "unit_id": "00000000-0000-0000-0000-000000000001"
+        },
+        "variance": {
+          "coefficient": "0",
+          "scale": 0,
+          "unit_id": "00000000-0000-0000-0000-000000000001"
+        },
+        "overdue": false
+      },
+      {
+        "occurrence": {
+          "commitment_id": "00000000-0000-0000-0000-000000000103",
+          "series_generation": 1,
+          "ordinal": "0"
+        },
+        "planned_leg": "00000000-0000-0000-0000-000000001031",
+        "expected": {
+          "coefficient": "2000",
+          "scale": 0,
+          "unit_id": "00000000-0000-0000-0000-000000000001"
+        },
+        "included": {
+          "coefficient": "0",
+          "scale": 0,
+          "unit_id": "00000000-0000-0000-0000-000000000001"
+        },
+        "applied": {
+          "coefficient": "0",
+          "scale": 0,
+          "unit_id": "00000000-0000-0000-0000-000000000001"
+        },
+        "pending": {
+          "coefficient": "0",
+          "scale": 0,
+          "unit_id": "00000000-0000-0000-0000-000000000001"
+        },
+        "unknown": {
+          "coefficient": "0",
+          "scale": 0,
+          "unit_id": "00000000-0000-0000-0000-000000000001"
+        },
+        "residual": {
+          "coefficient": "2000",
+          "scale": 0,
+          "unit_id": "00000000-0000-0000-0000-000000000001"
+        },
+        "variance": {
+          "coefficient": "0",
+          "scale": 0,
+          "unit_id": "00000000-0000-0000-0000-000000000001"
+        },
+        "overdue": false
+      },
+      {
+        "occurrence": {
+          "commitment_id": "00000000-0000-0000-0000-000000000104",
+          "series_generation": 1,
+          "ordinal": "0"
+        },
+        "planned_leg": "00000000-0000-0000-0000-000000001041",
+        "expected": {
+          "coefficient": "-250",
+          "scale": 0,
+          "unit_id": "00000000-0000-0000-0000-000000000001"
+        },
+        "included": {
+          "coefficient": "0",
+          "scale": 0,
+          "unit_id": "00000000-0000-0000-0000-000000000001"
+        },
+        "applied": {
+          "coefficient": "0",
+          "scale": 0,
+          "unit_id": "00000000-0000-0000-0000-000000000001"
+        },
+        "pending": {
+          "coefficient": "0",
+          "scale": 0,
+          "unit_id": "00000000-0000-0000-0000-000000000001"
+        },
+        "unknown": {
+          "coefficient": "0",
+          "scale": 0,
+          "unit_id": "00000000-0000-0000-0000-000000000001"
+        },
+        "residual": {
+          "coefficient": "-250",
+          "scale": 0,
+          "unit_id": "00000000-0000-0000-0000-000000000001"
+        },
+        "variance": {
+          "coefficient": "0",
+          "scale": 0,
+          "unit_id": "00000000-0000-0000-0000-000000000001"
+        },
+        "overdue": false
+      },
+      {
+        "occurrence": {
+          "commitment_id": "00000000-0000-0000-0000-000000000105",
+          "series_generation": 1,
+          "ordinal": "0"
+        },
+        "planned_leg": "00000000-0000-0000-0000-000000001051",
+        "expected": {
+          "coefficient": "-100",
+          "scale": 0,
+          "unit_id": "00000000-0000-0000-0000-000000000001"
+        },
+        "included": {
+          "coefficient": "0",
+          "scale": 0,
+          "unit_id": "00000000-0000-0000-0000-000000000001"
+        },
+        "applied": {
+          "coefficient": "0",
+          "scale": 0,
+          "unit_id": "00000000-0000-0000-0000-000000000001"
+        },
+        "pending": {
+          "coefficient": "0",
+          "scale": 0,
+          "unit_id": "00000000-0000-0000-0000-000000000001"
+        },
+        "unknown": {
+          "coefficient": "0",
+          "scale": 0,
+          "unit_id": "00000000-0000-0000-0000-000000000001"
+        },
+        "residual": {
+          "coefficient": "-100",
+          "scale": 0,
+          "unit_id": "00000000-0000-0000-0000-000000000001"
+        },
+        "variance": {
+          "coefficient": "0",
+          "scale": 0,
+          "unit_id": "00000000-0000-0000-0000-000000000001"
+        },
+        "overdue": false
+      },
+      {
+        "occurrence": {
+          "commitment_id": "00000000-0000-0000-0000-000000000106",
+          "series_generation": 1,
+          "ordinal": "0"
+        },
+        "planned_leg": "00000000-0000-0000-0000-000000001061",
+        "expected": {
+          "coefficient": "-200",
+          "scale": 0,
+          "unit_id": "00000000-0000-0000-0000-000000000001"
+        },
+        "included": {
+          "coefficient": "0",
+          "scale": 0,
+          "unit_id": "00000000-0000-0000-0000-000000000001"
+        },
+        "applied": {
+          "coefficient": "0",
+          "scale": 0,
+          "unit_id": "00000000-0000-0000-0000-000000000001"
+        },
+        "pending": {
+          "coefficient": "0",
+          "scale": 0,
+          "unit_id": "00000000-0000-0000-0000-000000000001"
+        },
+        "unknown": {
+          "coefficient": "0",
+          "scale": 0,
+          "unit_id": "00000000-0000-0000-0000-000000000001"
+        },
+        "residual": {
+          "coefficient": "-200",
+          "scale": 0,
+          "unit_id": "00000000-0000-0000-0000-000000000001"
+        },
+        "variance": {
+          "coefficient": "0",
+          "scale": 0,
+          "unit_id": "00000000-0000-0000-0000-000000000001"
+        },
+        "overdue": false
+      },
+      {
+        "occurrence": {
+          "commitment_id": "00000000-0000-0000-0000-000000000106",
+          "series_generation": 1,
+          "ordinal": "0"
+        },
+        "planned_leg": "00000000-0000-0000-0000-000000001062",
+        "expected": {
+          "coefficient": "200",
+          "scale": 0,
+          "unit_id": "00000000-0000-0000-0000-000000000001"
+        },
+        "included": {
+          "coefficient": "0",
+          "scale": 0,
+          "unit_id": "00000000-0000-0000-0000-000000000001"
+        },
+        "applied": {
+          "coefficient": "0",
+          "scale": 0,
+          "unit_id": "00000000-0000-0000-0000-000000000001"
+        },
+        "pending": {
+          "coefficient": "0",
+          "scale": 0,
+          "unit_id": "00000000-0000-0000-0000-000000000001"
+        },
+        "unknown": {
+          "coefficient": "0",
+          "scale": 0,
+          "unit_id": "00000000-0000-0000-0000-000000000001"
+        },
+        "residual": {
+          "coefficient": "200",
+          "scale": 0,
+          "unit_id": "00000000-0000-0000-0000-000000000001"
+        },
+        "variance": {
+          "coefficient": "0",
+          "scale": 0,
+          "unit_id": "00000000-0000-0000-0000-000000000001"
+        },
+        "overdue": false
+      },
+      {
+        "occurrence": {
+          "commitment_id": "00000000-0000-0000-0000-000000000107",
+          "series_generation": 1,
+          "ordinal": "0"
+        },
+        "planned_leg": "00000000-0000-0000-0000-000000001071",
+        "expected": {
+          "coefficient": "-500",
+          "scale": 0,
+          "unit_id": "00000000-0000-0000-0000-000000000001"
+        },
+        "included": {
+          "coefficient": "0",
+          "scale": 0,
+          "unit_id": "00000000-0000-0000-0000-000000000001"
+        },
+        "applied": {
+          "coefficient": "0",
+          "scale": 0,
+          "unit_id": "00000000-0000-0000-0000-000000000001"
+        },
+        "pending": {
+          "coefficient": "0",
+          "scale": 0,
+          "unit_id": "00000000-0000-0000-0000-000000000001"
+        },
+        "unknown": {
+          "coefficient": "0",
+          "scale": 0,
+          "unit_id": "00000000-0000-0000-0000-000000000001"
+        },
+        "residual": {
+          "coefficient": "-500",
+          "scale": 0,
+          "unit_id": "00000000-0000-0000-0000-000000000001"
+        },
+        "variance": {
+          "coefficient": "0",
+          "scale": 0,
+          "unit_id": "00000000-0000-0000-0000-000000000001"
+        },
+        "overdue": false
+      },
+      {
+        "occurrence": {
+          "commitment_id": "00000000-0000-0000-0000-000000000107",
+          "series_generation": 1,
+          "ordinal": "0"
+        },
+        "planned_leg": "00000000-0000-0000-0000-000000001072",
+        "expected": {
+          "coefficient": "400",
+          "scale": 0,
+          "unit_id": "00000000-0000-0000-0000-000000000001"
+        },
+        "included": {
+          "coefficient": "0",
+          "scale": 0,
+          "unit_id": "00000000-0000-0000-0000-000000000001"
+        },
+        "applied": {
+          "coefficient": "0",
+          "scale": 0,
+          "unit_id": "00000000-0000-0000-0000-000000000001"
+        },
+        "pending": {
+          "coefficient": "0",
+          "scale": 0,
+          "unit_id": "00000000-0000-0000-0000-000000000001"
+        },
+        "unknown": {
+          "coefficient": "0",
+          "scale": 0,
+          "unit_id": "00000000-0000-0000-0000-000000000001"
+        },
+        "residual": {
+          "coefficient": "400",
+          "scale": 0,
+          "unit_id": "00000000-0000-0000-0000-000000000001"
+        },
+        "variance": {
+          "coefficient": "0",
+          "scale": 0,
+          "unit_id": "00000000-0000-0000-0000-000000000001"
+        },
+        "overdue": false
+      }
+    ]
+  }
+}
