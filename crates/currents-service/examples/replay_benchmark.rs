@@ -1398,6 +1398,7 @@ impl Generator {
                 calendar_data: Box::new(calendar()?.calendar_data()),
                 supersession: None,
                 kind: CommitmentKindV1::Expense,
+                payment: None,
                 amounts: amounts.clone(),
                 legs: vec![PlannedLegV1 {
                     id: planned,

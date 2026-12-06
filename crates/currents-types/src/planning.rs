@@ -136,9 +136,17 @@ dto!(PlanningExceptionV1 {
     action: PlanningExceptionActionV1,
     reason: String
 });
+dto!(StatementDayV1 { statement_day: u8 });
+// How a card payment's amount is set: by its legs, or by the card's
+// purchases in the statement period that ends on `statement_day`.
+tagged!(CardPaymentRuleV1 {
+    Fixed(PlanningEmptyV1),
+    StatementBalance(StatementDayV1)
+});
 // Each revision has its own ID; `revision` names the commitment's identity,
-// the revision's version and the revision it replaces.
-dto!(CommitmentV1 { id:CommitmentId, revision:RevisionV1<CommitmentId>, series_generation:u32, calendar_data:Box<ForecastCalendarDataV1>, supersession:Option<CommitmentSupersessionV1>, kind:CommitmentKindV1, amounts:PlanningAmountsV1, legs:Vec<PlannedLegV1>, due_date:CivilDateV1, settlement:SettlementRuleV1, recurrence:RecurrenceV1, start:CivilDateV1, end:Option<CivilDateV1>, exceptions:Vec<PlanningExceptionV1>, provenance:InterpretationV1 });
+// the revision's version and the revision it replaces. Only a `CardPayment`
+// has a `payment` rule.
+dto!(CommitmentV1 { id:CommitmentId, revision:RevisionV1<CommitmentId>, series_generation:u32, calendar_data:Box<ForecastCalendarDataV1>, supersession:Option<CommitmentSupersessionV1>, kind:CommitmentKindV1, payment:Option<CardPaymentRuleV1>, amounts:PlanningAmountsV1, legs:Vec<PlannedLegV1>, due_date:CivilDateV1, settlement:SettlementRuleV1, recurrence:RecurrenceV1, start:CivilDateV1, end:Option<CivilDateV1>, exceptions:Vec<PlanningExceptionV1>, provenance:InterpretationV1 });
 // `commitment_id` names the commitment's identity, never one revision.
 dto!(OccurrenceKeyV1 {
     commitment_id: CommitmentId,
@@ -229,7 +237,19 @@ dto!(ForecastAssumptionStatusV1 {
     assumption: AssumptionId,
     status: AssumptionStatusV1
 });
-dto!(ForecastOutputV1 { variant:ForecastVariantV1, daily_balances:Vec<ForecastDailyBalanceV1>, minimum_balances:Vec<ForecastMinimumV1>, coverage:Vec<CoverageV1>, unknown_accounts:Vec<AccountId>, omitted_accounts:Vec<AccountId>, starting_position_uncertainty:Vec<StartingUncertaintyV1>, inclusion_maps:Vec<OccurrenceMatchV1>, assumptions:Vec<ForecastAssumptionStatusV1>, matching_conflicts:Vec<RecordId>, overdue:Vec<OccurrenceKeyV1> });
+// A statement-balance payment's amount in one variant, and the statement
+// period it covers within the horizon.
+dto!(DerivedPaymentV1 {
+    occurrence: OccurrenceKeyV1,
+    amount: Money,
+    period: DateScope
+});
+// One paying account's external outflows over the horizon.
+dto!(ForecastSpendingV1 {
+    account: AccountId,
+    amount: SourceValue<Money>
+});
+dto!(ForecastOutputV1 { variant:ForecastVariantV1, daily_balances:Vec<ForecastDailyBalanceV1>, minimum_balances:Vec<ForecastMinimumV1>, coverage:Vec<CoverageV1>, unknown_accounts:Vec<AccountId>, omitted_accounts:Vec<AccountId>, starting_position_uncertainty:Vec<StartingUncertaintyV1>, inclusion_maps:Vec<OccurrenceMatchV1>, assumptions:Vec<ForecastAssumptionStatusV1>, matching_conflicts:Vec<RecordId>, overdue:Vec<OccurrenceKeyV1>, unknown_principal:Vec<OccurrenceKeyV1>, derived_payments:Vec<DerivedPaymentV1>, spending:Vec<ForecastSpendingV1>, opposite_accounts:Vec<AccountId> });
 dto!(ForecastRunV1 { id:ForecastRunId, request:ForecastRequestV1, expanded_inputs:ExpandedForecastInputsV1, calendar_data:ForecastCalendarDataV1, algorithm_version:u32, outputs:Vec<ForecastOutputV1> });
 // Each version has its own ID, as a commitment's does. `commitments` names
 // commitment identities and `assumptions` names assumption identities.

@@ -5,9 +5,9 @@ use currents_types::{
     ids::{Count, Digest, Ordinal},
     ledger::{AuthorityKind, DecisionKind},
     planning::{
-        CivilDateV1, CommitmentV1, ForecastCalendarDataV1, OccurrenceKeyV1, OccurrenceV1,
-        PlanningAmountsV1, PlanningExceptionActionV1, RecurrenceDayV1, RecurrenceV1,
-        SettlementRangeV1, SettlementRuleV1,
+        CardPaymentRuleV1, CivilDateV1, CommitmentKindV1, CommitmentV1, ForecastCalendarDataV1,
+        OccurrenceKeyV1, OccurrenceV1, PlanningAmountsV1, PlanningExceptionActionV1,
+        RecurrenceDayV1, RecurrenceV1, SettlementRangeV1, SettlementRuleV1,
     },
     time::{Date, OffsetDateTime},
 };
@@ -205,6 +205,29 @@ pub(crate) fn horizon_end(start: Date, months: u8) -> Result<Date, EngineError> 
             .map_err(|_| EngineError::precision())?,
     )
 }
+/// The statement period of a card payment due on `due`: from the day after
+/// the previous statement day through the last statement day on or before
+/// `due`. A statement day past a month's end is that month's last day.
+pub(crate) fn statement_period(due: Date, statement_day: u8) -> Result<(Date, Date), EngineError> {
+    let day = i8::try_from(statement_day).map_err(|_| EngineError::refused("payment"))?;
+    let on = |d: civil::Date| {
+        (d.with().day(day.min(d.days_in_month())).build())
+            .map_err(|_| EngineError::refused("payment"))
+    };
+    let month_before = |d: civil::Date| {
+        let span = Span::new()
+            .try_months(-1)
+            .map_err(|_| EngineError::precision())?;
+        (d.first_of_month().checked_add(span)).map_err(|_| EngineError::precision())
+    };
+    let due = to_civil(due)?;
+    let mut end = on(due)?;
+    if end > due {
+        end = on(month_before(due)?)?;
+    }
+    let start = (on(month_before(end)?)?.tomorrow()).map_err(|_| EngineError::precision())?;
+    Ok((from_civil(start)?, from_civil(end)?))
+}
 fn to_civil(d: Date) -> Result<civil::Date, EngineError> {
     civil::Date::new(
         i16::try_from(d.year()).map_err(|_| EngineError::precision())?,
@@ -378,6 +401,15 @@ pub(crate) fn validate(c: &CommitmentV1) -> Result<(), EngineError> {
         (
             month.is_some_and(|m| !(1..=12).contains(&m)),
             "recurrence.month",
+        ),
+        // Only a card payment has a payment rule, and it must have one.
+        (
+            (c.kind == CommitmentKindV1::CardPayment) != c.payment.is_some(),
+            "payment",
+        ),
+        (
+            matches!(&c.payment, Some(CardPaymentRuleV1::StatementBalance(s)) if !(1..=31).contains(&s.statement_day)),
+            "payment",
         ),
     ];
     if let Some((_, field)) = checks.iter().find(|(refused, _)| *refused) {
