@@ -36,6 +36,7 @@ mod aggregation;
 pub mod correction;
 mod dependencies;
 pub mod dependents;
+pub mod history;
 pub mod holdings;
 pub mod paging;
 pub mod position;

@@ -848,6 +848,49 @@ an `Unreviewed` item by its leg. On a tie, `Recorded` items come first, in
 review ID order. IDs compare as UUIDs. The outer `QueryResponseV1.basis` is
 the only basis.
 
+`QueryHistory` answers `HistoryResponseV1 { basis, items, unknown_date_bucket,
+incomplete_buckets, next_cursor }` in `QueryOutputV1::History`, which
+`HistoryEngine::query` gives. It reads the legs of every live Activity
+recognition, and a leg is listed when every field of
+`HistoryFilterV1 { accounts, parties, categories, tags, dates, page_cursor }`
+passes. Within one field any named ID passes, and an empty list passes every
+leg. `accounts` passes a leg on a named account. `parties` passes a leg whose
+party resolves to a `Known` reference to a named party. `categories` passes a
+leg whose category resolves to a named category, to a category whose parent
+chain reaches one, or to a split with at least one portion under one, as
+`select` reads it (C10). `tags` passes a leg with a named tag or a tag whose
+parent chain reaches one, and such a leg is listed once. `dates` passes a leg
+whose civil date on `dates.basis` falls inside `start` and `end`, both
+inclusive; an absent bound is open. A leg that passes every other field but
+has no civil date on `dates.basis` goes to `unknown_date_bucket`. A filter ID
+that names no account, or no first version of a party, category or tag, fails
+with `InvalidReference` naming the field and the ID.
+
+Each `HistoryItemV1 { leg, account, amount, effective, posting, organization,
+evidence }` holds a `Known` amount: the leg's movement, or under a
+`categories` filter, for a split, the exact signed sum of its portions under
+the named categories. Tags never split an amount. `organization` lists the
+records behind the leg's resolved party, category and tags, sorted and
+without repeats. `evidence` lists the observation versions the leg's
+allocations name, as recorded, in allocation order. Dated legs sort by civil
+date, then leg ID, and unknown-date legs follow in leg ID order. The two
+groups form one listing that the paging rules below page, so one page holds
+at most 500 legs across `items` and `unknown_date_bucket`.
+
+The first page lists one `IncompleteBucketV1 { accounts:[account],
+scope:dates, missing_inputs:[IncompleteCoverage] }` for each filtered
+account, or for every account when `accounts` is empty, in account order,
+whose range the sources do not cover. A range is covered when both bounds are
+present and a receipt from a source in the account's current catalog aliases
+reports `Complete` coverage of the whole range on `dates.basis`, and no later
+receipt contradicts it. This is the Activity claim's `IncompleteInterval`
+rule: the receipt committed last counts, and a contradicting receipt comes
+from the same source, was committed after it, and reports coverage on
+`dates.basis` that overlaps the range and is not `Complete`. Later pages list
+no buckets. A page with no items and no incomplete bucket shows that the
+range holds no matching leg; one with no items and a bucket shows that the
+range is unavailable. The query reads no clock.
+
 Every paged query follows these paging rules, which
 `crates/currents-domain/src/paging.rs` implements:
 
@@ -858,7 +901,8 @@ Every paged query follows these paging rules, which
   least one item. At these caps a full page stays under the 1 MiB message
   limit, whatever text its items hold.
 - `next_cursor` is absent on the last page. A cursor is opaque to clients.
-  It records the basis commit, the listing (`Review` for the review query),
+  It records the basis commit, the listing (`Review` for the review query,
+  `Legs` for the history query),
   a digest of the filter without its cursor, and the last item's sort key.
   The next page starts strictly after that key.
 - A query that passes a cursor fails with `InvalidReference` naming
@@ -1331,7 +1375,7 @@ PositionAssertionV1 { id, component, amount, kind:BalanceKindV1, as_of, source }
 ManualAssertionV1 { id, component, amount:Amount, as_of:TemporalValue, method, ownership_share:SourceValue<Fraction> }
 UnlistedEvidenceV1 { component, assertions:u32, manual_assertions:u32, ownership_effects:u32 }
 MovementSummaryV1 { account, component, count:u32, net_movement:SourceValue<Amount> }
-MissingInputV1 = ambiguous_alias | incompatible_balance_kind | unknown_balance_kind | incompatible_unit | unknown_as_of | unknown_amount | conflict | manual_conflict | unknown_opening | missing_date_mapping | unresolved_loan_payment
+MissingInputV1 = ambiguous_alias | incompatible_balance_kind | unknown_balance_kind | incompatible_unit | unknown_as_of | unknown_amount | conflict | manual_conflict | unknown_opening | missing_date_mapping | unresolved_loan_payment | incomplete_coverage
 ```
 
 Each value of a code enum such as `MissingInputV1` serializes as its
@@ -1461,7 +1505,9 @@ sorted:
   cutoff and on or before the requested date, or has no civil date, has an
   unresolved portion that the owner has not resolved (C11).
 
-The incomplete buckets of a history response use the same codes.
+The incomplete buckets of a history response use the same codes. A
+position query never lists `incomplete_coverage`; a history bucket lists it
+for an account whose range the sources do not cover.
 
 `aggregate` and `conversions` follow the household aggregate checkpoint
 below. `freshness`,

@@ -295,27 +295,8 @@ impl OrganizationEngine {
         let mut legs = Vec::new();
         let mut totals: BTreeMap<UnitId, Amount> = BTreeMap::new();
         for leg in records.of::<FinancialLegV1>() {
-            let matched = match resolver.resolve(leg.id, field)? {
-                ResolvedFieldV1::Known {
-                    value: OrganizationValueV1::Reference(value),
-                    ..
-                } if under.contains(&value) => Some(leg.movement),
-                ResolvedFieldV1::Tags { tags, .. } if tags.iter().any(|t| under.contains(t)) => {
-                    Some(leg.movement)
-                }
-                ResolvedFieldV1::Split { portions, .. } => {
-                    let mut sum = None;
-                    for portion in portions.iter().filter(|p| under.contains(&p.category)) {
-                        sum = Some(match sum {
-                            None => portion.amount,
-                            Some(sum) => portion.amount.checked_add(&sum, "portions")?,
-                        });
-                    }
-                    sum
-                }
-                _ => None,
-            };
-            if let Some(amount) = matched {
+            let resolved = resolver.resolve(leg.id, field)?;
+            if let Some(amount) = matched(leg.movement, &resolved, &under)? {
                 legs.push(leg.id);
                 let total = match totals.get(&amount.unit_id()) {
                     None => amount,
@@ -329,6 +310,37 @@ impl OrganizationEngine {
             totals: totals.into_values().collect(),
         })
     }
+}
+
+/// What a leg with `movement` counts under the definitions in `under`, given
+/// its resolved category or tags: its whole movement for a `Known` reference
+/// or a tag set with any of them, the sum of a split's portions under them,
+/// or none. `select` and the history register share this rule.
+pub(crate) fn matched(
+    movement: Amount,
+    resolved: &ResolvedFieldV1,
+    under: &BTreeSet<OrganizationId>,
+) -> Result<Option<Amount>, EngineError> {
+    Ok(match resolved {
+        ResolvedFieldV1::Known {
+            value: OrganizationValueV1::Reference(value),
+            ..
+        } if under.contains(value) => Some(movement),
+        ResolvedFieldV1::Tags { tags, .. } if tags.iter().any(|t| under.contains(t)) => {
+            Some(movement)
+        }
+        ResolvedFieldV1::Split { portions, .. } => {
+            let mut sum = None;
+            for portion in portions.iter().filter(|p| under.contains(&p.category)) {
+                sum = Some(match sum {
+                    None => portion.amount,
+                    Some(sum) => portion.amount.checked_add(&sum, "portions")?,
+                });
+            }
+            sum
+        }
+        _ => None,
+    })
 }
 
 /// The value an assignment on `leg` stores for `value`. Tags and a split's
@@ -433,7 +445,7 @@ fn weights(ratios: &[CategoryRatioV1], field: &'static str) -> Result<Vec<i128>,
 
 /// `root` and every definition whose parent chain, read through each
 /// definition's current revision, reaches it, by identity.
-fn descendants(records: &Records, root: OrganizationId) -> BTreeSet<OrganizationId> {
+pub(crate) fn descendants(records: &Records, root: OrganizationId) -> BTreeSet<OrganizationId> {
     // Each definition's current parent, by identity.
     let parents: BTreeMap<OrganizationId, OrganizationId> = records
         .of::<OrganizationRecordV1>()
