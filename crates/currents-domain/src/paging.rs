@@ -21,12 +21,14 @@ pub const PAGE_BYTES: usize = 768 * 1024;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Listing {
     Review,
+    Legs,
 }
 
 impl Listing {
     fn name(self) -> &'static str {
         match self {
             Self::Review => "Review",
+            Self::Legs => "Legs",
         }
     }
 }

@@ -98185,7 +98185,8 @@
                     "manual_conflict",
                     "unknown_opening",
                     "missing_date_mapping",
-                    "unresolved_loan_payment"
+                    "unresolved_loan_payment",
+                    "incomplete_coverage"
                   ],
                   "type": "string"
                 },
@@ -104464,7 +104465,8 @@
                           "manual_conflict",
                           "unknown_opening",
                           "missing_date_mapping",
-                          "unresolved_loan_payment"
+                          "unresolved_loan_payment",
+                          "incomplete_coverage"
                         ],
                         "type": "string"
                       },
@@ -105502,7 +105504,8 @@
                                 "manual_conflict",
                                 "unknown_opening",
                                 "missing_date_mapping",
-                                "unresolved_loan_payment"
+                                "unresolved_loan_payment",
+                                "incomplete_coverage"
                               ],
                               "type": "string"
                             },
@@ -175111,7 +175114,8 @@
                                   "manual_conflict",
                                   "unknown_opening",
                                   "missing_date_mapping",
-                                  "unresolved_loan_payment"
+                                  "unresolved_loan_payment",
+                                  "incomplete_coverage"
                                 ],
                                 "type": "string"
                               },
@@ -176149,7 +176153,8 @@
                                         "manual_conflict",
                                         "unknown_opening",
                                         "missing_date_mapping",
-                                        "unresolved_loan_payment"
+                                        "unresolved_loan_payment",
+                                        "incomplete_coverage"
                                       ],
                                       "type": "string"
                                     },
