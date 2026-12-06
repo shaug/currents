@@ -20,7 +20,8 @@ fn legs() -> EngineError {
 /// Plan one revision of a `Refund` family. Its legs are the purchase, a live
 /// outflow in a currency, then one or more live refunds of it in that
 /// currency that total at most the purchase. A later revision keeps the
-/// purchase. No leg sits in another current `Refund` family.
+/// purchase. No leg sits in another current `Refund` family whose legs
+/// are all live.
 pub(crate) fn plan(
     state: &DomainState,
     request: &AssociationRequestV1,
@@ -105,7 +106,7 @@ pub(crate) fn plan(
     if left.coefficient() > 0 {
         return Err(legs());
     }
-    for other in crate::refunds::families(state) {
+    for other in crate::refunds::linking(state) {
         if other.revision.identity == family {
             continue;
         }
