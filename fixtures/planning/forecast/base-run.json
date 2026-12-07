@@ -1,5 +1,5 @@
 {
-  "id": "d4ca0771-4a0a-8732-b753-c5f3af9c663a",
+  "id": "d703e79d-df03-852a-88f9-c55d84214887",
   "request": {
     "basis": {
       "dataset_id": "00000000-0000-0000-0000-000000000001",
@@ -425,16 +425,18 @@
         "native_code": "USD",
         "kind": "Currency"
       }
+    ],
+    "calendar_data": [
+      {
+        "timezone": "America/New_York",
+        "timezone_data_version": "synthetic-2024",
+        "timezone_data": {
+          "digest": "a4d26868017c0ccffe2efe50944ef4211834660cca834c6e9f86dec6a88246fa",
+          "byte_count": "6",
+          "media_type": "application/tzif"
+        }
+      }
     ]
-  },
-  "calendar_data": {
-    "timezone": "America/New_York",
-    "timezone_data_version": "synthetic-2024",
-    "timezone_data": {
-      "digest": "a4d26868017c0ccffe2efe50944ef4211834660cca834c6e9f86dec6a88246fa",
-      "byte_count": "6",
-      "media_type": "application/tzif"
-    }
   },
   "algorithm_version": 1,
   "outputs": [

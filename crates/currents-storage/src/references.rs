@@ -742,7 +742,9 @@ pub(crate) fn describe(record: &AuthoritativeRecordV1) -> Result<Metadata, Engin
                     m.occurrence_match(matched);
                 }
             }
-            m.content(&run.calendar_data.timezone_data)?;
+            for data in &expanded.calendar_data {
+                m.content(&data.timezone_data)?;
+            }
         }
         // The walk finds every reference these kinds hold.
         AuthoritativeRecordV1::Dataset(_)

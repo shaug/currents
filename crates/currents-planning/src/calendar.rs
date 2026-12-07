@@ -194,6 +194,15 @@ impl CalendarEngine {
         Ok(result)
     }
 }
+/// The order of a forecast's calendar list: time zone, then time-zone data
+/// version, then digest.
+pub fn calendar_order(data: &ForecastCalendarDataV1) -> (&str, &str, Digest) {
+    (
+        &data.timezone,
+        &data.timezone_data_version,
+        data.timezone_data.digest,
+    )
+}
 /// The last day of a horizon of `months` calendar months from `start`,
 /// clamped to the end of a shorter month.
 pub fn horizon_end(start: Date, months: u8) -> Result<Date, EngineError> {

@@ -295,18 +295,10 @@
       "kind": "SaveForecast",
       "value": {
         "algorithm_version": 1,
-        "calendar_data": {
-          "timezone": "synthetic",
-          "timezone_data": {
-            "byte_count": "1",
-            "digest": "0000000000000000000000000000000000000000000000000000000000000000",
-            "media_type": "synthetic"
-          },
-          "timezone_data_version": "synthetic"
-        },
         "expanded_inputs": {
           "assumption_actuals": [],
           "assumptions": [],
+          "calendar_data": [],
           "commitments": [],
           "consumptions": [],
           "matches": [],

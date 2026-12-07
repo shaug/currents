@@ -37,6 +37,9 @@ use std::sync::{Arc, atomic::Ordering::SeqCst};
 #[path = "../../currents-domain/tests/support/recognition.rs"]
 #[allow(dead_code)]
 mod fixture;
+#[path = "support/generations.rs"]
+#[allow(dead_code)]
+mod generations;
 #[path = "../../currents-domain/tests/support/refusal.rs"]
 mod refusal;
 #[path = "support/lifecycle.rs"]
@@ -749,6 +752,67 @@ async fn cur_027_run_before_recovery() {
     // Once it recovers, the request reaches its checks.
     support::recover_service(&service).await;
     refuses(service.query(f.ctx(), query).await, "scenario");
+}
+
+#[tokio::test]
+async fn cur_027_older_generation_calendar() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut f = generations::household(&dir.path().join("gym.db")).await;
+    let OperationV1::SetCommitment(base) = golden("SetCommitment") else {
+        panic!("a commitment")
+    };
+    let (first, second) = generations::gym(&base);
+    submit(&mut f, 61_401, OperationV1::SetCommitment(first)).await;
+    submit(&mut f, 61_402, OperationV1::SetCommitment(second.clone())).await;
+    generations::scenario(&mut f, 61_403, &[&second]).await;
+
+    // Generation 1 gives 1 February, and generation 2 gives 10 March and
+    // 10 April, each with its own calendar.
+    let run = generations::forecast(&f, &[&second]).await.unwrap();
+    let due: Vec<_> = (run.expanded_inputs.occurrences.iter())
+        .map(|o| (o.due_date, o.key.series_generation))
+        .collect();
+    let expected = [("2027-02-01", 1), ("2027-03-10", 2), ("2027-04-10", 2)];
+    assert_eq!(due, expected.map(|(d, g)| (generations::day(d), g)));
+    let calendars = ["2026a", "2026c"].map(generations::labeled);
+    assert_eq!(run.expanded_inputs.calendar_data, calendars);
+}
+
+#[tokio::test]
+async fn cur_027_mixed_calendar_versions() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut f = generations::household(&dir.path().join("mixed.db")).await;
+    let OperationV1::SetCommitment(base) = golden("SetCommitment") else {
+        panic!("a commitment")
+    };
+    // Rent saved once on 2026a. The phone bill's second revision changes only
+    // its amount and saves 2026c.
+    let rent = generations::bill(&base, 9770, 1, -1200, "2026a");
+    let phone = generations::bill(&base, 9780, 15, -60, "2026a");
+    let mut repriced = generations::revised(&phone, 9782, "2026c");
+    repriced.amounts = PlanningAmountsV1::Nominal(fixture::dollars(-65));
+    repriced.legs[0].amounts = repriced.amounts.clone();
+    submit(&mut f, 61_501, OperationV1::SetCommitment(rent.clone())).await;
+    submit(&mut f, 61_502, OperationV1::SetCommitment(phone)).await;
+    submit(&mut f, 61_503, OperationV1::SetCommitment(repriced.clone())).await;
+    generations::scenario(&mut f, 61_504, &[&rent, &repriced]).await;
+
+    // The run expects both bills and lists both calendars.
+    let run = generations::forecast(&f, &[&rent, &repriced])
+        .await
+        .unwrap();
+    let bills: std::collections::BTreeSet<_> = (run.expanded_inputs.occurrences.iter())
+        .map(|o| o.key.commitment_id)
+        .collect();
+    assert_eq!(bills, [rent.id, repriced.revision.identity].into());
+    let calendars = ["2026a", "2026c"].map(generations::labeled);
+    assert_eq!(run.expanded_inputs.calendar_data, calendars);
+
+    // The saved run keeps its bytes through a reopen.
+    submit(&mut f, 61_505, OperationV1::SaveForecast(run.clone())).await;
+    assert_eq!(saved(&f.state(), &run), saved_bytes(&run));
+    reopen(&mut f).await;
+    assert_eq!(saved(&f.state(), &run), saved_bytes(&run));
 }
 
 /// A monthly bill `n` of `dollars` USD from `on` on day `day` from March

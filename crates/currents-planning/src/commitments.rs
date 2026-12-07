@@ -19,12 +19,24 @@ use currents_types::{
 };
 use std::collections::BTreeSet;
 
+/// Expands each commitment revision with the calendar its `calendar_data`
+/// names, which must be one the engine holds.
 pub struct CommitmentEngine {
-    calendar: CalendarEngine,
+    calendars: Vec<CalendarEngine>,
 }
 impl CommitmentEngine {
     pub fn new(calendar: CalendarEngine) -> Self {
-        Self { calendar }
+        Self::with_calendars(vec![calendar])
+    }
+    pub fn with_calendars(calendars: Vec<CalendarEngine>) -> Self {
+        Self { calendars }
+    }
+    /// The calendar that expands `c`, or `UnsupportedVersion` when the engine
+    /// holds none with its calendar data.
+    fn calendar(&self, c: &CommitmentV1) -> Result<&CalendarEngine, EngineError> {
+        (self.calendars.iter())
+            .find(|calendar| calendar.calendar_data() == *c.calendar_data)
+            .ok_or_else(EngineError::version)
     }
     /// Plan one revision. It invalidates the revision it replaces, and each
     /// match of the commitment whose planned leg it removes or moves to
@@ -34,7 +46,10 @@ impl CommitmentEngine {
         state: &DomainState,
         commitment: &CommitmentV1,
     ) -> Result<DecisionPlan, EngineError> {
-        self.calendar.expand(commitment, commitment.start.0, 1)?;
+        // A commitment's own refusals come before its calendar's.
+        validate(commitment)?;
+        self.calendar(commitment)?
+            .expand(commitment, commitment.start.0, 1)?;
         let mut datasets = state.records().of::<DatasetDefinitionV1>();
         let confirmed = datasets.next().is_some_and(|d| {
             d.household_timezone == SourceValue::Known(commitment.calendar_data.timezone.clone())
@@ -87,7 +102,8 @@ impl CommitmentEngine {
             }),
         })
     }
-    /// Expand each latest immutable series revision, removing superseded keys.
+    /// Expand the latest revision of each series generation with its own
+    /// calendar, removing superseded keys.
     /// `history` holds one commitment's revisions, oldest first, as
     /// `Records::revisions` gives them.
     /// Remaps preserve allocation identity for the later matching owner; they
@@ -102,14 +118,8 @@ impl CommitmentEngine {
         let history = history.as_slice();
         validate_history(history)?;
         let mut out = vec![];
-        for (i, c) in history.iter().enumerate() {
-            if history
-                .get(i.checked_add(1).ok_or_else(EngineError::precision)?)
-                .is_some_and(|next| next.series_generation == c.series_generation)
-            {
-                continue;
-            }
-            for o in self.calendar.expand(c, start, months)? {
+        for c in generation_heads(history) {
+            for o in self.calendar(c)?.expand(c, start, months)? {
                 if resolve_validated(history, &o.key)? == Some(o.key.clone()) {
                     out.push(o);
                 }
@@ -127,24 +137,26 @@ impl CommitmentEngine {
         history: impl IntoIterator<Item = &'a CommitmentV1>,
         key: &OccurrenceKeyV1,
     ) -> Result<Option<OccurrenceV1>, EngineError> {
-        let history: Vec<&CommitmentV1> = history.into_iter().collect();
-        validate_history(&history)?;
-        let Some(active) = resolve_validated(&history, key)? else {
-            return Ok(None);
-        };
-        // The latest revision of the active key's generation expands it.
-        let Some(latest) = history.iter().rev().find(|c| {
-            c.revision.identity == active.commitment_id
-                && c.series_generation == active.series_generation
-        }) else {
+        let Some((active, latest)) = CommitmentHistory::new(history)?.expanding(key)? else {
             return Ok(None);
         };
         let Some(due) = occurrence_date(latest, active.ordinal.0)? else {
             return Ok(None);
         };
-        let expanded = self.calendar.expand(latest, due, 1)?;
+        let expanded = self.calendar(latest)?.expand(latest, due, 1)?;
         Ok(expanded.into_iter().find(|o| o.key == active))
     }
+}
+/// The last revision of each series generation in `history`, one
+/// commitment's revisions oldest first, in history order.
+/// `CommitmentEngine::expand_history` expands each with the calendar its
+/// `calendar_data` names, and expands no other revision.
+pub fn generation_heads<'a>(history: &[&'a CommitmentV1]) -> Vec<&'a CommitmentV1> {
+    let next = history.iter().skip(1).map(Some).chain([None]);
+    (history.iter().zip(next))
+        .filter(|(c, next)| next.is_none_or(|n| n.series_generation != c.series_generation))
+        .map(|(c, _)| *c)
+        .collect()
 }
 /// Resolve keys and their attached matches through all accepted transitions
 /// of one commitment's revisions, oldest first, as `Records::revisions` gives
@@ -167,6 +179,22 @@ impl<'a> CommitmentHistory<'a> {
     }
     pub fn resolve(&self, key: &OccurrenceKeyV1) -> Result<Option<OccurrenceKeyV1>, EngineError> {
         resolve_validated(&self.0, key)
+    }
+    /// The active key `key` resolves to and the latest revision of that key's
+    /// generation, which expands it, or `None` when the key is no longer
+    /// active.
+    pub fn expanding(
+        &self,
+        key: &OccurrenceKeyV1,
+    ) -> Result<Option<(OccurrenceKeyV1, &'a CommitmentV1)>, EngineError> {
+        let Some(active) = self.resolve(key)? else {
+            return Ok(None);
+        };
+        let latest = self.0.iter().rev().find(|c| {
+            c.revision.identity == active.commitment_id
+                && c.series_generation == active.series_generation
+        });
+        Ok(latest.map(|c| (active, *c)))
     }
 }
 fn resolve_validated(
@@ -232,13 +260,13 @@ fn changed_matches(
     let history = CommitmentHistory::new(records.revisions(identity).chain([commitment]))?;
     let mut changed = vec![];
     for m in matches {
-        let Some(active) = history.resolve(&m.occurrence)? else {
+        let Some((active, latest)) = history.expanding(&m.occurrence)? else {
             continue;
         };
         let stored: &FinancialLegV1 = (records.find(m.economic_leg))
             .ok_or_else(|| EngineError::refused("economic_leg").naming(m.id))?;
         let sign = stored.movement.coefficient().signum();
-        let kept = (planned_legs(&history.0, &active)?.iter())
+        let kept = (planned_legs(latest, &active).iter())
             .find(|leg| leg.id == m.planned_leg)
             .is_some_and(|leg| {
                 let base = match &leg.amounts {
@@ -253,21 +281,15 @@ fn changed_matches(
     }
     Ok(changed)
 }
-/// The planned legs of active key `key`: a `Replace` exception's legs for
-/// its ordinal when it has some, and its generation's latest revision's legs
+/// The planned legs of active key `key`, which `latest` expands: a `Replace`
+/// exception's legs for its ordinal when it has some, and `latest`'s legs
 /// otherwise, as `CalendarEngine::expand` chooses them.
-fn planned_legs<'a>(
-    history: &[&'a CommitmentV1],
-    key: &OccurrenceKeyV1,
-) -> Result<&'a [PlannedLegV1], EngineError> {
-    let latest = (history.iter().rev())
-        .find(|c| c.series_generation == key.series_generation)
-        .ok_or_else(|| EngineError::refused("occurrence"))?;
+fn planned_legs<'a>(latest: &'a CommitmentV1, key: &OccurrenceKeyV1) -> &'a [PlannedLegV1] {
     let replaced = (latest.exceptions.iter())
         .find(|e| e.ordinal == key.ordinal)
         .map(|e| e.action.legs())
         .filter(|legs| !legs.is_empty());
-    Ok(replaced.unwrap_or(&latest.legs))
+    replaced.unwrap_or(&latest.legs)
 }
 fn validate_history(history: &[&CommitmentV1]) -> Result<(), EngineError> {
     if history.is_empty() {
