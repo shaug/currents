@@ -9,7 +9,7 @@ use currents_domain::{
     suggestion_inputs::{VariableLegs, variable_legs},
 };
 use currents_planning::{
-    calendar::{CalendarEngine, horizon_end},
+    calendar::{CalendarEngine, calendar_order, horizon_end},
     commitments::CommitmentEngine,
 };
 use currents_types::{
@@ -32,23 +32,37 @@ use currents_types::{
 };
 use std::collections::{BTreeMap, BTreeSet, btree_map};
 
-/// The calendar data of each commitment revision `request` names that
-/// `state` holds, once each. The service restores these calendars before it
-/// plans the run.
+/// The calendar data of the last revision of each series generation in the
+/// history up to each commitment revision `request` names that `state` holds,
+/// once each. The service restores these calendars before it plans the run.
 pub(crate) fn calendars(
     state: &DomainState,
     request: &ForecastRequestV1,
 ) -> Vec<ForecastCalendarDataV1> {
     let mut wanted: Vec<ForecastCalendarDataV1> = vec![];
     for v in &request.commitment_versions {
-        let mut revisions = state.records().revisions(v.identity);
-        if let Some(c) = revisions.find(|c| c.revision.version == v.version)
-            && !wanted.contains(&c.calendar_data)
-        {
-            wanted.push((*c.calendar_data).clone());
+        let history = named(state.records().revisions(v.identity), v.version, |c| {
+            &c.revision
+        });
+        for c in generations(history.as_deref().unwrap_or_default()) {
+            if !wanted.contains(&c.calendar_data) {
+                wanted.push((*c.calendar_data).clone());
+            }
         }
     }
     wanted
+}
+
+/// The last revision of each series generation in `history`, one
+/// commitment's revisions oldest first. `CommitmentEngine::expand_history`
+/// expands each with the calendar its `calendar_data` names, and expands no
+/// other revision.
+fn generations<'a>(history: &[&'a CommitmentV1]) -> Vec<&'a CommitmentV1> {
+    let next = history.iter().skip(1).map(Some).chain([None]);
+    (history.iter().zip(next))
+        .filter(|(c, next)| next.is_none_or(|n| n.series_generation != c.series_generation))
+        .map(|(c, _)| *c)
+        .collect()
 }
 
 /// Refuses a saved `run` that differs from `gathered`, the run the planner
@@ -62,8 +76,6 @@ pub(crate) fn check_saved(
         "expanded_inputs"
     } else if run.id != gathered.id {
         "id"
-    } else if run.calendar_data != gathered.calendar_data {
-        "calendar_data"
     } else if run.algorithm_version != gathered.algorithm_version {
         "algorithm_version"
     } else if run.outputs != gathered.outputs {
@@ -75,8 +87,8 @@ pub(crate) fn check_saved(
 }
 
 /// The inputs of `request` from `state`, the state at its basis, which
-/// `trail` describes. `calendars` holds the calendar of each commitment
-/// revision the request names, which the service restores.
+/// `trail` describes. `calendars` holds the calendars `calendars` names,
+/// which the service restores.
 pub(crate) fn gather(
     request: &ForecastRequestV1,
     state: &DomainState,
@@ -116,15 +128,25 @@ pub(crate) fn gather(
     };
     let mut commitments = vec![];
     let mut occurrences = vec![];
+    let mut calendar_data: Vec<ForecastCalendarDataV1> = vec![];
     for history in &histories {
         let Some(revision) = history.last() else {
             continue;
         };
-        let calendar = (calendars.iter())
-            .find(|c| c.calendar_data() == *revision.calendar_data)
-            .cloned()
-            .ok_or_else(|| crate::admission::error(ErrorClass::IntegrityFailure))?;
-        let expanded = CommitmentEngine::new(calendar).expand_history(
+        // Each generation expands with the calendar its last revision saved.
+        let mut held: Vec<CalendarEngine> = vec![];
+        for c in generations(history) {
+            if !calendar_data.contains(&c.calendar_data) {
+                calendar_data.push((*c.calendar_data).clone());
+            }
+            if held.iter().all(|k| k.calendar_data() != *c.calendar_data) {
+                let calendar = (calendars.iter())
+                    .find(|k| k.calendar_data() == *c.calendar_data)
+                    .ok_or_else(|| crate::admission::error(ErrorClass::IntegrityFailure))?;
+                held.push(calendar.clone());
+            }
+        }
+        let expanded = CommitmentEngine::with_calendars(held).expand_history(
             history.iter().copied(),
             request.start.0,
             months,
@@ -132,6 +154,7 @@ pub(crate) fn gather(
         occurrences.extend(expanded);
         commitments.push((*revision).clone());
     }
+    calendar_data.sort_by(|a, b| calendar_order(a).cmp(&calendar_order(b)));
 
     let mut accounts: BTreeSet<AccountId> = (assumptions.iter()).map(|a| a.account).collect();
     for c in &commitments {
@@ -200,6 +223,7 @@ pub(crate) fn gather(
         assumption_actuals,
         unclassified_legs,
         units: units.into_values().collect::<Vec<UnitDefinition>>(),
+        calendar_data,
     })
 }
 

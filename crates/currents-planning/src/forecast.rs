@@ -1,7 +1,7 @@
 //! The C12 forecast: each account's daily balances over a horizon in the
 //! base, downside and upside variants, from inputs the service gathers. It
 //! reads no state or clock and writes nothing.
-use crate::calendar::{horizon_end, statement_period};
+use crate::calendar::{calendar_order, horizon_end, statement_period};
 use currents_types::{
     amount::Amount,
     errors::EngineError,
@@ -11,11 +11,11 @@ use currents_types::{
     planning::{
         AssumptionStatusV1, CardPaymentRuleV1, CivilDateV1, CommitmentKindV1, CommitmentV1,
         DerivedPaymentV1, ExpandedForecastInputsV1, ForecastAssumptionStatusV1,
-        ForecastCalendarDataV1, ForecastDailyBalanceV1, ForecastMinimumV1, ForecastMonthsV1,
-        ForecastOutputV1, ForecastRequestV1, ForecastRunV1, ForecastSpendingV1,
-        ForecastStartingPositionV1, ForecastVariantV1, OccurrenceKeyV1, OccurrenceV1,
-        PlannedLegConsumptionV1, PlannedLegV1, PlanningAmountsV1, SettlementRuleV1,
-        StartingInclusionV1, StartingUncertaintyKindV1, StartingUncertaintyV1, VariableDayV1,
+        ForecastDailyBalanceV1, ForecastMinimumV1, ForecastMonthsV1, ForecastOutputV1,
+        ForecastRequestV1, ForecastRunV1, ForecastSpendingV1, ForecastStartingPositionV1,
+        ForecastVariantV1, OccurrenceKeyV1, OccurrenceV1, PlannedLegConsumptionV1, PlannedLegV1,
+        PlanningAmountsV1, SettlementRuleV1, StartingInclusionV1, StartingUncertaintyKindV1,
+        StartingUncertaintyV1, VariableDayV1,
     },
     records::AuthoritativeRecordV1,
     results::{AccountingIntent, DecisionPlan, NoEffectV1},
@@ -42,7 +42,7 @@ impl ForecastEngine {
         request: &ForecastRequestV1,
         inputs: &ExpandedForecastInputsV1,
     ) -> Result<ForecastRunV1, EngineError> {
-        let calendar_data = check(request, inputs)?;
+        check(request, inputs)?;
         let months = match request.months {
             ForecastMonthsV1::One => 1,
             ForecastMonthsV1::Three => 3,
@@ -66,7 +66,6 @@ impl ForecastEngine {
             id: run_id(request, inputs)?,
             request: request.clone(),
             expanded_inputs: inputs.clone(),
-            calendar_data,
             algorithm_version: ALGORITHM_VERSION,
             outputs,
         })
@@ -108,12 +107,14 @@ impl ForecastEngine {
     }
 }
 
-/// Refuses inputs that do not belong to the request and its scenario, and
-/// returns the calendar data the input commitments share.
+/// Refuses inputs that do not belong to the request and its scenario,
+/// commitments in different time zones, and a calendar list that is not
+/// sorted and unique, lacks a commitment's calendar data or holds another
+/// time zone.
 fn check(
     request: &ForecastRequestV1,
     inputs: &ExpandedForecastInputsV1,
-) -> Result<ForecastCalendarDataV1, EngineError> {
+) -> Result<(), EngineError> {
     use ForecastVariantV1::{Base, Downside, Upside};
     let scenario = &inputs.scenario;
     if scenario.revision.identity != request.scenario {
@@ -122,7 +123,7 @@ fn check(
     let first =
         (inputs.commitments.first()).ok_or_else(|| EngineError::refused("commitment_versions"))?;
     for c in &inputs.commitments {
-        if c.calendar_data != first.calendar_data
+        if c.calendar_data.timezone != first.calendar_data.timezone
             || !scenario.commitments.contains(&c.revision.identity)
         {
             return Err(EngineError::refused("commitments").naming(c.id));
@@ -160,7 +161,21 @@ fn check(
         return Err(EngineError::refused("starting_positions"));
     }
     check_transfers(inputs)?;
-    Ok((*first.calendar_data).clone())
+    check_calendars(inputs, &first.calendar_data.timezone)
+}
+
+/// Refuses a calendar list that is unsorted, repeats an entry, lacks the
+/// calendar data of an input commitment or holds a time zone other than
+/// `timezone`.
+fn check_calendars(inputs: &ExpandedForecastInputsV1, timezone: &str) -> Result<(), EngineError> {
+    let list = &inputs.calendar_data;
+    let sorted = (list.windows(2)).all(|w| calendar_order(&w[0]) < calendar_order(&w[1]));
+    let zoned = list.iter().all(|d| d.timezone == timezone);
+    let listed = (inputs.commitments.iter()).all(|c| list.contains(&*c.calendar_data));
+    if !(sorted && zoned && listed) {
+        return Err(EngineError::refused("calendar_data"));
+    }
+    Ok(())
 }
 
 /// Refuses a transfer or card payment whose legs' base amounts do not sum

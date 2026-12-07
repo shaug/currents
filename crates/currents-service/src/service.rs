@@ -457,8 +457,9 @@ impl Service {
             .map_err(|_| error(ErrorClass::IncompleteBasis))?;
         Ok(self.current(&projection)?.state.clone())
     }
-    /// The calendar of each commitment revision `request` names, restored
-    /// before planning as `SetCommitment` restores its own.
+    /// The calendar of each series generation the commitment revisions
+    /// `request` names expand, restored before planning as `SetCommitment`
+    /// restores its own.
     async fn forecast_calendars(
         &self,
         request: &ForecastRequestV1,
@@ -622,7 +623,8 @@ impl Service {
             OperationV1::SetCommitment(commitment) => {
                 Some(self.retained_calendar(&commitment.calendar_data).await?)
             }
-            // A match's occurrence expands with its commitment's calendar.
+            // A match's occurrence expands with the calendar of the revision
+            // that expands its active key.
             OperationV1::SetOccurrenceMatch(m) => {
                 let data = self
                     .with_verified_projection(|v| {

@@ -1279,6 +1279,7 @@ pub(crate) const SUITES: &[Suite] = &[
             "cur_025_3",
             "cur_025_4",
             "cur_025_replace_exceptions",
+            "cur_025_expand_history_per_generation_calendar",
         ],
     ),
     Suite::exact(
@@ -1318,7 +1319,7 @@ pub(crate) const SUITES: &[Suite] = &[
         "currents-service",
         "forecast_matching",
         "",
-        &["cur_026_route_replay"],
+        &["cur_026_route_replay", "cur_026_older_generation_calendar"],
     ),
     Suite::exact(
         "CUR-027",
@@ -1333,6 +1334,7 @@ pub(crate) const SUITES: &[Suite] = &[
             "cur_027_card_payment_rule",
             "cur_027_3_save_ignores_algorithm",
             "cur_027_compare",
+            "cur_027_run_checks_calendar_list",
         ],
     ),
     Suite::exact(
@@ -1346,6 +1348,8 @@ pub(crate) const SUITES: &[Suite] = &[
             "cur_027_route_replay_save",
             "cur_027_3_saved_run_unchanged",
             "cur_027_3_new_comparison",
+            "cur_027_older_generation_calendar",
+            "cur_027_mixed_calendar_versions",
         ],
     ),
     Suite::exact(

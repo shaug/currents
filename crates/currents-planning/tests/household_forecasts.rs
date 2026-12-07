@@ -688,3 +688,41 @@ fn cur_027_compare() {
     let current = ForecastEngine::run(&other, &inputs).unwrap();
     refuses(ForecastEngine::compare(&saved, &current), "current.request");
 }
+
+#[test]
+fn cur_027_run_checks_calendar_list() {
+    // Two commitments in one time zone saved time-zone data 2026a and 2026c.
+    let (request, mut inputs) = fixture();
+    let older = &mut inputs.commitments[0].calendar_data;
+    older.timezone_data_version = "2026a".into();
+    let older = (**older).clone();
+    let mut other = inputs.commitments[0].clone();
+    (other.id, other.revision.identity) = (id(102), id(102));
+    other.calendar_data.timezone_data_version = "2026c".into();
+    let newer = (*other.calendar_data).clone();
+    inputs.scenario.commitments.push(id(102));
+    inputs.commitments.push(other);
+    inputs.calendar_data = vec![older.clone(), newer.clone()];
+    let run = ForecastEngine::run(&request, &inputs).unwrap();
+    assert_eq!(
+        run.expanded_inputs.calendar_data,
+        [older.clone(), newer.clone()]
+    );
+
+    // A list that is unsorted, repeats an entry, lacks a commitment's
+    // calendar data or holds another time zone is refused.
+    let mut paris = newer.clone();
+    paris.timezone = "Europe/Paris".into();
+    let lists = [
+        vec![newer.clone(), older.clone()],
+        vec![older.clone(), older.clone(), newer.clone()],
+        vec![older.clone()],
+        vec![older, newer, paris],
+    ];
+    for list in lists {
+        let mut changed = inputs.clone();
+        changed.calendar_data = list;
+        let error = refuses(ForecastEngine::run(&request, &changed), "calendar_data");
+        assert_eq!(error.class, ErrorClass::InvalidReference);
+    }
+}

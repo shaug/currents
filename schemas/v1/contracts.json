@@ -13274,49 +13274,6 @@
                   "minimum": 0,
                   "type": "integer"
                 },
-                "calendar_data": {
-                  "additionalProperties": false,
-                  "properties": {
-                    "timezone": {
-                      "maxLength": 1048576,
-                      "type": "string"
-                    },
-                    "timezone_data": {
-                      "additionalProperties": false,
-                      "properties": {
-                        "byte_count": {
-                          "maxLength": 20,
-                          "pattern": "^(0|[1-9][0-9]{0,19})$",
-                          "type": "string"
-                        },
-                        "digest": {
-                          "pattern": "^[0-9a-f]{64}$",
-                          "type": "string"
-                        },
-                        "media_type": {
-                          "maxLength": 1048576,
-                          "type": "string"
-                        }
-                      },
-                      "required": [
-                        "digest",
-                        "byte_count",
-                        "media_type"
-                      ],
-                      "type": "object"
-                    },
-                    "timezone_data_version": {
-                      "maxLength": 1048576,
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "timezone",
-                    "timezone_data_version",
-                    "timezone_data"
-                  ],
-                  "type": "object"
-                },
                 "expanded_inputs": {
                   "additionalProperties": false,
                   "properties": {
@@ -13706,6 +13663,53 @@
                           "exclusions",
                           "amounts",
                           "provenance"
+                        ],
+                        "type": "object"
+                      },
+                      "maxItems": 16384,
+                      "type": "array"
+                    },
+                    "calendar_data": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "timezone": {
+                            "maxLength": 1048576,
+                            "type": "string"
+                          },
+                          "timezone_data": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "byte_count": {
+                                "maxLength": 20,
+                                "pattern": "^(0|[1-9][0-9]{0,19})$",
+                                "type": "string"
+                              },
+                              "digest": {
+                                "pattern": "^[0-9a-f]{64}$",
+                                "type": "string"
+                              },
+                              "media_type": {
+                                "maxLength": 1048576,
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "digest",
+                              "byte_count",
+                              "media_type"
+                            ],
+                            "type": "object"
+                          },
+                          "timezone_data_version": {
+                            "maxLength": 1048576,
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "timezone",
+                          "timezone_data_version",
+                          "timezone_data"
                         ],
                         "type": "object"
                       },
@@ -16460,7 +16464,8 @@
                     "consumptions",
                     "assumption_actuals",
                     "unclassified_legs",
-                    "units"
+                    "units",
+                    "calendar_data"
                   ],
                   "type": "object"
                 },
@@ -17753,7 +17758,6 @@
                 "id",
                 "request",
                 "expanded_inputs",
-                "calendar_data",
                 "algorithm_version",
                 "outputs"
               ],
@@ -30712,49 +30716,6 @@
                       "minimum": 0,
                       "type": "integer"
                     },
-                    "calendar_data": {
-                      "additionalProperties": false,
-                      "properties": {
-                        "timezone": {
-                          "maxLength": 1048576,
-                          "type": "string"
-                        },
-                        "timezone_data": {
-                          "additionalProperties": false,
-                          "properties": {
-                            "byte_count": {
-                              "maxLength": 20,
-                              "pattern": "^(0|[1-9][0-9]{0,19})$",
-                              "type": "string"
-                            },
-                            "digest": {
-                              "pattern": "^[0-9a-f]{64}$",
-                              "type": "string"
-                            },
-                            "media_type": {
-                              "maxLength": 1048576,
-                              "type": "string"
-                            }
-                          },
-                          "required": [
-                            "digest",
-                            "byte_count",
-                            "media_type"
-                          ],
-                          "type": "object"
-                        },
-                        "timezone_data_version": {
-                          "maxLength": 1048576,
-                          "type": "string"
-                        }
-                      },
-                      "required": [
-                        "timezone",
-                        "timezone_data_version",
-                        "timezone_data"
-                      ],
-                      "type": "object"
-                    },
                     "expanded_inputs": {
                       "additionalProperties": false,
                       "properties": {
@@ -31144,6 +31105,53 @@
                               "exclusions",
                               "amounts",
                               "provenance"
+                            ],
+                            "type": "object"
+                          },
+                          "maxItems": 16384,
+                          "type": "array"
+                        },
+                        "calendar_data": {
+                          "items": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "timezone": {
+                                "maxLength": 1048576,
+                                "type": "string"
+                              },
+                              "timezone_data": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "byte_count": {
+                                    "maxLength": 20,
+                                    "pattern": "^(0|[1-9][0-9]{0,19})$",
+                                    "type": "string"
+                                  },
+                                  "digest": {
+                                    "pattern": "^[0-9a-f]{64}$",
+                                    "type": "string"
+                                  },
+                                  "media_type": {
+                                    "maxLength": 1048576,
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "digest",
+                                  "byte_count",
+                                  "media_type"
+                                ],
+                                "type": "object"
+                              },
+                              "timezone_data_version": {
+                                "maxLength": 1048576,
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "timezone",
+                              "timezone_data_version",
+                              "timezone_data"
                             ],
                             "type": "object"
                           },
@@ -33898,7 +33906,8 @@
                         "consumptions",
                         "assumption_actuals",
                         "unclassified_legs",
-                        "units"
+                        "units",
+                        "calendar_data"
                       ],
                       "type": "object"
                     },
@@ -35191,7 +35200,6 @@
                     "id",
                     "request",
                     "expanded_inputs",
-                    "calendar_data",
                     "algorithm_version",
                     "outputs"
                   ],
@@ -65688,49 +65696,6 @@
                         "minimum": 0,
                         "type": "integer"
                       },
-                      "calendar_data": {
-                        "additionalProperties": false,
-                        "properties": {
-                          "timezone": {
-                            "maxLength": 1048576,
-                            "type": "string"
-                          },
-                          "timezone_data": {
-                            "additionalProperties": false,
-                            "properties": {
-                              "byte_count": {
-                                "maxLength": 20,
-                                "pattern": "^(0|[1-9][0-9]{0,19})$",
-                                "type": "string"
-                              },
-                              "digest": {
-                                "pattern": "^[0-9a-f]{64}$",
-                                "type": "string"
-                              },
-                              "media_type": {
-                                "maxLength": 1048576,
-                                "type": "string"
-                              }
-                            },
-                            "required": [
-                              "digest",
-                              "byte_count",
-                              "media_type"
-                            ],
-                            "type": "object"
-                          },
-                          "timezone_data_version": {
-                            "maxLength": 1048576,
-                            "type": "string"
-                          }
-                        },
-                        "required": [
-                          "timezone",
-                          "timezone_data_version",
-                          "timezone_data"
-                        ],
-                        "type": "object"
-                      },
                       "expanded_inputs": {
                         "additionalProperties": false,
                         "properties": {
@@ -66120,6 +66085,53 @@
                                 "exclusions",
                                 "amounts",
                                 "provenance"
+                              ],
+                              "type": "object"
+                            },
+                            "maxItems": 16384,
+                            "type": "array"
+                          },
+                          "calendar_data": {
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "timezone": {
+                                  "maxLength": 1048576,
+                                  "type": "string"
+                                },
+                                "timezone_data": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "byte_count": {
+                                      "maxLength": 20,
+                                      "pattern": "^(0|[1-9][0-9]{0,19})$",
+                                      "type": "string"
+                                    },
+                                    "digest": {
+                                      "pattern": "^[0-9a-f]{64}$",
+                                      "type": "string"
+                                    },
+                                    "media_type": {
+                                      "maxLength": 1048576,
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "digest",
+                                    "byte_count",
+                                    "media_type"
+                                  ],
+                                  "type": "object"
+                                },
+                                "timezone_data_version": {
+                                  "maxLength": 1048576,
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "timezone",
+                                "timezone_data_version",
+                                "timezone_data"
                               ],
                               "type": "object"
                             },
@@ -68874,7 +68886,8 @@
                           "consumptions",
                           "assumption_actuals",
                           "unclassified_legs",
-                          "units"
+                          "units",
+                          "calendar_data"
                         ],
                         "type": "object"
                       },
@@ -70167,7 +70180,6 @@
                       "id",
                       "request",
                       "expanded_inputs",
-                      "calendar_data",
                       "algorithm_version",
                       "outputs"
                     ],
@@ -85881,49 +85893,6 @@
                         "minimum": 0,
                         "type": "integer"
                       },
-                      "calendar_data": {
-                        "additionalProperties": false,
-                        "properties": {
-                          "timezone": {
-                            "maxLength": 1048576,
-                            "type": "string"
-                          },
-                          "timezone_data": {
-                            "additionalProperties": false,
-                            "properties": {
-                              "byte_count": {
-                                "maxLength": 20,
-                                "pattern": "^(0|[1-9][0-9]{0,19})$",
-                                "type": "string"
-                              },
-                              "digest": {
-                                "pattern": "^[0-9a-f]{64}$",
-                                "type": "string"
-                              },
-                              "media_type": {
-                                "maxLength": 1048576,
-                                "type": "string"
-                              }
-                            },
-                            "required": [
-                              "digest",
-                              "byte_count",
-                              "media_type"
-                            ],
-                            "type": "object"
-                          },
-                          "timezone_data_version": {
-                            "maxLength": 1048576,
-                            "type": "string"
-                          }
-                        },
-                        "required": [
-                          "timezone",
-                          "timezone_data_version",
-                          "timezone_data"
-                        ],
-                        "type": "object"
-                      },
                       "expanded_inputs": {
                         "additionalProperties": false,
                         "properties": {
@@ -86313,6 +86282,53 @@
                                 "exclusions",
                                 "amounts",
                                 "provenance"
+                              ],
+                              "type": "object"
+                            },
+                            "maxItems": 16384,
+                            "type": "array"
+                          },
+                          "calendar_data": {
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "timezone": {
+                                  "maxLength": 1048576,
+                                  "type": "string"
+                                },
+                                "timezone_data": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "byte_count": {
+                                      "maxLength": 20,
+                                      "pattern": "^(0|[1-9][0-9]{0,19})$",
+                                      "type": "string"
+                                    },
+                                    "digest": {
+                                      "pattern": "^[0-9a-f]{64}$",
+                                      "type": "string"
+                                    },
+                                    "media_type": {
+                                      "maxLength": 1048576,
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "digest",
+                                    "byte_count",
+                                    "media_type"
+                                  ],
+                                  "type": "object"
+                                },
+                                "timezone_data_version": {
+                                  "maxLength": 1048576,
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "timezone",
+                                "timezone_data_version",
+                                "timezone_data"
                               ],
                               "type": "object"
                             },
@@ -89067,7 +89083,8 @@
                           "consumptions",
                           "assumption_actuals",
                           "unclassified_legs",
-                          "units"
+                          "units",
+                          "calendar_data"
                         ],
                         "type": "object"
                       },
@@ -90360,7 +90377,6 @@
                       "id",
                       "request",
                       "expanded_inputs",
-                      "calendar_data",
                       "algorithm_version",
                       "outputs"
                     ],
@@ -109585,49 +109601,6 @@
                       "minimum": 0,
                       "type": "integer"
                     },
-                    "calendar_data": {
-                      "additionalProperties": false,
-                      "properties": {
-                        "timezone": {
-                          "maxLength": 1048576,
-                          "type": "string"
-                        },
-                        "timezone_data": {
-                          "additionalProperties": false,
-                          "properties": {
-                            "byte_count": {
-                              "maxLength": 20,
-                              "pattern": "^(0|[1-9][0-9]{0,19})$",
-                              "type": "string"
-                            },
-                            "digest": {
-                              "pattern": "^[0-9a-f]{64}$",
-                              "type": "string"
-                            },
-                            "media_type": {
-                              "maxLength": 1048576,
-                              "type": "string"
-                            }
-                          },
-                          "required": [
-                            "digest",
-                            "byte_count",
-                            "media_type"
-                          ],
-                          "type": "object"
-                        },
-                        "timezone_data_version": {
-                          "maxLength": 1048576,
-                          "type": "string"
-                        }
-                      },
-                      "required": [
-                        "timezone",
-                        "timezone_data_version",
-                        "timezone_data"
-                      ],
-                      "type": "object"
-                    },
                     "expanded_inputs": {
                       "additionalProperties": false,
                       "properties": {
@@ -110017,6 +109990,53 @@
                               "exclusions",
                               "amounts",
                               "provenance"
+                            ],
+                            "type": "object"
+                          },
+                          "maxItems": 16384,
+                          "type": "array"
+                        },
+                        "calendar_data": {
+                          "items": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "timezone": {
+                                "maxLength": 1048576,
+                                "type": "string"
+                              },
+                              "timezone_data": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "byte_count": {
+                                    "maxLength": 20,
+                                    "pattern": "^(0|[1-9][0-9]{0,19})$",
+                                    "type": "string"
+                                  },
+                                  "digest": {
+                                    "pattern": "^[0-9a-f]{64}$",
+                                    "type": "string"
+                                  },
+                                  "media_type": {
+                                    "maxLength": 1048576,
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "digest",
+                                  "byte_count",
+                                  "media_type"
+                                ],
+                                "type": "object"
+                              },
+                              "timezone_data_version": {
+                                "maxLength": 1048576,
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "timezone",
+                              "timezone_data_version",
+                              "timezone_data"
                             ],
                             "type": "object"
                           },
@@ -112771,7 +112791,8 @@
                         "consumptions",
                         "assumption_actuals",
                         "unclassified_legs",
-                        "units"
+                        "units",
+                        "calendar_data"
                       ],
                       "type": "object"
                     },
@@ -114064,7 +114085,6 @@
                     "id",
                     "request",
                     "expanded_inputs",
-                    "calendar_data",
                     "algorithm_version",
                     "outputs"
                   ],
@@ -122025,49 +122045,6 @@
                               "minimum": 0,
                               "type": "integer"
                             },
-                            "calendar_data": {
-                              "additionalProperties": false,
-                              "properties": {
-                                "timezone": {
-                                  "maxLength": 1048576,
-                                  "type": "string"
-                                },
-                                "timezone_data": {
-                                  "additionalProperties": false,
-                                  "properties": {
-                                    "byte_count": {
-                                      "maxLength": 20,
-                                      "pattern": "^(0|[1-9][0-9]{0,19})$",
-                                      "type": "string"
-                                    },
-                                    "digest": {
-                                      "pattern": "^[0-9a-f]{64}$",
-                                      "type": "string"
-                                    },
-                                    "media_type": {
-                                      "maxLength": 1048576,
-                                      "type": "string"
-                                    }
-                                  },
-                                  "required": [
-                                    "digest",
-                                    "byte_count",
-                                    "media_type"
-                                  ],
-                                  "type": "object"
-                                },
-                                "timezone_data_version": {
-                                  "maxLength": 1048576,
-                                  "type": "string"
-                                }
-                              },
-                              "required": [
-                                "timezone",
-                                "timezone_data_version",
-                                "timezone_data"
-                              ],
-                              "type": "object"
-                            },
                             "expanded_inputs": {
                               "additionalProperties": false,
                               "properties": {
@@ -122457,6 +122434,53 @@
                                       "exclusions",
                                       "amounts",
                                       "provenance"
+                                    ],
+                                    "type": "object"
+                                  },
+                                  "maxItems": 16384,
+                                  "type": "array"
+                                },
+                                "calendar_data": {
+                                  "items": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "timezone": {
+                                        "maxLength": 1048576,
+                                        "type": "string"
+                                      },
+                                      "timezone_data": {
+                                        "additionalProperties": false,
+                                        "properties": {
+                                          "byte_count": {
+                                            "maxLength": 20,
+                                            "pattern": "^(0|[1-9][0-9]{0,19})$",
+                                            "type": "string"
+                                          },
+                                          "digest": {
+                                            "pattern": "^[0-9a-f]{64}$",
+                                            "type": "string"
+                                          },
+                                          "media_type": {
+                                            "maxLength": 1048576,
+                                            "type": "string"
+                                          }
+                                        },
+                                        "required": [
+                                          "digest",
+                                          "byte_count",
+                                          "media_type"
+                                        ],
+                                        "type": "object"
+                                      },
+                                      "timezone_data_version": {
+                                        "maxLength": 1048576,
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "timezone",
+                                      "timezone_data_version",
+                                      "timezone_data"
                                     ],
                                     "type": "object"
                                   },
@@ -125211,7 +125235,8 @@
                                 "consumptions",
                                 "assumption_actuals",
                                 "unclassified_legs",
-                                "units"
+                                "units",
+                                "calendar_data"
                               ],
                               "type": "object"
                             },
@@ -126504,7 +126529,6 @@
                             "id",
                             "request",
                             "expanded_inputs",
-                            "calendar_data",
                             "algorithm_version",
                             "outputs"
                           ],
@@ -151491,49 +151515,6 @@
                                   "minimum": 0,
                                   "type": "integer"
                                 },
-                                "calendar_data": {
-                                  "additionalProperties": false,
-                                  "properties": {
-                                    "timezone": {
-                                      "maxLength": 1048576,
-                                      "type": "string"
-                                    },
-                                    "timezone_data": {
-                                      "additionalProperties": false,
-                                      "properties": {
-                                        "byte_count": {
-                                          "maxLength": 20,
-                                          "pattern": "^(0|[1-9][0-9]{0,19})$",
-                                          "type": "string"
-                                        },
-                                        "digest": {
-                                          "pattern": "^[0-9a-f]{64}$",
-                                          "type": "string"
-                                        },
-                                        "media_type": {
-                                          "maxLength": 1048576,
-                                          "type": "string"
-                                        }
-                                      },
-                                      "required": [
-                                        "digest",
-                                        "byte_count",
-                                        "media_type"
-                                      ],
-                                      "type": "object"
-                                    },
-                                    "timezone_data_version": {
-                                      "maxLength": 1048576,
-                                      "type": "string"
-                                    }
-                                  },
-                                  "required": [
-                                    "timezone",
-                                    "timezone_data_version",
-                                    "timezone_data"
-                                  ],
-                                  "type": "object"
-                                },
                                 "expanded_inputs": {
                                   "additionalProperties": false,
                                   "properties": {
@@ -151923,6 +151904,53 @@
                                           "exclusions",
                                           "amounts",
                                           "provenance"
+                                        ],
+                                        "type": "object"
+                                      },
+                                      "maxItems": 16384,
+                                      "type": "array"
+                                    },
+                                    "calendar_data": {
+                                      "items": {
+                                        "additionalProperties": false,
+                                        "properties": {
+                                          "timezone": {
+                                            "maxLength": 1048576,
+                                            "type": "string"
+                                          },
+                                          "timezone_data": {
+                                            "additionalProperties": false,
+                                            "properties": {
+                                              "byte_count": {
+                                                "maxLength": 20,
+                                                "pattern": "^(0|[1-9][0-9]{0,19})$",
+                                                "type": "string"
+                                              },
+                                              "digest": {
+                                                "pattern": "^[0-9a-f]{64}$",
+                                                "type": "string"
+                                              },
+                                              "media_type": {
+                                                "maxLength": 1048576,
+                                                "type": "string"
+                                              }
+                                            },
+                                            "required": [
+                                              "digest",
+                                              "byte_count",
+                                              "media_type"
+                                            ],
+                                            "type": "object"
+                                          },
+                                          "timezone_data_version": {
+                                            "maxLength": 1048576,
+                                            "type": "string"
+                                          }
+                                        },
+                                        "required": [
+                                          "timezone",
+                                          "timezone_data_version",
+                                          "timezone_data"
                                         ],
                                         "type": "object"
                                       },
@@ -154677,7 +154705,8 @@
                                     "consumptions",
                                     "assumption_actuals",
                                     "unclassified_legs",
-                                    "units"
+                                    "units",
+                                    "calendar_data"
                                   ],
                                   "type": "object"
                                 },
@@ -155970,7 +155999,6 @@
                                 "id",
                                 "request",
                                 "expanded_inputs",
-                                "calendar_data",
                                 "algorithm_version",
                                 "outputs"
                               ],
@@ -184664,49 +184692,6 @@
                               "minimum": 0,
                               "type": "integer"
                             },
-                            "calendar_data": {
-                              "additionalProperties": false,
-                              "properties": {
-                                "timezone": {
-                                  "maxLength": 1048576,
-                                  "type": "string"
-                                },
-                                "timezone_data": {
-                                  "additionalProperties": false,
-                                  "properties": {
-                                    "byte_count": {
-                                      "maxLength": 20,
-                                      "pattern": "^(0|[1-9][0-9]{0,19})$",
-                                      "type": "string"
-                                    },
-                                    "digest": {
-                                      "pattern": "^[0-9a-f]{64}$",
-                                      "type": "string"
-                                    },
-                                    "media_type": {
-                                      "maxLength": 1048576,
-                                      "type": "string"
-                                    }
-                                  },
-                                  "required": [
-                                    "digest",
-                                    "byte_count",
-                                    "media_type"
-                                  ],
-                                  "type": "object"
-                                },
-                                "timezone_data_version": {
-                                  "maxLength": 1048576,
-                                  "type": "string"
-                                }
-                              },
-                              "required": [
-                                "timezone",
-                                "timezone_data_version",
-                                "timezone_data"
-                              ],
-                              "type": "object"
-                            },
                             "expanded_inputs": {
                               "additionalProperties": false,
                               "properties": {
@@ -185096,6 +185081,53 @@
                                       "exclusions",
                                       "amounts",
                                       "provenance"
+                                    ],
+                                    "type": "object"
+                                  },
+                                  "maxItems": 16384,
+                                  "type": "array"
+                                },
+                                "calendar_data": {
+                                  "items": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "timezone": {
+                                        "maxLength": 1048576,
+                                        "type": "string"
+                                      },
+                                      "timezone_data": {
+                                        "additionalProperties": false,
+                                        "properties": {
+                                          "byte_count": {
+                                            "maxLength": 20,
+                                            "pattern": "^(0|[1-9][0-9]{0,19})$",
+                                            "type": "string"
+                                          },
+                                          "digest": {
+                                            "pattern": "^[0-9a-f]{64}$",
+                                            "type": "string"
+                                          },
+                                          "media_type": {
+                                            "maxLength": 1048576,
+                                            "type": "string"
+                                          }
+                                        },
+                                        "required": [
+                                          "digest",
+                                          "byte_count",
+                                          "media_type"
+                                        ],
+                                        "type": "object"
+                                      },
+                                      "timezone_data_version": {
+                                        "maxLength": 1048576,
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "timezone",
+                                      "timezone_data_version",
+                                      "timezone_data"
                                     ],
                                     "type": "object"
                                   },
@@ -187850,7 +187882,8 @@
                                 "consumptions",
                                 "assumption_actuals",
                                 "unclassified_legs",
-                                "units"
+                                "units",
+                                "calendar_data"
                               ],
                               "type": "object"
                             },
@@ -189143,7 +189176,6 @@
                             "id",
                             "request",
                             "expanded_inputs",
-                            "calendar_data",
                             "algorithm_version",
                             "outputs"
                           ],

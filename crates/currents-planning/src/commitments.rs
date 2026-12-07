@@ -19,19 +19,34 @@ use currents_types::{
 };
 use std::collections::BTreeSet;
 
+/// Expands each commitment revision with the calendar its `calendar_data`
+/// names, which must be one the engine holds.
 pub struct CommitmentEngine {
-    calendar: CalendarEngine,
+    calendars: Vec<CalendarEngine>,
 }
 impl CommitmentEngine {
     pub fn new(calendar: CalendarEngine) -> Self {
-        Self { calendar }
+        Self::with_calendars(vec![calendar])
+    }
+    pub fn with_calendars(calendars: Vec<CalendarEngine>) -> Self {
+        Self { calendars }
+    }
+    /// The calendar that expands `c`, or `UnsupportedVersion` when the engine
+    /// holds none with its calendar data.
+    fn calendar(&self, c: &CommitmentV1) -> Result<&CalendarEngine, EngineError> {
+        (self.calendars.iter())
+            .find(|calendar| calendar.calendar_data() == *c.calendar_data)
+            .ok_or_else(EngineError::version)
     }
     pub fn set(
         &self,
         state: &DomainState,
         commitment: &CommitmentV1,
     ) -> Result<DecisionPlan, EngineError> {
-        self.calendar.expand(commitment, commitment.start.0, 1)?;
+        // A commitment's own refusals come before its calendar's.
+        validate(commitment)?;
+        self.calendar(commitment)?
+            .expand(commitment, commitment.start.0, 1)?;
         let mut datasets = state.records().of::<DatasetDefinitionV1>();
         let confirmed = datasets.next().is_some_and(|d| {
             d.household_timezone == SourceValue::Known(commitment.calendar_data.timezone.clone())
@@ -82,7 +97,8 @@ impl CommitmentEngine {
             }),
         })
     }
-    /// Expand each latest immutable series revision, removing superseded keys.
+    /// Expand the latest revision of each series generation with its own
+    /// calendar, removing superseded keys.
     /// `history` holds one commitment's revisions, oldest first, as
     /// `Records::revisions` gives them.
     /// Remaps preserve allocation identity for the later matching owner; they
@@ -104,7 +120,7 @@ impl CommitmentEngine {
             {
                 continue;
             }
-            for o in self.calendar.expand(c, start, months)? {
+            for o in self.calendar(c)?.expand(c, start, months)? {
                 if resolve_validated(history, &o.key)? == Some(o.key.clone()) {
                     out.push(o);
                 }
@@ -137,7 +153,7 @@ impl CommitmentEngine {
         let Some(due) = occurrence_date(latest, active.ordinal.0)? else {
             return Ok(None);
         };
-        let expanded = self.calendar.expand(latest, due, 1)?;
+        let expanded = self.calendar(latest)?.expand(latest, due, 1)?;
         Ok(expanded.into_iter().find(|o| o.key == active))
     }
 }

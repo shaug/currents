@@ -226,9 +226,11 @@ dto!(UnclassifiedLegV1 {
     date: CivilDateV1,
     amount: Amount
 });
-// `scenario` is the scenario revision the request reads, and `units` holds
-// the catalog definition of each assumption's unit.
-dto!(ExpandedForecastInputsV1 { scenario:ScenarioV1, commitments:Vec<CommitmentV1>, occurrences:Vec<OccurrenceV1>, assumptions:Vec<ForecastAssumptionV1>, starting_positions:Vec<ForecastStartingPositionV1>, matches:Vec<OccurrenceMatchV1>, consumptions:Vec<PlannedLegConsumptionV1>, assumption_actuals:Vec<AssumptionActualV1>, unclassified_legs:Vec<UnclassifiedLegV1>, units:Vec<UnitDefinition> });
+// `scenario` is the scenario revision the request reads, `units` holds the
+// catalog definition of each assumption's unit, and `calendar_data` holds
+// every calendar the occurrences expanded with, sorted by time zone, time-zone
+// data version and digest, once each.
+dto!(ExpandedForecastInputsV1 { scenario:ScenarioV1, commitments:Vec<CommitmentV1>, occurrences:Vec<OccurrenceV1>, assumptions:Vec<ForecastAssumptionV1>, starting_positions:Vec<ForecastStartingPositionV1>, matches:Vec<OccurrenceMatchV1>, consumptions:Vec<PlannedLegConsumptionV1>, assumption_actuals:Vec<AssumptionActualV1>, unclassified_legs:Vec<UnclassifiedLegV1>, units:Vec<UnitDefinition>, calendar_data:Vec<ForecastCalendarDataV1> });
 // Referenced timezone bytes are retained evidence, not an ambient host timezone database.
 dto!(ForecastCalendarDataV1 {
     timezone: String,
@@ -270,7 +272,7 @@ dto!(ForecastSpendingV1 {
 // zero, and the actual beyond the share.
 dto!(VariableDayV1 { assumption:AssumptionId, account:AccountId, category:Option<OrganizationId>, date:CivilDateV1, share:Amount, actual:Amount, residual:Amount, variance:Amount });
 dto!(ForecastOutputV1 { variant:ForecastVariantV1, daily_balances:Vec<ForecastDailyBalanceV1>, minimum_balances:Vec<ForecastMinimumV1>, coverage:Vec<CoverageV1>, unknown_accounts:Vec<AccountId>, omitted_accounts:Vec<AccountId>, starting_position_uncertainty:Vec<StartingUncertaintyV1>, inclusion_maps:Vec<OccurrenceMatchV1>, assumptions:Vec<ForecastAssumptionStatusV1>, matching_conflicts:Vec<RecordId>, overdue:Vec<OccurrenceKeyV1>, unknown_principal:Vec<OccurrenceKeyV1>, derived_payments:Vec<DerivedPaymentV1>, spending:Vec<ForecastSpendingV1>, opposite_accounts:Vec<AccountId>, variable_days:Vec<VariableDayV1>, variable_warnings:Vec<LegId> });
-dto!(ForecastRunV1 { id:ForecastRunId, request:ForecastRequestV1, expanded_inputs:ExpandedForecastInputsV1, calendar_data:ForecastCalendarDataV1, algorithm_version:u32, outputs:Vec<ForecastOutputV1> });
+dto!(ForecastRunV1 { id:ForecastRunId, request:ForecastRequestV1, expanded_inputs:ExpandedForecastInputsV1, algorithm_version:u32, outputs:Vec<ForecastOutputV1> });
 // Compares saved run `run` with a run of its request at `basis`.
 dto!(ForecastComparisonRequestV1 {
     basis: ReadBasis,

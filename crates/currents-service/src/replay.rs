@@ -412,12 +412,24 @@ fn occurrence_match(records: &[AuthoritativeRecordV1]) -> Option<&OccurrenceMatc
     })
 }
 
-/// The calendar of the current revision of the commitment `m` names.
+/// The calendar of the revision that expands the active key of the
+/// occurrence `m` names: the latest revision of that key's generation. A key
+/// that no longer resolves has none.
 pub(crate) fn match_calendar<'s>(
     state: &'s DomainState,
     m: &OccurrenceMatchV1,
 ) -> Option<&'s ForecastCalendarDataV1> {
-    (state.records().current(m.occurrence.commitment_id)).map(|c| c.calendar_data.as_ref())
+    let revisions: Vec<&CommitmentV1> = state
+        .records()
+        .revisions(m.occurrence.commitment_id)
+        .collect();
+    let active = CommitmentHistory::new(revisions.iter().copied())
+        .and_then(|history| history.resolve(&m.occurrence))
+        .ok()
+        .flatten()?;
+    (revisions.iter().rev())
+        .find(|c| c.series_generation == active.series_generation)
+        .map(|c| c.calendar_data.as_ref())
 }
 
 /// The occurrence `m` names, which its commitment's revisions in `state`

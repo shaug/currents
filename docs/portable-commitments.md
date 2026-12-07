@@ -31,6 +31,10 @@ substitute whatever tzdb happens to be installed.
 Expansion compares the entire snapshot. A changed digest, length, zone or
 release label fails visibly. A newer library/database does not rewrite an
 existing snapshot or expanded result.
+A commitment's revisions may save different snapshots of the household's
+zone. `CommitmentEngine::with_calendars` holds several calendars, and each
+generation expands only with the calendar its last revision saved, so a
+generation's dates never change when the bundled release does.
 
 Civil dates remain dates. Only an explicit local datetime conversion takes a
 ConversionPolicy: Reject, Earlier or Later. Both nonexistent and repeated local

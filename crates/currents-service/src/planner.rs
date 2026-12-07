@@ -195,8 +195,8 @@ impl CommandPlanner for DomainPlanner {
                     None,
                 )
             }
-            // The service restores the calendar of the commitment the match
-            // names, which expands the match's occurrence.
+            // The service restores the calendar of the revision that expands
+            // the match's occurrence.
             OperationV1::SetOccurrenceMatch(m) => {
                 let calendar = calendar
                     .ok_or_else(|| crate::admission::error(ErrorClass::IntegrityFailure))?;
