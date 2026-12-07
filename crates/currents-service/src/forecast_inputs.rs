@@ -22,8 +22,8 @@ use currents_types::{
     planning::{
         AssumptionActualV1, CivilDateV1, CommitmentV1, ExpandedForecastInputsV1,
         ForecastAssumptionV1, ForecastCalendarDataV1, ForecastMonthsV1, ForecastRequestV1,
-        ForecastRunV1, ForecastStartingPositionV1, PlannedLegConsumptionV1, PlanningAmountsV1,
-        StartingUncertaintyKindV1, UnclassifiedLegV1, VariableLegV1,
+        ForecastRunV1, ForecastStartingPositionV1, OccurrenceV1, PlannedLegConsumptionV1,
+        PlanningAmountsV1, StartingUncertaintyKindV1, UnclassifiedLegV1, VariableLegV1,
     },
     queries::{AccountScope, AggregateObstructionV1, AggregateV1, MissingInputV1},
     records::RevisionV1,
@@ -162,13 +162,25 @@ pub(crate) fn gather(
         .collect();
     matches.sort_by_key(|m| m.id);
 
+    // Matches name active keys. An occurrence of an older version that a
+    // later revision remaps consumes the matches on its remap target; one it
+    // skips or retires consumes none.
+    let key = crate::replay::active_keys(state);
     let mut consumptions = vec![];
     for o in &occurrences {
+        let remapped = match key(&o.key)? {
+            Some(active) if active != o.key => Some(OccurrenceV1 {
+                key: active,
+                ..o.clone()
+            }),
+            _ => None,
+        };
+        let consumed = remapped.as_ref().unwrap_or(o);
         for leg in &o.legs {
             let Some(p) = (starting_positions.iter()).find(|p| p.account == leg.account_id) else {
                 continue;
             };
-            let c = MatchEngine::consume(o, leg.id, &p.inclusion_map, p.as_of.0)?;
+            let c = MatchEngine::consume(consumed, leg.id, &p.inclusion_map, p.as_of.0)?;
             consumptions.push(PlannedLegConsumptionV1 {
                 occurrence: o.key.clone(),
                 planned_leg: leg.id,
