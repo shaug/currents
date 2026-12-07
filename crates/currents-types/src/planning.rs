@@ -228,8 +228,9 @@ dto!(UnclassifiedLegV1 {
 });
 // `scenario` is the scenario revision the request reads, `units` holds the
 // catalog definition of each assumption's unit, and `calendar_data` lists
-// each calendar that expanded an occurrence, sorted by time zone, time-zone
-// data version and digest, once each.
+// the calendar of the last revision of each series generation in the named
+// histories, sorted by time zone, time-zone data version and digest, once
+// each.
 dto!(ExpandedForecastInputsV1 { scenario:ScenarioV1, commitments:Vec<CommitmentV1>, occurrences:Vec<OccurrenceV1>, assumptions:Vec<ForecastAssumptionV1>, starting_positions:Vec<ForecastStartingPositionV1>, matches:Vec<OccurrenceMatchV1>, consumptions:Vec<PlannedLegConsumptionV1>, assumption_actuals:Vec<AssumptionActualV1>, unclassified_legs:Vec<UnclassifiedLegV1>, units:Vec<UnitDefinition>, calendar_data:Vec<ForecastCalendarDataV1> });
 // Referenced timezone bytes are retained evidence, not an ambient host timezone database.
 dto!(ForecastCalendarDataV1 {
