@@ -10,7 +10,7 @@ use currents_domain::{
 };
 use currents_planning::{
     calendar::{CalendarEngine, calendar_order, horizon_end},
-    commitments::CommitmentEngine,
+    commitments::{CommitmentEngine, generation_heads},
 };
 use currents_types::{
     amount::Amount,
@@ -44,25 +44,13 @@ pub(crate) fn calendars(
         let history = named(state.records().revisions(v.identity), v.version, |c| {
             &c.revision
         });
-        for c in generations(history.as_deref().unwrap_or_default()) {
+        for c in generation_heads(history.as_deref().unwrap_or_default()) {
             if !wanted.contains(&c.calendar_data) {
                 wanted.push((*c.calendar_data).clone());
             }
         }
     }
     wanted
-}
-
-/// The last revision of each series generation in `history`, one
-/// commitment's revisions oldest first. `CommitmentEngine::expand_history`
-/// expands each with the calendar its `calendar_data` names, and expands no
-/// other revision.
-fn generations<'a>(history: &[&'a CommitmentV1]) -> Vec<&'a CommitmentV1> {
-    let next = history.iter().skip(1).map(Some).chain([None]);
-    (history.iter().zip(next))
-        .filter(|(c, next)| next.is_none_or(|n| n.series_generation != c.series_generation))
-        .map(|(c, _)| *c)
-        .collect()
 }
 
 /// Refuses a saved `run` that differs from `gathered`, the run the planner
@@ -135,7 +123,7 @@ pub(crate) fn gather(
         };
         // Each generation expands with the calendar its last revision saved.
         let mut held: Vec<CalendarEngine> = vec![];
-        for c in generations(history) {
+        for c in generation_heads(history) {
             if !calendar_data.contains(&c.calendar_data) {
                 calendar_data.push((*c.calendar_data).clone());
             }

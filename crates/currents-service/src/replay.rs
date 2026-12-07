@@ -419,17 +419,12 @@ pub(crate) fn match_calendar<'s>(
     state: &'s DomainState,
     m: &OccurrenceMatchV1,
 ) -> Option<&'s ForecastCalendarDataV1> {
-    let revisions: Vec<&CommitmentV1> = state
-        .records()
-        .revisions(m.occurrence.commitment_id)
-        .collect();
-    let active = CommitmentHistory::new(revisions.iter().copied())
-        .and_then(|history| history.resolve(&m.occurrence))
+    let revisions = state.records().revisions(m.occurrence.commitment_id);
+    let (_, latest) = CommitmentHistory::new(revisions)
+        .and_then(|history| history.expanding(&m.occurrence))
         .ok()
         .flatten()?;
-    (revisions.iter().rev())
-        .find(|c| c.series_generation == active.series_generation)
-        .map(|c| c.calendar_data.as_ref())
+    Some(latest.calendar_data.as_ref())
 }
 
 /// The occurrence `m` names, which its commitment's revisions in `state`
