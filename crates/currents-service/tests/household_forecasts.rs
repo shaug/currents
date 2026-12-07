@@ -14,15 +14,18 @@ use currents_types::{
     evidence::{
         BalanceFacetKindV1, BalanceKindV1, ObservationKind, SourceAliasV1, SourceIdentityV1,
     },
-    ids::{AccountId, CommitSeq, DatasetId, ForecastRunId, RecordId},
-    ledger::{CorrectionChangeV1, CorrectionRequestV1, CorrectionV1, DecisionKind},
+    ids::{AccountId, CommitSeq, DatasetId, ForecastRunId, Ordinal, RecordId},
+    ledger::{
+        AccountClass, CorrectionChangeV1, CorrectionRequestV1, CorrectionV1, DecisionKind,
+        NormalSign,
+    },
     planning::{
         AssumptionVersionV1, CivilDateV1, CommitmentKindV1, CommitmentV1, CommitmentVersionV1,
         ForecastAssumptionV1, ForecastComparisonRequestV1, ForecastComparisonV1, ForecastMonthsV1,
-        ForecastRequestV1, ForecastRunV1, ForecastVariantV1, MonthlyRecurrenceV1,
-        OccurrenceMatchV1, OccurrenceStatusV1, OccurrenceV1, PlanningAmountsV1, PlanningEmptyV1,
-        PlanningExceptionActionV1, PlanningExceptionV1, RecurrenceDayV1, RecurrenceV1, ScenarioV1,
-        StartingInclusionV1, StartingUncertaintyKindV1,
+        ForecastRequestV1, ForecastRunV1, ForecastVariantV1, MonthlyRecurrenceV1, OccurrenceKeyV1,
+        OccurrenceMatchV1, OccurrenceStatusV1, OccurrenceV1, PlannedLegConsumptionV1,
+        PlanningAmountsV1, PlanningEmptyV1, PlanningExceptionActionV1, PlanningExceptionV1,
+        RecurrenceDayV1, RecurrenceV1, ScenarioV1, StartingInclusionV1, StartingUncertaintyKindV1,
     },
     recognition::ActivityRequestV1,
     records::{AuthoritativeRecordV1, RevisionV1},
@@ -59,6 +62,9 @@ const BALANCE: u32 = 3000;
 const ROW: u32 = 200;
 /// The adoption that corrects the payment's date. Its leg is `MOVED + 1`.
 const MOVED: u32 = 9900;
+/// A card account, and the genesis observation of its posted balance.
+const CARD: u32 = 90;
+const CARD_BALANCE: u32 = 3010;
 
 /// The operation of the golden command `kind` in the contract fixtures.
 fn golden(kind: &str) -> OperationV1 {
@@ -140,11 +146,16 @@ fn assumption() -> ForecastAssumptionV1 {
 
 /// The basis through `through`, on 15 November 2026.
 fn read_basis(through: CommitSeq) -> ReadBasis {
+    read_basis_on(through, "2026-11-15")
+}
+
+/// The basis through `through`, on `on`.
+fn read_basis_on(through: CommitSeq, on: &str) -> ReadBasis {
     serde_json::from_value(serde_json::json!({
         "dataset_id": support::id::<DatasetId>(1000),
         "through_commit": through,
-        "effective_scope": {"start": null, "end": "2026-11-15", "basis": "Effective"},
-        "evaluation_instant": "2026-11-15T12:00:00Z",
+        "effective_scope": {"start": null, "end": on, "basis": "Effective"},
+        "evaluation_instant": format!("{on}T12:00:00Z"),
         "query_semantics_version": 1,
         "selection_policy_version": 1,
         "unit_catalog_version": 1
@@ -224,14 +235,30 @@ async fn planned(path: &std::path::Path, bill: &CommitmentV1) -> (support::Fixtu
         kind: ObservationKind::Balance,
         text: "synthetic checking balance",
     };
+    planned_with(path, std::slice::from_ref(bill), &[balance]).await
+}
+
+/// `bills`, the assumption and their scenario, in a service at `path` whose
+/// genesis holds `evidence`. Each balance is a posted one, on the card when
+/// it is observation `CARD_BALANCE` and on checking otherwise.
+async fn planned_with(
+    path: &std::path::Path,
+    bills: &[CommitmentV1],
+    evidence: &[RetainedEvidence<'_>],
+) -> (support::Fixture, ScenarioV1) {
     let (mut f, _) = bootstrap_genesis_in(
         path,
-        &[balance],
-        |_, _, product| {
-            product.balance_kinds = vec![BalanceFacetKindV1 {
-                facet: product.product.facets[0].lineage_key,
-                kind: BalanceKindV1::Posted,
-            }];
+        evidence,
+        |n, observation, product| {
+            if product.product.facets[0].kind == ObservationKind::Balance {
+                product.balance_kinds = vec![BalanceFacetKindV1 {
+                    facet: product.product.facets[0].lineage_key,
+                    kind: BalanceKindV1::Posted,
+                }];
+            }
+            if n == CARD_BALANCE {
+                observation.original_ids = vec!["card-only".into()];
+            }
         },
         Arc::new(DomainPlanner),
         &[],
@@ -261,7 +288,26 @@ async fn planned(path: &std::path::Path, bill: &CommitmentV1) -> (support::Fixtu
     savings.ownership.account_id = savings.catalog.account_id;
     savings.catalog.display_name = "Synthetic savings".into();
     submit(&mut f, 61_001, OperationV1::SetAccountCatalog(savings)).await;
-    submit(&mut f, 61_003, OperationV1::SetCommitment(bill.clone())).await;
+    let mut card = fixture::catalog();
+    card.revision_id = fixture::id(CARD + 2);
+    card.catalog.component_id = fixture::id(CARD + 1);
+    card.catalog.account_id = fixture::id(CARD);
+    card.catalog.account_class = AccountClass::Liability;
+    card.catalog.normal_sign = NormalSign::Credit;
+    card.ownership.account_id = card.catalog.account_id;
+    card.catalog.display_name = "Synthetic card".into();
+    card.catalog.aliases = vec![SourceAliasV1 {
+        source: SourceIdentityV1 {
+            source: "synthetic".into(),
+            connection_id: fixture::id(102),
+            device_id: None,
+        },
+        original_id: "card-only".into(),
+    }];
+    submit(&mut f, 61_007, OperationV1::SetAccountCatalog(card)).await;
+    for (bill, n) in bills.iter().zip(61_010..) {
+        submit(&mut f, n, OperationV1::SetCommitment(bill.clone())).await;
+    }
     submit(
         &mut f,
         61_004,
@@ -272,7 +318,7 @@ async fn planned(path: &std::path::Path, bill: &CommitmentV1) -> (support::Fixtu
         id: fixture::id(9720),
         revision: RevisionV1::first(fixture::id(9720)),
         basis: read_basis(f.state().through()),
-        commitments: vec![bill.id],
+        commitments: bills.iter().map(|bill| bill.id).collect(),
         assumptions: vec![fixture::id(9710)],
     };
     submit(&mut f, 61_005, OperationV1::SetScenario(scenario.clone())).await;
@@ -703,4 +749,339 @@ async fn cur_027_run_before_recovery() {
     // Once it recovers, the request reaches its checks.
     support::recover_service(&service).await;
     refuses(service.query(f.ctx(), query).await, "scenario");
+}
+
+/// A monthly bill `n` of `dollars` USD from `on` on day `day` from March
+/// 2027, as planned leg `n + 1`.
+fn bill(n: u32, on: u32, dollars: i128, day_of_month: u8) -> CommitmentV1 {
+    let mut c = transfer_of(dollars);
+    c.id = fixture::id(n);
+    c.revision = RevisionV1::first(c.id);
+    c.kind = CommitmentKindV1::Expense;
+    c.amounts = PlanningAmountsV1::Nominal(fixture::dollars(dollars));
+    c.recurrence = RecurrenceV1::Monthly(MonthlyRecurrenceV1 {
+        interval: 1,
+        day: Some(RecurrenceDayV1::Day(day_of_month)),
+    });
+    c.start = day("2027-03-01");
+    c.due_date = day(&format!("2027-03-{day_of_month:02}"));
+    c.legs.truncate(1);
+    c.legs[0].id = fixture::id(n + 1);
+    c.legs[0].account_id = fixture::id(on);
+    c.legs[0].amounts = c.amounts.clone();
+    c
+}
+
+/// The next revision of `bill`, as record `n`, after `edit`.
+fn revised(bill: &CommitmentV1, n: u32, edit: impl FnOnce(&mut CommitmentV1)) -> CommitmentV1 {
+    let mut c = bill.clone();
+    c.id = fixture::id(n);
+    c.revision = bill.revision.after(bill.id).unwrap();
+    edit(&mut c);
+    c
+}
+
+/// A posted balance of `value` USD on `day`: checking's when `n` is
+/// `BALANCE` and the card's when it is `CARD_BALANCE`.
+fn balance(n: u32, value: i128, day: &str) -> RetainedEvidence<'_> {
+    RetainedEvidence {
+        n,
+        value,
+        day,
+        kind: ObservationKind::Balance,
+        text: if n == CARD_BALANCE {
+            "synthetic card balance"
+        } else {
+            "synthetic checking balance"
+        },
+    }
+}
+
+/// A movement of `value` USD on `day`, observation `n`.
+fn movement<'a>(n: u32, value: i128, day: &'a str, text: &'a str) -> RetainedEvidence<'a> {
+    RetainedEvidence {
+        n,
+        value,
+        day,
+        kind: ObservationKind::Movement,
+        text,
+    }
+}
+
+/// Posts movement `e` on account `on` as adoption `e.n + 10`, whose leg is
+/// `e.n + 11`, against the expense account.
+async fn post(f: &mut support::Fixture, e: &RetainedEvidence<'_>, on: u32) {
+    let binding = currents_types::recognition::SourceFacetBindingV1 {
+        observation: fixture::id(e.n),
+        parse_product: fixture::id(e.n + 1),
+        facet: fixture::id(900),
+        amount: fixture::amount(e.value),
+    };
+    let mut posted = fixture::posted(binding, e.n + 10, EXPENSE);
+    let dated = fixture::date(e.day);
+    let leg = &mut posted.legs[0].leg;
+    leg.account_id = fixture::id(on);
+    leg.effective = dated.clone();
+    leg.posting = dated.clone();
+    let terms = posted.terms_mut();
+    terms.bookkeeping_date = dated.clone();
+    terms.postings[0].account_id = fixture::id(on);
+    for posting in &mut terms.postings {
+        posting.effective = dated.clone();
+        posting.posting = dated.clone();
+    }
+    submit(
+        f,
+        62_000 + u128::from(e.n),
+        OperationV1::AdoptActivity(posted),
+    )
+    .await;
+}
+
+/// Match `n`, version `version`: `amount` USD of leg `leg` to `bill`'s first
+/// planned leg in occurrence `ordinal`, or to `planned` when given.
+fn occurrence_match(
+    n: u32,
+    bill: &CommitmentV1,
+    ordinal: u64,
+    planned: Option<u32>,
+    leg: u32,
+    amount: i128,
+    version: u32,
+) -> OccurrenceMatchV1 {
+    OccurrenceMatchV1 {
+        id: fixture::id(n),
+        occurrence: OccurrenceKeyV1 {
+            commitment_id: bill.revision.identity,
+            series_generation: 1,
+            ordinal: Ordinal(ordinal),
+        },
+        planned_leg: planned.map_or(bill.legs[0].id, fixture::id),
+        economic_leg: fixture::id(leg),
+        allocation_version: version,
+        amount: fixture::amount(amount),
+        inclusion: StartingInclusionV1::Unknown,
+        pending: false,
+    }
+}
+
+/// Submits match `m` as command `62_500 + n` and returns what it
+/// invalidated.
+async fn set_match(f: &mut support::Fixture, m: &OccurrenceMatchV1) -> Vec<RecordId> {
+    let n = 62_500 + m.id.uuid().as_u128() % 1_000_000;
+    let operation = OperationV1::SetOccurrenceMatch(m.clone());
+    submit(f, n, operation).await.effects.invalidations
+}
+
+/// Submits revision `c` and returns what it invalidated.
+async fn set_revision(f: &mut support::Fixture, c: &CommitmentV1) -> Vec<RecordId> {
+    let n = 63_000 + c.id.uuid().as_u128() % 1_000_000;
+    let operation = OperationV1::SetCommitment(c.clone());
+    submit(f, n, operation).await.effects.invalidations
+}
+
+/// A one-month run from `start` of `bills` at the service's head, on the
+/// basis dated `on`.
+async fn month(
+    f: &support::Fixture,
+    on: &str,
+    start: &str,
+    bills: &[&CommitmentV1],
+) -> ForecastRunV1 {
+    let through = f.state().through();
+    let request = ForecastRequestV1 {
+        basis: read_basis_on(through, on),
+        start: day(start),
+        months: ForecastMonthsV1::One,
+        commitment_versions: (bills.iter())
+            .map(|b| CommitmentVersionV1 {
+                identity: b.revision.identity,
+                version: b.revision.version,
+            })
+            .collect(),
+        ..request(through)
+    };
+    forecast(f, request).await.unwrap().1
+}
+
+/// The consumption of planned leg `leg` of `bill`'s occurrence `ordinal` in
+/// `run`, as `(residual, overdue)` in USD.
+fn open(run: &ForecastRunV1, bill: &CommitmentV1, ordinal: u64, leg: u32) -> (i128, bool) {
+    let c: &PlannedLegConsumptionV1 = (run.expanded_inputs.consumptions.iter())
+        .find(|c| {
+            c.occurrence.commitment_id == bill.revision.identity
+                && c.occurrence.ordinal == Ordinal(ordinal)
+                && c.planned_leg == fixture::id(leg)
+        })
+        .expect("a consumption");
+    (c.residual.coefficient(), c.overdue)
+}
+
+#[tokio::test]
+async fn cur_027_release_and_rematch() {
+    // Phone (-60 USD, due on the 17th) and Internet (-80 USD, due on the
+    // 20th) bills on the card. A -60 Phone Co charge posts on March 15, and
+    // the card's posted balance is dated March 18.
+    let dir = tempfile::tempdir().unwrap();
+    let phone = bill(9760, CARD, -60, 17);
+    let internet = bill(9780, CARD, -80, 20);
+    let charge = movement(4000, -60, "2027-03-15", "Synthetic Phone Co charge");
+    let evidence = [
+        balance(BALANCE, 1000, "2027-03-18"),
+        balance(CARD_BALANCE, 500, "2027-03-18"),
+        movement(4000, -60, "2027-03-15", "Synthetic Phone Co charge"),
+    ];
+    let path = dir.path().join("released.db");
+    let (mut f, _) = planned_with(&path, &[phone.clone(), internet.clone()], &evidence).await;
+    post(&mut f, &charge, CARD).await;
+    let bills = [&phone, &internet];
+    const ON: &str = "2027-03-18";
+    const START: &str = "2027-03-16";
+
+    // The charge is matched by mistake to the Internet bill.
+    let mistaken = occurrence_match(9800, &internet, 0, None, 4011, -60, 1);
+    assert_eq!(set_match(&mut f, &mistaken).await, []);
+    let r = month(&f, ON, START, &bills).await;
+    assert_eq!(open(&r, &internet, 0, 9781), (-20, false));
+    assert_eq!(open(&r, &phone, 0, 9761), (-60, true));
+
+    // A zero version 2 releases it.
+    let zero = OccurrenceMatchV1 {
+        id: fixture::id(9801),
+        allocation_version: 2,
+        amount: fixture::amount(0),
+        ..mistaken.clone()
+    };
+    assert_eq!(
+        set_match(&mut f, &zero).await,
+        [RecordId::from(mistaken.id)]
+    );
+    let r = month(&f, ON, START, &bills).await;
+    assert_eq!(open(&r, &internet, 0, 9781), (-80, false));
+    assert_eq!(open(&r, &phone, 0, 9761), (-60, true));
+
+    // The charge then matches the phone bill. The phone bill is paid and not
+    // overdue, and the Internet bill expects 80 USD on March 20.
+    let paid = occurrence_match(9802, &phone, 0, None, 4011, -60, 1);
+    assert_eq!(set_match(&mut f, &paid).await, []);
+    let r = month(&f, ON, START, &bills).await;
+    assert_eq!(open(&r, &phone, 0, 9761), (0, false));
+    assert_eq!(open(&r, &internet, 0, 9781), (-80, false));
+    let due = (r.expanded_inputs.occurrences.iter())
+        .find(|o| o.key.commitment_id == internet.id && o.key.ordinal == Ordinal(0))
+        .map(|o| o.due_date);
+    assert_eq!(due, Some(day("2027-03-20")));
+
+    // Replay accepts every commit.
+    reopen(&mut f).await;
+    assert_eq!(month(&f, ON, START, &bills).await, r);
+}
+
+#[tokio::test]
+async fn cur_027_revision_invalidates_and_rematch() {
+    let dir = tempfile::tempdir().unwrap();
+    let rent = bill(9730, CHECKING, -1500, 1);
+    let water = bill(9740, CHECKING, -60, 10);
+    let phone = bill(9760, CHECKING, -60, 15);
+    let insurance = bill(9770, CHECKING, -120, 20);
+    let rent_debit = movement(4000, -1500, "2027-03-30", "Synthetic rent debit");
+    let water_debit = movement(4100, -60, "2027-03-10", "Synthetic Water Co debit");
+    let phone_charge = movement(4200, -60, "2027-03-15", "Synthetic Phone Co charge");
+    let premium = movement(4300, -120, "2027-03-20", "Synthetic premium debit");
+    let refund = movement(4400, 120, "2027-03-25", "Synthetic insurance refund");
+    let evidence = [
+        balance(BALANCE, 5000, "2027-03-31"),
+        balance(CARD_BALANCE, 500, "2027-03-31"),
+        movement(4000, -1500, "2027-03-30", "Synthetic rent debit"),
+        movement(4100, -60, "2027-03-10", "Synthetic Water Co debit"),
+        movement(4200, -60, "2027-03-15", "Synthetic Phone Co charge"),
+        movement(4300, -120, "2027-03-20", "Synthetic premium debit"),
+        movement(4400, 120, "2027-03-25", "Synthetic insurance refund"),
+    ];
+    let bills = [
+        rent.clone(),
+        water.clone(),
+        phone.clone(),
+        insurance.clone(),
+    ];
+    let path = dir.path().join("revised.db");
+    let (mut f, _) = planned_with(&path, &bills, &evidence).await;
+    for (e, on) in [
+        (&rent_debit, CHECKING),
+        (&water_debit, CHECKING),
+        (&phone_charge, CARD),
+        (&premium, CHECKING),
+        (&refund, CHECKING),
+    ] {
+        post(&mut f, e, on).await;
+    }
+    const ON: &str = "2027-03-31";
+
+    // Rent split: April's rent is paid on March 30 and matched to P1. The
+    // owner then splits rent into P2 and P3, which invalidates the match.
+    let april = occurrence_match(9800, &rent, 1, None, 4011, -1500, 1);
+    set_match(&mut f, &april).await;
+    let split = revised(&rent, 9735, |c| {
+        let mut p3 = c.legs[0].clone();
+        c.legs[0].id = fixture::id(9732);
+        c.legs[0].amounts = PlanningAmountsV1::Nominal(fixture::dollars(-1400));
+        p3.id = fixture::id(9733);
+        p3.amounts = PlanningAmountsV1::Nominal(fixture::dollars(-100));
+        c.legs.push(p3);
+    });
+    let invalidated = set_revision(&mut f, &split).await;
+    assert_eq!(invalidated, [RecordId::from(rent.id), april.id.into()]);
+    let r = month(&f, ON, ON, &[&split]).await;
+    assert_eq!(open(&r, &split, 1, 9732), (-1400, false));
+    assert_eq!(open(&r, &split, 1, 9733), (-100, false));
+    for (n, leg, amount) in [(9801, 9732, -1400), (9802, 9733, -100)] {
+        let m = occurrence_match(n, &split, 1, Some(leg), 4011, amount, 1);
+        assert_eq!(set_match(&mut f, &m).await, []);
+    }
+    let r = month(&f, ON, ON, &[&split]).await;
+    assert_eq!(open(&r, &split, 1, 9732), (0, false));
+    assert_eq!(open(&r, &split, 1, 9733), (0, false));
+
+    // Moved account: the March 10 Water Co debit was matched to the phone
+    // bill on checking. Moving the phone bill to the card invalidates it.
+    let mistaken = occurrence_match(9803, &phone, 0, None, 4111, -60, 1);
+    set_match(&mut f, &mistaken).await;
+    let moved = revised(&phone, 9765, |c| c.legs[0].account_id = fixture::id(CARD));
+    let invalidated = set_revision(&mut f, &moved).await;
+    assert_eq!(invalidated, [RecordId::from(phone.id), mistaken.id.into()]);
+    let card_paid = occurrence_match(9804, &moved, 0, None, 4211, -60, 1);
+    let water_paid = occurrence_match(9805, &water, 0, None, 4111, -60, 1);
+    for m in [card_paid, water_paid] {
+        assert_eq!(set_match(&mut f, &m).await, []);
+    }
+    let r = month(&f, ON, "2027-03-01", &[&water, &moved]).await;
+    assert_eq!(open(&r, &water, 0, 9741), (0, false));
+    assert_eq!(open(&r, &moved, 0, 9761), (0, false));
+
+    // Sign flip: the refund leg, typed as -120, was matched to the premium
+    // debit. Changing it to +120 invalidates the match, so the leg is open
+    // at +120, not 240.
+    let premium_match = occurrence_match(9806, &insurance, 0, None, 4311, -120, 1);
+    set_match(&mut f, &premium_match).await;
+    let flipped = revised(&insurance, 9775, |c| {
+        c.amounts = PlanningAmountsV1::Nominal(fixture::dollars(120));
+        c.legs[0].amounts = c.amounts.clone();
+    });
+    let invalidated = set_revision(&mut f, &flipped).await;
+    assert_eq!(
+        invalidated,
+        [RecordId::from(insurance.id), premium_match.id.into()]
+    );
+    let r = month(&f, ON, "2027-03-01", &[&flipped]).await;
+    assert_eq!(open(&r, &flipped, 0, 9771).0, 120);
+    let deposit = occurrence_match(9807, &flipped, 0, None, 4411, 120, 1);
+    assert_eq!(set_match(&mut f, &deposit).await, []);
+    let r = month(&f, ON, "2027-03-01", &[&flipped]).await;
+    assert_eq!(open(&r, &flipped, 0, 9771), (0, false));
+
+    // Replay accepts every commit.
+    reopen(&mut f).await;
+    for m in [april.id, mistaken.id, premium_match.id] {
+        assert!(f.state().invalidated().contains_key(&m.into()));
+    }
 }
