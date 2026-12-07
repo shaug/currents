@@ -976,7 +976,10 @@ impl PositionEngine {
                     Found::Known(
                         manual[0].observation.amount,
                         ids.into_iter().collect(),
-                        Basis::Manual { unknown_share },
+                        Basis::Manual {
+                            unknown_share,
+                            as_of: manual[0].day,
+                        },
                     )
                 }
                 (_, _, None) => Found::Missing(OmissionReasonV1::UnknownOpening),

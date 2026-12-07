@@ -1768,6 +1768,17 @@ fn covered_report(n: u32, name: &str, value: &str, day: &str) -> Vec<Authoritati
     records
 }
 
+/// Record the owner's observation `n` of component `name`'s `value` USD
+/// at `share` as of `day`.
+fn observed(state: &mut DomainState, n: u32, name: &str, value: &str, share: Fraction, day: &str) {
+    let mut request = house(n);
+    request.component = component(named(name));
+    request.amount = usd(value);
+    request.as_of = date(day);
+    request.ownership_share = SourceValue::Known(share);
+    record(state, &request);
+}
+
 /// Each component's unlisted ownership effects.
 fn unlisted_effects(response: &PositionResponseV1) -> Vec<(ComponentId, u32)> {
     response
@@ -2025,6 +2036,137 @@ fn cur_024_3_unknown_memberships_are_counted() {
     let state = world(covered_report(9100, "C", "10000.00", before));
     let response = position_on(&state, &[C, J], after);
     assert_eq!(response.selected_basis, vec![id(9100), id(9200)]);
+    assert!(response.ownership_effects.is_empty());
+    assert_eq!(
+        unlisted_effects(&response),
+        vec![(component(C), 1), (component(J), 0)]
+    );
+}
+
+#[test]
+fn cur_024_manual_transfer_range_stays_narrow() {
+    // C sends B 200.00 a day from 2026-11-02 through 2026-11-11, each a
+    // transfer of its own, committed together.
+    let mut world = owned_world();
+    aliased(&mut world, "C", owned_share(1, 1));
+    let transfers: Vec<_> = (0..10)
+        .flat_map(|k| {
+            let day = format!("2026-11-{:02}", k + 2);
+            let base = 100_000 + 40 * k;
+            let (sent, mut records) = recognition(&world, base, C, usd("-200.00"), &day);
+            let (received, receipt) = recognition(&world, base + 20, B, usd("200.00"), &day);
+            records.extend(receipt);
+            records.push(linked(200_000 + k, sent, received));
+            records
+        })
+        .collect();
+    // C's balance of 8,600.00 and the owner's 1,400.00 for B, both as of
+    // 2026-11-08, hold the first seven transfers.
+    let day = "2026-11-08";
+    let position = |balance: Vec<AuthoritativeRecordV1>| {
+        let mut state = world.clone();
+        publish(&mut state, transfers.clone());
+        publish(&mut state, balance);
+        observed(&mut state, 9400, "B", "1400.00", owned_share(1, 1), day);
+        position_on(&state, &[C, B], "2026-11-30")
+    };
+
+    // B's observation excludes the three later transfers. C's balance has
+    // no coverage, so it may hold them or not, and only they widen the
+    // range.
+    let response = position(report_of(9100, "C", ROWS, "8600.00", day));
+    assert_eq!(response.selected_basis, vec![id(9100), id(9400)]);
+    assert_eq!(
+        response.aggregate,
+        AggregateV1::Range {
+            low: usd_money("10000.00"),
+            high: usd_money("10600.00"),
+        }
+    );
+
+    // C's covered balance excludes them too, so the total is exact.
+    let response = position(covered_report(9100, "C", "8600.00", day));
+    assert_eq!(response.aggregate, exact("10000.00"));
+}
+
+#[test]
+fn cur_024_manual_observation_dates_transfer_legs() {
+    let fixture = ownership()["transfer"].clone();
+    let before = fixture["before"].as_str().unwrap();
+    let on = fixture["on"].as_str().unwrap();
+    let after = fixture["after"].as_str().unwrap();
+    // C's covered balance after the transfer includes the sending leg, and
+    // the owner observes J's `value` as of `day`.
+    let world = |transfer: fn(&mut DomainState), value: &str, day: &str| {
+        let mut state = owned_world();
+        aliased(&mut state, "C", owned_share(1, 1));
+        transfer(&mut state);
+        publish(&mut state, covered_report(9100, "C", "9000.00", after));
+        observed(&mut state, 9401, "J", value, owned_share(1, 2), day);
+        state
+    };
+    let fixture_transfer: fn(&mut DomainState) = |state| transfer(state, J, TO_J, C_TO_J);
+
+    // An observation on the transfer's own date includes J's leg. Both
+    // amounts hold the transfer: nothing lists it, and C counts it.
+    let state = world(fixture_transfer, "5000.00", on);
+    let response = position_on(&state, &[C, J], after);
+    assert_eq!(response.selected_basis, vec![id(9100), id(9401)]);
+    assert_eq!(response.aggregate, exact("11500.00"));
+    assert!(response.ownership_effects.is_empty());
+    assert_eq!(
+        unlisted_effects(&response),
+        vec![(component(C), 1), (component(J), 0)]
+    );
+
+    // An observation the day before excludes J's leg. The funds are in
+    // flight, so the position lists the pair.
+    let state = world(fixture_transfer, "4000.00", before);
+    let response = position_on(&state, &[C, J], after);
+    assert_eq!(response.aggregate, exact("11500.00"));
+    assert_eq!(response.ownership_effects, vec![c_to_j()]);
+    assert_eq!(
+        unlisted_effects(&response),
+        vec![(component(C), 0), (component(J), 0)]
+    );
+
+    // J's leg has no known effective date, so no observation decides it,
+    // and the 500.00 J's half would hold stays open.
+    let unknown_receipt: fn(&mut DomainState) = |state| {
+        let on = ownership()["transfer"]["on"].as_str().unwrap().to_owned();
+        let sent = recognize(state, SENT, C, usd("-1000.00"), &on);
+        let received = AuthoritativeRecordV1::FinancialLeg(FinancialLegV1 {
+            id: id(TO_J),
+            event_id: id(TO_J + 1),
+            account_id: account(J),
+            movement: usd("1000.00"),
+            allocations: vec![],
+            effective: TemporalValue::Unknown {
+                original_text: "synthetic".into(),
+            },
+            posting: date(&on),
+        });
+        publish(state, vec![received, linked(C_TO_J, sent, id(TO_J))]);
+    };
+    let state = world(unknown_receipt, "4000.00", before);
+    let response = position_on(&state, &[C, J], after);
+    assert_eq!(
+        response.aggregate,
+        AggregateV1::Range {
+            low: usd_money("11000.00"),
+            high: usd_money("11500.00"),
+        }
+    );
+
+    // The owner observes both C and J after the transfer, so both include
+    // their legs: nothing lists the transfer, and C counts it.
+    let mut state = owned_world();
+    transfer(&mut state, J, TO_J, C_TO_J);
+    observed(&mut state, 9400, "C", "9000.00", owned_share(1, 1), after);
+    observed(&mut state, 9401, "J", "5000.00", owned_share(1, 2), after);
+    let response = position_on(&state, &[C, J], after);
+    assert_eq!(response.selected_basis, vec![id(9400), id(9401)]);
+    assert_eq!(response.aggregate, exact("11500.00"));
     assert!(response.ownership_effects.is_empty());
     assert_eq!(
         unlisted_effects(&response),
