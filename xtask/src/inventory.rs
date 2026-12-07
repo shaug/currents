@@ -1355,6 +1355,8 @@ pub(crate) const SUITES: &[Suite] = &[
             "cur_027_route_replay_save",
             "cur_027_3_saved_run_unchanged",
             "cur_027_3_new_comparison",
+            "cur_027_remapped_match_forecast",
+            "cur_027_remapped_match_comparison",
             "cur_027_older_generation_calendar",
             "cur_027_mixed_calendar_versions",
             "cur_027_release_and_rematch",

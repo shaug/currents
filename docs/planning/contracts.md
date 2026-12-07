@@ -3862,7 +3862,11 @@ gathers `ExpandedForecastInputsV1` from the state at the basis:
   the account. `matches` holds every entry of those maps, in ID order.
 - `consumptions` holds `MatchEngine::consume` for each occurrence's planned
   leg on an account with a starting position, with that account's inclusion
-  map and `as_of`. A planned leg on an account without one gets none. The
+  map and `as_of`. A planned leg on an account without one gets none. Each
+  planned leg consumes the matches that name the occurrence's active key,
+  which `resolve_occurrence` gives over the commitment's revisions at the
+  basis, so a forecast that names an older version counts a match that a
+  later remap moved. Each consumption keeps the occurrence's own key. The
   run's base-date rule decides which residuals are overdue: each consumption
   keeps the `overdue` flag `consume` gives, and forecasts do not read it.
 
@@ -3881,10 +3885,11 @@ from the saved request with the query's `basis`, restores that request's
 calendars and answers it as it answers `RunForecast`, so without a verified
 prefix the query fails with `IncompleteBasis`. The answer is
 `ForecastEngine::compare(saved, current)`, with one change: an occurrence
-that `resolve_occurrence` over its commitment's revisions at `basis` no
-longer resolves to its own key is `NotActive`. The request names the saved
-revisions, so a later revision that skips, retires or remaps an occurrence
-leaves its consumption in the current run. A comparison writes nothing,
+that `resolve_occurrence` over its commitment's revisions at `basis`
+resolves to no active key is `NotActive`. The request names the saved
+revisions, so a later revision that skips or retires an occurrence leaves
+its consumption in the current run. A remapped occurrence takes its status
+from its consumption, which follows the remap. A comparison writes nothing,
 invokes no recognition and reads no clock.
 
 `ForecastComparisonV1 { run, balances:Vec<BalanceComparisonV1>, occurrences:Vec<OccurrenceComparisonV1> }`

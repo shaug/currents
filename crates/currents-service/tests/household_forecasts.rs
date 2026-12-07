@@ -20,10 +20,11 @@ use currents_types::{
         NormalSign,
     },
     planning::{
-        AssumptionVersionV1, CivilDateV1, CommitmentKindV1, CommitmentV1, CommitmentVersionV1,
-        ForecastAssumptionV1, ForecastComparisonRequestV1, ForecastComparisonV1, ForecastMonthsV1,
-        ForecastRequestV1, ForecastRunV1, ForecastStartingPositionV1, ForecastVariantV1,
-        MonthlyRecurrenceV1, OccurrenceKeyV1, OccurrenceMatchV1, OccurrenceStatusV1, OccurrenceV1,
+        AssumptionVersionV1, CivilDateV1, CommitmentKindV1, CommitmentSupersessionV1, CommitmentV1,
+        CommitmentVersionV1, ForecastAssumptionV1, ForecastComparisonRequestV1,
+        ForecastComparisonV1, ForecastMonthsV1, ForecastRequestV1, ForecastRunV1,
+        ForecastStartingPositionV1, ForecastVariantV1, MonthlyRecurrenceV1, OccurrenceKeyV1,
+        OccurrenceMatchV1, OccurrenceRemapV1, OccurrenceStatusV1, OccurrenceV1,
         PlannedLegConsumptionV1, PlanningAmountsV1, PlanningEmptyV1, PlanningExceptionActionV1,
         PlanningExceptionV1, RecurrenceDayV1, RecurrenceV1, ScenarioV1, StartingInclusionV1,
         StartingUncertaintyKindV1,
@@ -743,6 +744,101 @@ async fn cur_027_3_new_comparison() {
     let refusal = refuses(compare(&f, f.state().through(), missing).await, "run");
     assert_eq!(refusal.affected_scope, [RecordId::from(missing)]);
     refuses(compare(&f, saved_at, run.id).await, "run");
+}
+
+/// Version 2 of `bill`, which moves the transfer from the 10th to the 12th
+/// from its first occurrence and remaps each of its three occurrences from
+/// 5 November to the new occurrence in the same position.
+fn remapped(bill: &CommitmentV1) -> CommitmentV1 {
+    let mut c = revised(bill, 9705, |c| {
+        c.series_generation = 2;
+        c.recurrence = RecurrenceV1::Monthly(MonthlyRecurrenceV1 {
+            interval: 1,
+            day: Some(RecurrenceDayV1::Day(12)),
+        });
+        c.start = day("2026-11-12");
+        c.due_date = c.start;
+        c.supersession = Some(CommitmentSupersessionV1 {
+            prior_version: 1,
+            prior_generation: 1,
+            from_ordinal: occurrences(bill)[0].key.ordinal,
+            not_before: day("2026-11-10"),
+            remaps: vec![],
+        });
+    });
+    let targets = CommitmentEngine::new(calendar())
+        .expand_history([bill, &c], day("2026-11-05").0, 3)
+        .unwrap();
+    let remaps: Vec<_> = (occurrences(bill).into_iter())
+        .zip(targets)
+        .map(|(old, new)| OccurrenceRemapV1 {
+            old: old.key,
+            new: Some(new.key),
+        })
+        .collect();
+    assert_eq!(remaps.len(), 3);
+    if let Some(s) = &mut c.supersession {
+        s.remaps = remaps;
+    }
+    c
+}
+
+/// The consumption of `key`'s checking leg in `run`.
+fn checking_leg(run: &ForecastRunV1, key: &OccurrenceKeyV1) -> PlannedLegConsumptionV1 {
+    (run.expanded_inputs.consumptions.iter())
+        .find(|c| c.occurrence == *key && c.planned_leg == fixture::id(9701))
+        .cloned()
+        .expect("a consumption")
+}
+
+#[tokio::test]
+async fn cur_027_remapped_match_forecast() {
+    let dir = tempfile::tempdir().unwrap();
+    let bill = transfer_of(96);
+    let (mut f, _) = planned(&dir.path().join("remapped.db"), &bill).await;
+    pay(&mut f).await;
+    let paid = allocation(&bill, 9800, ROW + 101, -96);
+    submit(&mut f, 61_400, OperationV1::SetOccurrenceMatch(paid)).await;
+    let revision = remapped(&bill);
+    submit(&mut f, 61_401, OperationV1::SetCommitment(revision.clone())).await;
+    let head = f.state().through();
+
+    // A run that names version 1 counts the payment against the first
+    // occurrence, which the revision remapped.
+    let (_, older) = forecast(&f, request(head)).await.unwrap();
+    let first = checking_leg(&older, &occurrences(&bill)[0].key);
+    assert_eq!(first.residual, fixture::amount(0));
+    assert_eq!(first.applied, fixture::amount(-96));
+
+    // A run that names version 2 counts it against the remap target.
+    let mut current = request(head);
+    current.commitment_versions[0].version = 2;
+    let (_, run) = forecast(&f, current).await.unwrap();
+    let target = (revision.supersession.as_ref())
+        .and_then(|s| s.remaps[0].new.clone())
+        .expect("a remap target");
+    assert_eq!(checking_leg(&run, &target).residual, fixture::amount(0));
+}
+
+#[tokio::test]
+async fn cur_027_remapped_match_comparison() {
+    let dir = tempfile::tempdir().unwrap();
+    let bill = transfer_of(96);
+    let (mut f, _) = planned(&dir.path().join("compared.db"), &bill).await;
+    f.host.every_record.store(true, SeqCst);
+    let (_, run) = forecast(&f, request(f.state().through())).await.unwrap();
+    save(&mut f, 61_500, &run).await;
+
+    // The payment meets the first transfer, and a revision then remaps all
+    // three. Each remapped occurrence keeps the status its consumption gives.
+    pay(&mut f).await;
+    let paid = allocation(&bill, 9800, ROW + 101, -96);
+    submit(&mut f, 61_501, OperationV1::SetOccurrenceMatch(paid)).await;
+    submit(&mut f, 61_502, OperationV1::SetCommitment(remapped(&bill))).await;
+    let comparison = compare(&f, f.state().through(), run.id).await.unwrap();
+    let statuses: Vec<_> = comparison.occurrences.iter().map(|o| o.status).collect();
+    use OccurrenceStatusV1::{Met, Open};
+    assert_eq!(statuses, [Met, Open, Open]);
 }
 
 #[tokio::test]

@@ -1388,11 +1388,13 @@ impl Service {
                 };
                 let mut comparison = ForecastEngine::compare(&saved, current)?;
                 // The request names the saved revisions, so a later revision
-                // that skips, retires or remaps an occurrence leaves its
-                // consumption in the run. Such an occurrence is not active.
+                // that skips or retires an occurrence leaves its consumption
+                // in the run. Such an occurrence is not active. A remapped
+                // occurrence keeps its status, because its consumption
+                // follows the remap.
                 let active = crate::replay::active_keys(state);
                 for row in &mut comparison.occurrences {
-                    if active(&row.occurrence)?.as_ref() != Some(&row.occurrence) {
+                    if active(&row.occurrence)?.is_none() {
                         row.status = OccurrenceStatusV1::NotActive;
                     }
                 }
