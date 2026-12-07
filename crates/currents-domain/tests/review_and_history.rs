@@ -2712,6 +2712,65 @@ fn cur_020_4_ownership_effects_listing() {
 }
 
 #[test]
+fn cur_020_4_ownership_effects_listing_keeps_unknown_pairs() {
+    // 1,000.00 moves on 2026-11-05 from SAVINGS, owned whole, to HALF,
+    // owned half. SAVINGS's balance that day holds it. HALF's balance is
+    // dated the day before, and no receipt reports HALF's coverage, so its
+    // leg is unknown.
+    let mut state = accounts();
+    aliased(&mut state, SAVINGS, "savings", Fraction::ONE);
+    aliased(&mut state, HALF, "half", Fraction::new(1, 2).unwrap());
+    state = movement(&state, SEND, -100_000, SAVINGS, EXPENSE);
+    state = movement(&state, RECEIVE, 100_000, HALF, EXPENSE);
+    balance(
+        &mut state,
+        SENT_BALANCE,
+        "savings",
+        9_000,
+        fixture::date("2026-11-05"),
+    );
+    balance(
+        &mut state,
+        RECEIVED_BALANCE,
+        "half",
+        4_000,
+        fixture::date("2026-11-04"),
+    );
+    let association = transfer(SAVINGS_TO_HALF, leg(SEND), leg(RECEIVE));
+    state.records_mut().insert(association);
+
+    // The funds are not in flight, so the position counts the pair under
+    // SAVINGS and does not list it.
+    let response = position(&state, &[SAVINGS, HALF]);
+    assert!(response.ownership_effects.is_empty());
+    assert_eq!(response.unlisted[0].component, component(SAVINGS));
+    assert_eq!(response.unlisted[0].ownership_effects, 1);
+
+    // The listing still returns the pair, whether the filter names either
+    // component or none.
+    let pair = OwnershipEffectV1 {
+        association: id(SAVINGS_TO_HALF),
+        sending: component(SAVINGS),
+        receiving: component(HALF),
+        amount: usd(100_000),
+        sending_share: Fraction::ONE,
+        receiving_share: Fraction::new(1, 2).unwrap(),
+        household_change: SourceValue::Known(usd(-50_000)),
+    };
+    for named in [&[][..], &[SAVINGS], &[HALF]] {
+        let filter = listing(
+            HistoryListingV1::OwnershipEffects,
+            named,
+            None,
+            Some("2026-11-30"),
+        );
+        let page = history(&state, &filter);
+        assert_eq!(only(&page, HistoryListingV1::OwnershipEffects), 1);
+        assert_eq!(page.ownership_effects, std::slice::from_ref(&pair));
+    }
+}
+
+#[test]
 fn cur_020_4_listing_refusals() {
     let state = savings(501);
     let query =

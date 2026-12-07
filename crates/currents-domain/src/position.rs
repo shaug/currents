@@ -1014,13 +1014,13 @@ impl PositionEngine {
             candidates.insert(*component, reading.candidates);
         }
         let household = aggregation::aggregate(state, policy, day, evaluated, found)?;
-        // The response lists a pair whose legs' memberships differ and counts
-        // one whose memberships agree under its sending component.
+        // The response lists a pair whose funds are in flight and counts
+        // every other pair under its sending component.
         let mut ownership_effects = Vec::new();
         for pair in &household.pairs {
             match pair.holds {
-                Holds::Differently => ownership_effects.push(pair.effect.clone()),
-                Holds::Alike => {
+                Holds::InFlight => ownership_effects.push(pair.effect.clone()),
+                Holds::Counted => {
                     if let Some(entry) = unlisted
                         .iter_mut()
                         .find(|u| u.component == pair.effect.sending)
