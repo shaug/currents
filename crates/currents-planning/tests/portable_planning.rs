@@ -8,7 +8,7 @@ use currents_planning::{
 use currents_types::{
     errors::{EngineError, ErrorClass},
     ids::{Digest, Id, Ordinal, RecordId},
-    ledger::{AuthorityKind, DecisionKind},
+    ledger::{AccountComponentV1, AuthorityKind, DecisionKind},
     measure::Money,
     planning::{
         AnnualRecurrenceV1, CivilDateV1, CommitmentSupersessionV1, CommitmentV1,
@@ -726,6 +726,121 @@ fn cur_025_replace_exceptions() {
         engine.expand(&c, c.start.0, 1),
         Err(EngineError::refused("exceptions.action.legs.id"))
     );
+}
+
+/// Planned leg `n` of `coefficient` hundredths on account `account`.
+fn planned_leg(n: u32, account: u32, coefficient: i128) -> PlannedLegV1 {
+    PlannedLegV1 {
+        id: id(n),
+        account_id: id(account),
+        amounts: nominal(coefficient),
+        settlement: SettlementRuleV1::SameDay(PlanningEmptyV1 {}),
+    }
+}
+
+/// A revision invalidates each match whose planned leg it removes or moves to
+/// another account or sign, and keeps the rest.
+#[test]
+fn cur_025_revision_invalidates_changed_planned_legs() {
+    // Rent of 1,500 on the 1st, as planned leg P1 (26) on account 1. A
+    // second account (2) shares its unit.
+    let p1 = |coefficient| planned_leg(26, 1, coefficient);
+    let (p2, p3) = (planned_leg(27, 1, -140000), planned_leg(28, 1, -10000));
+    let mut rent = commitment();
+    rent.start = CivilDateV1(date("2027-01-01"));
+    rent.due_date = rent.start;
+    rent.recurrence = monthly(RecurrenceDayV1::Day(1));
+    rent.legs = vec![p1(-150000)];
+    let mut s = state(&rent);
+    let mut second = (s.records().of::<AccountComponentV1>().next().unwrap()).clone();
+    second.id = id(12);
+    second.account_id = id(2);
+    second.ownership.account_id = id(2);
+    s.records_mut()
+        .insert(AuthoritativeRecordV1::AccountComponent(second));
+    save(&mut s, &rent);
+    // April's rent (ordinal 3) is matched to a 1,500 debit, leg 600.
+    let mut debit = fixtures()
+        .into_iter()
+        .find_map(|r| match r {
+            AuthoritativeRecordV1::FinancialLeg(l) => Some(l),
+            _ => None,
+        })
+        .unwrap();
+    debit.id = id(600);
+    debit.account_id = id(1);
+    debit.movement = Money::new(-150000, 2, id(1)).unwrap().amount();
+    let mut paid = fixtures()
+        .into_iter()
+        .find_map(|r| match r {
+            AuthoritativeRecordV1::OccurrenceMatch(m) => Some(m),
+            _ => None,
+        })
+        .unwrap();
+    paid.id = id(500);
+    paid.occurrence = key(&rent, 3);
+    paid.planned_leg = id(26);
+    paid.economic_leg = debit.id;
+    paid.amount = debit.movement;
+    s.records_mut()
+        .insert(AuthoritativeRecordV1::FinancialLeg(debit));
+    s.records_mut()
+        .insert(AuthoritativeRecordV1::OccurrenceMatch(paid.clone()));
+
+    let planner = CommitmentEngine::new(calendar());
+    let invalidations =
+        |s: &DomainState, c: &CommitmentV1| planner.set(s, c).unwrap().invalidations;
+    let replaced: RecordId = rent.id.into();
+    let both = [replaced, paid.id.into()];
+    // Same-generation revisions, each from rent's first revision.
+    let revised = |edit: &dyn Fn(&mut CommitmentV1)| {
+        let mut c = revise(&rent);
+        edit(&mut c);
+        c
+    };
+    let april = |legs: Vec<PlannedLegV1>, due: Option<&str>| {
+        vec![replace(3, due, legs, "Synthetic April rent")]
+    };
+    // A recurrence change to the 5th from April, whose generation 2 has
+    // `legs` and remaps April's key to its first occurrence.
+    let fifth = |legs: Vec<PlannedLegV1>| {
+        let mut c = pattern(&rent, 3, 5, "2027-04-01");
+        c.start = CivilDateV1(date("2027-04-01"));
+        c.due_date = c.start;
+        c.legs = legs;
+        let new = Some(key(&c, 0));
+        let remaps = &mut c.supersession.as_mut().unwrap().remaps;
+        remaps.push(OccurrenceRemapV1 {
+            old: key(&rent, 3),
+            new,
+        });
+        c
+    };
+    let changed = [
+        revised(&|c| c.legs = vec![p2.clone(), p3.clone()]),
+        revised(&|c| c.exceptions = april(vec![p2.clone(), p3.clone()], None)),
+        revised(&|c| c.legs = vec![planned_leg(26, 2, -150000)]),
+        revised(&|c| c.legs = vec![p1(150000)]),
+        fifth(vec![p2.clone(), p3.clone()]),
+    ];
+    for c in &changed {
+        assert_eq!(invalidations(&s, c), both);
+    }
+    let kept = [
+        revised(&|c| c.legs = vec![p1(-160000)]),
+        revised(&|c| c.exceptions = april(vec![], Some("2027-04-03"))),
+        revised(&|c| c.exceptions = april(vec![p1(-140000), p3.clone()], None)),
+        fifth(vec![p1(-150000)]),
+        revised(&|c| c.exceptions = vec![skip(3, "Synthetic skip")]),
+    ];
+    for c in &kept {
+        assert_eq!(invalidations(&s, c), [replaced]);
+    }
+    // Once the match record is gone, no revision names it.
+    s.records_mut().remove(&paid.id.into());
+    for c in &changed {
+        assert_eq!(invalidations(&s, c), [replaced]);
+    }
 }
 
 // These assertions would fail if same-generation admission or history validation

@@ -6,10 +6,10 @@ use crate::{
 use currents_types::{
     errors::EngineError,
     ids::RecordId,
-    ledger::AccountComponentV1,
+    ledger::{AccountComponentV1, FinancialLegV1},
     planning::{
-        CommitmentV1, OccurrenceKeyV1, OccurrenceRemapV1, OccurrenceV1, PlanningAmountsV1,
-        PlanningExceptionActionV1,
+        CommitmentV1, OccurrenceKeyV1, OccurrenceRemapV1, OccurrenceV1, PlannedLegV1,
+        PlanningAmountsV1, PlanningExceptionActionV1,
     },
     policy::DatasetDefinitionV1,
     records::AuthoritativeRecordV1,
@@ -38,6 +38,9 @@ impl CommitmentEngine {
             .find(|calendar| calendar.calendar_data() == *c.calendar_data)
             .ok_or_else(EngineError::version)
     }
+    /// Plan one revision. It invalidates the revision it replaces, and each
+    /// match of the commitment whose planned leg it removes or moves to
+    /// another account or sign.
     pub fn set(
         &self,
         state: &DomainState,
@@ -89,9 +92,11 @@ impl CommitmentEngine {
             validate(previous)?;
         }
         validate_revision(prior, commitment)?;
+        let mut invalidations = prior.map_or_else(Vec::new, |p| vec![p.id.into()]);
+        invalidations.extend(changed_matches(state, commitment)?);
         Ok(DecisionPlan {
             records: vec![AuthoritativeRecordV1::Commitment(commitment.clone())],
-            invalidations: prior.map_or_else(Vec::new, |p| vec![p.id.into()]),
+            invalidations,
             accounting: AccountingIntent::NoEffect(NoEffectV1 {
                 reason: "Commitment changes planning expectations only".into(),
             }),
@@ -235,6 +240,56 @@ fn resolve_validated(
         })
         .ok_or_else(|| EngineError::refused("occurrence"))?;
     Ok(occurrence_date(latest, current.ordinal.0)?.map(|_| current))
+}
+/// The matches of `commitment`'s identity, not already invalidated, whose
+/// planned leg the revision removes or moves to another account or sign.
+/// Each stored key resolves under the history that ends with `commitment`.
+/// A key that no longer resolves leaves its match inactive, not invalid.
+fn changed_matches(
+    state: &DomainState,
+    commitment: &CommitmentV1,
+) -> Result<Vec<RecordId>, EngineError> {
+    let records = state.records();
+    let identity = commitment.revision.identity;
+    let mut matches = (records.matches_of(identity))
+        .filter(|m| !state.invalidated().contains_key(&m.id.into()))
+        .peekable();
+    if matches.peek().is_none() {
+        return Ok(vec![]);
+    }
+    let history = CommitmentHistory::new(records.revisions(identity).chain([commitment]))?;
+    let mut changed = vec![];
+    for m in matches {
+        let Some((active, latest)) = history.expanding(&m.occurrence)? else {
+            continue;
+        };
+        let stored: &FinancialLegV1 = (records.find(m.economic_leg))
+            .ok_or_else(|| EngineError::refused("economic_leg").naming(m.id))?;
+        let sign = stored.movement.coefficient().signum();
+        let kept = (planned_legs(latest, &active).iter())
+            .find(|leg| leg.id == m.planned_leg)
+            .is_some_and(|leg| {
+                let base = match &leg.amounts {
+                    PlanningAmountsV1::Nominal(nominal) => nominal,
+                    PlanningAmountsV1::Range(r) => &r.base,
+                };
+                leg.account_id == stored.account_id && base.amount().coefficient().signum() == sign
+            });
+        if !kept {
+            changed.push(m.id.into());
+        }
+    }
+    Ok(changed)
+}
+/// The planned legs of active key `key`, which `latest` expands: a `Replace`
+/// exception's legs for its ordinal when it has some, and `latest`'s legs
+/// otherwise, as `CalendarEngine::expand` chooses them.
+fn planned_legs<'a>(latest: &'a CommitmentV1, key: &OccurrenceKeyV1) -> &'a [PlannedLegV1] {
+    let replaced = (latest.exceptions.iter())
+        .find(|e| e.ordinal == key.ordinal)
+        .map(|e| e.action.legs())
+        .filter(|legs| !legs.is_empty());
+    replaced.unwrap_or(&latest.legs)
 }
 fn validate_history(history: &[&CommitmentV1]) -> Result<(), EngineError> {
     if history.is_empty() {

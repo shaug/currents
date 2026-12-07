@@ -559,6 +559,103 @@ fn redated(state: &DomainState, n: u32, prior_pending: Option<u32>) -> DomainSta
     admitted(state, &plan)
 }
 
+/// `m`'s next version, with amount zero.
+fn release(n: u32, m: &OccurrenceMatchV1) -> OccurrenceMatchV1 {
+    OccurrenceMatchV1 {
+        id: id(n),
+        allocation_version: m.allocation_version + 1,
+        amount: amount(0),
+        ..m.clone()
+    }
+}
+
+#[test]
+fn cur_026_zero_version_releases_match() {
+    // A 60 USD Phone Co card charge, matched by mistake to the 80 USD
+    // Internet bill.
+    let state = post(&reinterpretable(), 8100, CARD, -60, "2026-03-15");
+    let internet = occurrence(9000, 1, "2026-03-20", &[(9101, CARD, nominal(-80))]);
+    let phone = occurrence(9001, 1, "2026-03-15", &[(9102, CARD, nominal(-60))]);
+    let mistaken = allocation(9201, &internet, 8111, -60);
+    let state = matched(&state, &mistaken, &internet);
+    let start = boundary(BalanceKindV1::Posted, "2026-03-01");
+    let open = |state: &DomainState, o: &OccurrenceV1| remains(state, o, 0, &start).residual;
+    assert_eq!(open(&state, &internet), amount(-20));
+    assert_eq!(open(&state, &phone), amount(-60));
+    // The charge is fully allocated, so the phone bill can't take it.
+    let to_phone = allocation(9203, &phone, 8111, -60);
+    refuses(set(&state, &to_phone, &phone), "amount");
+
+    // Version 2 with amount zero releases the match, and the inclusion map
+    // lists neither version.
+    let zero = release(9202, &mistaken);
+    let plan = set(&state, &zero, &internet).unwrap();
+    assert_eq!(plan.invalidations, [id::<RecordId>(9201)]);
+    let state = admitted(&state, &plan);
+    assert_eq!(open(&state, &internet), amount(-80));
+    assert_eq!(open(&state, &phone), amount(-60));
+    let map = MatchEngine::inclusion_map(&state, &start, &same).unwrap();
+    assert!(map.is_empty());
+
+    // A zero amount with no active prior is refused: a first match, and a
+    // second release.
+    refuses(set(&state, &release(9204, &to_phone), &phone), "amount");
+    let first = OccurrenceMatchV1 {
+        allocation_version: 1,
+        ..release(9204, &to_phone)
+    };
+    refuses(set(&state, &first, &phone), "amount");
+    refuses(set(&state, &release(9204, &zero), &internet), "amount");
+
+    // Matching the charge to the Internet bill again gives version 3 and
+    // invalidates the zero version.
+    let again = OccurrenceMatchV1 {
+        allocation_version: 3,
+        ..allocation(9205, &internet, 8111, -60)
+    };
+    let plan = set(&state, &again, &internet).unwrap();
+    assert_eq!(plan.invalidations, [id::<RecordId>(9202)]);
+    let first_again = allocation(9205, &internet, 8111, -60);
+    refuses(set(&state, &first_again, &internet), "allocation_version");
+
+    // Instead the charge matches the phone bill as version 1.
+    let plan = set(&state, &to_phone, &phone).unwrap();
+    assert!(plan.invalidations.is_empty());
+    let state = admitted(&state, &plan);
+    assert_eq!(open(&state, &phone), amount(0));
+    assert_eq!(open(&state, &internet), amount(-80));
+
+    // An 80 USD hold matched to a 100 USD bill posts as 96, and the match
+    // moves to the posted leg. A zero version 2 on the posted leg releases
+    // the moved match, and the bill is open in full.
+    let (state, source) = card_source();
+    let state = hold(&state, 8000, CARD, -80, "2026-11-02");
+    let charge = occurrence(9000, 1, "2026-11-03", &[(9101, CARD, nominal(-100))]);
+    let provisional = OccurrenceMatchV1 {
+        pending: true,
+        ..allocation(9201, &charge, 8011, -80)
+    };
+    let state = matched(&state, &provisional, &charge);
+    let state = bought(&state, source, Some(id(8010)));
+    let posted_start = boundary(BalanceKindV1::Posted, "2026-11-01");
+    assert_eq!(
+        parts(&remains(&state, &charge, 0, &posted_start)),
+        [0, -96, 0, 0, -4, 0]
+    );
+    let moved = OccurrenceMatchV1 {
+        economic_leg: id(CARD_PURCHASE + 11),
+        pending: false,
+        ..release(9202, &provisional)
+    };
+    let plan = set(&state, &moved, &charge).unwrap();
+    assert_eq!(plan.invalidations, [id::<RecordId>(9201)]);
+    let state = admitted(&state, &plan);
+    assert_eq!(
+        parts(&remains(&state, &charge, 0, &posted_start)),
+        [0, 0, 0, 0, -100, 0]
+    );
+}
+
 #[test]
 fn cur_026_remapped_and_skipped_occurrences() {
     let state = post(&reinterpretable(), 8100, CHECKING, -100, "2026-11-05");
@@ -913,9 +1010,10 @@ fn conserved(state: &DomainState, calendar: &Calendar, holds: &[Hold]) {
 }
 
 // Seeded sequences of holds, single and split postings, expiries, date
-// corrections, commitment skips, ends, restores and remaps, and matches.
-// After every step no leg's active matches allocate more than it moves, and
-// an accepted match takes its whole amount without another giving way.
+// corrections, commitment skips, ends, restores and remaps, matches and
+// releases. After every step no leg's active matches allocate more than it
+// moves, the inclusion map lists no released match, and an accepted match
+// takes its whole amount without another giving way.
 #[test]
 fn cur_026_matches_never_overallocate() {
     for seed in 1..=16u64 {
@@ -933,8 +1031,9 @@ fn cur_026_matches_never_overallocate() {
             next += 100;
             next
         };
+        let mut released: Vec<RecordId> = vec![];
         for step in 0..60u32 {
-            match rng.below(16) {
+            match rng.below(17) {
                 0 => {
                     let n = block();
                     state = post_legs(&state, n, &[rng.value()], &rng.day(), None);
@@ -1062,6 +1161,34 @@ fn cur_026_matches_never_overallocate() {
                     let i = usize::try_from(rng.below(3)).unwrap();
                     calendar.generation[i] = 2;
                 }
+                16 => {
+                    // A zero version of a random active match. A match left
+                    // unresolved on its hold has no live leg to version it.
+                    let key = |k: &OccurrenceKeyV1| calendar.key(k);
+                    let start = boundary(BalanceKindV1::Posted, "2026-12-31");
+                    let map = MatchEngine::inclusion_map(&state, &start, &key).unwrap();
+                    let unresolved = |m: &&OccurrenceMatchV1| {
+                        (holds.iter()).any(|h| {
+                            h.posted_as.len() > 1
+                                && h.legs.iter().any(|leg| m.economic_leg == id(*leg))
+                        })
+                    };
+                    let live: Vec<_> = map.iter().filter(|m| !unresolved(m)).collect();
+                    if live.is_empty() {
+                        continue;
+                    }
+                    let m = live[usize::try_from(rng.below(live.len() as u64)).unwrap()];
+                    let i = usize::try_from(m.occurrence.ordinal.0).unwrap();
+                    let zero = OccurrenceMatchV1 {
+                        inclusion: StartingInclusionV1::Unknown,
+                        ..release(800_000 + seed as u32 * 1000 + step, m)
+                    };
+                    let plan = MatchEngine::set(&state, &zero, &calendar.occurrence(i), &key)
+                        .unwrap_or_else(|e| panic!("seed {seed} step {step}: {e:?}"));
+                    released.extend(plan.invalidations.iter().copied());
+                    released.push(zero.id.into());
+                    state = admitted(&state, &plan);
+                }
                 _ => {
                     if legs.is_empty() {
                         continue;
@@ -1135,6 +1262,13 @@ fn cur_026_matches_never_overallocate() {
                 }
             }
             conserved(&state, &calendar, &holds);
+            let key = |k: &OccurrenceKeyV1| calendar.key(k);
+            let start = boundary(BalanceKindV1::Posted, "2026-12-31");
+            let map = MatchEngine::inclusion_map(&state, &start, &key).unwrap();
+            assert!(
+                map.iter().all(|m| !released.contains(&m.id.into())),
+                "seed {seed} step {step}"
+            );
         }
     }
 }

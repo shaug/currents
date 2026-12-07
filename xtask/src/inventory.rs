@@ -1280,6 +1280,7 @@ pub(crate) const SUITES: &[Suite] = &[
             "cur_025_4",
             "cur_025_replace_exceptions",
             "cur_025_expand_history_per_generation_calendar",
+            "cur_025_revision_invalidates_changed_planned_legs",
         ],
     ),
     Suite::exact(
@@ -1312,6 +1313,7 @@ pub(crate) const SUITES: &[Suite] = &[
             "cur_026_hold_posted_as_two_legs",
             "cur_026_matches_never_overallocate",
             "cur_026_match_cost_is_flat",
+            "cur_026_zero_version_releases_match",
         ],
     ),
     Suite::exact(
@@ -1332,6 +1334,8 @@ pub(crate) const SUITES: &[Suite] = &[
             "cur_027_1",
             "cur_027_2",
             "cur_027_card_payment_rule",
+            "cur_027_transfer_two_units",
+            "cur_027_card_payment_two_units",
             "cur_027_3_save_ignores_algorithm",
             "cur_027_compare",
             "cur_027_run_checks_calendar_list",
@@ -1350,6 +1354,8 @@ pub(crate) const SUITES: &[Suite] = &[
             "cur_027_3_new_comparison",
             "cur_027_older_generation_calendar",
             "cur_027_mixed_calendar_versions",
+            "cur_027_release_and_rematch",
+            "cur_027_revision_invalidates_and_rematch",
         ],
     ),
     Suite::exact(

@@ -106,7 +106,11 @@ impl MatchEngine {
     /// allocation's next version and invalidates the one before it,
     /// including a pending match that the posted leg carries or that stays
     /// unresolved on its hold, and one stored under a key that `key` maps to
-    /// the occurrence's. A stored match decides no starting inclusion, so
+    /// the occurrence's. A next version with amount zero releases the match:
+    /// it allocates nothing and is not active, but when no active match
+    /// holds the allocation, the latest zero version on the economic leg is
+    /// the prior of the next match. A zero amount with no active prior is
+    /// refused. A stored match decides no starting inclusion, so
     /// `inclusion` must be `Unknown`. It reads only the matches on the
     /// economic leg, the hold legs it replaced and the legs those holds
     /// posted as, so matches on other legs add nothing to its cost.
@@ -144,11 +148,12 @@ impl MatchEngine {
         }
         let expected = base(&planned.amounts);
         let sign = m.amount.coefficient().signum();
+        // A zero amount has no direction to check.
         if m.amount.unit_id() != leg.movement.unit_id()
             || m.amount.unit_id() != expected.unit_id()
-            || sign == 0
-            || sign != leg.movement.coefficient().signum()
-            || sign != expected.coefficient().signum()
+            || (sign != 0
+                && (sign != leg.movement.coefficient().signum()
+                    || sign != expected.coefficient().signum()))
         {
             return Err(EngineError::refused("amount"));
         }
@@ -166,11 +171,17 @@ impl MatchEngine {
                 || (*standing == Standing::Unresolved
                     && matched_legs(state, a)?.contains(&m.economic_leg))
             {
-                prior = Some(a);
+                prior = Some((a.id, a.allocation_version));
                 break;
             }
         }
-        let version = prior.map_or(Some(1), |p| p.allocation_version.checked_add(1));
+        if prior.is_none() {
+            if sign == 0 {
+                return Err(EngineError::refused("amount"));
+            }
+            prior = released(state, m, key)?.map(|z| (z.id, z.allocation_version));
+        }
+        let version = prior.map_or(Some(1), |(_, version)| version.checked_add(1));
         if version != Some(m.allocation_version) {
             return Err(EngineError::refused("allocation_version"));
         }
@@ -178,7 +189,7 @@ impl MatchEngine {
         // resolve it.
         let mut allocated = m.amount;
         for (a, standing) in &active {
-            if Some(a.id) == prior.map(|p| p.id) {
+            if Some(a.id) == prior.map(|(id, _)| id) {
                 continue;
             }
             let on_leg = a.economic_leg == m.economic_leg
@@ -193,7 +204,7 @@ impl MatchEngine {
         }
         Ok(DecisionPlan {
             records: vec![AuthoritativeRecordV1::OccurrenceMatch(m.clone())],
-            invalidations: prior.map(|p| p.id.into()).into_iter().collect(),
+            invalidations: prior.map(|(id, _)| id.into()).into_iter().collect(),
             accounting: AccountingIntent::NoEffect(NoEffectV1 {
                 reason: "An occurrence match changes planning expectations only".into(),
             }),
@@ -309,8 +320,8 @@ impl MatchEngine {
     }
 }
 
-/// Each match of `stored` that is not invalidated, whose occurrence `key`
-/// still resolves and whose economic leg is not released, with how it
+/// Each match of `stored` that is not invalidated or zero, whose occurrence
+/// `key` still resolves and whose economic leg is not released, with how it
 /// stands, in ID order. `stored` comes in ID order, and what a match takes is
 /// right when `stored` holds every match on the legs `touching` names for
 /// its leg.
@@ -338,7 +349,7 @@ fn active<'s>(
     // Each stored key resolves once, however many matches name it.
     let mut keys: BTreeMap<(CommitmentId, u32, u64), Option<OccurrenceKeyV1>> = BTreeMap::new();
     for stored in stored {
-        if state.invalidated().contains_key(&stored.id.into()) {
+        if state.invalidated().contains_key(&stored.id.into()) || stored.amount.coefficient() == 0 {
             continue;
         }
         let k = &stored.occurrence;
@@ -411,6 +422,31 @@ fn active<'s>(
     }
     active.sort_by_key(|(m, _)| m.id);
     Ok(active)
+}
+
+/// The zero version on `m`'s economic leg that released the allocation of
+/// `m`'s occurrence and planned leg: one not invalidated whose stored key
+/// `key` maps to `m`'s. Versions of one allocation form a chain, so at most
+/// one is not invalidated; the latest is taken.
+fn released<'s>(
+    state: &'s DomainState,
+    m: &OccurrenceMatchV1,
+    key: ActiveKey<'_>,
+) -> Result<Option<&'s OccurrenceMatchV1>, EngineError> {
+    let mut found: Option<&OccurrenceMatchV1> = None;
+    for z in state.records().matching(m.economic_leg) {
+        if z.amount.coefficient() != 0
+            || z.planned_leg != m.planned_leg
+            || state.invalidated().contains_key(&z.id.into())
+            || found.is_some_and(|f| f.allocation_version >= z.allocation_version)
+        {
+            continue;
+        }
+        if key(&z.occurrence)?.as_ref() == Some(&m.occurrence) {
+            found = Some(z);
+        }
+    }
+    Ok(found)
 }
 
 /// What active matches have taken of each leg so far.

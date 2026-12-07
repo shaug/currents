@@ -178,10 +178,12 @@ fn check_calendars(inputs: &ExpandedForecastInputsV1, timezone: &str) -> Result<
     Ok(())
 }
 
-/// Refuses a transfer or card payment whose legs' base amounts do not sum
-/// to zero or whose receiving leg's range starts before its sending leg's
-/// ends, and a statement-balance payment without exactly one sending and one
-/// receiving leg.
+/// Refuses a transfer or card payment whose legs' base amounts are in one
+/// unit and do not sum to zero, a transfer whose legs span units without
+/// exactly one sending and one receiving leg, a card payment whose legs span
+/// units, a statement-balance payment without exactly one sending and one
+/// receiving leg, and an occurrence whose receiving leg's range starts before
+/// its sending leg's ends.
 fn check_transfers(inputs: &ExpandedForecastInputsV1) -> Result<(), EngineError> {
     use CommitmentKindV1::{CardPayment, Transfer};
     for c in &inputs.commitments {
@@ -195,13 +197,25 @@ fn check_transfers(inputs: &ExpandedForecastInputsV1) -> Result<(), EngineError>
             let Some((first, rest)) = legs.split_first() else {
                 continue;
             };
-            let mut sum = amount(&first.amounts, ForecastVariantV1::Base);
-            for leg in rest {
-                let a = amount(&leg.amounts, ForecastVariantV1::Base);
-                sum = sum.checked_add(&a, "commitments").map_err(|_| refused())?;
+            let base = |l: &PlannedLegV1| amount(&l.amounts, ForecastVariantV1::Base);
+            let one_way = |n| legs.iter().filter(|l| sign(l) == n).count() == 1;
+            let paired = legs.len() == 2 && one_way(1) && one_way(-1);
+            if rest
+                .iter()
+                .any(|l| base(l).unit_id() != base(first).unit_id())
+            {
+                if c.kind == CardPayment || !paired {
+                    return Err(refused());
+                }
+                continue;
             }
-            let receiving = legs.iter().filter(|l| sign(l) > 0).count();
-            if sum.coefficient() != 0 || (statement && (legs.len() != 2 || receiving != 1)) {
+            let mut sum = base(first);
+            for leg in rest {
+                sum = sum
+                    .checked_add(&base(leg), "commitments")
+                    .map_err(|_| refused())?;
+            }
+            if sum.coefficient() != 0 || (statement && !paired) {
                 return Err(refused());
             }
         }
