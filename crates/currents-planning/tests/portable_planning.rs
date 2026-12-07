@@ -1077,3 +1077,54 @@ fn supersession_boundary_edge_controls() {
         ErrorClass::PrecisionOrOverflow
     );
 }
+
+/// The bundled New York calendar, relabeled as time-zone data `version`.
+fn labeled(version: &str) -> CalendarEngine {
+    let mut data = calendar().calendar_data();
+    data.timezone_data_version = version.into();
+    let (_, bytes) = jiff_tzdb::get(&data.timezone).unwrap();
+    CalendarEngine::from_saved(&data, bytes).unwrap()
+}
+
+#[test]
+fn cur_025_expand_history_per_generation_calendar() {
+    // The gym's generation 1 is due on the 1st and saved with 2026a. Its
+    // generation 2 moves to the 10th from March and saved with 2026c.
+    let (older, newer) = (labeled("2026a"), labeled("2026c"));
+    let mut first = commitment();
+    first.amounts = nominal(-4000);
+    first.legs[0].amounts = first.amounts.clone();
+    first.start = CivilDateV1(date("2026-01-01"));
+    first.due_date = first.start;
+    first.recurrence = monthly(RecurrenceDayV1::Day(1));
+    *first.calendar_data = older.calendar_data();
+    let mut second = pattern(&first, 2, 10, "2026-03-01");
+    second.start = CivilDateV1(date("2026-03-10"));
+    second.due_date = second.start;
+    *second.calendar_data = newer.calendar_data();
+    let history = [&first, &second];
+    let february = key(&first, 1);
+
+    // An engine with both calendars expands each generation with its own.
+    let both = CommitmentEngine::with_calendars(vec![older, newer.clone()]);
+    let expanded = both.expand_history(history, date("2026-01-25"), 3).unwrap();
+    let due: Vec<_> = (expanded.iter())
+        .map(|o| (o.due_date.0, o.key.series_generation))
+        .collect();
+    let expected = [("2026-02-01", 1), ("2026-03-10", 2), ("2026-04-10", 2)];
+    assert_eq!(due, expected.map(|(d, g)| (date(d), g)));
+    let occurrence = both.occurrence(history, &february).unwrap().unwrap();
+    assert_eq!(occurrence, expanded[0]);
+    assert_eq!(occurrence.key, february);
+
+    // An engine with only the 2026c calendar refuses both calls.
+    let newest = CommitmentEngine::with_calendars(vec![newer]);
+    refuses(
+        newest.expand_history(history, date("2026-01-25"), 3),
+        ErrorClass::UnsupportedVersion,
+    );
+    refuses(
+        newest.occurrence(history, &february),
+        ErrorClass::UnsupportedVersion,
+    );
+}

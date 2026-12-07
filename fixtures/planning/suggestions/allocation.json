@@ -278,6 +278,17 @@
         "native_code": "USD",
         "kind": "Currency"
       }
+    ],
+    "calendar_data": [
+      {
+        "timezone": "America/New_York",
+        "timezone_data_version": "synthetic-2024",
+        "timezone_data": {
+          "digest": "a4d26868017c0ccffe2efe50944ef4211834660cca834c6e9f86dec6a88246fa",
+          "byte_count": "6",
+          "media_type": "application/tzif"
+        }
+      }
     ]
   }
 }
