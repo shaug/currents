@@ -542,6 +542,121 @@ fn cur_027_card_payment_rule() {
     assert_eq!(error.affected_scope, [id(TRANSFER)]);
 }
 
+/// A nominal amount of `n` in unit `unit`: 1 is USD and 2 is EUR.
+fn nominal(n: i128, unit: u32) -> PlanningAmountsV1 {
+    PlanningAmountsV1::Nominal(Money::new(n, 0, id(unit)).unwrap())
+}
+const USD: u32 = 1;
+const EUR: u32 = 2;
+const INCOME: u32 = 103;
+/// The household with savings in EUR and without its income, whose transfer
+/// sends 500 USD from checking and receives 460 EUR into savings. Nothing has
+/// matched either transfer leg yet, so each moves its whole amount.
+fn two_units() -> (ForecastRequestV1, ExpandedForecastInputsV1) {
+    let (request, mut inputs) = household();
+    let savings = &mut inputs.starting_positions[1];
+    assert_eq!(savings.account, id(SAVINGS));
+    savings.amount = SourceValue::Known(Money::new(1000, 0, id(EUR)).unwrap());
+    inputs.commitments.retain(|c| c.id != id(INCOME));
+    (inputs.occurrences).retain(|o| o.key.commitment_id != id(INCOME));
+    (inputs.consumptions).retain(|c| c.occurrence.commitment_id != id(INCOME));
+    for legs in [
+        &mut inputs.commitments[0].legs,
+        &mut inputs.occurrences[0].legs,
+    ] {
+        legs[0].amounts = nominal(-500, USD);
+        legs[1].amounts = nominal(460, EUR);
+    }
+    for (c, unit) in inputs.consumptions[..2].iter_mut().zip([USD, EUR]) {
+        assert_eq!(c.occurrence, key(TRANSFER));
+        let zero = Amount::new(0, 0, id(unit)).unwrap();
+        (c.expected, c.included, c.applied, c.pending) = (zero, zero, zero, zero);
+        (c.unknown, c.residual, c.variance) = (zero, zero, zero);
+    }
+    (request, inputs)
+}
+
+#[test]
+fn cur_027_transfer_two_units() {
+    // Criterion 1: each balance moves in its own unit on its settlement day,
+    // alike in every variant, and neither account is labeled `UnitMismatch`.
+    let (request, inputs) = two_units();
+    for output in variants(&request, &inputs) {
+        assert!(moves(&output, CHECKING).contains(&moved("2024-02-05", -500)));
+        let received = Amount::new(460, 0, id(EUR)).unwrap();
+        assert_eq!(moves(&output, SAVINGS), [("2024-02-07".into(), received)]);
+        for account in [CHECKING, SAVINGS] {
+            let labels = labels(&output, account);
+            assert!(!labels.contains(&StartingUncertaintyKindV1::UnitMismatch));
+        }
+    }
+
+    // Criterion 2: a cross-unit transfer with two sending legs, a third leg
+    // or a zero leg is refused on `commitments`, naming the commitment.
+    let mut sends_twice = inputs.clone();
+    sends_twice.commitments[0].legs[1].amounts = nominal(-460, EUR);
+    let mut third = inputs.clone();
+    let mut extra = third.commitments[0].legs[1].clone();
+    (extra.id, extra.amounts) = (id(1013), nominal(10, EUR));
+    third.commitments[0].legs.push(extra);
+    let mut zero = inputs.clone();
+    zero.commitments[0].legs[1].amounts = nominal(0, EUR);
+    for case in [sends_twice, third, zero] {
+        let error = refuses(ForecastEngine::run(&request, &case), "commitments");
+        assert_eq!(error.class, ErrorClass::InvalidReference);
+        assert_eq!(error.affected_scope, [id(TRANSFER)]);
+    }
+
+    // Criterion 3: a `Replace` exception that sends USD and receives EUR
+    // runs, and an occurrence whose EUR leg settles before its USD leg is
+    // refused on `commitments`.
+    let mut replaced = inputs.clone();
+    let mut legs = replaced.occurrences[0].legs.clone();
+    (legs[0].amounts, legs[1].amounts) = (nominal(-400, USD), nominal(370, EUR));
+    replaced.commitments[0]
+        .exceptions
+        .push(PlanningExceptionV1 {
+            ordinal: currents_types::ids::Ordinal(0),
+            action: PlanningExceptionActionV1::Replace(PlanningReplacementV1 {
+                due_date: None,
+                legs: legs.clone(),
+            }),
+            reason: "synthetic smaller transfer".into(),
+        });
+    replaced.occurrences[0].legs = legs;
+    let output = base(&request, &replaced);
+    let received = Amount::new(370, 0, id(EUR)).unwrap();
+    assert_eq!(moves(&output, SAVINGS), [("2024-02-07".into(), received)]);
+    let mut early = inputs.clone();
+    early.occurrences[0].legs[1].settlement = SettlementRuleV1::Range(SettlementRangeV1 {
+        earliest: date("2024-02-04"),
+        latest: date("2024-02-04"),
+    });
+    let error = refuses(ForecastEngine::run(&request, &early), "commitments");
+    assert_eq!(error.affected_scope, [id(TRANSFER)]);
+}
+
+#[test]
+fn cur_027_card_payment_two_units() {
+    // Criterion 4: a card payment whose card leg is in EUR is refused on
+    // `commitments` under either rule.
+    let (request, inputs) = household();
+    let mut statement = inputs.clone();
+    let payment = &mut statement.commitments[5];
+    assert!(matches!(
+        payment.payment,
+        Some(CardPaymentRuleV1::StatementBalance(_))
+    ));
+    payment.legs[1].amounts = nominal(200, EUR);
+    let mut fixed = statement.clone();
+    fixed.commitments[5].payment = Some(CardPaymentRuleV1::Fixed(PlanningEmptyV1 {}));
+    for case in [statement, fixed] {
+        let error = refuses(ForecastEngine::run(&request, &case), "commitments");
+        assert_eq!(error.class, ErrorClass::InvalidReference);
+        assert_eq!(error.affected_scope, [id(CARD_PAYMENT)]);
+    }
+}
+
 /// The state the inputs fixture's request reads: its scenario, commitment
 /// and assumption, through the request's basis.
 fn saved_state(request: &ForecastRequestV1, inputs: &ExpandedForecastInputsV1) -> DomainState {

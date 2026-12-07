@@ -1331,6 +1331,8 @@ pub(crate) const SUITES: &[Suite] = &[
             "cur_027_1",
             "cur_027_2",
             "cur_027_card_payment_rule",
+            "cur_027_transfer_two_units",
+            "cur_027_card_payment_two_units",
             "cur_027_3_save_ignores_algorithm",
             "cur_027_compare",
         ],
