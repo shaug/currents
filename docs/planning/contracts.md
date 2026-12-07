@@ -3803,6 +3803,8 @@ The service answers `QueryV1::RunForecast` with `QueryOutputV1::Forecast`.
 At the state for `request.basis`, it refuses with `InvalidReference`:
 
 - a `scenario` with no current revision, naming `scenario`;
+- an empty `commitment_versions`, naming `commitment_versions`, because the
+  run's calendar is its first named commitment revision's;
 - a commitment or assumption version whose identity the scenario's
   `commitments` or `assumptions` list does not name, whose identity has no
   revision with that version, or whose identity an earlier entry of the same
@@ -3829,12 +3831,20 @@ gathers `ExpandedForecastInputsV1` from the state at the basis:
 - Each account on a commitment's legs or exception legs, and each
   assumption's account, gets its starting position from its own
   `PositionEngine::query` at the basis, so the query's missing inputs and
-  aggregate describe that account alone. Its selected `Posted` or `Statement`
-  balance with a civil as-of date gives the amount and `as_of`, with the
-  selected observation versions as `selected_basis` and a boundary on the
-  posting-date basis. Without one, its anchored balance gives them, with the
-  requested date as `as_of`, the balance's dependencies as `selected_basis`
-  and a `Posted` boundary on the effective-date basis. An account with
+  aggregate describe that account alone. Each selected `Posted` or
+  `Statement` balance has a date: its civil as-of date, or the local date of
+  its as-of instant in the time zone of the run's calendar, the calendar of
+  the first named commitment revision. A converted balance stands for its
+  whole local day, as a civil-dated one does. A balance whose date is after
+  the requested date is skipped; the query can select such an instant,
+  because an instant counts as after a date only in every time zone. The
+  balance with the latest date, the later one in the query's order on a tie,
+  gives the amount, and its date gives `as_of`, with the selected observation
+  versions as `selected_basis` and a boundary on the posting-date basis.
+  Without one, including when every selected balance has an unknown as-of,
+  its anchored balance gives them, with the requested date as `as_of`, the
+  balance's dependencies as `selected_basis` and a `Posted` boundary on the
+  effective-date basis. An account with
   neither gets no starting position, so the run lists it in
   `omitted_accounts`. Every starting amount is in journal sign, as planned
   legs are, so a credit-normal account's source balance is negated.

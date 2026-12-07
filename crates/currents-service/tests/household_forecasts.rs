@@ -22,15 +22,16 @@ use currents_types::{
     planning::{
         AssumptionVersionV1, CivilDateV1, CommitmentKindV1, CommitmentV1, CommitmentVersionV1,
         ForecastAssumptionV1, ForecastComparisonRequestV1, ForecastComparisonV1, ForecastMonthsV1,
-        ForecastRequestV1, ForecastRunV1, ForecastVariantV1, MonthlyRecurrenceV1, OccurrenceKeyV1,
-        OccurrenceMatchV1, OccurrenceStatusV1, OccurrenceV1, PlannedLegConsumptionV1,
-        PlanningAmountsV1, PlanningEmptyV1, PlanningExceptionActionV1, PlanningExceptionV1,
-        RecurrenceDayV1, RecurrenceV1, ScenarioV1, StartingInclusionV1, StartingUncertaintyKindV1,
+        ForecastRequestV1, ForecastRunV1, ForecastStartingPositionV1, ForecastVariantV1,
+        MonthlyRecurrenceV1, OccurrenceKeyV1, OccurrenceMatchV1, OccurrenceStatusV1, OccurrenceV1,
+        PlannedLegConsumptionV1, PlanningAmountsV1, PlanningEmptyV1, PlanningExceptionActionV1,
+        PlanningExceptionV1, RecurrenceDayV1, RecurrenceV1, ScenarioV1, StartingInclusionV1,
+        StartingUncertaintyKindV1,
     },
     recognition::ActivityRequestV1,
     records::{AuthoritativeRecordV1, RevisionV1},
     state::DomainState,
-    time::{DateBasis, DateScope, ReadBasis, SourceValue},
+    time::{DateBasis, DateScope, ReadBasis, SourceValue, TemporalValue},
 };
 use std::sync::{Arc, atomic::Ordering::SeqCst};
 
@@ -42,6 +43,9 @@ mod fixture;
 mod generations;
 #[path = "../../currents-domain/tests/support/refusal.rs"]
 mod refusal;
+#[path = "support/segments.rs"]
+#[allow(dead_code)]
+mod segments;
 #[path = "support/lifecycle.rs"]
 #[allow(dead_code)]
 mod support;
@@ -268,7 +272,13 @@ async fn planned_with(
         Some("America/New_York"),
     )
     .await;
-    // Checking's alias binds the balance's observation.
+    let scenario = furnish(&mut f, bills).await;
+    (f, scenario)
+}
+
+/// The accounts' catalogs, `bills`, the assumption and their scenario.
+/// Checking's alias binds the observations the fixture makes.
+async fn furnish(f: &mut support::Fixture, bills: &[CommitmentV1]) -> ScenarioV1 {
     for (n, mut operation) in template_catalog_commands(&fixture::monetary_state()) {
         if let OperationV1::SetAccountCatalog(request) = &mut operation
             && request.catalog.account_id == fixture::id(CHECKING)
@@ -282,7 +292,7 @@ async fn planned_with(
                 original_id: "fixture-only".into(),
             }];
         }
-        submit(&mut f, n, operation).await;
+        submit(f, n, operation).await;
     }
     let mut savings = fixture::catalog();
     savings.revision_id = fixture::id(SAVINGS + 2);
@@ -290,7 +300,7 @@ async fn planned_with(
     savings.catalog.account_id = fixture::id(SAVINGS);
     savings.ownership.account_id = savings.catalog.account_id;
     savings.catalog.display_name = "Synthetic savings".into();
-    submit(&mut f, 61_001, OperationV1::SetAccountCatalog(savings)).await;
+    submit(f, 61_001, OperationV1::SetAccountCatalog(savings)).await;
     let mut card = fixture::catalog();
     card.revision_id = fixture::id(CARD + 2);
     card.catalog.component_id = fixture::id(CARD + 1);
@@ -307,16 +317,11 @@ async fn planned_with(
         },
         original_id: "card-only".into(),
     }];
-    submit(&mut f, 61_007, OperationV1::SetAccountCatalog(card)).await;
+    submit(f, 61_007, OperationV1::SetAccountCatalog(card)).await;
     for (bill, n) in bills.iter().zip(61_010..) {
-        submit(&mut f, n, OperationV1::SetCommitment(bill.clone())).await;
+        submit(f, n, OperationV1::SetCommitment(bill.clone())).await;
     }
-    submit(
-        &mut f,
-        61_004,
-        OperationV1::SetForecastAssumption(assumption()),
-    )
-    .await;
+    submit(f, 61_004, OperationV1::SetForecastAssumption(assumption())).await;
     let scenario = ScenarioV1 {
         id: fixture::id(9720),
         revision: RevisionV1::first(fixture::id(9720)),
@@ -324,8 +329,8 @@ async fn planned_with(
         commitments: bills.iter().map(|bill| bill.id).collect(),
         assumptions: vec![fixture::id(9710)],
     };
-    submit(&mut f, 61_005, OperationV1::SetScenario(scenario.clone())).await;
-    (f, scenario)
+    submit(f, 61_005, OperationV1::SetScenario(scenario.clone())).await;
+    scenario
 }
 
 /// Posts the 96 USD payment from checking on 10 November, after the
@@ -1148,4 +1153,122 @@ async fn cur_027_revision_invalidates_and_rematch() {
     for m in [april.id, mistaken.id, premium_match.id] {
         assert!(f.state().invalidated().contains_key(&m.into()));
     }
+}
+
+/// Checking's posted balance of 4,050 USD, which an instant dates.
+const INSTANT: u32 = 3020;
+
+/// Checking anchored at 4,200 USD at the end of 1 November, with no leg
+/// after, and a posted balance of 4,050 USD at `utc`; the transfer, the
+/// assumption and their scenario. The household time zone is
+/// America/New_York.
+async fn instant_household(path: &std::path::Path, utc: &str) -> support::Fixture {
+    let evidence = [
+        RetainedEvidence {
+            n: 2900,
+            value: 4200,
+            day: "2026-11-01",
+            kind: ObservationKind::Balance,
+            text: "synthetic opening balance",
+        },
+        RetainedEvidence {
+            n: INSTANT,
+            value: 4050,
+            day: "2026-11-15",
+            kind: ObservationKind::Balance,
+            text: "synthetic checking balance",
+        },
+    ];
+    let instant: TemporalValue = serde_json::from_value(serde_json::json!({
+        "kind": "Instant",
+        "utc": utc,
+        "original_offset": "Z",
+        "original_zone": null,
+        "precision": "Second",
+        "original_text": utc,
+    }))
+    .unwrap();
+    let (mut f, _) = bootstrap_genesis_in(
+        path,
+        &evidence,
+        |n, observation, product| {
+            if n == INSTANT {
+                let facet = &mut product.product.facets[0];
+                facet.temporal = instant.clone();
+                observation.temporal = instant.clone();
+                product.balance_kinds = vec![BalanceFacetKindV1 {
+                    facet: facet.lineage_key,
+                    kind: BalanceKindV1::Posted,
+                }];
+            }
+        },
+        Arc::new(DomainPlanner),
+        &[],
+        Some("America/New_York"),
+    )
+    .await;
+    furnish(&mut f, &[transfer()]).await;
+    let opening = segments::opening_draft(
+        segments::retained(2900, 4200),
+        700,
+        CHECKING,
+        707,
+        "2026-11-01",
+    );
+    submit(&mut f, 61_020, OperationV1::AdoptActivity(opening)).await;
+    f
+}
+
+/// Checking's starting position in the run on 15 November.
+async fn checking_start(f: &support::Fixture) -> ForecastStartingPositionV1 {
+    let (_, run) = forecast(f, request(f.state().through())).await.unwrap();
+    let checking: AccountId = fixture::id(CHECKING);
+    (run.expanded_inputs.starting_positions.into_iter())
+        .find(|p| p.account == checking)
+        .expect("checking's starting position")
+}
+
+#[tokio::test]
+async fn cur_027_instant_balance_previous_day() {
+    let dir = tempfile::tempdir().unwrap();
+    // 23:10 on 14 November in New York.
+    let f = instant_household(&dir.path().join("forecasts.db"), "2026-11-15T04:10:00Z").await;
+    let position = checking_start(&f).await;
+    assert_eq!(position.amount, SourceValue::Known(fixture::dollars(4050)));
+    assert_eq!(position.as_of, day("2026-11-14"));
+    assert_eq!(position.selected_basis, [fixture::id::<RecordId>(INSTANT)]);
+    assert_eq!(
+        position.uncertainty,
+        [StartingUncertaintyKindV1::BoundaryBeforeStart]
+    );
+}
+
+#[tokio::test]
+async fn cur_027_instant_balance_same_day() {
+    let dir = tempfile::tempdir().unwrap();
+    // Noon on 15 November in New York.
+    let f = instant_household(&dir.path().join("forecasts.db"), "2026-11-15T17:00:00Z").await;
+    let position = checking_start(&f).await;
+    assert_eq!(position.amount, SourceValue::Known(fixture::dollars(4050)));
+    assert_eq!(position.as_of, day("2026-11-15"));
+    assert_eq!(position.selected_basis, [fixture::id::<RecordId>(INSTANT)]);
+    assert_eq!(position.uncertainty, []);
+
+    // A run without a commitment has no calendar to date the balance.
+    let mut bare = request(f.state().through());
+    bare.commitment_versions.clear();
+    let refusal = refuses(forecast(&f, bare).await, "commitment_versions");
+    assert_eq!(refusal.class, ErrorClass::InvalidReference);
+}
+
+#[tokio::test]
+async fn cur_027_instant_balance_next_day() {
+    let dir = tempfile::tempdir().unwrap();
+    // 04:00 on 16 November in New York, after the requested date.
+    let f = instant_household(&dir.path().join("forecasts.db"), "2026-11-16T09:00:00Z").await;
+    let position = checking_start(&f).await;
+    assert_eq!(position.amount, SourceValue::Known(fixture::dollars(4200)));
+    assert_eq!(position.as_of, day("2026-11-15"));
+    assert_eq!(position.selected_basis, [fixture::id::<RecordId>(707)]);
+    assert_eq!(position.uncertainty, []);
 }

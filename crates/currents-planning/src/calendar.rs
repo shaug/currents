@@ -96,6 +96,13 @@ impl CalendarEngine {
         OffsetDateTime::from_unix_timestamp_nanos(timestamp.as_nanosecond())
             .map_err(|_| EngineError::precision())
     }
+    /// The local calendar date of `utc` in this time zone. An instant has
+    /// exactly one local date, so no gap or overlap policy applies.
+    pub fn local_date(&self, utc: OffsetDateTime) -> Result<Date, EngineError> {
+        let timestamp = jiff::Timestamp::from_nanosecond(utc.unix_timestamp_nanos())
+            .map_err(|_| EngineError::precision())?;
+        from_civil(self.zone.to_datetime(timestamp).date())
+    }
     pub fn expand(
         &self,
         c: &CommitmentV1,
@@ -484,4 +491,24 @@ fn validate_amounts(a: &PlanningAmountsV1, field: &'static str) -> Result<(), En
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn engine(zone: &str) -> CalendarEngine {
+        let (zone, tzif) = jiff_tzdb::get(zone).unwrap();
+        CalendarEngine::new(zone, jiff_tzdb::VERSION, tzif).unwrap()
+    }
+
+    /// One instant falls on different local dates in different time zones.
+    #[test]
+    fn local_date_of_instant() {
+        let instant: jiff::Timestamp = "2026-11-15T04:10:00Z".parse().unwrap();
+        let utc = OffsetDateTime::from_unix_timestamp(instant.as_second()).unwrap();
+        let day = |d: i8| from_civil(civil::date(2026, 11, d)).unwrap();
+        assert_eq!(engine("America/New_York").local_date(utc).unwrap(), day(14));
+        assert_eq!(engine("Europe/Berlin").local_date(utc).unwrap(), day(15));
+    }
 }
