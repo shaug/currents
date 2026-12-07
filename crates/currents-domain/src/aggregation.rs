@@ -54,10 +54,11 @@ pub(crate) enum Found {
 pub(crate) enum Basis {
     /// The selected source balances, each by its source and as-of.
     Reported(Vec<(SourceIdentityV1, Boundary)>),
-    /// The selected manual observations. An owner's value names no source
-    /// line, so it never decides a transfer leg. `unknown_share` holds when
-    /// one of them states a share that is not known.
-    Manual { unknown_share: bool },
+    /// The selected manual observations, which share the latest as-of
+    /// date, `as_of`. They hold a transfer leg effective by that date and
+    /// not one effective after it. `unknown_share` holds when one of them
+    /// states a share that is not known.
+    Manual { unknown_share: bool, as_of: Date },
     /// The anchored balance, which adds these legs to its anchor's opening.
     Anchored(Box<Anchor>, BTreeSet<LegId>),
     /// The quantity a position's recognitions post after its quantity
@@ -567,10 +568,10 @@ fn covered(
 /// through the as-of, provided that coverage decides the leg. Several
 /// selected balances must agree. A leg's own dates are journal dates, not the
 /// source's, so they never decide a reported balance. The anchored balance
-/// decides as `opened` says, and a recognized quantity as `recognized`
-/// says. A component that another counts in place of, `None`, has no
-/// counted amount to decide from, and a selected manual observation never
-/// decides a leg. Anything else is unknown.
+/// decides as `opened` says, a recognized quantity as `recognized` says,
+/// and the selected manual observations as `observed` says. A component
+/// that another counts in place of, `None`, has no counted amount to decide
+/// from. Anything else is unknown.
 fn member(
     state: &DomainState,
     day: Date,
@@ -579,7 +580,8 @@ fn member(
     basis: Option<&Basis>,
 ) -> Result<Member, EngineError> {
     let reported = match basis {
-        None | Some(Basis::Manual { .. }) => return Ok(Member::Unknown),
+        None => return Ok(Member::Unknown),
+        Some(Basis::Manual { as_of, .. }) => return Ok(observed(leg, *as_of)),
         Some(Basis::Recognized) => return recognized(state, day, head, leg),
         Some(Basis::Reported(reported)) => reported,
         Some(Basis::Anchored(anchor, legs)) => return opened(state, day, head, leg, anchor, legs),
@@ -601,6 +603,19 @@ fn member(
         joined = Some(joined.map_or(each, |j| j.and(each)));
     }
     Ok(joined.unwrap_or(Member::Unknown))
+}
+
+/// Whether manual observations as of `as_of` include `leg` (#576). They
+/// include a leg whose effective date is on or before `as_of` and exclude
+/// one whose effective date is after it. A leg whose effective date does
+/// not compare with `as_of` is unknown.
+fn observed(leg: &FinancialLegV1, as_of: Date) -> Member {
+    let as_of = Boundary::Date(as_of);
+    match Boundary::of(&leg.effective) {
+        Some(effective) if effective.after(as_of) => Member::Excluded,
+        Some(effective) if effective.by(as_of) => Member::Included,
+        _ => Member::Unknown,
+    }
 }
 
 /// Whether a recognized quantity includes `leg` (#249). The quantity sums
@@ -993,7 +1008,8 @@ pub(crate) fn aggregate(
                 _,
                 _,
                 Basis::Manual {
-                    unknown_share: true
+                    unknown_share: true,
+                    ..
                 }
             )
         );

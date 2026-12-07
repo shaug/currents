@@ -1241,6 +1241,8 @@ pub(crate) const SUITES: &[Suite] = &[
             "cur_024_3_completed_transfers_are_counted",
             "cur_024_3_transfer_in_flight_is_listed",
             "cur_024_3_unknown_memberships_are_counted",
+            "cur_024_manual_transfer_range_stays_narrow",
+            "cur_024_manual_observation_dates_transfer_legs",
             "cur_024_3_counts_need_both_components",
             "cur_024_1_known_payment_decomposed",
             "cur_024_loan_payment_refusals",

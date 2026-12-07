@@ -1817,8 +1817,10 @@ A leg's membership in a counted amount is included, excluded or unknown:
   source of the opening's balance evidence reports `Complete` coverage by
   posting date from the leg's posting date through the cutoff, and that
   coverage counts for the leg by the rule above. Otherwise it is unknown.
-- A selected manual observation never decides a leg, so its membership is
-  unknown.
+- A selected manual observation includes a leg whose effective date is on
+  or before the observation's as-of date, and excludes a leg whose
+  effective date is after that date. A leg whose effective date does not
+  compare with the as-of date is unknown.
 - A holding's recognized quantity sums every live posting on its quantity
   account dated on or before the requested date. It excludes a leg whose
   effective date is after that date. It includes a leg effective by that
