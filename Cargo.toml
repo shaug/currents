@@ -22,7 +22,7 @@ currents-acquisition = { path = "crates/currents-acquisition" }
 sqlx = { version = "=0.9.1", default-features = false, features = ["runtime-tokio", "sqlite-bundled", "sqlite-unlock-notify", "time"] }
 tokio = { version = "=1.54.1", default-features = false, features = ["rt-multi-thread", "sync", "time", "macros"] }
 serde = { version = "=1.0.229", default-features = false, features = ["derive", "std"] }
-serde_json = { version = "=1.0.154", default-features = false, features = ["std"] }
+serde_json = { version = "=1.0.157", default-features = false, features = ["std"] }
 time = { version = "=0.3.55", default-features = false, features = ["serde", "parsing", "formatting"] }
 thiserror = { version = "=2.0.21", default-features = true }
 sha2 = { version = "=0.11.1", default-features = false }
