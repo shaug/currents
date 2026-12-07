@@ -8,6 +8,7 @@ use currents_domain::{
     correction::CorrectionEngine,
     evidence::{EvidenceEngine, ValidatedEvidenceBatchV1},
     fx::FxEngine,
+    history::HistoryEngine,
     investments::{InvestmentEngine, ValuationEngine},
     policy::PolicyEngine,
     position::PositionEngine,
@@ -53,14 +54,15 @@ use currents_types::{
     },
     queries::{
         AccountScope, AggregateObstructionV1, AggregateV1, ConversionV1, ExplanationNodeKindV1,
-        ExplanationRelationshipV1, ExplanationV1, FreshnessStatus, HoldingQuantitySourceV1,
-        HoldingValuationV1, MissingInputV1, OmissionReasonV1, PositionResponseV1,
+        ExplanationRelationshipV1, ExplanationV1, FreshnessStatus, HistoryFilterV1,
+        HistoryListingV1, HoldingQuantitySourceV1, HoldingValuationV1, MissingInputV1,
+        OmissionReasonV1, PositionResponseV1,
     },
     recognition::{AccountOriginV1, ActivityRequestV1, ControlRoleV1, SourceFacetBindingV1},
     records::{AuthoritativeRecordV1, RevisionV1},
     results::{AccountingIntent, DecisionPlan, NoEffectV1},
     state::DomainState,
-    time::{Date, ReadBasis, SourceValue, TemporalValue},
+    time::{Date, DateBasis, DateScope, ReadBasis, SourceValue, TemporalValue},
 };
 use serde_json::json;
 use std::collections::BTreeMap;
@@ -2355,8 +2357,8 @@ fn cur_023_transfer_in_other_currency_stays_unknown() {
     assert_eq!(response.conversions.len(), 1);
 
     // With EU owned one half, the transfer crosses the household boundary.
-    // A's balance holds it and EU's may not, so it is listed, and what the
-    // household gained or lost is unknown for the same reason.
+    // A's balance holds it and EU's may not, so the funds are not known to
+    // be in flight: EU counts the pair and the position does not list it.
     adopt(&mut state, |state, r| {
         let share = |n: u32, denominator: i64| OwnershipV1 {
             account_id: account_id(n),
@@ -2365,7 +2367,34 @@ fn cur_023_transfer_in_other_currency_stays_unknown() {
         let perimeter = vec![share(A, 1), share(S, 1), share(E, 2)];
         r.ownership_perimeter = change(state, SourceValue::Known(perimeter));
     });
-    let [effect] = position(&state, &[A, E])
+    let response = position(&state, &[A, E]);
+    assert!(response.ownership_effects.is_empty());
+    let counts: Vec<_> = response
+        .unlisted
+        .iter()
+        .map(|u| (u.component, u.ownership_effects))
+        .collect();
+    assert_eq!(counts, vec![(component(A), 0), (component(E), 1)]);
+
+    // The history listing returns the pair, and what the household gained
+    // or lost is unknown for the same reason.
+    let filter = HistoryFilterV1 {
+        listing: HistoryListingV1::OwnershipEffects,
+        accounts: vec![],
+        components: vec![component(A), component(E)],
+        parties: vec![],
+        categories: vec![],
+        tags: vec![],
+        dates: DateScope {
+            start: None,
+            end: Some(civil("2026-11-30")),
+            basis: DateBasis::Effective,
+        },
+        page_cursor: None,
+    };
+    let basis = on(state.through(), "2026-11-30");
+    let [effect] = HistoryEngine::query(&state, &basis, &filter)
+        .unwrap()
         .ownership_effects
         .try_into()
         .unwrap();

@@ -981,6 +981,7 @@ pub(crate) const SUITES: &[Suite] = &[
             "cur_020_4_balances_listing",
             "cur_020_4_manual_observations_listing",
             "cur_020_4_ownership_effects_listing",
+            "cur_020_4_ownership_effects_listing_keeps_unknown_pairs",
             "cur_020_4_listing_refusals",
             "cur_020_2_report_semantics",
             "cur_020_3_unknown_buckets",
