@@ -1279,6 +1279,7 @@ pub(crate) const SUITES: &[Suite] = &[
             "cur_025_3",
             "cur_025_4",
             "cur_025_replace_exceptions",
+            "cur_025_revision_invalidates_changed_planned_legs",
         ],
     ),
     Suite::exact(
@@ -1311,6 +1312,7 @@ pub(crate) const SUITES: &[Suite] = &[
             "cur_026_hold_posted_as_two_legs",
             "cur_026_matches_never_overallocate",
             "cur_026_match_cost_is_flat",
+            "cur_026_zero_version_releases_match",
         ],
     ),
     Suite::exact(
@@ -1346,6 +1348,8 @@ pub(crate) const SUITES: &[Suite] = &[
             "cur_027_route_replay_save",
             "cur_027_3_saved_run_unchanged",
             "cur_027_3_new_comparison",
+            "cur_027_release_and_rematch",
+            "cur_027_revision_invalidates_and_rematch",
         ],
     ),
     Suite::exact(
