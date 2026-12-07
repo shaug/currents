@@ -921,7 +921,12 @@ when it is empty. A component ID that names no component fails with
   counts, when its sending or receiving component is named. Pairs sort by
   sending component, then association ID, then sending leg ID, then
   receiving leg ID. A filter whose `dates` has no end fails with
-  `InvalidReference` naming `dates`.
+  `InvalidReference` naming `dates`. Because the listing reads every
+  component in the household, it is the reference list of ownership
+  effects. A position query that names parts of a counting total, without
+  the total, counts each part on its own. It can then form a pair between
+  two parts at different governing shares, which the listing omits because
+  the total holds both parts.
 
 Every paged query follows these paging rules, which
 `crates/currents-domain/src/paging.rs` implements:
@@ -1490,8 +1495,9 @@ the requested date ends, and that `assertions` does not list; a version with
 several balance facets counts each. Its `manual_assertions` counts each
 current observation of the component dated on or before the requested date
 that `manual_assertions` does not list. Its `ownership_effects` counts each
-pair the component sends that `ownership_effects` does not list because both
-legs' memberships agree and are not both excluded. A count past `u32::MAX`
+pair the component sends that the query forms and `ownership_effects` does
+not list, other than a pair whose legs are both excluded. A count past
+`u32::MAX`
 refuses with `PrecisionOrOverflow`. The history query lists what these
 entries count a page at a time.
 
@@ -1887,9 +1893,9 @@ in revision ID order. It pairs each sending leg with each receiving leg, as
 the transfer rules above define them, when both legs are on components that
 count or that their total represents, those components hold the funds in
 different counted amounts, and their governing shares differ. A pair adds
-one entry only when its two legs' memberships differ, because then the two
-counted amounts may hold the transfer differently. A pair whose legs are
-both included or both unknown adds no entry, and the sending component's
+one entry only when one leg is included and the other excluded, because then
+the funds are in flight near the requested date. A pair with an unknown leg,
+or with both legs included, adds no entry, and the sending component's
 `unlisted` entry counts it. A pair whose legs are both excluded adds
 neither, because no counted amount holds the transfer yet. An entry holds:
 

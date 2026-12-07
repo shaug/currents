@@ -846,12 +846,12 @@ fn transfers(
 /// How the two counted amounts of a transfer pair hold it.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Holds {
-    /// The two legs' memberships differ, so the amounts may hold the
-    /// transfer differently. The position response lists the pair.
-    Differently,
-    /// Both legs are included or both unknown. The position response counts
-    /// the pair under its sending component.
-    Alike,
+    /// One leg is included and the other excluded: the funds are in flight
+    /// near the requested date. The position response lists the pair.
+    InFlight,
+    /// Both legs are included, or at least one is unknown. The position
+    /// response counts the pair under its sending component.
+    Counted,
 }
 
 /// One sending leg and one receiving leg of a current transfer between two
@@ -904,10 +904,12 @@ fn pairs(
                     _ => continue,
                 };
                 let held = member(state, day, head, sent, from.basis)?;
-                let holds = match member(state, day, head, received, to.basis)? {
-                    m if m != held => Holds::Differently,
-                    Member::Excluded => continue,
-                    _ => Holds::Alike,
+                let holds = match (held, member(state, day, head, received, to.basis)?) {
+                    (Member::Excluded, Member::Excluded) => continue,
+                    (Member::Included, Member::Excluded) | (Member::Excluded, Member::Included) => {
+                        Holds::InFlight
+                    }
+                    _ => Holds::Counted,
                 };
                 // A leg in another currency, which a converted component can
                 // now hold, leaves the change unknown (ruling G8 on #32).

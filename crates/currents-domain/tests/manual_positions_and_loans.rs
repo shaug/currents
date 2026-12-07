@@ -1717,6 +1717,11 @@ const ROWS: u32 = 102;
 /// the movement rows' connection, as catalog revision `n + 3` of its
 /// account `n`.
 fn aliased(state: &mut DomainState, name: &str, share: Fraction) {
+    aliased_on(state, name, ROWS, share);
+}
+
+/// `aliased`, with the alias `"{name}-{connection}"` for `connection`.
+fn aliased_on(state: &mut DomainState, name: &str, connection: u32, share: Fraction) {
     let n = named(name);
     let current = CatalogEngine::current(state, component(n)).unwrap();
     let mut request = catalog();
@@ -1724,8 +1729,8 @@ fn aliased(state: &mut DomainState, name: &str, share: Fraction) {
     request.prior_revision = Some(current.id);
     request.catalog = current.catalog;
     request.catalog.aliases.push(SourceAliasV1 {
-        source: source(ROWS),
-        original_id: format!("{name}-{ROWS}"),
+        source: source(connection),
+        original_id: format!("{name}-{connection}"),
     });
     request.ownership = OwnershipV1 {
         account_id: account(n),
@@ -1761,17 +1766,6 @@ fn covered_report(n: u32, name: &str, value: &str, day: &str) -> Vec<Authoritati
         .unwrap(),
     ));
     records
-}
-
-/// Record the owner's observation `n` of component `name`'s `value` USD
-/// at `share` as of `day`.
-fn observed(state: &mut DomainState, n: u32, name: &str, value: &str, share: Fraction, day: &str) {
-    let mut request = house(n);
-    request.component = component(named(name));
-    request.amount = usd(value);
-    request.as_of = date(day);
-    request.ownership_share = SourceValue::Known(share);
-    record(state, &request);
 }
 
 /// Each component's unlisted ownership effects.
@@ -2000,36 +1994,41 @@ fn cur_024_3_unknown_memberships_are_counted() {
     let fixture = ownership()["transfer"].clone();
     let before = fixture["before"].as_str().unwrap();
     let after = fixture["after"].as_str().unwrap();
+    // J's balance before the transfer comes from S2, which no receipt
+    // reports coverage for and which reports none of the transfer's rows,
+    // so it leaves J's receiving leg unknown.
+    let world = |c: Vec<AuthoritativeRecordV1>| {
+        let mut state = owned_world();
+        aliased(&mut state, "C", owned_share(1, 1));
+        aliased_on(&mut state, "J", S2, owned_share(1, 2));
+        transfer(&mut state, J, TO_J, C_TO_J);
+        publish(&mut state, c);
+        publish(&mut state, report_of(9200, "J", S2, "4000.00", before));
+        state
+    };
 
-    // The owner observes both C and J after the transfer. A manual
-    // observation never shows which legs it holds, so both legs are
-    // unknown alike: C counts the transfer and nothing lists it.
-    let mut state = owned_world();
-    transfer(&mut state, J, TO_J, C_TO_J);
-    observed(&mut state, 9400, "C", "9000.00", owned_share(1, 1), after);
-    observed(&mut state, 9401, "J", "5000.00", owned_share(1, 2), after);
+    // C's balance is dated after the transfer, so it includes the sending
+    // leg. The funds are not in flight: C counts the pair and nothing lists
+    // it.
+    let state = world(report_of(9100, "C", ROWS, "9000.00", after));
     let response = position_on(&state, &[C, J], after);
-    assert_eq!(response.selected_basis, vec![id(9400), id(9401)]);
-    assert!(matches!(response.aggregate, AggregateV1::Range { .. }));
+    assert_eq!(response.selected_basis, vec![id(9100), id(9200)]);
     assert!(response.ownership_effects.is_empty());
     assert_eq!(
         unlisted_effects(&response),
         vec![(component(C), 1), (component(J), 0)]
     );
 
-    // C's balance before the transfer excludes the sending leg, and J's
-    // observation leaves the receiving leg unknown: the transfer is listed.
-    let mut state = owned_world();
-    aliased(&mut state, "C", owned_share(1, 1));
-    transfer(&mut state, J, TO_J, C_TO_J);
-    publish(&mut state, covered_report(9100, "C", "10000.00", before));
-    observed(&mut state, 9401, "J", "5000.00", owned_share(1, 2), after);
+    // C's covered balance before the transfer excludes the sending leg. The
+    // receiving leg is still unknown, so C counts the pair and nothing lists
+    // it.
+    let state = world(covered_report(9100, "C", "10000.00", before));
     let response = position_on(&state, &[C, J], after);
-    assert_eq!(response.selected_basis, vec![id(9100), id(9401)]);
-    assert_eq!(response.ownership_effects, vec![c_to_j()]);
+    assert_eq!(response.selected_basis, vec![id(9100), id(9200)]);
+    assert!(response.ownership_effects.is_empty());
     assert_eq!(
         unlisted_effects(&response),
-        vec![(component(C), 0), (component(J), 0)]
+        vec![(component(C), 1), (component(J), 0)]
     );
 }
 
