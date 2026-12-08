@@ -3,8 +3,9 @@
 #[path = "../../currents-domain/tests/support/refusal.rs"]
 mod refusal;
 use currents_protocol::{
-    AuthorizationEnvelope, EvidenceBytesV1, MAX_EVIDENCE_CHUNK_BYTES, MAX_MESSAGE_BYTES,
-    MaintenanceRequestV1, QueryV1, RequestV1, ResponseV1, canonical_bytes, decode, encode_request,
+    ArchivePathV1, AuthorizationEnvelope, EvidenceBytesV1, MAX_EVIDENCE_CHUNK_BYTES,
+    MAX_MESSAGE_BYTES, MaintenanceRequestV1, QueryV1, RequestV1, ResponseV1, VerifyRequestV1,
+    canonical_bytes, decode, encode_request,
 };
 use currents_types::{errors::ErrorClass, schema::Schema};
 use refusal::refuses;
@@ -213,4 +214,13 @@ fn maintenance_requests_name_absolute_paths() {
     ] {
         assert!(!decodes::<MaintenanceRequestV1>(&verify(&refused)));
     }
+}
+
+/// Debug output of an archive path names the type and never the path.
+#[test]
+fn cur_029_8() {
+    let path = ArchivePathV1::new("/synthetic/private/archive".into()).unwrap();
+    assert_eq!(format!("{path:?}"), "ArchivePathV1(..)");
+    let request = MaintenanceRequestV1::Verify(VerifyRequestV1 { archive: path });
+    assert!(!format!("{request:?}").contains("synthetic"));
 }
