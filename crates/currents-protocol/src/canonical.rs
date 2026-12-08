@@ -153,23 +153,22 @@ fn encode<T: Serialize>(value: &T, limits: CanonicalLimits) -> Result<Vec<u8>, F
 pub fn command_digest(body: &crate::CommandBodyV1) -> Result<Digest, EngineError> {
     Ok(Digest(Sha256::digest(canonical_bytes(body)?).into()))
 }
-/// SHA256 of all DomainCommitV1 fields except its own digest; ordered arrays preserved.
+/// SHA256(RFC8785(DomainCommitV1)) with the commit's own `digest` set to 32 zero bytes.
+/// Storage writes and checks this digest; ordered arrays are preserved.
 pub fn commit_digest(commit: &DomainCommitV1) -> Result<Digest, EngineError> {
     commit_digest_with_limits(commit, MESSAGE_LIMITS)
 }
 /// History owner supplies the budget; this is not a large-message transport decoder.
-/// Includes the same fields as `commit_digest` and excludes only the commit's own digest.
+/// Hashes the same preimage as `commit_digest`: the commit with its own `digest` set to
+/// 32 zero bytes, which has the commit's canonical length.
 pub fn commit_digest_with_limits(
     commit: &DomainCommitV1,
     limits: CanonicalLimits,
 ) -> Result<Digest, EngineError> {
-    let mut value = parse(&canonical_bytes_with_limits(commit, limits)?, limits)?;
-    value
-        .as_object_mut()
-        .ok_or_else(EngineError::malformed)?
-        .remove("digest");
+    let mut preimage = commit.clone();
+    preimage.digest = Digest::default();
     Ok(Digest(
-        Sha256::digest(canonical_bytes_with_limits(&value, limits)?).into(),
+        Sha256::digest(canonical_bytes_with_limits(&preimage, limits)?).into(),
     ))
 }
 // Duplicate keys are not legal canonical input. Ordinary Value deserialization would lose them.
