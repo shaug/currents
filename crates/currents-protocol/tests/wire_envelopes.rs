@@ -1,10 +1,13 @@
 //! C03 and C13 wire vectors: one payload per query kind, the response
 //! envelope, staged evidence chunks and host maintenance requests.
+#[path = "../../currents-domain/tests/support/refusal.rs"]
+mod refusal;
 use currents_protocol::{
-    EvidenceBytesV1, MAX_EVIDENCE_CHUNK_BYTES, MAX_MESSAGE_BYTES, MaintenanceRequestV1, QueryV1,
-    RequestV1, ResponseV1, canonical_bytes, decode,
+    AuthorizationEnvelope, EvidenceBytesV1, MAX_EVIDENCE_CHUNK_BYTES, MAX_MESSAGE_BYTES,
+    MaintenanceRequestV1, QueryV1, RequestV1, ResponseV1, canonical_bytes, decode, encode_request,
 };
-use currents_types::schema::Schema;
+use currents_types::{errors::ErrorClass, schema::Schema};
+use refusal::refuses;
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
 
@@ -107,6 +110,49 @@ fn every_response_vector_round_trips() {
     assert_eq!(
         round_trip::<ResponseV1>("responses.json"),
         ["Preview", "Result", "Query", "Staged", "Error"]
+    );
+}
+
+#[test]
+fn every_request_vector_encodes_to_its_canonical_bytes() {
+    assert_eq!(schema("RequestV1"), RequestV1::schema());
+    let vectors = fixture("requests.json");
+    let vectors = vectors.as_array().unwrap();
+    for vector in vectors {
+        let request: RequestV1 = decode(&serde_json::to_vec(vector).unwrap()).unwrap();
+        assert_eq!(
+            encode_request(&request).unwrap(),
+            canonical_bytes(vector).unwrap(),
+            "{} encodes to its canonical bytes",
+            vector["kind"]
+        );
+    }
+    let kinds: Vec<_> = vectors.iter().map(|v| v["kind"].clone()).collect();
+    assert_eq!(
+        kinds,
+        [
+            "Preview",
+            "Submit",
+            "Query",
+            "GetCommandResult",
+            "Cancel",
+            "StageEvidence"
+        ]
+    );
+}
+
+#[test]
+fn an_authorization_without_approval_is_refused() {
+    let mut authorization = json!({
+        "session": "00000000-0000-0000-0000-000000000001",
+        "capability": "synthetic",
+        "approval": null,
+    });
+    assert!(decodes::<AuthorizationEnvelope>(&authorization));
+    authorization.as_object_mut().unwrap().remove("approval");
+    refuses(
+        decode::<AuthorizationEnvelope>(&serde_json::to_vec(&authorization).unwrap()).map(drop),
+        ErrorClass::InvalidReference,
     );
 }
 

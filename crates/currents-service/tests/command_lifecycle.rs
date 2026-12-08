@@ -93,7 +93,7 @@ async fn cur_010_1() {
     }
     assert_eq!(
         reopened
-            .cancel(f.ctx(), body.command_id)
+            .cancel(f.ctx(), body.command_id, command_digest(&body).unwrap())
             .await
             .unwrap_err()
             .class,
@@ -352,7 +352,7 @@ async fn cur_010_4() {
     .await;
     assert_eq!(
         f.service
-            .cancel(f.ctx(), queued.command_id)
+            .cancel(f.ctx(), queued.command_id, command_digest(&queued).unwrap())
             .await
             .unwrap()
             .state,
@@ -360,7 +360,7 @@ async fn cur_010_4() {
     );
     assert_eq!(
         f.service
-            .cancel(f.ctx(), first.command_id)
+            .cancel(f.ctx(), first.command_id, command_digest(&first).unwrap())
             .await
             .unwrap()
             .state,
@@ -377,7 +377,7 @@ async fn cur_010_4() {
     recover_service(&reopened).await;
     assert_eq!(
         reopened
-            .cancel(f.ctx(), first.command_id)
+            .cancel(f.ctx(), first.command_id, command_digest(&first).unwrap())
             .await
             .unwrap()
             .state,
@@ -407,7 +407,7 @@ async fn cur_010_4() {
     assert_eq!(control.completed_operations(), 5);
     assert_eq!(
         f.service
-            .cancel(f.ctx(), body.command_id)
+            .cancel(f.ctx(), body.command_id, command_digest(&body).unwrap())
             .await
             .unwrap()
             .state,
@@ -789,7 +789,10 @@ async fn a_cancelled_commit_keeps_the_projection() {
         .unwrap();
     let task = f.spawn(&body).await;
     wait_paused(&control).await;
-    f.service.cancel(f.ctx(), body.command_id).await.unwrap();
+    f.service
+        .cancel(f.ctx(), body.command_id, command_digest(&body).unwrap())
+        .await
+        .unwrap();
     assert_eq!(task.await.unwrap().unwrap_err().class, ErrorClass::Canceled);
     // No preview, command or query rebuilt it.
     let kept = f.service.verified_projection().unwrap();

@@ -23,7 +23,11 @@ async fn missing_cancel_lookup_refreshes_authentication_before_changing_admissio
         // storage read, after both initial authentication checks. No sleeps or
         // assumptions about the SQLite worker's scheduling are involved.
         let store = f.service.inner.store.write().await;
-        let mut cancel = pin!(f.service.cancel(f.ctx(), body.command_id));
+        let mut cancel = pin!(f.service.cancel(
+            f.ctx(),
+            body.command_id,
+            command_digest(&body).unwrap()
+        ));
         let mut context = Context::from_waker(std::task::Waker::noop());
         assert!(cancel.as_mut().poll(&mut context).is_pending());
         assert!(f.service.inner.admissions.try_lock().is_err());

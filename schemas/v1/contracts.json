@@ -147934,7 +147934,8 @@
                   },
                   "required": [
                     "session",
-                    "capability"
+                    "capability",
+                    "approval"
                   ],
                   "type": "object"
                 },
@@ -178840,10 +178841,23 @@
                     "const": "00000000-0000-0000-0000-000000000000"
                   },
                   "type": "string"
+                },
+                "dataset_id": {
+                  "format": "uuid",
+                  "not": {
+                    "const": "00000000-0000-0000-0000-000000000000"
+                  },
+                  "type": "string"
+                },
+                "digest": {
+                  "pattern": "^[0-9a-f]{64}$",
+                  "type": "string"
                 }
               },
               "required": [
-                "command_id"
+                "dataset_id",
+                "command_id",
+                "digest"
               ],
               "type": "object"
             }

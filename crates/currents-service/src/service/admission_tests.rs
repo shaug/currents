@@ -87,7 +87,7 @@ async fn a_canceled_command_waiting_for_the_writer_keeps_its_entry() {
     let task = f.spawn(&canceled).await;
     wait_pending(&f.service, f.ctx(), canceled.command_id, digest).await;
     f.service
-        .cancel(f.ctx(), canceled.command_id)
+        .cancel(f.ctx(), canceled.command_id, digest)
         .await
         .unwrap();
     let preview = f.service.preview(f.ctx(), f.body(92)).await.unwrap();
