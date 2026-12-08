@@ -18,7 +18,7 @@ use currents_types::{
     },
     amount::Amount,
     associations::AssociationRevisionV1,
-    errors::{EngineError, ErrorClass},
+    errors::{EngineError, ErrorClass, SafeNextAction},
     evidence::{
         AddressedParseProductV1, BalanceFacetKindV1, BalanceKindV1, EvidenceAllocationV1,
         MovementFacetV1, ObservationKind, ObservationVersionV1, ParseProductV1, RelationshipKind,
@@ -3861,13 +3861,22 @@ fn cur_024_loan_payment_resolution_refusals() {
     // Every other correction route still refuses the payment.
     let unsupported = |error: EngineError| assert_eq!(error.class, ErrorClass::UnsupportedVersion);
     unsupported(CorrectionEngine::correct_durable(&state, id(RESOLUTION), &valid.0).unwrap_err());
+    // A payment with nothing to resolve is refused at the field naming it.
+    let nothing = |result: Result<DecisionPlan, EngineError>, payment: LoanPaymentId| {
+        let error = refusal::refuses(result, "active_recognition");
+        assert_eq!(
+            (error.class, error.next_action),
+            (ErrorClass::InvalidReference, SafeNextAction::CorrectInput)
+        );
+        assert_eq!(error.affected_scope, vec![RecordId::from(payment)]);
+    };
 
     // A known payment has nothing to resolve.
     let paid = opened();
     let known = fixture_payment(&paid);
     let paid = admission::admitted(&paid, &LoanEngine::recognize(&paid, &known).unwrap());
     let correction = resolution(&paid, &known, loan_payment(&paid, RESOLVED, PAID, C, None));
-    unsupported(resolve(&paid, RESOLUTION, &correction).unwrap_err());
+    nothing(resolve(&paid, RESOLUTION, &correction), known.id);
 
     // Once resolved, the new payment has nothing to resolve, and the
     // retired one is no longer live.
@@ -3879,7 +3888,7 @@ fn cur_024_loan_payment_resolution_refusals() {
     for (posting, n) in replacement.postings.iter_mut().zip(1461..) {
         posting.id = id(n);
     }
-    unsupported(resolve(&resolved, 1470, &again).unwrap_err());
+    nothing(resolve(&resolved, 1470, &again), valid.1.id);
     again.0.active_recognition = stated.terms.recognition_id;
     refusal::refuses(resolve(&resolved, 1470, &again), "active_recognition");
 }
