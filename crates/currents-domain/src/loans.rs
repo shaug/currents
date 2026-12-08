@@ -337,7 +337,7 @@ pub(crate) fn resolves(
     request: &LoanPaymentV1,
 ) -> Result<(), EngineError> {
     if retired.unresolved.is_none() {
-        return Err(EngineError::version());
+        return Err(EngineError::refused("active_recognition").naming(retired.id));
     }
     let Some(cash) = state.records().find(retired.cash.leg_id) else {
         return Err(incomplete());

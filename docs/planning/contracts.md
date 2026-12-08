@@ -101,9 +101,11 @@ with no field. A cancel of a command the service never saw answers the
 digest the request named. Clients write a request with
 `currents_protocol::encode_request(&RequestV1)->Result<Vec<u8>,EngineError>`.
 
-`Service::query` refuses a response that would pass the message limits, 1 MiB
-or 16,384 items in one array or object, with `ResponseTooLarge` and
-`CorrectInput`: the query is valid, and a narrower one can be answered.
+`Service::query` and `Service::preview` refuse an answer that would pass its
+limits with `ResponseTooLarge` and `CorrectInput`: the request is valid, and a
+narrower one can be answered. A query response and a `PreviewV1` keep the
+message limits, 1 MiB or 16,384 items in one array or object. The plan closure
+that a preview's `closure_digest` binds keeps 65 MiB or 65,536 items.
 
 A client stages an import file's bytes in chunks before it previews the import.
 `EvidenceChunkV1 { dataset_id, file:Digest, length:Count, offset:Count, bytes:EvidenceBytesV1 }`
@@ -3619,13 +3621,13 @@ the loan, and interest and fees reach their expense accounts. The plan
 invalidates the original recognition, its legs and the claims the change
 reaches. The old payment, event, legs and recognition stay byte-identical.
 
-The planner refuses a payment with no `unresolved` entry (`UnsupportedVersion`),
-a resolved payment, a reversed recognition, any `remapping`, organization
-records or owner values on a retired leg, and every dependent family the leg
-correction refuses. Replay derives the whole commit again from the prior
-prefix, so it refuses a commit whose amounts do not sum exactly or whose
-revision names another record. The chain audit follows each resolution as one
-edge from the retired payment to the new one.
+The planner refuses a payment with no `unresolved` entry, a resolved payment, a
+reversed recognition, any `remapping`, organization records or owner values on a
+retired leg, and every dependent family the leg correction refuses. Replay
+derives the whole commit again from the prior prefix, so it refuses a commit
+whose amounts do not sum exactly or whose revision names another record. The
+chain audit follows each resolution as one edge from the retired payment to the
+new one.
 
 ### CUR-024 command routes
 

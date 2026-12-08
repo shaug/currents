@@ -34,6 +34,10 @@ impl EncryptedStore {
                 schema::attest(pool.pool()).await?;
             }
             creating = objects == 0;
+            #[cfg(test)]
+            if creating && tests::creation_fills_disk(path) {
+                fill_disk(pool.pool()).await;
+            }
             let accounting =
                 AtomicStore::from_initialized_pool(pool.pool().clone(), objects == 0).await?;
             #[cfg(test)]
@@ -97,6 +101,28 @@ impl EncryptedStore {
     pub async fn close(self) -> Result<(), EngineError> {
         self.pool.close().await;
         Ok(())
+    }
+}
+
+/// Caps every connection of the pool at the file's current page count, so
+/// the next write that needs a page fails with `SQLITE_FULL`.
+#[cfg(test)]
+async fn fill_disk(pool: &sqlx::SqlitePool) {
+    let mut held = vec![];
+    while held.len() < pool.options().get_max_connections() as usize {
+        held.push(pool.acquire().await.unwrap());
+    }
+    for connection in &mut held {
+        let pages: i64 = sqlx::query_scalar("PRAGMA page_count")
+            .fetch_one(&mut **connection)
+            .await
+            .unwrap();
+        sqlx::query(sqlx::AssertSqlSafe(format!(
+            "PRAGMA max_page_count={pages}"
+        )))
+        .execute(&mut **connection)
+        .await
+        .unwrap();
     }
 }
 

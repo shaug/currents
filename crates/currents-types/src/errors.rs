@@ -160,8 +160,9 @@ impl EngineError {
             detail: None,
         }
     }
-    /// A query's answer would pass the message limits: 1 MiB, or 16,384
-    /// items in one array or object. The query itself was valid, and a
+    /// A query's or preview's answer would pass its limits: the message
+    /// limits of 1 MiB or 16,384 items in one array or object, or a plan
+    /// closure's 65 MiB or 65,536 items. The request itself was valid, and a
     /// narrower one can be answered.
     pub fn too_large() -> Self {
         Self::correct_input(ErrorClass::ResponseTooLarge)

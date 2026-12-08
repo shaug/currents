@@ -240,10 +240,15 @@ async fn cur_010_3() {
         }
         test_fixtures::release_control(&held);
         let _ = a.await.unwrap();
-        assert_eq!(
-            b.await.unwrap().unwrap_err().class,
-            ErrorClass::Unauthorized
-        );
+        // An expired approval asks for a new preview; a revoked grant asks
+        // the client to authenticate again.
+        let error = b.await.unwrap().unwrap_err();
+        let expected = if expire {
+            (ErrorClass::StaleBasis, SafeNextAction::RefreshBasis)
+        } else {
+            (ErrorClass::Unauthorized, SafeNextAction::Authenticate)
+        };
+        assert_eq!((error.class, error.next_action), expected);
         f.service.close().await.unwrap();
     }
     for mismatch in 0..5 {
@@ -271,10 +276,15 @@ async fn cur_010_3() {
                 a = f.auth(a.approval);
             }
         }
-        assert_eq!(
-            f.service.submit(f.ctx(), b, a).await.unwrap_err().class,
-            ErrorClass::Unauthorized
-        );
+        // An expired preview, or none for this session, asks for a new
+        // preview; an approval that differs from its preview is refused.
+        let error = f.service.submit(f.ctx(), b, a).await.unwrap_err();
+        let expected = if mismatch >= 3 {
+            (ErrorClass::StaleBasis, SafeNextAction::RefreshBasis)
+        } else {
+            (ErrorClass::Unauthorized, SafeNextAction::Authenticate)
+        };
+        assert_eq!((error.class, error.next_action), expected, "{mismatch}");
         f.service.close().await.unwrap();
     }
     let f = Fixture::new().await;
@@ -654,6 +664,36 @@ async fn an_oversized_response_names_the_limit() {
         assert_eq!(error.next_action, SafeNextAction::CorrectInput);
         f.service.close().await.unwrap();
     }
+}
+
+/// Pads command 81's effects to `records` records, each a new ID.
+fn padded(plan: &mut CommandPlan, records: u128) {
+    plan.effects.records = (0..records).map(|n| id(1_000_000 + n)).collect();
+}
+
+/// Checks that `f` refuses to preview command 81 with `ResponseTooLarge`.
+async fn refuses_an_oversized_preview(f: &Fixture) {
+    let error = f.service.preview(f.ctx(), f.body(81)).await.unwrap_err();
+    assert_eq!(
+        (error.class, error.next_action),
+        (ErrorClass::ResponseTooLarge, SafeNextAction::CorrectInput)
+    );
+    f.service.close().await.unwrap();
+}
+
+#[tokio::test]
+async fn an_oversized_preview_names_the_limit() {
+    // The closure holds 16,385 records within its 65,536-item limit, and
+    // the preview passes the 16,384-item message limit.
+    let f = Fixture::with_planner(Arc::new(Altered(|plan, _| padded(plan, 16_385)))).await;
+    refuses_an_oversized_preview(&f).await;
+}
+
+#[tokio::test]
+async fn an_oversized_plan_closure_names_the_limit() {
+    // The closure passes its own 65,536-item limit.
+    let f = Fixture::with_planner(Arc::new(Altered(|plan, _| padded(plan, 65_537)))).await;
+    refuses_an_oversized_preview(&f).await;
 }
 
 fn review(f: &Fixture, n: u128, head: u64) -> CommandBodyV1 {

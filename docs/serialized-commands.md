@@ -64,16 +64,18 @@ Preview binds the canonical stable body digest, expected head, exact effects,
 warnings, approval scope and complete frozen-plan digest. Its internal challenge
 also binds random nonce, client, grant, command UUID, dataset, instance, session
 and issue time. It lives only in memory. The host publishes it to its approved
-helper out of band; it is not a bearer field added to history or PreviewV1.
-A preview the planner refuses returns its error and publishes no challenge.
-The error's `detail` states a segment replacement's residual or the closure or
+helper out of band; it is not a bearer field added to history or PreviewV1. A
+preview the planner refuses returns its error and publishes no challenge. The
+error's `detail` states a segment replacement's residual or the closure or
 commit size that passes its limit (C02, C08). Verification is read-only so it
-can repeat at execution. The service consumes the
-challenge once at admission. It expires exactly 300 seconds after issuance and
-rejects a clock earlier than issuance. A regenerated challenge invalidates the
-old one. Only owner-approved commands are supported here. Standing-rule adoption
-runs in the service's rule run after an owner commit that writes legs (C10,
-CUR-019 rule run), under a `StandingRule` decision rather than an owner one.
+can repeat at execution. The service consumes the challenge once at admission.
+It expires exactly 300 seconds after issuance and rejects a clock earlier than
+issuance. An expired challenge, or none for the session and command, answers
+`StaleBasis` with `RefreshBasis`, and the client previews again. A regenerated
+challenge invalidates the old one. Only owner-approved commands are supported
+here. Standing-rule adoption runs in the service's rule run after an owner
+commit that writes legs (C10, CUR-019 rule run), under a `StandingRule` decision
+rather than an owner one.
 
 Submit authenticates and authorizes before any command lookup. An authorized
 same-ID/same-digest durable retry returns the original result before a stale-head

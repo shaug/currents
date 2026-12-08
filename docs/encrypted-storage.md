@@ -39,8 +39,8 @@ reports `StorageFailure` with `RetrySameCommand` on history reads, command
 lookups, staging, appends and replays. An append that fails this way has
 definitely rolled back. Inside the writer transaction, a native operation that
 doubleentry refuses reports `InvalidReference`. Content that fails verification, such as a changed chunk or a commit
-whose digest does not match, stays `IntegrityFailure`. A timeout while `EncryptedStore::open` is creating a new dataset's schema
-can leave part of it, so it reports `StorageFailure` with `Recover`:
+whose digest does not match, stays `IntegrityFailure`. A storage failure while `EncryptedStore::open` is creating a new dataset's schema,
+such as a timeout or a full disk, can leave part of it, so it reports `StorageFailure` with `Recover`:
 the file must be recreated, and a retry would report the partial schema as
 `IntegrityFailure`. SQLx retries a connection that fails its checks
 until the 2 s deadline and then reports only the timeout, so the pool records

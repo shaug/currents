@@ -33,6 +33,43 @@ pub(super) fn creation_times_out(path: &Path) -> bool {
     }
 }
 
+/// The one dataset path whose creation finds the disk full before the
+/// native ledger is written.
+static FILL_DISK_CREATING: std::sync::Mutex<Option<std::path::PathBuf>> =
+    std::sync::Mutex::new(None);
+pub(super) fn creation_fills_disk(path: &Path) -> bool {
+    let mut armed = FILL_DISK_CREATING.lock().unwrap();
+    if armed.as_deref() == Some(path) {
+        *armed = None;
+        true
+    } else {
+        false
+    }
+}
+
+/// A full disk while the native ledger is created is not the owner's input
+/// to correct. The file holds part of a schema, so it must be recreated.
+#[test]
+fn a_full_disk_while_creating_asks_for_recovery() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("full.db");
+    *FILL_DISK_CREATING.lock().unwrap() = Some(path.clone());
+    let error = runtime()
+        .block_on(EncryptedStore::open(&path, key(), CipherProfileV1))
+        .err()
+        .expect("a full disk must fail the open");
+    assert_eq!(
+        error,
+        EngineError {
+            class: ErrorClass::StorageFailure,
+            affected_scope: vec![],
+            field: None,
+            next_action: SafeNextAction::Recover,
+            detail: None,
+        }
+    );
+}
+
 #[test]
 fn locked_open_is_retryable_and_wrong_key_is_damage() {
     let dir = tempfile::tempdir().unwrap();
