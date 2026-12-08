@@ -678,6 +678,12 @@ impl Fixture {
             .unwrap();
         let commits = store.history().read_prefix(CommitSeq(n)).await.unwrap();
         assert_eq!(commits.len(), n as usize);
+        for commit in &commits {
+            assert_eq!(
+                currents_protocol::commit_digest(commit).unwrap(),
+                commit.digest
+            );
+        }
         let stored = &commits.last().unwrap().command_result;
         assert!(stored.health.is_empty());
         let answered = CommandResultV1 {
