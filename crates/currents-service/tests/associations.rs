@@ -386,7 +386,14 @@ async fn real_service_transfer_mode(
         let caller = f.spawn(&body).await;
         support::wait_paused(&control).await;
         assert_eq!(control.completed_operations(), 8);
-        f.service.cancel(f.ctx(), body.command_id).await.unwrap();
+        f.service
+            .cancel(
+                f.ctx(),
+                body.command_id,
+                currents_protocol::command_digest(&body).unwrap(),
+            )
+            .await
+            .unwrap();
         test_fixtures::release_control(&control);
         assert_eq!(
             caller.await.unwrap().unwrap_err().class,

@@ -3,6 +3,8 @@
 #[allow(dead_code)]
 mod data;
 use data::KindMut;
+#[path = "../../currents-domain/tests/support/refusal.rs"]
+mod refusal;
 #[path = "support/lifecycle.rs"]
 #[allow(dead_code)]
 mod support;
@@ -37,6 +39,7 @@ use currents_types::{
     state::DomainState,
     time::{OffsetDateTime, SourceValue},
 };
+use refusal::refuses;
 use service_api::*;
 use std::{path::Path, sync::Arc};
 use support::Fixture;
@@ -404,11 +407,12 @@ async fn import_stage(f: &mut Fixture, path: &Path, empty: &NativeHead, n: u32) 
     if let OperationV1::PublishImport(ref mut r) = wrong.operation {
         r.staged_batch_digest = Digest([99; 32]);
     }
-    assert!(
+    refuses(
         f.service
             .preview_import(f.ctx(), wrong, evidence.clone())
             .await
-            .is_err()
+            .map(drop),
+        "staged_batch_digest",
     );
     let approval = f.approve_import(&body, evidence).await;
     let result = f
@@ -531,7 +535,10 @@ async fn cur_014_1_slice_end_to_end() {
     if let QueryV1::QueryHistory(history) = &mut unauthorized {
         history.filter.accounts.push(data::id::<AccountId>(30));
     }
-    assert!(f.service.query(f.ctx(), unauthorized).await.is_err());
+    refuses(
+        f.service.query(f.ctx(), unauthorized).await.map(drop),
+        ErrorClass::Unauthorized,
+    );
     import_stage(&mut f, &path, &empty, 220).await;
     let state = f.state();
     assert_eq!(state.accounting().unwrap().recognitions.len(), 1);
@@ -575,7 +582,7 @@ async fn cur_014_1_slice_end_to_end() {
 #[tokio::test]
 async fn cur_014_3_synthetic_enforcement() {
     let f = Fixture::new().await;
-    assert!(f.production().await.is_err());
+    refuses(f.production().await.map(drop), ErrorClass::Unauthorized);
     f.service.close().await.unwrap();
 }
 
@@ -742,11 +749,12 @@ async fn cur_014_2_slice_fault() {
     );
     let mut changed = body;
     changed.expected_head.0 += 1;
-    assert!(
+    refuses(
         f.service
             .submit(f.ctx(), changed, f.auth(None))
             .await
-            .is_err()
+            .map(drop),
+        "command_id",
     );
     f.service.close().await.unwrap();
 }
@@ -770,10 +778,10 @@ async fn cur_014_2_import_rejection_and_cancel() {
     );
     let mut bad = first.clone();
     bad.contents[0].bytes.push(0);
-    assert!(ImportEvidence::new(bad).is_err());
+    refuses(ImportEvidence::new(bad).map(drop), "contents");
     let mut missing = first.clone();
     missing.contents.pop();
-    assert!(ImportEvidence::new(missing).is_err());
+    refuses(ImportEvidence::new(missing).map(drop), "contents");
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("canceled.db");
     let (mut f, empty) = bootstrap(&path).await;
@@ -781,12 +789,12 @@ async fn cur_014_2_import_rejection_and_cancel() {
     let mut unrelated = f.body(500);
     unrelated.expected_head = f.prefix().await.through;
     unrelated.operation = OperationV1::SetAccountCatalog(data::catalog());
-    assert!(
+    refuses(
         f.service
             .preview_import(f.ctx(), unrelated, evidence.clone())
             .await
-            .is_err(),
-        "unrelated command cannot carry content"
+            .map(drop),
+        "operation",
     );
     let mut body = f.body(501);
     body.expected_head = f.prefix().await.through;
@@ -801,11 +809,12 @@ async fn cur_014_2_import_rejection_and_cancel() {
             1 => r.receipt = data::id(9999),
             _ => r.checkpoint = SourceValue::Known("foreign".into()),
         };
-        assert!(
+        refuses(
             f.service
                 .preview_import(f.ctx(), wrong, evidence.clone())
                 .await
-                .is_err()
+                .map(drop),
+            ["staged_batch_digest", "receipt", "checkpoint"][kind],
         );
     }
     let before = f.prefix().await;
@@ -827,7 +836,7 @@ async fn cur_014_2_import_rejection_and_cancel() {
     support::wait_paused(&control).await;
     assert_eq!(
         f.service
-            .cancel(f.ctx(), body.command_id)
+            .cancel(f.ctx(), body.command_id, command_digest(&body).unwrap())
             .await
             .unwrap()
             .state,

@@ -75,7 +75,8 @@ ordered; evidence bytes keep their independent content digests.
 * Native prebinding/Document digests belong to C05 and are not computed here.
 
 AuthorizationEnvelope and RequestV1 deliberately have no Serialize or Debug
-implementation. Trusted RequestContext cannot be deserialized. Accepted decision
+implementation. `currents_protocol::encode_request` writes a request's
+canonical bytes for transport. Trusted RequestContext cannot be deserialized. Accepted decision
 envelopes contain actor/grant identity, recorded time, policy, references,
 command digest and supersession, never bearer fields. Identity/time generation
 and authorization decisions belong to host/service acceptance; these DTOs neither
