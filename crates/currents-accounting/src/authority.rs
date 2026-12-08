@@ -1,6 +1,5 @@
 //! Narrow C04 authority transaction; C05 operation freezing is not implemented here.
-use crate::{AtomicFailure, AtomicStore, PreparedNativeOperation, atomic::failure, cipher_failure};
-use currents_cipher::CipherError;
+use crate::{AtomicFailure, AtomicStore, PreparedNativeOperation, atomic::sorted};
 use currents_types::{
     errors::EngineError,
     ids::{CommandId, Digest},
@@ -8,7 +7,7 @@ use currents_types::{
 };
 use doubleentry::{
     LedgerId,
-    store::{CurrentsAuthorityTransaction, StoreError, StoreErrorKind},
+    store::{CurrentsAuthorityTransaction, StoreError},
     transparency::{Checkpoint, KeyName},
 };
 use sha2::{Digest as _, Sha256};
@@ -25,26 +24,6 @@ pub fn verify_native_checkpoint(head: &NativeHead, text: &str) -> Result<(), Eng
         return Err(EngineError::invalid());
     }
     Ok(())
-}
-/// Sorts a failure inside the writer transaction as every read is sorted: a
-/// driver error goes through `CipherError::of`. Without one, doubleentry
-/// judged the failure itself: a lock it stopped waiting for can pass on
-/// retry, stored data that fails its checks is damage, and a native
-/// operation it refused is the command's to correct.
-fn sorted(error: StoreError) -> EngineError {
-    use std::error::Error as _;
-    let driver = error
-        .source()
-        .and_then(|source| source.downcast_ref::<sqlx::Error>());
-    if let Some(driver) = driver {
-        cipher_failure(CipherError::of(driver))
-    } else if error.is_transient() {
-        EngineError::unavailable()
-    } else if matches!(error.kind(), StoreErrorKind::Integrity) {
-        failure()
-    } else {
-        EngineError::invalid()
-    }
 }
 /// Private trusted storage component. It exposes neither native commands nor SQL.
 pub struct AuthorityTransaction<'a> {
