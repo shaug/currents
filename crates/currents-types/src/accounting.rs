@@ -243,6 +243,7 @@ impl<'a> IntoIterator for &'a RecognitionEntries {
     }
 }
 /// Derived cache only. Rebuild from verified ordered manifests, never persist as authority.
+/// A replay snapshot holds it only as a disposable cache.
 #[derive(Clone, Debug)]
 pub struct AccountingIndex {
     pub prefix: AccountingPrefixV1,
