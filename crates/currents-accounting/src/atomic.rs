@@ -4,7 +4,7 @@ use currents_types::{
     errors::{EngineError, ErrorClass, SafeNextAction},
     ids::CommandId,
 };
-use doubleentry::store::{Op, SqlStore, Sqlite};
+use doubleentry::store::{Op, SqlStore, Sqlite, StoreError, StoreErrorKind};
 
 /// Opaque prepared native input; no public raw native constructor or import decoder.
 /// Frozen C05 construction belongs to CUR-009, not this storage seam.
@@ -43,6 +43,40 @@ pub fn cipher_failure(error: CipherError) -> EngineError {
         CipherError::Rejected => failure(),
     }
 }
+/// Sorts a native failure, inside the writer transaction or while a dataset
+/// opens. The first rule that matches wins:
+/// 1. a driver error anywhere in the source chain goes through
+///    `CipherError::of`;
+/// 2. a failure doubleentry marks transient, such as a lock it stopped
+///    waiting for, can pass on retry;
+/// 3. stored data that fails its checks is damage;
+/// 4. anything else, such as a native operation doubleentry refused or a
+///    foreign schema, is the command's to correct.
+pub(crate) fn native_failure(
+    error: &(dyn std::error::Error + 'static),
+    transient: bool,
+    integrity: bool,
+) -> EngineError {
+    let mut source = error.source();
+    while let Some(error) = source {
+        if let Some(driver) = error.downcast_ref::<sqlx::Error>() {
+            return cipher_failure(CipherError::of(driver));
+        }
+        source = error.source();
+    }
+    if transient {
+        EngineError::unavailable()
+    } else if integrity {
+        failure()
+    } else {
+        EngineError::invalid()
+    }
+}
+/// A native store failure, sorted by [`native_failure`].
+pub(crate) fn sorted(error: StoreError) -> EngineError {
+    let integrity = matches!(error.kind(), StoreErrorKind::Integrity);
+    native_failure(&error, error.is_transient(), integrity)
+}
 /// doubleentry marks a timeout or a locked file transient: nothing was
 /// judged, so a retry can work. Any other failure keeps its own class.
 pub(crate) fn unavailable_or(transient: bool, other: EngineError) -> EngineError {
@@ -74,11 +108,12 @@ impl AtomicStore {
                 .map_err(|_| EngineError::invalid())?;
             let _ledger = doubleentry::Ledger::<_, 18>::with_precision(store.clone(), id)
                 .await
-                .map_err(|error| unavailable_or(error.is_transient(), EngineError::invalid()))?;
-            if new_dataset {
-                store.currents_initialize().await.map_err(|error| {
-                    unavailable_or(error.is_transient(), EngineError::invalid())
+                .map_err(|error| {
+                    let integrity = matches!(error, doubleentry::Error::Integrity(_));
+                    native_failure(&error, error.is_transient(), integrity)
                 })?;
+            if new_dataset {
+                store.currents_initialize().await.map_err(sorted)?;
             }
             Ok::<(), EngineError>(())
         }
