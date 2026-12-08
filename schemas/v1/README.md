@@ -68,8 +68,8 @@ ordered; evidence bytes keep their independent content digests.
 
 * Command digest = SHA-256(canonical bytes of the complete CommandBodyV1).
   Expected head is included. No session, capability or approval bytes are input.
-* Domain commit digest = SHA-256(canonical bytes of DomainCommitV1 with only its
-  own `digest` field omitted). Previous digest, ordered records and decisions,
+* Domain commit digest = SHA-256(canonical bytes of DomainCommitV1 with its own
+  `digest` set to 32 zero bytes). Previous digest, ordered records and decisions,
   mapped native checkpoint and command result are included. The command result's
   digest is the command digest, not the outer commit digest.
 * Native prebinding/Document digests belong to C05 and are not computed here.
