@@ -2701,8 +2701,10 @@ async fn commands(source: &Path, rounds: usize) -> Fallible<()> {
     let store = EncryptedStore::open(&working, source_key(), CipherProfileV1)
         .await
         .map_err(fail("open copy"))?;
+    // A day after the last day of every history `generate` writes: a
+    // 630,000-record history ends in 2030.
     let day = Day {
-        date: Date::from_ordinal_date(2030, 15).map_err(fail("day"))?,
+        date: Date::from_ordinal_date(2060, 15).map_err(fail("day"))?,
         index: 0,
     };
     let now = day.instant("23:30:00")?.0;
