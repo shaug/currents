@@ -24,7 +24,8 @@
 //! `Service::recover_into` into a fresh destination. `phases` repeats the
 //! same work with a timer around each phase and reports the process's user
 //! CPU time by tenth of the history. `open` only opens the store, for sizes
-//! too large to replay. `read` opens the store and then reads and verifies
+//! too large to replay, and prints its audited head's domain digest, so two
+//! stores can be compared. `read` opens the store and then reads and verifies
 //! the whole history five times, which isolates the cost of one
 //! whole-history pass. `commands` replays a copy of the store into a service
 //! and then times `Service::preview`, `Service::submit` and position queries
@@ -371,10 +372,12 @@ struct Generator {
     store: EncryptedStore,
     path: PathBuf,
     state: DomainState,
+    /// What the audits established for `state`, as replay keeps it.
+    trail: AuditTrail,
     ids: Ids,
     records: usize,
     commits: usize,
-    kinds: BTreeMap<String, usize>,
+    kinds: BTreeMap<&'static str, usize>,
     activities: BTreeMap<&'static str, usize>,
     /// The source connection each account's imports come from.
     connections: BTreeMap<AccountId, ConnectionId>,
@@ -405,13 +408,6 @@ fn eur() -> UnitDefinition {
     }
 }
 
-fn record_kind(record: &AuthoritativeRecordV1) -> String {
-    serde_json::to_value(record)
-        .ok()
-        .and_then(|v| v["kind"].as_str().map(str::to_owned))
-        .unwrap_or_default()
-}
-
 impl Generator {
     fn id<T: Id>(&mut self) -> T {
         self.ids.next()
@@ -429,10 +425,13 @@ impl Generator {
             .await
             .map_err(fail("empty prefix"))?
             .native_head;
+        let state = DomainState::new(AccountingIndex::empty(empty));
+        let trail = AuditTrail::verified(&state).map_err(fail("audit"))?;
         let mut generator = Self {
             store,
             path: path.to_path_buf(),
-            state: DomainState::new(AccountingIndex::empty(empty.clone())),
+            state,
+            trail,
             ids: Ids(0xbe00 << 64),
             records: 0,
             commits: 0,
@@ -549,8 +548,9 @@ impl Generator {
         Ok(generator)
     }
 
-    /// Move the planning state over the commit the writer just made, with
-    /// the same domain and accounting-index steps as replay.
+    /// Move the planning state and its audit trail over the commit the
+    /// writer just made, in place, with the domain, accounting-index and
+    /// audit steps of replay, in its order.
     async fn advance(&mut self, command: CommandId, instructions: &[u8]) -> Fallible<()> {
         let commit = self
             .store
@@ -559,18 +559,31 @@ impl Generator {
             .await
             .map_err(fail("read commit"))?
             .ok_or("missing commit")?;
-        let mut native = self.state.clone();
-        AccountingAdapter::advance_index(&mut native, &commit, instructions)
-            .map_err(fail("advance index"))?;
-        ReplayEngine::apply(&mut self.state, &commit).map_err(fail("apply commit"))?;
+        let prior = self.state.through();
+        ReplayEngine::apply_traced(&mut self.state, &commit, &mut self.trail)
+            .map_err(fail("apply commit"))?;
         self.state
-            .set_accounting(native.accounting().cloned().ok_or("missing index")?);
+            .advance_accounting(|index, records| {
+                let index = index.ok_or_else(|| EngineError::refused("accounting"))?;
+                AccountingAdapter::advance_in_place(
+                    index,
+                    prior,
+                    &commit,
+                    instructions,
+                    records,
+                    |_| Ok(()),
+                )
+            })
+            .map_err(fail("advance index"))?;
+        self.trail
+            .audit(&self.state, &commit)
+            .map_err(fail("audit"))?;
         self.commits += 1;
         self.records += commit.records.len() + commit.decisions.len();
         for record in &commit.records {
-            *self.kinds.entry(record_kind(record)).or_default() += 1;
+            *self.kinds.entry(record.kind()).or_default() += 1;
         }
-        *self.kinds.entry("Decision".into()).or_default() += commit.decisions.len();
+        *self.kinds.entry("Decision").or_default() += commit.decisions.len();
         Ok(())
     }
 
@@ -1061,7 +1074,8 @@ impl Generator {
         day: Day,
     ) -> Fallible<AdoptionId> {
         let request = self.ids.hold(binding, account, day);
-        let plan = RecognitionEngine::adopt(&self.state, &request).map_err(fail("hold"))?;
+        let plan = RecognitionEngine::adopt_traced(&self.state, &request, Some(&self.trail))
+            .map_err(fail("hold"))?;
         self.commit(plan, vec![], DecisionKind::Recognition).await?;
         Ok(request.adoption_id)
     }
@@ -1077,7 +1091,8 @@ impl Generator {
             interpretation,
             governing_policy: governing(),
         };
-        let plan = PendingExpiryEngine::expire(&self.state, &expiry).map_err(fail("expire"))?;
+        let plan = PendingExpiryEngine::expire_traced(&self.state, &expiry, &self.trail)
+            .map_err(fail("expire"))?;
         self.commit(plan, vec![], DecisionKind::Interpretation)
             .await
     }
@@ -1094,7 +1109,8 @@ impl Generator {
         let request = self
             .ids
             .purchase(binding, (account, counter), day, prior_pending)?;
-        let plan = RecognitionEngine::adopt(&self.state, &request).map_err(fail("adopt"))?;
+        let plan = RecognitionEngine::adopt_traced(&self.state, &request, Some(&self.trail))
+            .map_err(fail("adopt"))?;
         self.commit(plan, vec![], DecisionKind::Recognition).await
     }
 
@@ -1545,14 +1561,39 @@ impl Generator {
             .await
     }
 
-    /// Close, copy and reopen the store, so the copy is a complete prefix.
-    async fn snapshot(self, target: &Path) -> Fallible<Self> {
+    /// Close the store and copy it to `target`, so the copy is a complete
+    /// prefix, and print the `snapshot` line of `size`, which `day` passed.
+    /// Reopen the store unless `size` is the `last` one: after it nothing
+    /// writes, and a reopen would only verify the whole history again.
+    async fn snapshot(
+        self,
+        size: usize,
+        target: &Path,
+        day: Day,
+        started: Instant,
+        last: bool,
+    ) -> Fallible<Option<Self>> {
         self.store.close().await.map_err(fail("close"))?;
         std::fs::copy(&self.path, target).map_err(fail("copy"))?;
+        println!(
+            "snapshot size={size} path={} through={} last_day={} commits={} records={} \
+             generate_s={:.1} activities={:?} kinds={:?}",
+            target.display(),
+            self.state.through().0,
+            day.text(),
+            self.commits,
+            self.records,
+            started.elapsed().as_secs_f64(),
+            self.activities,
+            self.kinds
+        );
+        if last {
+            return Ok(None);
+        }
         let store = EncryptedStore::open(&self.path, source_key(), CipherProfileV1)
             .await
             .map_err(fail("reopen"))?;
-        Ok(Self { store, ..self })
+        Ok(Some(Self { store, ..self }))
     }
 }
 
@@ -1799,7 +1840,8 @@ async fn generate(out: &Path, sizes: &[usize], statement: Option<usize>) -> Fall
     let mut lap = Instant::now();
     let mut lap_commits = generator.commits;
     let mut list = Vec::new();
-    while !pending.is_empty() {
+    // `sizes` is never empty, so the last snapshot ends the loop.
+    loop {
         list.extend(activities(day, &household, &mut rng, &mut schedule));
         // A feed imports each day's rows, and a statement a month's on the
         // month's last day.
@@ -1849,28 +1891,18 @@ async fn generate(out: &Path, sizes: &[usize], statement: Option<usize>) -> Fall
         }
         // One day can pass several sizes; name each store after its own size.
         while let Some(&size) = pending.first().filter(|&&size| generator.records >= size) {
+            pending.remove(0);
             let target_path = out.join(format!("source-{size}.db"));
             remove_store(&target_path);
-            generator = generator.snapshot(&target_path).await?;
-            println!(
-                "snapshot size={size} path={} through={} last_day={} commits={} records={} \
-                 generate_s={:.1} activities={:?} kinds={:?}",
-                target_path.display(),
-                generator.state.through().0,
-                day.text(),
-                generator.commits,
-                generator.records,
-                started.elapsed().as_secs_f64(),
-                generator.activities,
-                generator.kinds
-            );
-            pending.remove(0);
+            let snapshot = generator.snapshot(size, &target_path, day, started, pending.is_empty());
+            let Some(next) = snapshot.await? else {
+                remove_store(&working);
+                return Ok(());
+            };
+            generator = next;
         }
         day = day.next()?;
     }
-    generator.store.close().await.map_err(fail("close"))?;
-    remove_store(&working);
-    Ok(())
 }
 
 /// The owner's host: one session that holds every grant and approves each
@@ -1943,21 +1975,31 @@ fn seconds(d: Duration) -> String {
     format!("{:.3}", d.as_secs_f64())
 }
 
-/// Open the source store alone, for sizes whose full replay takes too long.
+/// Open the source store alone, for sizes whose full replay takes too long,
+/// and print its audited head's commit count and domain digest.
 async fn open(source: &Path) -> Fallible<()> {
     let started = Instant::now();
     let store = EncryptedStore::open(source, source_key(), CipherProfileV1)
         .await
         .map_err(fail("open source"))?;
     let open = started.elapsed();
-    let through = store
+    let head = store
         .writer()
         .audited_prefix()
         .await
-        .map_err(fail("prefix"))?
-        .through;
+        .map_err(fail("prefix"))?;
     store.close().await.map_err(fail("close"))?;
-    println!("open commits={} open_s={}", through.0, seconds(open));
+    let digest: String = head
+        .domain_digest
+        .0
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    println!(
+        "open commits={} digest={digest} open_s={}",
+        head.through.0,
+        seconds(open)
+    );
     Ok(())
 }
 
