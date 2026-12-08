@@ -99,7 +99,7 @@ async fn status_and_command_cancel_answer_while_recovery_runs() {
     assert_eq!(status.state, CommandState::Committed);
     assert_eq!(status.commit, Some(CommitSeq(1)));
     assert_eq!(status.health, vec![Health::RecoveryInProgress]);
-    let canceled = answers(f.service.cancel(f.ctx(), body.command_id))
+    let canceled = answers(f.service.cancel(f.ctx(), body.command_id, digest))
         .await
         .unwrap();
     assert_eq!(canceled.state, CommandState::Committed);
@@ -249,10 +249,18 @@ async fn cancel_never_calls_a_missing_command_absent_while_recovery_publishes() 
         assert_eq!(service.replay_health().unwrap(), Health::Healthy);
     }));
 
-    let canceled = f.service.cancel(f.ctx(), body.command_id).await.unwrap();
+    let canceled = f
+        .service
+        .cancel(f.ctx(), body.command_id, command_digest(&body).unwrap())
+        .await
+        .unwrap();
     assert_eq!(canceled.state, CommandState::ResultUnknown);
     recovery.await.unwrap().unwrap();
-    let canceled = f.service.cancel(f.ctx(), body.command_id).await.unwrap();
+    let canceled = f
+        .service
+        .cancel(f.ctx(), body.command_id, command_digest(&body).unwrap())
+        .await
+        .unwrap();
     assert_eq!(canceled.state, CommandState::DefinitelyNotCommitted);
     f.service.close().await.unwrap();
 }
@@ -400,7 +408,11 @@ async fn finished_admissions_do_not_block_recovery() {
     let serial = f.service.inner.serial.lock().await;
     let task = f.spawn(&body).await;
     wait_pending(&f.service, f.ctx(), body.command_id, digest).await;
-    let canceled = f.service.cancel(f.ctx(), body.command_id).await.unwrap();
+    let canceled = f
+        .service
+        .cancel(f.ctx(), body.command_id, digest)
+        .await
+        .unwrap();
     assert_eq!(canceled.state, CommandState::DefinitelyNotCommitted);
     drop(serial);
     task.await.unwrap().unwrap();

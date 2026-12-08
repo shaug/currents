@@ -277,6 +277,10 @@ impl Service {
             .authenticate(ctx, self.inner.dataset, capability, now)?;
         Ok(now)
     }
+    /// The dataset this service holds.
+    pub(crate) fn dataset(&self) -> DatasetId {
+        self.inner.dataset
+    }
     pub fn replay_health(&self) -> Result<Health, EngineError> {
         self.inner
             .meta
@@ -1245,10 +1249,13 @@ impl Service {
         }
         self.missing(&ctx, id, digest, audited)
     }
+    /// Cancels `id` when it has not committed. A command the service never
+    /// saw answers `digest`, the digest the caller named.
     pub async fn cancel(
         &self,
         ctx: RequestContext,
         id: CommandId,
+        digest: Digest,
     ) -> Result<CommandResultV1, EngineError> {
         self.authenticate(&ctx, None)?;
         let mut admissions = self.inner.admissions.lock().await;
@@ -1266,7 +1273,7 @@ impl Service {
             entry.control.request_cancel();
             return self.reported(entry.status(id));
         }
-        self.missing(&ctx, id, Digest::default(), audited)
+        self.missing(&ctx, id, digest, audited)
     }
     /// The durable commit of `id`, digest-checked by storage, once the
     /// caller may see it. History answers in every health state.
