@@ -10,7 +10,6 @@
   "crates/currents-protocol/tests/association_commands.rs": 2,
   "crates/currents-protocol/tests/recognition_commands.rs": 2,
   "crates/currents-service/src/service/lookup_tests.rs": 1,
-  "crates/currents-service/tests/synthetic_slice.rs": 8,
   "crates/currents-storage/src/history/decision_bindings_tests.rs": 2,
   "crates/currents-storage/src/history/effects_tests.rs": 2,
   "crates/currents-storage/src/history/tests.rs": 7,

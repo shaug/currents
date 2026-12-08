@@ -74,7 +74,7 @@ dto!(CommandBodyV1 {
     operation: OperationV1
 });
 /// Intentionally neither Serialize nor Debug: bearer bytes cannot enter a history DTO.
-/// ```compile_fail
+/// ```compile_fail,E0277
 /// fn cannot_record(auth: currents_protocol::AuthorizationEnvelope) {
 ///     let _ = currents_protocol::canonical_bytes(&auth);
 /// }
@@ -84,8 +84,11 @@ dto!(CommandBodyV1 {
 pub struct AuthorizationEnvelope {
     pub session: SessionId,
     pub capability: String,
+    #[serde(deserialize_with = "currents_types::schema::required")]
     pub approval: Option<String>,
 }
+/// One client request. Like [`AuthorizationEnvelope`], it has no Serialize
+/// or Debug; [`encode_request`] writes it for transport.
 #[derive(Deserialize)]
 #[serde(tag = "kind", content = "value", deny_unknown_fields)]
 pub enum RequestV1 {
@@ -101,9 +104,82 @@ pub enum RequestV1 {
         digest: Digest,
     },
     Cancel {
+        dataset_id: DatasetId,
         command_id: CommandId,
+        digest: Digest,
     },
     StageEvidence(EvidenceChunkV1),
+}
+/// The canonical bytes of `request`, which a client sends to the service.
+pub fn encode_request(request: &RequestV1) -> Result<Vec<u8>, EngineError> {
+    crate::canonical_bytes(&WireRequest::from(request))
+}
+// The serializable form of `RequestV1`, private so that only
+// `encode_request` writes a request and no history DTO can hold one.
+#[derive(Serialize)]
+#[serde(tag = "kind", content = "value")]
+enum WireRequest<'a> {
+    Preview(&'a CommandBodyV1),
+    Submit {
+        body: &'a CommandBodyV1,
+        authorization: WireAuthorization<'a>,
+    },
+    Query(&'a QueryV1),
+    GetCommandResult {
+        dataset_id: DatasetId,
+        command_id: CommandId,
+        digest: Digest,
+    },
+    Cancel {
+        dataset_id: DatasetId,
+        command_id: CommandId,
+        digest: Digest,
+    },
+    StageEvidence(&'a EvidenceChunkV1),
+}
+#[derive(Serialize)]
+struct WireAuthorization<'a> {
+    session: SessionId,
+    capability: &'a str,
+    approval: Option<&'a str>,
+}
+impl<'a> From<&'a RequestV1> for WireRequest<'a> {
+    fn from(request: &'a RequestV1) -> Self {
+        match request {
+            RequestV1::Preview(body) => Self::Preview(body),
+            RequestV1::Submit {
+                body,
+                authorization,
+            } => Self::Submit {
+                body,
+                authorization: WireAuthorization {
+                    session: authorization.session,
+                    capability: &authorization.capability,
+                    approval: authorization.approval.as_deref(),
+                },
+            },
+            RequestV1::Query(query) => Self::Query(query),
+            RequestV1::GetCommandResult {
+                dataset_id,
+                command_id,
+                digest,
+            } => Self::GetCommandResult {
+                dataset_id: *dataset_id,
+                command_id: *command_id,
+                digest: *digest,
+            },
+            RequestV1::Cancel {
+                dataset_id,
+                command_id,
+                digest,
+            } => Self::Cancel {
+                dataset_id: *dataset_id,
+                command_id: *command_id,
+                digest: *digest,
+            },
+            RequestV1::StageEvidence(chunk) => Self::StageEvidence(chunk),
+        }
+    }
 }
 // Each query kind's payload holds the basis it reads at and the scope or
 // filter its owner defines.
@@ -305,7 +381,7 @@ pub trait TrustedClock {
 }
 impl Schema for AuthorizationEnvelope {
     fn schema() -> serde_json::Value {
-        serde_json::json!({"type":"object","additionalProperties":false,"required":["session","capability"],"properties":{"session":SessionId::schema(),"capability":String::schema(),"approval":Option::<String>::schema()}})
+        serde_json::json!({"type":"object","additionalProperties":false,"required":["session","capability","approval"],"properties":{"session":SessionId::schema(),"capability":String::schema(),"approval":Option::<String>::schema()}})
     }
 }
 impl Schema for RequestV1 {
@@ -317,7 +393,7 @@ impl Schema for RequestV1 {
             variant("Submit",json!({"type":"object","additionalProperties":false,"required":["body","authorization"],"properties":{"body":CommandBodyV1::schema(),"authorization":AuthorizationEnvelope::schema()}})),
             variant("Query",QueryV1::schema()),
             variant("GetCommandResult",json!({"type":"object","additionalProperties":false,"required":["dataset_id","command_id","digest"],"properties":{"dataset_id":DatasetId::schema(),"command_id":CommandId::schema(),"digest":Digest::schema()}})),
-            variant("Cancel",json!({"type":"object","additionalProperties":false,"required":["command_id"],"properties":{"command_id":CommandId::schema()}})),
+            variant("Cancel",json!({"type":"object","additionalProperties":false,"required":["dataset_id","command_id","digest"],"properties":{"dataset_id":DatasetId::schema(),"command_id":CommandId::schema(),"digest":Digest::schema()}})),
             variant("StageEvidence",EvidenceChunkV1::schema())
         ]})
     }
