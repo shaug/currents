@@ -62,15 +62,17 @@ use currents_types::{
     amount::Amount,
     errors::{EngineError, Health},
     evidence::{
-        CaptureBatch, EvidenceAllocationV1, EvidenceContent, ImportContext, ImportFormat,
-        ImportReceiptV1, ImportResult, ImportRowIds, ParserProfile, ReportedFieldV1,
-        SourceIdentityV1,
+        BalanceFacetKindV1, BalanceKindV1, CaptureBatch, CoverageStatus, EvidenceAllocationV1,
+        EvidenceContent, HoldingsProfile, HoldingsSecurity, ImportContext, ImportFormat,
+        ImportReceiptV1, ImportResult, ImportRowIds, ObservationKind, ParserProfile, RatesProfile,
+        ReportedFieldV1, SourceAliasV1, SourceIdentityV1, SyntheticHoldingRowV1,
+        SyntheticHoldingsV1, SyntheticPriceRowV1, SyntheticRateRowV1,
     },
     fx::{FxBasisV1, FxFeesV1, FxQuoteV1, FxRateTermsV1, FxRequestV1},
     ids::{
         AccountId, AdoptionId, CommandId, CommitSeq, CommitmentId, ComponentId, ConnectionId,
-        DatasetId, Digest, EventId, Fraction, Id, InstanceId, LegId, Ordinal, OrganizationId,
-        PlannedLegId, PositionId, RuleGrantId, RuleId, Seconds,
+        DatasetId, Digest, EventId, Fraction, Id, InstanceId, LegId, ObservationId, Ordinal,
+        OrganizationId, PlannedLegId, PositionId, RuleGrantId, RuleId, Seconds, SecurityId,
     },
     investments::{
         PositionV1, SecurityDeclarationV1, SecuritySourceIdV1, SecurityV1, TradeRequestV1,
@@ -102,7 +104,7 @@ use currents_types::{
     recognition::{
         AccountCatalogRevisionV1, AccountOriginV1, ActivityKindV1, ActivityRequestV1,
         ActivityStatusV1, AdoptedLegV1, CatalogRequestV1, ControlRoleV1, InternalAccountV1,
-        MovementActivityV1, PendingExpiryV1, PostedActivityV1, RecognitionTermsV1,
+        MovementActivityV1, OpeningBasisV1, PendingExpiryV1, PostedActivityV1, RecognitionTermsV1,
         SourceFacetBindingV1,
     },
     records::{AuthoritativeRecordV1, DecisionEnvelopeV1, RevisionV1},
@@ -115,7 +117,7 @@ use currents_types::{
     time::{Date, DateBasis, DateScope, OffsetDateTime, ReadBasis, RecordedInstant, SourceValue},
 };
 use sha2::{Digest as _, Sha256};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -145,6 +147,11 @@ fn fresh<T: Id>(n: u128) -> T {
 
 fn dataset() -> DatasetId {
     fresh(1000)
+}
+
+/// The connection that reports the daily euro rate.
+fn rates_feed() -> ConnectionId {
+    fresh(1001)
 }
 
 /// The household's zone. Genesis retains its bundled TZif bytes, so the
@@ -268,6 +275,24 @@ fn freshness(
     })
 }
 
+/// How many savings accounts declare an alias and report a daily balance.
+const ALIASED: usize = 2;
+
+/// The synthetic source of `connection`'s imports.
+fn synthetic_source(connection_id: ConnectionId) -> SourceIdentityV1 {
+    SourceIdentityV1 {
+        source: "synthetic".into(),
+        connection_id,
+        device_id: None,
+    }
+}
+
+/// The original ID of each daily balance row `account`'s feed reports,
+/// which its catalog's alias names.
+fn balance_id(account: AccountId) -> String {
+    format!("balance-{}", account.uuid())
+}
+
 fn decimal(cents: i64) -> String {
     let sign = if cents < 0 { "-" } else { "" };
     let cents = cents.unsigned_abs();
@@ -287,6 +312,8 @@ enum Act {
     Expire(usize),
     /// A buy of position `n`.
     Trade(usize),
+    /// A sale of part of position `n`.
+    Sell(usize),
     Exchange,
     /// A payment on loan `n`, with its principal and interest in cents.
     Loan(usize, i64, i64),
@@ -297,6 +324,16 @@ enum Act {
     /// The owner sets the house's and the car's freshness thresholds, in
     /// days.
     Policy(u64, u64),
+    /// An import of the day's euro rate in dollars, in ten-thousandths.
+    Rates(i64),
+    /// An import of the day's holdings snapshot: each position's quantity
+    /// in shares.
+    Holdings([i64; 3]),
+    /// A daily balance of an aliased account, which the owner never adopts.
+    Balance,
+    /// The owner opens savings 1 from its balance of this many cents the
+    /// day before the history starts.
+    Open(i64),
 }
 
 impl Act {
@@ -307,11 +344,16 @@ impl Act {
             Self::Settle(..) => "settle",
             Self::Expire(_) => "expire",
             Self::Trade(_) => "trade",
+            Self::Sell(_) => "sell",
             Self::Exchange => "exchange",
             Self::Loan(..) => "loan",
             Self::Rename(_) => "rename",
             Self::Estimate(..) => "estimate",
             Self::Policy(..) => "policy",
+            Self::Rates(_) => "rates",
+            Self::Holdings(_) => "holdings",
+            Self::Balance => "balance",
+            Self::Open(_) => "open",
         }
     }
 }
@@ -328,6 +370,7 @@ struct Activity {
 }
 
 struct Security {
+    id: SecurityId,
     unit: UnitDefinition,
     quantity: AccountId,
     carrying: AccountId,
@@ -357,6 +400,8 @@ struct Household {
     euro_cash: AccountId,
     expenses: Vec<AccountId>,
     euro_expense: AccountId,
+    opening: AccountId,
+    disposal: AccountId,
     salary: AccountId,
     interest: AccountId,
     exchange_usd: AccountId,
@@ -692,7 +737,27 @@ impl Generator {
         origin: AccountOriginV1,
         name: &str,
     ) -> Fallible<AccountId> {
+        self.declare(unit, class, origin, name, false).await
+    }
+
+    /// Declare an account named `name`. An `aliased` account's catalog
+    /// binds the daily balance its import connection reports.
+    async fn declare(
+        &mut self,
+        unit: &UnitDefinition,
+        class: AccountClass,
+        origin: AccountOriginV1,
+        name: &str,
+        aliased: bool,
+    ) -> Fallible<AccountId> {
         let account: AccountId = self.id();
+        let mut aliases = vec![];
+        if aliased {
+            aliases.push(SourceAliasV1 {
+                source: synthetic_source(self.connection(account)),
+                original_id: balance_id(account),
+            });
+        }
         let sign = match class {
             AccountClass::Asset | AccountClass::Expense => NormalSign::Debit,
             _ => NormalSign::Credit,
@@ -706,7 +771,7 @@ impl Generator {
                 account_class: class,
                 unit_id: unit.id,
                 normal_sign: sign,
-                aliases: vec![],
+                aliases,
                 lifecycle: Lifecycle::Open,
                 display_name: format!("Synthetic {name}"),
             },
@@ -772,11 +837,12 @@ impl Generator {
         let mut savings = Vec::new();
         for n in 0..4 {
             savings.push(
-                self.account(
+                self.declare(
                     &usd,
                     AccountClass::Asset,
                     external.clone(),
                     &format!("savings {n}"),
+                    n < ALIASED,
                 )
                 .await?,
             );
@@ -822,7 +888,8 @@ impl Generator {
             .await?;
         self.internal(&usd, ControlRoleV1::UnresolvedEquity, "unresolved")
             .await?;
-        self.internal(&usd, ControlRoleV1::OpeningEquity, "opening")
+        let opening = self
+            .internal(&usd, ControlRoleV1::OpeningEquity, "opening")
             .await?;
         let exchange_usd = self
             .internal(&usd, ControlRoleV1::ExchangeControl, "exchange usd")
@@ -830,7 +897,8 @@ impl Generator {
         let exchange_eur = self
             .internal(&eur, ControlRoleV1::ExchangeControl, "exchange eur")
             .await?;
-        self.internal(&usd, ControlRoleV1::DisposalClearing, "disposal clearing")
+        let disposal = self
+            .internal(&usd, ControlRoleV1::DisposalClearing, "disposal clearing")
             .await?;
         self.internal(&usd, ControlRoleV1::RealizedGain, "realized gain")
             .await?;
@@ -916,6 +984,7 @@ impl Generator {
             .map_err(fail("position"))?;
             self.commit(plan, vec![], DecisionKind::Catalog).await?;
             securities.push(Security {
+                id,
                 unit,
                 quantity,
                 carrying,
@@ -937,6 +1006,8 @@ impl Generator {
             euro_cash,
             expenses,
             euro_expense,
+            opening,
+            disposal,
             salary,
             interest,
             exchange_usd,
@@ -960,16 +1031,21 @@ impl Generator {
         unit: UnitDefinition,
         rows: usize,
     ) -> Fallible<CaptureBatch> {
-        let connection_id = match self.connections.get(&account) {
+        let connection_id = self.connection(account);
+        let context = self.ids.context(connection_id, self.today, rows)?;
+        parse(name, bytes, context, format, unit)
+    }
+
+    /// The source connection `account`'s imports come from.
+    fn connection(&mut self, account: AccountId) -> ConnectionId {
+        match self.connections.get(&account) {
             Some(connection) => *connection,
             None => {
                 let connection = self.id();
                 self.connections.insert(account, connection);
                 connection
             }
-        };
-        let context = self.ids.context(connection_id, self.today, rows)?;
-        parse(name, bytes, context, format, unit)
+        }
     }
 
     /// Each reporting account's imports of `rows`: one file per account and
@@ -993,8 +1069,13 @@ impl Generator {
             let unit = rows.first().ok_or("no rows")?.unit.clone();
             let mut csv = String::from("original_id,amount,unit,effective,description\n");
             for row in &rows {
+                let description = if row.balance {
+                    "synthetic balance row"
+                } else {
+                    "synthetic household row"
+                };
                 csv.push_str(&format!(
-                    "{},{},{code},{},synthetic household row\n",
+                    "{},{},{code},{},{description}\n",
                     row.original,
                     row.amount,
                     row.day.text()
@@ -1008,10 +1089,14 @@ impl Generator {
                 unit.clone(),
                 rows.len(),
             )?;
-            for (original, binding) in row_bindings(&batch)? {
+            let mut balances = BTreeSet::new();
+            for ((original, binding), row) in row_bindings(&batch)?.into_iter().zip(&rows) {
+                if row.balance {
+                    balances.insert(binding.observation);
+                }
                 bindings.insert(original.clone(), binding);
             }
-            self.publish(batch).await?;
+            self.publish(batch, &balances).await?;
             if document > 0 {
                 let batch = self.parse(
                     account,
@@ -1021,20 +1106,44 @@ impl Generator {
                     unit,
                     0,
                 )?;
-                self.publish(batch).await?;
+                self.publish(batch, &BTreeSet::new()).await?;
             }
         }
         Ok(bindings)
     }
 
-    /// Publish one parsed file.
-    async fn publish(&mut self, batch: CaptureBatch) -> Fallible<()> {
+    /// Publish one parsed file. Each row of `balances` becomes a posted
+    /// balance, as the service tests write trusted synthetic balances,
+    /// because no parser emits balance kinds yet.
+    async fn publish(
+        &mut self,
+        batch: CaptureBatch,
+        balances: &BTreeSet<ObservationId>,
+    ) -> Fallible<()> {
         let contents = batch.contents.clone();
-        let plan = EvidenceEngine::publish(
+        let mut plan = EvidenceEngine::publish(
             &self.state,
             &ValidatedEvidenceBatchV1::new(batch).map_err(fail("validate batch"))?,
         )
         .map_err(fail("publish import"))?;
+        for record in &mut plan.records {
+            match record {
+                AuthoritativeRecordV1::ObservationVersion(o) if balances.contains(&o.id) => {
+                    o.semantic_kind = ObservationKind::Balance;
+                }
+                AuthoritativeRecordV1::AddressedParseProduct(p)
+                    if balances.contains(&p.product.source_version_id) =>
+                {
+                    let facet = p.product.facets.first_mut().ok_or("no facet")?;
+                    facet.kind = ObservationKind::Balance;
+                    p.balance_kinds = vec![BalanceFacetKindV1 {
+                        facet: facet.lineage_key,
+                        kind: BalanceKindV1::Posted,
+                    }];
+                }
+                _ => {}
+            }
+        }
         // Stage only the content this publication references, as the
         // service's import evidence does.
         let required: std::collections::BTreeSet<Digest> = plan
@@ -1114,20 +1223,25 @@ impl Generator {
         self.commit(plan, vec![], DecisionKind::Recognition).await
     }
 
-    /// A buy of one position: cash leaves brokerage cash for the carrying
-    /// account, and quantity arrives against quantity control.
+    /// A trade of one position. A buy's cash leaves brokerage cash for the
+    /// carrying account, and its quantity arrives against quantity control.
+    /// A sale's proceeds arrive in brokerage cash against disposal clearing,
+    /// and its quantity leaves against quantity control.
     async fn trade(
         &mut self,
         household: &Household,
-        position: usize,
+        (position, side): (usize, TradeSideV1),
         cash: &SourceFacetBindingV1,
         quantity: &SourceFacetBindingV1,
         day: Day,
     ) -> Fallible<()> {
         let security = household.securities.get(position).ok_or("position")?;
-        let (brokerage, carrying, holding, control, id) = (
+        let counter = match side {
+            TradeSideV1::Buy => security.carrying,
+            TradeSideV1::Sell => household.disposal,
+        };
+        let (brokerage, holding, control, id) = (
             household.brokerage,
-            security.carrying,
             security.quantity,
             security.control,
             security.position,
@@ -1139,7 +1253,7 @@ impl Generator {
         let postings = vec![
             self.ids.posting(brokerage, cash.amount, day),
             self.ids.posting(
-                carrying,
+                counter,
                 cash.amount.checked_neg().map_err(fail("negate"))?,
                 day,
             ),
@@ -1154,7 +1268,7 @@ impl Generator {
         let request = TradeRequestV1 {
             id: self.id(),
             position: id,
-            side: TradeSideV1::Buy,
+            side,
             event: FinancialEventV1 {
                 id: event,
                 legs: vec![cash_leg.leg.id, quantity_leg.leg.id],
@@ -1299,6 +1413,151 @@ impl Generator {
         self.commit(plan, vec![], DecisionKind::Recognition).await
     }
 
+    /// Import the day's euro rate in dollars, `rate` in ten-thousandths.
+    async fn rates(&mut self, rate: i64, day: Day) -> Fallible<()> {
+        let rows = vec![SyntheticRateRowV1 {
+            base: "EUR".into(),
+            quote: "USD".into(),
+            rate: format!("{}.{:04}", rate / 10_000, rate % 10_000),
+            observed: day.text(),
+            venue: "synthetic-bank".into(),
+            precision: 4,
+        }];
+        let bytes = serde_json::to_vec(&rows).map_err(fail("rates file"))?;
+        let context = self.ids.context(rates_feed(), self.today, rows.len())?;
+        let profile = RatesProfile {
+            parser_version: "1".into(),
+            currencies: vec![usd(), eur()],
+            rates: self.id(),
+        };
+        let input = BoundedEvidence::new("rates.json", bytes, context).map_err(fail("rates"))?;
+        let batch = FileParser::parse_rates(input, profile).map_err(fail("parse rates"))?;
+        self.publish(batch, &BTreeSet::new()).await
+    }
+
+    /// Import the broker's holdings snapshot of the day: each position's
+    /// quantity in `shares` and its price.
+    async fn holdings(
+        &mut self,
+        household: &Household,
+        shares: [i64; 3],
+        day: Day,
+    ) -> Fallible<()> {
+        let source_id = |n: usize| SecuritySourceIdV1 {
+            source: "synthetic-broker".into(),
+            identifier: format!("SYN-000{n}"),
+        };
+        let mut file = SyntheticHoldingsV1 {
+            as_of: day.text(),
+            scope: household.securities.iter().map(|s| s.quantity).collect(),
+            completeness: CoverageStatus::Complete,
+            market_value: None,
+            positions: vec![],
+            prices: vec![],
+        };
+        let mut securities = vec![];
+        for (n, (security, quantity)) in household.securities.iter().zip(shares).enumerate() {
+            let SecuritySourceIdV1 { source, identifier } = source_id(n);
+            file.positions.push(SyntheticHoldingRowV1 {
+                source: source.clone(),
+                identifier: identifier.clone(),
+                symbol: Some(format!("SYN{n}")),
+                quantity: quantity.to_string(),
+                market_value: None,
+            });
+            file.prices.push(SyntheticPriceRowV1 {
+                source,
+                identifier,
+                venue: "synthetic-exchange".into(),
+                price: decimal(share_price(day, n)),
+                currency: "USD".into(),
+                observed: day.text(),
+                precision: 2,
+                basis: 1,
+            });
+            securities.push(HoldingsSecurity {
+                identifier: source_id(n),
+                security: security.id,
+                unit: security.unit.clone(),
+            });
+        }
+        let rows = file.positions.len() + file.prices.len();
+        let bytes = serde_json::to_vec(&file).map_err(fail("holdings file"))?;
+        let connection = self.connection(household.brokerage);
+        let context = self.ids.context(connection, self.today, rows)?;
+        let profile = HoldingsProfile {
+            parser_version: "1".into(),
+            currency: usd(),
+            securities,
+            snapshot: self.id(),
+        };
+        let input =
+            BoundedEvidence::new("holdings.json", bytes, context).map_err(fail("holdings"))?;
+        let batch = FileParser::parse_holdings(input, profile).map_err(fail("parse holdings"))?;
+        self.publish(batch, &BTreeSet::new()).await
+    }
+
+    /// The owner opens savings 1 against the opening control from its
+    /// balance of `cents` on the day before `day`, which anchors its later
+    /// balances (C08).
+    async fn open(&mut self, household: &Household, cents: i64, day: Day) -> Fallible<()> {
+        let account = *household.savings.get(1).ok_or("savings 1")?;
+        let cutoff = Day {
+            date: day.date.previous_day().ok_or("no previous day")?,
+            index: day.index,
+        };
+        let row = Row {
+            account,
+            balance: true,
+            unit: usd(),
+            original: balance_id(account),
+            amount: decimal(cents),
+            day: cutoff,
+        };
+        let bindings = self.import(vec![row], 0).await?;
+        let evidence = bindings
+            .get(&balance_id(account))
+            .cloned()
+            .ok_or("opening balance")?;
+        let adopted = Self::interpretation(&[&evidence]);
+        let event = self.id();
+        let leg = self.ids.leg(event, account, &evidence, cutoff);
+        let postings = vec![
+            self.ids.posting(account, evidence.amount, cutoff),
+            self.ids.posting(
+                household.opening,
+                evidence.amount.checked_neg().map_err(fail("negate"))?,
+                cutoff,
+            ),
+        ];
+        let terms = self.ids.terms(postings, cutoff);
+        let opening = OpeningBasisV1 {
+            segment_id: self.id(),
+            component_id: self.component(account)?,
+            amount: evidence.amount,
+            cutoff: fixture::date(&cutoff.text()),
+            evidence,
+            included_activity: vec![],
+        };
+        let request = ActivityRequestV1 {
+            adoption_id: self.id(),
+            event: FinancialEventV1 {
+                id: event,
+                legs: vec![leg.leg.id],
+            },
+            legs: vec![leg],
+            status: ActivityStatusV1::Posted(PostedActivityV1 {
+                terms,
+                kind: ActivityKindV1::Opening(Box::new(opening)),
+            }),
+            interpretation: adopted,
+            governing_policy: governing(),
+        };
+        let plan = RecognitionEngine::adopt_traced(&self.state, &request, Some(&self.trail))
+            .map_err(fail("opening"))?;
+        self.commit(plan, vec![], DecisionKind::Recognition).await
+    }
+
     /// The owner renames `account`, a catalog revision that changes no
     /// accounting.
     async fn rename(&mut self, account: AccountId) -> Fallible<()> {
@@ -1375,7 +1634,12 @@ impl Generator {
                 self.expire(pending).await
             }
             (Act::Trade(position), [cash, quantity], _) => {
-                self.trade(household, position, cash, quantity, day).await
+                let side = (position, TradeSideV1::Buy);
+                self.trade(household, side, cash, quantity, day).await
+            }
+            (Act::Sell(position), [cash, quantity], _) => {
+                let side = (position, TradeSideV1::Sell);
+                self.trade(household, side, cash, quantity, day).await
             }
             (Act::Exchange, [paid, received], _) => {
                 self.exchange(household, paid, received, day).await
@@ -1387,6 +1651,10 @@ impl Generator {
             (Act::Rename(account), [], None) => self.rename(account).await,
             (Act::Estimate(account, cents), [], None) => self.estimate(account, cents, day).await,
             (Act::Policy(house, car), [], None) => self.policy(household, [house, car], day).await,
+            (Act::Rates(rate), [], None) => self.rates(rate, day).await,
+            (Act::Holdings(shares), [], None) => self.holdings(household, shares, day).await,
+            (Act::Balance, [_], Some(_)) => Ok(()),
+            (Act::Open(cents), [], None) => self.open(household, cents, day).await,
             _ => Err("activity shape".into()),
         }
     }
@@ -1618,6 +1886,8 @@ fn category_change(legs: Vec<LegId>, category: OrganizationId) -> OrganizationCh
 /// amount and date.
 struct Row {
     account: AccountId,
+    /// A daily balance rather than a movement.
+    balance: bool,
     unit: UnitDefinition,
     original: String,
     amount: String,
@@ -1663,13 +1933,30 @@ struct Schedule {
     balances: Vec<i64>,
     /// Whether accounts import monthly statements, which list no holds.
     statements: bool,
+    /// Each position's quantity in shares.
+    shares: [i64; 3],
+    /// Each aliased savings account's balance in cents.
+    savings: [i64; ALIASED],
+}
+
+/// Savings 1's opening balance in cents, and savings 0's balance on the
+/// same day.
+const OPENING_CENTS: i64 = 1_000_000;
+const UNANCHORED_CENTS: i64 = 500_000;
+
+/// The price in cents of one share of position `n` on `day`.
+fn share_price(day: Day, n: usize) -> i64 {
+    10_000 + i64::from(day.index) * 3 + 1_000 * n as i64
 }
 
 /// The household's activities on `day`, in a fixed pseudo-random pattern:
 /// about four card or checking purchases a day, two paychecks every two
 /// weeks, monthly mortgage and car loan payments, utilities and interest, a
-/// monthly buy of each position, two exchanges a month and occasional euro
-/// spending. With daily feeds, about half of the card purchases first
+/// monthly buy of each position and a sale of one share of one of them, two
+/// exchanges a month and occasional euro spending. Each day ends with the
+/// day's euro rate, the broker's holdings snapshot and the balance of each
+/// aliased savings account, and the first day starts with the opening of
+/// savings 1. With daily feeds, about half of the card purchases first
 /// arrive as a pending hold that posts one to three days later, a quarter
 /// of those at a higher amount, as a tip does; about one hold in 25 never
 /// posts and the owner expires it a week later. Each month the owner renames
@@ -1685,6 +1972,9 @@ fn activities(
     let mut list = Vec::new();
     let mut push = |act, rows| list.push(Activity { act, day, rows });
     let pick = |rng: &mut Rng, items: &[AccountId]| items[rng.below(items.len() as u64) as usize];
+    if day.index == 0 {
+        push(Act::Open(OPENING_CENTS), vec![]);
+    }
     for (act, rows) in schedule.later.remove(&day.index).unwrap_or_default() {
         push(act, rows);
     }
@@ -1753,8 +2043,11 @@ fn activities(
             let rows = vec![usd_row(household.checking[1], -cents)];
             push(Act::Post(household.expenses[n]), rows);
         }
-        for account in &household.savings {
+        for (n, account) in household.savings.iter().enumerate() {
             let cents = 100 + rng.below(5_000) as i64;
+            if let Some(balance) = schedule.savings.get_mut(n) {
+                *balance += cents;
+            }
             push(
                 Act::Post(household.interest),
                 vec![usd_row(*account, cents)],
@@ -1772,9 +2065,9 @@ fn activities(
     if day.date.day() == 15 {
         for (n, security) in household.securities.iter().enumerate() {
             let shares = 1 + rng.below(5) as i64;
-            let price = 10_000 + i64::from(day.index) * 3 + 1_000 * n as i64;
+            schedule.shares[n] += shares;
             let rows = vec![
-                usd_row(household.brokerage, -shares * price),
+                usd_row(household.brokerage, -shares * share_price(day, n)),
                 (
                     security.quantity,
                     security.unit.native_code.clone(),
@@ -1783,6 +2076,18 @@ fn activities(
             ];
             push(Act::Trade(n), rows);
         }
+        let n = day.date.month() as usize % household.securities.len();
+        let security = &household.securities[n];
+        schedule.shares[n] -= 1;
+        let rows = vec![
+            usd_row(household.brokerage, share_price(day, n)),
+            (
+                security.quantity,
+                security.unit.native_code.clone(),
+                "-1".into(),
+            ),
+        ];
+        push(Act::Sell(n), rows);
     }
     if day.date.day() == 5 || day.date.day() == 20 {
         let dollars = 100 * (1 + rng.below(5) as i64);
@@ -1799,6 +2104,11 @@ fn activities(
             decimal(-(500 + rng.below(6_000) as i64)),
         )];
         push(Act::Post(household.euro_expense), rows);
+    }
+    push(Act::Rates(10_800 + i64::from(day.index % 400)), vec![]);
+    push(Act::Holdings(schedule.shares), vec![]);
+    for (account, cents) in household.savings.iter().zip(schedule.savings) {
+        push(Act::Balance, vec![usd_row(*account, cents)]);
     }
     list
 }
@@ -1832,6 +2142,8 @@ async fn generate(out: &Path, sizes: &[usize], statement: Option<usize>) -> Fall
         holds: 0,
         balances: household.loans.iter().map(|loan| loan.balance).collect(),
         statements: statement.is_some(),
+        shares: [0; 3],
+        savings: [UNANCHORED_CENTS, OPENING_CENTS],
     };
     let mut day = Day::first()?;
     let mut original = 0u64;
@@ -1851,11 +2163,17 @@ async fn generate(out: &Path, sizes: &[usize], statement: Option<usize>) -> Fall
             let mut names = Vec::new();
             for activity in &list {
                 let mut mine = Vec::new();
+                let balance = matches!(activity.act, Act::Balance);
                 for (account, code, amount) in &activity.rows {
-                    original += 1;
-                    let name = format!("syn-{original}");
+                    let name = if balance {
+                        balance_id(*account)
+                    } else {
+                        original += 1;
+                        format!("syn-{original}")
+                    };
                     rows.push(Row {
                         account: *account,
+                        balance,
                         unit: units[code].clone(),
                         original: name.clone(),
                         amount: amount.clone(),
@@ -2101,11 +2419,12 @@ fn named(state: &DomainState, name: &str) -> Fallible<(AccountId, ComponentId)> 
         .ok_or_else(|| format!("no account {name}"))
 }
 
-/// Preview and submit `operation` as the owner at the service's head, with
-/// `evidence` for an import. Returns the time each call took.
+/// Preview and submit `operation` as the owner at the service's head
+/// `head`, with `evidence` for an import. Returns the time each call took,
+/// and the head after the owner's commit and any rule commit after it.
 async fn command(
     service: &Service,
-    id: CommandId,
+    (id, head): (CommandId, &mut CommitSeq),
     operation: OperationV1,
     evidence: Option<ImportEvidence>,
 ) -> Fallible<[Duration; 2]> {
@@ -2113,10 +2432,7 @@ async fn command(
         protocol_version: ProtocolVersion,
         dataset_id: dataset(),
         command_id: id,
-        expected_head: service
-            .verified_projection()
-            .map_err(fail("head"))?
-            .through(),
+        expected_head: *head,
         operation,
     };
     let started = Instant::now();
@@ -2144,6 +2460,13 @@ async fn command(
     if result.state != CommandState::Committed || result.health != vec![Health::Healthy] {
         return Err(format!("not committed: {result:?}"));
     }
+    *head = result
+        .rule_runs
+        .iter()
+        .filter_map(|run| run.commit)
+        .chain(result.commit)
+        .max()
+        .ok_or("no commit")?;
     Ok([previewed, submitted])
 }
 
@@ -2173,11 +2496,7 @@ impl Ids {
             .collect();
         Ok(ImportContext {
             receipt_id,
-            source: SourceIdentityV1 {
-                source: "synthetic".into(),
-                connection_id,
-                device_id: None,
-            },
+            source: synthetic_source(connection_id),
             captured_at: day.instant("22:00:00")?,
             received_at: day.instant("23:00:00")?,
             coverage: vec![],
@@ -2341,18 +2660,40 @@ fn median_ms(times: &mut [Duration]) -> String {
     format!("{:.2}", times[times.len() / 2].as_secs_f64() * 1000.0)
 }
 
+/// The nearest-rank 95th percentile of `times` in milliseconds: the
+/// `ceil(0.95 n)`th smallest, the 38th of 40.
+fn p95_ms(times: &mut [Duration]) -> String {
+    times.sort_unstable();
+    let rank = (times.len() * 95).div_ceil(100).max(1);
+    format!("{:.2}", times[rank - 1].as_secs_f64() * 1000.0)
+}
+
+/// The components `commands` queries at the head each round, by display
+/// name: the account that receives each round's import and adoption, the
+/// idle account, the euro account, the first position's quantity account,
+/// and the aliased savings accounts without and with an opening anchor.
+const QUERIED: [&str; 6] = [
+    "checking 0",
+    "checking 2",
+    "euro cash",
+    "SCA",
+    "savings 0",
+    "savings 1",
+];
+
 /// Replay a copy of the source into a service, then time `rounds` rounds of
 /// an owner's client. Each round imports one card purchase into checking 0,
 /// adopts it, matches it to an occurrence of the spending commitment and puts
 /// a category on its leg, each through `Service::preview` and
-/// `Service::submit`, then queries the position of checking 0 and of checking 2, which no
-/// history touches, and checking 0's position again at the commit before
-/// the round's import, then revises the freshness thresholds of the house's
-/// and the car's estimates through `Service::preview` and `Service::submit`.
+/// `Service::submit`, then queries the position of each `QUERIED` component
+/// at the head and checking 0's position again at the commit before the
+/// round's import, then revises the freshness thresholds of the house's and
+/// the car's estimates through `Service::preview` and `Service::submit`.
 /// Even rounds adopt the purchase as a pending hold, and odd rounds post it
 /// against a spending category and settle the hold. An odd round's match is
 /// the next version of the allocation that the hold's match carries to the
-/// posted leg.
+/// posted leg. Each submit's result gives the next head, so no round copies
+/// the service's state.
 async fn commands(source: &Path, rounds: usize) -> Fallible<()> {
     let working = source.with_extension(format!("commands-{}.db", std::process::id()));
     remove_store(&working);
@@ -2386,8 +2727,12 @@ async fn commands(source: &Path, rounds: usize) -> Fallible<()> {
     recovered.map_err(fail("recover_into"))?;
     let state = service.verified_projection().map_err(fail("state"))?;
     let commits = state.through().0;
+    let mut head = state.through();
     let (checking, component) = named(&state, "checking 0")?;
-    let (_, idle) = named(&state, "checking 2")?;
+    let mut components = Vec::new();
+    for name in QUERIED {
+        components.push(named(&state, name)?.1);
+    }
     let (spending, _) = named(&state, "spending 0")?;
     let estimates = [named(&state, "house")?.1, named(&state, "car")?.1];
     let category = state
@@ -2417,13 +2762,12 @@ async fn commands(source: &Path, rounds: usize) -> Fallible<()> {
     // IDs no generated history uses.
     let mut ids = Ids(0xc0de << 64);
     let connection: ConnectionId = ids.next();
-    let mut times: [Vec<Duration>; 13] = Default::default();
+    let mut times: [Vec<Duration>; 10] = Default::default();
+    let mut queries = vec![Vec::new(); QUERIED.len()];
+    let mut earlier = Vec::new();
     let mut hold = None;
     for round in 0..rounds {
-        let before = service
-            .verified_projection()
-            .map_err(fail("head"))?
-            .through();
+        let before = head;
         let csv = format!(
             "original_id,amount,unit,effective,description\nbench-{round},-12.34,USD,{},synthetic benchmark row\n",
             day.text()
@@ -2440,7 +2784,7 @@ async fn commands(source: &Path, rounds: usize) -> Fallible<()> {
         let evidence = ImportEvidence::new(batch).map_err(fail("evidence"))?;
         let [previewed, submitted] = command(
             &service,
-            ids.next(),
+            (ids.next(), &mut head),
             OperationV1::PublishImport(evidence.request()),
             Some(evidence),
         )
@@ -2457,7 +2801,7 @@ async fn commands(source: &Path, rounds: usize) -> Fallible<()> {
         };
         let [previewed, submitted] = command(
             &service,
-            ids.next(),
+            (ids.next(), &mut head),
             OperationV1::AdoptActivity(request.clone()),
             None,
         )
@@ -2482,31 +2826,26 @@ async fn commands(source: &Path, rounds: usize) -> Fallible<()> {
         };
         let [previewed, submitted] = command(
             &service,
-            ids.next(),
+            (ids.next(), &mut head),
             OperationV1::SetOccurrenceMatch(m),
             None,
         )
         .await?;
-        times[11].push(previewed);
-        times[12].push(submitted);
+        times[8].push(previewed);
+        times[9].push(submitted);
         let [previewed, submitted] = command(
             &service,
-            ids.next(),
+            (ids.next(), &mut head),
             OperationV1::SetOrganization(category_change(vec![leg], category)),
             None,
         )
         .await?;
-        times[9].push(previewed);
-        times[10].push(submitted);
-        let through = service
-            .verified_projection()
-            .map_err(fail("head"))?
-            .through();
-        for (slot, queried, at) in [
-            (4, component, through),
-            (5, idle, through),
-            (8, component, before),
-        ] {
+        times[6].push(previewed);
+        times[7].push(submitted);
+        let at_head = queries
+            .iter_mut()
+            .zip(components.iter().map(|c| (*c, head)));
+        for (times, (queried, at)) in at_head.chain([(&mut earlier, (component, before))]) {
             let query = QueryV1::QueryPosition(PositionQueryV1 {
                 basis: ReadBasis {
                     dataset_id: dataset(),
@@ -2528,20 +2867,20 @@ async fn commands(source: &Path, rounds: usize) -> Fallible<()> {
             });
             let started = Instant::now();
             service.query(owner(), query).await.map_err(fail("query"))?;
-            times[slot].push(started.elapsed());
+            times.push(started.elapsed());
         }
         let round_days = u64::try_from(round).map_err(fail("round"))?;
         let days = [30 + round_days % 60, 90 + round_days % 90];
-        let request = freshness(version, estimates, days, day, through)?;
+        let request = freshness(version, estimates, days, day, head)?;
         let [previewed, submitted] = command(
             &service,
-            ids.next(),
+            (ids.next(), &mut head),
             OperationV1::SetDatasetPolicy(request),
             None,
         )
         .await?;
-        times[6].push(previewed);
-        times[7].push(submitted);
+        times[4].push(previewed);
+        times[5].push(submitted);
         version = Some(version.map_or(1, |v| v + 1));
     }
     service.close().await.map_err(fail("close"))?;
@@ -2551,20 +2890,29 @@ async fn commands(source: &Path, rounds: usize) -> Fallible<()> {
         import_submit,
         adopt_preview,
         adopt_submit,
-        query,
-        idle_query,
         policy_preview,
         policy_submit,
-        earlier_query,
         organize_preview,
         organize_submit,
         match_preview,
         match_submit,
     ] = &mut times;
+    let mut fields = String::new();
+    let names = QUERIED.iter().map(|n| n.replace(' ', "_"));
+    for (name, times) in names
+        .chain(["earlier".to_owned()])
+        .zip(queries.iter_mut().chain([&mut earlier]))
+    {
+        fields.push_str(&format!(
+            " {name}_query_ms={} {name}_query_p95_ms={}",
+            median_ms(times),
+            p95_ms(times)
+        ));
+    }
     println!(
         "commands commits={commits} rounds={rounds} import_preview_ms={} import_submit_ms={} \
          adopt_preview_ms={} adopt_submit_ms={} match_preview_ms={} match_submit_ms={} \
-         organize_preview_ms={} organize_submit_ms={} query_ms={} idle_query_ms={} earlier_query_ms={} policy_preview_ms={} \
+         organize_preview_ms={} organize_submit_ms={}{fields} policy_preview_ms={} \
          policy_submit_ms={}",
         median_ms(import_preview),
         median_ms(import_submit),
@@ -2574,9 +2922,6 @@ async fn commands(source: &Path, rounds: usize) -> Fallible<()> {
         median_ms(match_submit),
         median_ms(organize_preview),
         median_ms(organize_submit),
-        median_ms(query),
-        median_ms(idle_query),
-        median_ms(earlier_query),
         median_ms(policy_preview),
         median_ms(policy_submit)
     );
