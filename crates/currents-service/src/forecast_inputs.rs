@@ -96,6 +96,13 @@ pub(crate) fn gather(
             .ok_or_else(|| EngineError::refused("commitment_versions").naming(v.identity))?;
         histories.push(history);
     }
+    // The run's calendar is the first named revision's. It gives the local
+    // date of a balance an instant dates, so a run needs a commitment.
+    let first = (histories.first().and_then(|h| h.last()))
+        .ok_or_else(|| EngineError::refused("commitment_versions"))?;
+    let calendar = (calendars.iter())
+        .find(|k| k.calendar_data() == *first.calendar_data)
+        .ok_or_else(|| crate::admission::error(ErrorClass::IntegrityFailure))?;
     let mut assumptions: Vec<ForecastAssumptionV1> = vec![];
     let mut seen = BTreeSet::new();
     for v in &request.assumption_versions {
@@ -152,7 +159,7 @@ pub(crate) fn gather(
     let mut starting_positions = vec![];
     let mut boundaries = BTreeMap::new();
     for account in accounts {
-        if let Some((position, basis)) = starting(state, trail, request, account)? {
+        if let Some((position, basis)) = starting(state, trail, request, calendar, account)? {
             boundaries.insert(account, basis);
             starting_positions.push(position);
         }
@@ -313,12 +320,14 @@ fn named<'a, R: 'a, I: Copy>(
 /// The starting position of `account` from its own position query at the
 /// request's basis, with the basis that dates its boundary, or `None` when
 /// the account has neither a selected posted or statement balance nor an
-/// anchored balance. A query of one
-/// account lists only that account's missing inputs and obstructions.
+/// anchored balance. A query of one account lists only that account's
+/// missing inputs and obstructions. `calendar` gives the local date of a
+/// balance an instant dates.
 fn starting(
     state: &DomainState,
     trail: &AuditTrail,
     request: &ForecastRequestV1,
+    calendar: &CalendarEngine,
     account: AccountId,
 ) -> Result<Option<(ForecastStartingPositionV1, DateBasis)>, EngineError> {
     use BalanceKindV1::{Posted, Statement};
@@ -334,11 +343,24 @@ fn starting(
         .catalog
         .normal_sign;
     let selected = |id: RecordId| position.selected_basis.contains(&id);
-    // The selected source balance with the latest civil as-of date.
-    let source = (position.assertions.iter())
+    // The selected source balance with the latest date: its civil date, or
+    // its instant's local date. The query can select an instant whose local
+    // date is after the requested date; such a balance is skipped.
+    let requested = request.basis.effective_scope.end;
+    let mut dated = vec![];
+    for a in (position.assertions.iter())
         .filter(|a| matches!(a.kind, Posted | Statement) && selected(a.id.into()))
-        .filter_map(|a| civil(&a.as_of).map(|day| (day, a)))
-        .max_by_key(|(day, _)| *day);
+    {
+        let day = match &a.as_of {
+            TemporalValue::Date { civil, .. } => *civil,
+            TemporalValue::Instant { utc, .. } => calendar.local_date(*utc)?,
+            TemporalValue::Unknown { .. } => continue,
+        };
+        if requested.is_none_or(|end| day <= end) {
+            dated.push((day, a));
+        }
+    }
+    let source = dated.into_iter().max_by_key(|(day, _)| *day);
     let (amount, boundary, selected_basis) = if let Some((as_of, a)) = source {
         // A source reports a credit-normal balance as the amount owed, and
         // planned legs move in journal sign.

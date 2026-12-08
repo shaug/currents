@@ -1361,6 +1361,9 @@ pub(crate) const SUITES: &[Suite] = &[
             "cur_027_mixed_calendar_versions",
             "cur_027_release_and_rematch",
             "cur_027_revision_invalidates_and_rematch",
+            "cur_027_instant_balance_previous_day",
+            "cur_027_instant_balance_same_day",
+            "cur_027_instant_balance_next_day",
         ],
     ),
     Suite::exact(
