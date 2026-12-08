@@ -64,8 +64,7 @@ fn prefixed(bytes: &[u8]) -> Result<(&[u8], &[u8]), EngineError> {
 
 /// `part` after its eight-byte big-endian length, then `rest`.
 fn prefix(part: &[u8], rest: &[u8]) -> Vec<u8> {
-    let mut bytes = Vec::with_capacity(8 + part.len() + rest.len());
-    bytes.extend_from_slice(&(part.len() as u64).to_be_bytes());
+    let mut bytes = (part.len() as u64).to_be_bytes().to_vec();
     bytes.extend_from_slice(part);
     bytes.extend_from_slice(rest);
     bytes
