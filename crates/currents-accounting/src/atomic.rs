@@ -77,14 +77,15 @@ pub(crate) fn sorted(error: StoreError) -> EngineError {
     let integrity = matches!(error.kind(), StoreErrorKind::Integrity);
     native_failure(&error, error.is_transient(), integrity)
 }
-/// doubleentry marks a timeout or a locked file transient: nothing was
-/// judged, so a retry can work. Any other failure keeps its own class.
-pub(crate) fn unavailable_or(transient: bool, other: EngineError) -> EngineError {
-    if transient {
-        EngineError::unavailable()
-    } else {
-        other
-    }
+/// Sorts a failure while the native audit or an existing ledger's open
+/// reads stored data, by [`native_failure`]. Both only read, so a failure
+/// that is neither a driver error nor transient means the stored ledger
+/// failed its checks.
+pub(crate) fn audit_failure(
+    error: &(dyn std::error::Error + 'static),
+    transient: bool,
+) -> EngineError {
+    native_failure(error, transient, true)
 }
 impl AtomicStore {
     /// Existing-ledger reader construction never creates schema/genesis or closes
@@ -92,7 +93,10 @@ impl AtomicStore {
     pub async fn from_existing_pool(pool: sqlx::SqlitePool) -> Result<Self, EngineError> {
         use doubleentry::store::Store;
         let store = SqlStore::<Sqlite, 18>::currents_from_initialized_pool(pool);
-        store.open().await.map_err(|_| failure())?;
+        store
+            .open()
+            .await
+            .map_err(|error| audit_failure(&error, error.is_transient()))?;
         Ok(Self { store })
     }
 
@@ -123,5 +127,77 @@ impl AtomicStore {
             return Err(error);
         }
         Ok(Self { store })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fmt;
+
+    /// A driver error that carries only a SQLite result code.
+    #[derive(Debug)]
+    struct Code(&'static str);
+    impl fmt::Display for Code {
+        fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+            f.write_str(self.0)
+        }
+    }
+    impl std::error::Error for Code {}
+    impl sqlx::error::DatabaseError for Code {
+        fn message(&self) -> &str {
+            self.0
+        }
+        fn code(&self) -> Option<std::borrow::Cow<'_, str>> {
+            Some(self.0.into())
+        }
+        fn as_error(&self) -> &(dyn std::error::Error + Send + Sync + 'static) {
+            self
+        }
+        fn as_error_mut(&mut self) -> &mut (dyn std::error::Error + Send + Sync + 'static) {
+            self
+        }
+        fn into_error(self: Box<Self>) -> Box<dyn std::error::Error + Send + Sync + 'static> {
+            self
+        }
+        fn kind(&self) -> sqlx::error::ErrorKind {
+            sqlx::error::ErrorKind::Other
+        }
+    }
+
+    /// A store failure of `operation` whose source is a driver error with
+    /// SQLite result `code`, as doubleentry reports a failed read.
+    fn driver(operation: &'static str, code: &'static str) -> StoreError {
+        StoreError::backend(operation, sqlx::Error::Database(Box::new(Code(code))))
+    }
+
+    fn class(error: &EngineError) -> (ErrorClass, SafeNextAction) {
+        (error.class, error.next_action)
+    }
+
+    #[test]
+    fn an_audit_driver_failure_is_a_storage_failure() {
+        let storage = (ErrorClass::StorageFailure, SafeNextAction::RetrySameCommand);
+        let damage = (ErrorClass::IntegrityFailure, SafeNextAction::Recover);
+        // An I/O error and a full disk, from the store and through the ledger.
+        for code in ["10", "13"] {
+            let error = driver("read_leaves", code);
+            assert!(!error.is_transient());
+            assert_eq!(class(&audit_failure(&error, false)), storage, "{code}");
+            let error = doubleentry::Error::from(driver("read_leaves", code));
+            assert!(!error.is_transient());
+            assert_eq!(class(&audit_failure(&error, false)), storage, "{code}");
+        }
+        // A lock doubleentry stopped waiting for can pass on retry.
+        assert_eq!(class(&audit_failure(&driver("open", "5"), true)), storage);
+        let wait = std::io::Error::other("lock wait");
+        assert_eq!(class(&audit_failure(&wait, true)), storage);
+        // A corrupt page and stored rows that fail their checks are damage.
+        let corrupt = driver("read_leaves", "11");
+        assert_eq!(class(&audit_failure(&corrupt, false)), damage);
+        let rows = doubleentry::Error::from(StoreError::integrity("read_leaves", "a leaf", None));
+        assert_eq!(class(&audit_failure(&rows, rows.is_transient())), damage);
+        let missing = StoreError::not_created("open");
+        assert_eq!(class(&audit_failure(&missing, false)), damage);
     }
 }

@@ -1,7 +1,7 @@
 //! Read-only native correspondence evidence; no native handle escapes this boundary.
 use crate::{
     AtomicStore,
-    atomic::{failure, unavailable_or},
+    atomic::{audit_failure, failure},
 };
 use currents_types::{errors::EngineError, ids::Digest, results::NativeHead};
 use doubleentry::store::Store;
@@ -69,15 +69,15 @@ impl AtomicStore {
         self.store
             .open()
             .await
-            .map_err(|error| unavailable_or(error.is_transient(), failure()))?;
+            .map_err(|error| audit_failure(&error, error.is_transient()))?;
         let id = LedgerId::new("currents/dataset-v1").map_err(|_| failure())?;
         let ledger = Ledger::<_, 18>::with_precision(self.store.clone(), id.clone())
             .await
-            .map_err(|error| unavailable_or(error.is_transient(), failure()))?;
+            .map_err(|error| audit_failure(&error, error.is_transient()))?;
         let journal = ledger
             .to_journal()
             .await
-            .map_err(|error| unavailable_or(error.is_transient(), failure()))?;
+            .map_err(|error| audit_failure(&error, error.is_transient()))?;
         let mut leaves = Sha256::new();
         leaves.update(b"currents/native-leaves/v1\0");
         for leaf in journal.leaves() {
