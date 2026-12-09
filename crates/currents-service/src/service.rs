@@ -44,6 +44,8 @@ pub enum ServiceProfile {
 }
 struct Meta {
     prefix: Option<AccountingPrefixV1>,
+    /// The number of records and decisions in the commits through `prefix`.
+    records: u64,
     closing: bool,
     poisoned: bool,
     recovering: bool,
@@ -212,6 +214,7 @@ impl Service {
                 serial: AsyncMutex::new(()),
                 meta: Mutex::new(Meta {
                     prefix: None,
+                    records: 0,
                     closing: false,
                     poisoned: false,
                     recovering: false,
@@ -337,7 +340,8 @@ impl Service {
             {
                 return Err(error(ErrorClass::IntegrityFailure));
             }
-            Ok((report, prefix, verified))
+            let records = source.writer().records_after(CommitSeq(0)).await?;
+            Ok((report, prefix, records, verified))
         }
         .await;
         let closed = destination.close().await;
@@ -353,8 +357,9 @@ impl Service {
         // so a cancel after the last checkpoint still wins.
         let result = result.and_then(|value| self.inner.recovery.check().map(|()| value));
         match result {
-            Ok((report, prefix, verified)) => {
+            Ok((report, prefix, records, verified)) => {
                 meta.prefix = Some(prefix);
+                meta.records = records;
                 *projection = Some(verified);
                 // This is local replay health only, never source freshness/coverage.
                 meta.replay_health = Health::Healthy;
@@ -1099,42 +1104,59 @@ impl Service {
             )
             .await;
         let checked = basis.checked;
-        let mut meta = self
-            .inner
-            .meta
-            .lock()
-            .map_err(|_| error(ErrorClass::IntegrityFailure))?;
-        match outcome {
-            Ok(receipt) => {
-                // The projection already stands at this commit, so the next
-                // command or query needs no replay.
-                meta.prefix = Some(AccountingPrefixV1 {
-                    through: receipt.commit,
-                    domain_digest: receipt.domain_digest,
-                    native_head: receipt.native_head,
-                });
-                Ok(receipt.result)
-            }
-            Err(CommitFailure::DefinitelyRolledBack(e)) => {
-                // A check that ran may have moved the projection. History
-                // holds nothing new, so the prefix and health stay, and the
-                // next preview, command or query rebuilds the projection.
-                if checked {
-                    *projection = None;
+        // The tip a snapshot of the projection would end at, when this
+        // commit takes the record count to or past a multiple of `EVERY`.
+        let (answer, snapshot) = {
+            let mut meta = self
+                .inner
+                .meta
+                .lock()
+                .map_err(|_| error(ErrorClass::IntegrityFailure))?;
+            match outcome {
+                Ok(receipt) => {
+                    // The projection already stands at this commit, so the
+                    // next command or query needs no replay.
+                    meta.prefix = Some(AccountingPrefixV1 {
+                        through: receipt.commit,
+                        domain_digest: receipt.domain_digest,
+                        native_head: receipt.native_head,
+                    });
+                    let before = meta.records;
+                    meta.records = before.saturating_add(receipt.records);
+                    let snapshot = (crate::snapshot::crosses(before, meta.records)
+                        && meta.health() == Health::Healthy)
+                        .then_some(receipt.commit);
+                    (Ok(receipt.result), snapshot)
                 }
-                Err(e)
+                Err(CommitFailure::DefinitelyRolledBack(e)) => {
+                    // A check that ran may have moved the projection. History
+                    // holds nothing new, so the prefix and health stay, and the
+                    // next preview, command or query rebuilds the projection.
+                    if checked {
+                        *projection = None;
+                    }
+                    (Err(e), None)
+                }
+                Err(CommitFailure::OutcomeUnknown(_)) => {
+                    meta.prefix = None;
+                    *projection = None;
+                    meta.poisoned = true;
+                    let unknown = status(
+                        decided.command_id,
+                        decided.digest,
+                        CommandState::ResultUnknown,
+                    );
+                    (Ok(unknown), None)
+                }
             }
-            Err(CommitFailure::OutcomeUnknown(_)) => {
-                meta.prefix = None;
-                *projection = None;
-                meta.poisoned = true;
-                Ok(status(
-                    decided.command_id,
-                    decided.digest,
-                    CommandState::ResultUnknown,
-                ))
-            }
+        };
+        if let Some(verified) = projection
+            .as_ref()
+            .filter(|verified| snapshot == Some(verified.state.through()))
+        {
+            crate::snapshot::store(writer, self.inner.dataset, verified).await;
         }
+        answer
     }
     /// Runs each rule with a current version, in rule ID order, on `legs`,
     /// the new legs of owner command `owner`, which `actor` submitted. Each
@@ -1466,8 +1488,9 @@ impl Service {
         }
         outcome
     }
-    /// Stop admission and request cancellation, then resolve the writer boundary
-    /// and await encrypted connection shutdown. This never undoes a commit.
+    /// Stop admission and request cancellation, then resolve the writer boundary,
+    /// store a replay snapshot when enough records follow the stored one, and
+    /// await encrypted connection shutdown. This never undoes a commit.
     pub async fn close(&self) -> Result<(), EngineError> {
         {
             let mut admissions = self.inner.admissions.lock().await;
@@ -1501,9 +1524,35 @@ impl Service {
         self.drain().await?;
         let _writer = self.inner.serial.lock().await;
         if let Some(store) = self.inner.store.write().await.take() {
+            self.snapshot_on_close(store.writer()).await;
             store.close().await?;
         }
         Ok(())
+    }
+    /// Stores a snapshot of the verified projection at the store's tip when
+    /// at least `CLOSE_TAIL` records follow the stored snapshot, or the start
+    /// of the history when the store holds none. A service without a
+    /// verified projection at its tip stores none. The caller holds the
+    /// writer lock.
+    async fn snapshot_on_close(&self, writer: &Writer) {
+        let tip = match self.inner.meta.lock() {
+            Ok(meta) if meta.health() == Health::Healthy => meta.prefix.as_ref().map(|p| p.through),
+            _ => None,
+        };
+        let projection = self.inner.projection.read().await;
+        let Some(verified) = projection
+            .as_ref()
+            .filter(|verified| Some(verified.state.through()) == tip)
+        else {
+            return;
+        };
+        let tail = match writer.snapshot_through().await {
+            Ok(through) => writer.records_after(through.unwrap_or(CommitSeq(0))).await,
+            Err(e) => Err(e),
+        };
+        if tail.is_ok_and(|tail| tail >= crate::snapshot::CLOSE_TAIL) {
+            crate::snapshot::store(writer, self.inner.dataset, verified).await;
+        }
     }
     /// Synthetic tests only: the exact-current verified projection and its
     /// audit trail, as a replay snapshot would hold them.
@@ -1519,6 +1568,21 @@ impl Service {
             .map_err(|_| error(ErrorClass::IncompleteBasis))?;
         let verified = self.current(&projection)?;
         Ok((verified.state.clone(), verified.trail.clone()))
+    }
+    /// Synthetic tests only: the stored replay snapshot's `through`, or
+    /// `None` when the store holds none.
+    #[cfg(feature = "synthetic-test-fixtures")]
+    #[doc(hidden)]
+    pub async fn snapshot_through(&self) -> Result<Option<CommitSeq>, EngineError> {
+        self.inner
+            .store
+            .read()
+            .await
+            .as_ref()
+            .ok_or_else(|| error(ErrorClass::Locked))?
+            .writer()
+            .snapshot_through()
+            .await
     }
     /// Synthetic tests only: while held, a running recovery waits at each
     /// checkpoint until stepped, released or canceled.
