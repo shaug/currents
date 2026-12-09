@@ -49,8 +49,8 @@ use currents_planning::{
     commitments::{CommitmentEngine, resolve_occurrence},
 };
 use currents_protocol::{
-    AuthorizationEnvelope, CommandBodyV1, OperationV1, PositionQueryV1, ProtocolVersion, QueryV1,
-    RequestContext, TrustedClock,
+    AuthorizationEnvelope, CommandBodyV1, OperationV1, PositionQueryV1, ProtocolVersion,
+    QueryOutputV1, QueryV1, RequestContext, TrustedClock,
 };
 use currents_service::{
     ApprovalChallenge, DomainPlanner, HostGrants, ImportEvidence, ResultAccess, Service,
@@ -67,16 +67,16 @@ use currents_types::{
     evidence::{
         BalanceFacetKindV1, BalanceKindV1, CaptureBatch, CoverageStatus, EvidenceAllocationV1,
         EvidenceContent, HoldingsProfile, HoldingsSecurity, ImportContext, ImportFormat,
-        ImportReceiptV1, ImportResult, ImportRowIds, ObservationKind, ParserProfile, RatesProfile,
-        ReportedFieldV1, SourceAliasV1, SourceIdentityV1, SyntheticHoldingRowV1,
-        SyntheticHoldingsV1, SyntheticPriceRowV1, SyntheticRateRowV1,
+        ImportReceiptV1, ImportResult, ImportRowIds, ObservationKind, ObservationVersionV1,
+        ParserProfile, RatesProfile, ReportedFieldV1, SourceAliasV1, SourceIdentityV1,
+        SyntheticHoldingRowV1, SyntheticHoldingsV1, SyntheticPriceRowV1, SyntheticRateRowV1,
     },
     fx::{FxBasisV1, FxFeesV1, FxQuoteV1, FxRateTermsV1, FxRequestV1},
     ids::{
-        AccountId, AdoptionId, CaptureId, CommandId, CommitSeq, CommitmentId, ComponentId,
+        AccountId, AdoptionId, CaptureId, ClaimId, CommandId, CommitSeq, CommitmentId, ComponentId,
         ConnectionId, DatasetId, Digest, EventId, Fraction, Id, InstanceId, LegId, ObservationId,
         Ordinal, OrganizationId, PlannedLegId, PositionId, RuleGrantId, RuleId, Seconds,
-        SecurityId, UnitId,
+        SecurityId, SegmentId, UnitId,
     },
     investments::{
         CorporateActionRequestTermsV1, CorporateActionRequestV1, DisposalBasisRequestV1,
@@ -85,9 +85,9 @@ use currents_types::{
         SplitRequestV1, SplitV1, TradeRequestV1, TradeSideV1,
     },
     ledger::{
-        AccountClass, AuthorityKind, DecisionKind, FinancialEventV1, FinancialLegV1,
-        InterpretationV1, Lifecycle, NormalSign, PostingV1, UnitCatalogV1, UnitDefinition,
-        UnitKind,
+        AccountClass, AuthorityKind, CorrectionChangeV1, CorrectionRequestV1, CorrectionV1,
+        DecisionKind, FinancialEventV1, FinancialLegV1, InterpretationV1, Lifecycle, NormalSign,
+        PostingV1, RecognitionKind, RecognitionV1, UnitCatalogV1, UnitDefinition, UnitKind,
     },
     loans::{LoanAmountV1, LoanInterestV1, LoanPaymentV1, LoanPortionsV1},
     manual::ManualPositionV1,
@@ -98,8 +98,9 @@ use currents_types::{
         RuleScopeV1, ValueChangeV1,
     },
     planning::{
-        CivilDateV1, CommitmentKindV1, CommitmentV1, OccurrenceKeyV1, OccurrenceMatchV1,
-        PlannedLegV1, PlanningAmountsV1, PlanningEmptyV1, RecurrenceIntervalV1, RecurrenceV1,
+        CivilDateV1, CommitmentKindV1, CommitmentV1, CommitmentVersionV1, ForecastAssumptionV1,
+        ForecastMonthsV1, ForecastRequestV1, OccurrenceKeyV1, OccurrenceMatchV1, PlannedLegV1,
+        PlanningAmountsV1, PlanningEmptyV1, RecurrenceIntervalV1, RecurrenceV1, ScenarioV1,
         SettlementRuleV1, StartingInclusionV1,
     },
     policy::{
@@ -113,14 +114,22 @@ use currents_types::{
         MovementActivityV1, OpeningBasisV1, PendingExpiryV1, PostedActivityV1, RecognitionTermsV1,
         SourceFacetBindingV1,
     },
-    records::{AuthoritativeRecordV1, DecisionEnvelopeV1, RevisionV1},
-    requests::SetAccountCatalogV1,
+    reconciliation::{
+        ClaimQueryV1, ConfirmReconciliationV1, DisputeReconciliationV1, ReconciliationKindV1,
+        ReconciliationRequestV1,
+    },
+    records::{AuthoritativeRecordV1, DecisionEnvelopeV1, ReviewDisposition, RevisionV1},
+    requests::{ReviewDispositionV1, SetAccountCatalogV1},
     results::{
         AccountingIntent, CommandResultV1, CommandState, DecisionPlan, EffectsV1,
         MetadataDeclarationV1,
     },
+    segments::{SegmentBackfillV1, SegmentReplacementV1},
     state::DomainState,
-    time::{Date, DateBasis, DateScope, OffsetDateTime, ReadBasis, RecordedInstant, SourceValue},
+    time::{
+        Date, DateBasis, DateScope, OffsetDateTime, ReadBasis, RecordedInstant, SourceValue,
+        TemporalValue,
+    },
 };
 use sha2::{Digest as _, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
@@ -2261,6 +2270,24 @@ fn named(state: &DomainState, name: &str) -> Fallible<(AccountId, ComponentId)> 
         .ok_or_else(|| format!("no account {name}"))
 }
 
+/// A read at commit `through` of everything effective by `day`, at the end
+/// of `day`, the clock's instant in `commands`.
+fn basis(through: CommitSeq, day: Day) -> Fallible<ReadBasis> {
+    Ok(ReadBasis {
+        dataset_id: dataset(),
+        through_commit: through,
+        effective_scope: DateScope {
+            start: None,
+            end: Some(day.date),
+            basis: DateBasis::Effective,
+        },
+        evaluation_instant: day.instant("23:30:00")?.0,
+        query_semantics_version: 1,
+        selection_policy_version: 1,
+        unit_catalog_version: 1,
+    })
+}
+
 /// The field `commands` prints an operation's preview and submit medians
 /// under, or `None` for an operation it does not time. The match names every
 /// operation, so a new one fails to compile here until it gets an arm.
@@ -2286,18 +2313,17 @@ fn field(operation: &OperationV1) -> Option<&'static str> {
         O::RecordCorporateAction(_) => Some("record_corporate_action"),
         O::CorrectSplit(_) => Some("correct_split"),
         O::SetCommitment(_) => Some("set_commitment"),
-        // Timed in #599.
-        O::SetScenario(_)
-        | O::SetForecastAssumption(_)
-        | O::SaveForecast(_)
-        | O::EvaluateReconciliation(_)
-        | O::ConfirmReconciliation(_)
-        | O::DisputeReconciliation(_)
-        | O::SetReviewDisposition(_)
-        | O::SetRule(_)
-        | O::SetRuleGrant(_)
-        | O::CorrectRecognition(_)
-        | O::ReplaceAccountingSegment(_) => None,
+        O::SetScenario(_) => Some("set_scenario"),
+        O::SetForecastAssumption(_) => Some("set_forecast_assumption"),
+        O::SaveForecast(_) => Some("save_forecast"),
+        O::EvaluateReconciliation(_) => Some("evaluate_reconciliation"),
+        O::ConfirmReconciliation(_) => Some("confirm_reconciliation"),
+        O::DisputeReconciliation(_) => Some("dispute_reconciliation"),
+        O::SetReviewDisposition(_) => Some("set_review_disposition"),
+        O::SetRule(_) => Some("set_rule"),
+        O::SetRuleGrant(_) => Some("set_rule_grant"),
+        O::CorrectRecognition(_) => Some("correct_recognition"),
+        O::ReplaceAccountingSegment(_) => Some("replace_accounting_segment"),
         // Service-only, not timed. The service refuses it from a client and
         // sends it itself in the rule run after an owner commit that writes
         // legs, so its cost falls inside that commit's submit time.
@@ -2323,13 +2349,14 @@ impl Client {
     /// Preview and submit `operation` as the owner at the head, with
     /// `evidence` for an import, and take the next head from the submit's
     /// result: the owner's commit or the rule commit after it. When `timed`,
-    /// record each call's time under the operation's field.
+    /// record each call's time under the operation's field. Returns the
+    /// submit's result.
     async fn send(
         &mut self,
         operation: OperationV1,
         evidence: Option<ImportEvidence>,
         timed: bool,
-    ) -> Fallible<()> {
+    ) -> Fallible<CommandResultV1> {
         let field = field(&operation);
         let body = CommandBodyV1 {
             protocol_version: ProtocolVersion,
@@ -2347,7 +2374,7 @@ impl Client {
             }
             None => self.service.preview(owner(), body.clone()).await,
         }
-        .map_err(fail("preview"))?;
+        .map_err(|e| format!("{} preview: {e:?}", field.unwrap_or("operation")))?;
         let previewed = started.elapsed();
         let approval = AuthorizationEnvelope {
             session: owner().session,
@@ -2359,7 +2386,7 @@ impl Client {
             .service
             .submit(owner(), body, approval)
             .await
-            .map_err(fail("submit"))?;
+            .map_err(|e| format!("{} submit: {e:?}", field.unwrap_or("operation")))?;
         let submitted = started.elapsed();
         if result.state != CommandState::Committed || result.health != vec![Health::Healthy] {
             return Err(format!("not committed: {result:?}"));
@@ -2377,17 +2404,89 @@ impl Client {
             preview.push(previewed);
             submit.push(submitted);
         }
-        Ok(())
+        Ok(result)
     }
 
     /// Commit `operation` and record its times.
-    async fn timed(&mut self, operation: OperationV1) -> Fallible<()> {
+    async fn timed(&mut self, operation: OperationV1) -> Fallible<CommandResultV1> {
         self.send(operation, None, true).await
     }
 
     /// Commit `operation` untimed, as another round's setup.
-    async fn setup(&mut self, operation: OperationV1) -> Fallible<()> {
+    async fn setup(&mut self, operation: OperationV1) -> Fallible<CommandResultV1> {
         self.send(operation, None, false).await
+    }
+
+    /// Answer `query` as the owner.
+    async fn query(&self, query: QueryV1) -> Fallible<QueryOutputV1> {
+        let response = self.service.query(owner(), query).await;
+        Ok(response.map_err(fail("query"))?.output)
+    }
+
+    /// Record the claim `request` evaluates, timed when `timed`, and return
+    /// its ID and dependency digest, which a claim query reads back.
+    async fn claim(
+        &mut self,
+        request: ReconciliationRequestV1,
+        timed: bool,
+    ) -> Fallible<(ClaimId, Digest)> {
+        let operation = OperationV1::EvaluateReconciliation(request);
+        let result = self.send(operation, None, timed).await?;
+        let [record] = result.effects.records.as_slice() else {
+            return Err("not one claim".into());
+        };
+        let claim = ClaimId::new(record.uuid()).ok_or("claim")?;
+        let query = QueryV1::QueryClaim(ClaimQueryV1 {
+            basis: basis(self.head, self.day)?,
+            claim,
+        });
+        let QueryOutputV1::Claim(read) = self.query(query).await? else {
+            return Err("not a claim".into());
+        };
+        Ok((claim, read.claim.dependency_digest))
+    }
+
+    /// Import a complete holdings snapshot of `quantity` as of `day` that
+    /// lists `held` shares of `security`, and return the holding's binding.
+    async fn holdings(
+        &mut self,
+        security: &HoldingsSecurity,
+        quantity: AccountId,
+        held: &str,
+        day: Day,
+    ) -> Fallible<SourceFacetBindingV1> {
+        let SecuritySourceIdV1 { source, identifier } = security.identifier.clone();
+        let file = SyntheticHoldingsV1 {
+            as_of: day.text(),
+            scope: vec![quantity],
+            completeness: CoverageStatus::Complete,
+            market_value: None,
+            positions: vec![SyntheticHoldingRowV1 {
+                source,
+                identifier,
+                symbol: None,
+                quantity: held.into(),
+                market_value: None,
+            }],
+            prices: vec![],
+        };
+        let bytes = serde_json::to_vec(&file).map_err(fail("holdings file"))?;
+        let context = self.ids.context(self.connection, self.day, 1)?;
+        let profile = HoldingsProfile {
+            parser_version: "1".into(),
+            currency: usd(),
+            securities: vec![security.clone()],
+            snapshot: self.ids.next(),
+        };
+        let input =
+            BoundedEvidence::new("holdings.json", bytes, context).map_err(fail("holdings"))?;
+        let batch = FileParser::parse_holdings(input, profile).map_err(fail("parse holdings"))?;
+        let [(_, binding)] = <[_; 1]>::try_from(row_bindings(&batch)?).map_err(fail("holding"))?;
+        let evidence = ImportEvidence::new(batch).map_err(fail("evidence"))?;
+        let request = evidence.request();
+        self.send(OperationV1::PublishImport(request), Some(evidence), false)
+            .await?;
+        Ok(binding)
     }
 
     /// Import one file of `rows` in `unit`, each its original ID, amount
@@ -2880,6 +2979,48 @@ impl Ids {
         }
     }
 
+    /// The opening of the quantity account `account`, whose component is
+    /// `component`, under segment `segment` at the end of `day`, from the
+    /// holding `binding` lists then, against `control`.
+    fn quantity_opening(
+        &mut self,
+        binding: &SourceFacetBindingV1,
+        (account, component, control): (AccountId, ComponentId, AccountId),
+        segment: SegmentId,
+        day: Day,
+    ) -> Fallible<ActivityRequestV1> {
+        let adopted = Generator::interpretation(&[binding]);
+        let event = self.next();
+        let leg = self.leg(event, account, binding, day);
+        let negated = binding.amount.checked_neg().map_err(fail("negate"))?;
+        let postings = vec![
+            self.posting(account, binding.amount, day),
+            self.posting(control, negated, day),
+        ];
+        let opening = OpeningBasisV1 {
+            segment_id: segment,
+            component_id: component,
+            amount: binding.amount,
+            cutoff: fixture::date(&day.text()),
+            evidence: binding.clone(),
+            included_activity: vec![],
+        };
+        Ok(ActivityRequestV1 {
+            adoption_id: self.next(),
+            event: FinancialEventV1 {
+                id: event,
+                legs: vec![leg.leg.id],
+            },
+            legs: vec![leg],
+            status: ActivityStatusV1::Posted(PostedActivityV1 {
+                terms: self.terms(postings, day),
+                kind: ActivityKindV1::Opening(Box::new(opening)),
+            }),
+            interpretation: adopted,
+            governing_policy: governing(),
+        })
+    }
+
     /// The posted adoption of one imported movement on `account` against
     /// `counter`, settling `prior_pending` when it names a hold.
     fn purchase(
@@ -2915,6 +3056,66 @@ impl Ids {
             interpretation: adopted,
             governing_policy: governing(),
         })
+    }
+}
+
+/// The recognition the recognition engine derives for `request`, a posted
+/// movement, which an identity correction of it restates.
+fn recognition(request: &ActivityRequestV1) -> Fallible<RecognitionV1> {
+    let terms = request.terms().ok_or("not posted")?;
+    let dates = terms.postings.iter().filter_map(|p| match p.effective {
+        TemporalValue::Date { civil, .. } => Some(civil),
+        _ => None,
+    });
+    Ok(RecognitionV1 {
+        id: terms.recognition_id,
+        lineage: terms.lineage,
+        postings: terms.postings.clone(),
+        kind: RecognitionKind::Activity,
+        evidence_allocations: (request.legs.iter())
+            .flat_map(|l| l.leg.allocations.clone())
+            .collect(),
+        leg_ids: request.event.legs.clone(),
+        scope: DateScope {
+            start: dates.clone().min(),
+            end: dates.max(),
+            basis: DateBasis::Effective,
+        },
+        bookkeeping_date: terms.bookkeeping_date.clone(),
+        date_policy: terms.date_policy.clone(),
+    })
+}
+
+/// The revision after `prior`, a revision and its record's ID, or else the
+/// first revision of `id`.
+fn revision<I: Copy>(prior: Option<(RevisionV1<I>, I)>, id: I) -> Fallible<RevisionV1<I>> {
+    match prior {
+        None => Ok(RevisionV1::first(id)),
+        Some((revision, prior)) => revision.after(prior).ok_or_else(|| "version".into()),
+    }
+}
+
+/// A Balance claim on `account` through the end of `on`, from the balance
+/// `evidence` reports then, read at `basis`.
+fn balance_claim(
+    account: AccountId,
+    (on, evidence): (Date, ObservationId),
+    basis: ReadBasis,
+) -> ReconciliationRequestV1 {
+    ReconciliationRequestV1 {
+        kind: ReconciliationKindV1::Balance,
+        scope: AccountScope {
+            accounts: vec![account],
+            components: vec![],
+        },
+        cutoffs: DateScope {
+            start: None,
+            end: Some(on),
+            basis: DateBasis::Effective,
+        },
+        evidence: vec![evidence.into()],
+        exclusions: vec![],
+        basis,
     }
 }
 
@@ -3003,11 +3204,17 @@ const QUERIED: [&str; 6] = [
 /// declares a security of its own, a quantity account and a position for it,
 /// buys two shares, adopts the basis of a one-share sale, splits the security
 /// two for one and corrects the split to three for one. Rows those commands
-/// need are imported untimed. After every round, a second loop moves one
-/// share of each round's security to a second position under a transfer
-/// family, committed untimed, and transfers its lots. A last loop times one
-/// more transfer family per round: the first association turns on the
-/// identity audit after every commit, so it runs after every other round.
+/// need are imported untimed. After every round, a second loop revises one
+/// scenario and one forecast assumption, saves a forecast, flags the round's
+/// purchase, revises a rule of its own and grants its new version, and
+/// disputes one claim on savings 1's balance and confirms another. A third
+/// loop moves one share of each round's security to a second position under
+/// a transfer family, committed untimed, and transfers its lots. A fourth
+/// times one more transfer family per round: the first association turns on
+/// the identity audit after every commit, so these two run after the others.
+/// A last loop replaces the quantity segment of a security of its own with
+/// an earlier opening and corrects the identity of one purchase again: a
+/// correction revision makes every later commit run every check in full.
 /// Each submit's result gives the next head, so no round copies the
 /// service's state.
 async fn commands(source: &Path, rounds: usize) -> Fallible<()> {
@@ -3072,14 +3279,15 @@ async fn commands(source: &Path, rounds: usize) -> Fallible<()> {
     let brokerage = named(&state, "brokerage cash")?.0;
     let disposal = named(&state, "disposal clearing")?.0;
     let gain = named(&state, "realized gain")?.0;
-    let category = state
-        .records()
-        .of::<OrganizationRecordV1>()
-        .find(|o| {
+    // The household's categories, the first of which each round puts on its
+    // purchase.
+    let categories: Vec<OrganizationId> = (state.records().of::<OrganizationRecordV1>())
+        .filter(|o| {
             o.revision.prior.is_none() && o.kind.field() == Some(OrganizationFieldV1::Category)
         })
         .map(|o| o.id)
-        .ok_or("no category")?;
+        .collect();
+    let category = *categories.first().ok_or("no category")?;
     let mut version = state
         .records()
         .of::<DatasetPolicyRevisionV1>()
@@ -3092,6 +3300,24 @@ async fn commands(source: &Path, rounds: usize) -> Fallible<()> {
         .cloned()
         .ok_or("no commitment on checking 0")?;
     let (commitment, planned) = (budget.id, budget.legs.first().ok_or("no leg")?.id);
+    // Savings 1's balances on the history's last two days, which the
+    // reconciliation rounds claim against its anchored journal balance.
+    let (savings, _) = named(&state, "savings 1")?;
+    let reported = balance_id(savings);
+    let mut balances: Vec<(Date, ObservationId)> = (state.records().of::<ObservationVersionV1>())
+        .filter(|o| {
+            o.semantic_kind == ObservationKind::Balance && o.original_ids.last() == Some(&reported)
+        })
+        .filter_map(|o| match o.temporal {
+            TemporalValue::Date { civil, .. } => Some((civil, o.id)),
+            _ => None,
+        })
+        .collect();
+    balances.sort_unstable();
+    let [.., disputed, confirmed] = balances.as_slice() else {
+        return Err("savings 1 has fewer than two balances".into());
+    };
+    let (disputed, confirmed) = (*disputed, *confirmed);
     // The occurrences after the history's last day, one for each two rounds.
     let first = u64::try_from((day.date - Day::first()?.date).whole_days()).map_err(fail("day"))?;
     let mut client = Client {
@@ -3108,6 +3334,7 @@ async fn commands(source: &Path, rounds: usize) -> Fallible<()> {
     let mut earlier = Vec::new();
     let mut hold = None;
     let mut held = Vec::new();
+    let mut adopted = Vec::new();
     for round in 0..rounds {
         let before = client.head;
         let purchase = [(format!("bench-{round}"), "-12.34", day)];
@@ -3125,6 +3352,7 @@ async fn commands(source: &Path, rounds: usize) -> Fallible<()> {
             }
         };
         let leg = request.legs.first().ok_or("no leg")?.leg.id;
+        adopted.push(leg);
         client.timed(OperationV1::AdoptActivity(request)).await?;
         let pair = u64::try_from(round / 2).map_err(fail("round"))?;
         let m = OccurrenceMatchV1 {
@@ -3149,19 +3377,7 @@ async fn commands(source: &Path, rounds: usize) -> Fallible<()> {
             .zip(components.iter().map(|c| (*c, client.head)));
         for (times, (queried, at)) in at_head.chain([(&mut earlier, (component, before))]) {
             let query = QueryV1::QueryPosition(PositionQueryV1 {
-                basis: ReadBasis {
-                    dataset_id: dataset(),
-                    through_commit: at,
-                    effective_scope: DateScope {
-                        start: None,
-                        end: Some(day.date),
-                        basis: DateBasis::Effective,
-                    },
-                    evaluation_instant: now,
-                    query_semantics_version: 1,
-                    selection_policy_version: 1,
-                    unit_catalog_version: 1,
-                },
+                basis: basis(at, day)?,
                 scope: AccountScope {
                     accounts: vec![],
                     components: vec![queried],
@@ -3349,6 +3565,119 @@ async fn commands(source: &Path, rounds: usize) -> Fallible<()> {
             destination,
         });
     }
+    // One scenario, one forecast assumption and one rule of the benchmark's
+    // own, each revised once a round, with a saved forecast, a flag on the
+    // round's purchase, a grant of the rule's new version and two claims on
+    // savings 1's balances, one disputed and one confirmed. The rule's
+    // predicate matches no leg, so its revision's answer lists none, and
+    // the rule run after each later owner commit adopts nothing.
+    let id = client.ids.next();
+    let mut rule = RuleDefinitionV1 {
+        id,
+        revision: RevisionV1::first(id),
+        scope: RuleScopeV1::Dataset,
+        priority: 2,
+        predicate: vec![ReportedFieldV1 {
+            name: "description".into(),
+            value: SourceValue::Known("synthetic benchmark rule row".into()),
+        }],
+        field: OrganizationFieldV1::Category,
+        adopted_value: category,
+    };
+    client.setup(OperationV1::SetRule(rule.clone())).await?;
+    let mut scenario: Option<ScenarioV1> = None;
+    let mut assumption: Option<ForecastAssumptionV1> = None;
+    for (round, leg) in adopted.into_iter().enumerate() {
+        let id = client.ids.next();
+        let next = ScenarioV1 {
+            id,
+            revision: revision(scenario.as_ref().map(|s| (s.revision, s.id)), id)?,
+            basis: basis(client.head, day)?,
+            commitments: vec![commitment],
+            assumptions: vec![],
+        };
+        client.timed(OperationV1::SetScenario(next.clone())).await?;
+        let identity = next.revision.identity;
+        scenario = Some(next);
+        let id = client.ids.next();
+        let next = ForecastAssumptionV1 {
+            id,
+            revision: revision(assumption.as_ref().map(|a| (a.revision, a.id)), id)?,
+            account: checking,
+            category: None,
+            dates: DateScope {
+                start: Some(day.date),
+                end: None,
+                basis: DateBasis::Effective,
+            },
+            exclusions: vec![],
+            amounts: budget.amounts.clone(),
+            provenance: budget.provenance.clone(),
+        };
+        client
+            .timed(OperationV1::SetForecastAssumption(next.clone()))
+            .await?;
+        assumption = Some(next);
+        let forecast = ForecastRequestV1 {
+            basis: basis(client.head, day)?,
+            start: CivilDateV1(day.date),
+            months: ForecastMonthsV1::One,
+            commitment_versions: vec![CommitmentVersionV1 {
+                identity: commitment,
+                version: budget.revision.version,
+            }],
+            assumption_versions: vec![],
+            scenario: identity,
+        };
+        let QueryOutputV1::Forecast(run) = client.query(QueryV1::RunForecast(forecast)).await?
+        else {
+            return Err("not a forecast".into());
+        };
+        client.timed(OperationV1::SaveForecast(run)).await?;
+        let flag = ReviewDispositionV1 {
+            targets: vec![leg.into()],
+            disposition: ReviewDisposition::Flagged,
+            reason: "Synthetic flag on the round's purchase".into(),
+        };
+        client
+            .timed(OperationV1::SetReviewDisposition(flag))
+            .await?;
+        let category = categories.get(1 + round % 2).ok_or("category")?;
+        rule = RuleDefinitionV1 {
+            id: client.ids.next(),
+            revision: rule.revision.after(rule.id).ok_or("rule version")?,
+            adopted_value: *category,
+            ..rule
+        };
+        client.timed(OperationV1::SetRule(rule.clone())).await?;
+        let id = client.ids.next();
+        let grant = RuleGrantV1 {
+            id,
+            revision: RevisionV1::first(id),
+            rule_id: rule.revision.identity,
+            rule_version: rule.revision.version,
+            accounts: vec![checking],
+            conditions: vec![],
+            operation_kinds: vec![OrganizationFieldV1::Category],
+        };
+        client.timed(OperationV1::SetRuleGrant(grant)).await?;
+        let request = balance_claim(savings, disputed, basis(client.head, day)?);
+        let (claim, digest) = client.claim(request, false).await?;
+        let dispute = DisputeReconciliationV1 {
+            claim,
+            digest,
+            reason: "Synthetic statement the owner disputes".into(),
+        };
+        client
+            .timed(OperationV1::DisputeReconciliation(dispute))
+            .await?;
+        let request = balance_claim(savings, confirmed, basis(client.head, day)?);
+        let (claim, digest) = client.claim(request, true).await?;
+        let confirm = ConfirmReconciliationV1 { claim, digest };
+        client
+            .timed(OperationV1::ConfirmReconciliation(confirm))
+            .await?;
+    }
     // The lot transfers, each after its family. A third of the 60 USD cost
     // of the three shares the corrected split leaves moves with one share.
     for (round, shares) in held.iter().enumerate() {
@@ -3378,6 +3707,125 @@ async fn commands(source: &Path, rounds: usize) -> Fallible<()> {
             .await?;
         let family = shares.family(rows, shares.n + 200);
         client.timed(OperationV1::AssociateLegs(family)).await?;
+    }
+    // The segment replacements and corrections come last: a correction
+    // revision makes the audit trail run every check in full. Each round
+    // replaces the quantity segment of a security of the benchmark's own with
+    // an opening a day earlier, from a new holdings snapshot that lists the
+    // same five shares, and corrects the identity of one purchase again.
+    let unit = UnitDefinition {
+        id: client.ids.next(),
+        exponent: 4,
+        native_code: "RPL".into(),
+        kind: UnitKind::Security,
+    };
+    let security = client.ids.next();
+    let declaration = client.ids.security(security, unit.clone(), 999);
+    let listed = HoldingsSecurity {
+        identifier: (declaration.security.source_identifiers.first())
+            .cloned()
+            .ok_or("no source identifier")?,
+        security,
+        unit: unit.clone(),
+    };
+    client
+        .setup(OperationV1::DeclareSecurity(declaration))
+        .await?;
+    let [quantity, control, carrying] = [(); 3].map(|()| client.ids.next());
+    let catalog = client.ids.catalog(
+        quantity,
+        (unit.id, AccountClass::Asset),
+        AccountOriginV1::External,
+        "replaced shares",
+        vec![],
+    );
+    let accounts = (quantity, catalog.catalog.component_id, control);
+    client
+        .setup(OperationV1::SetAccountCatalog(catalog))
+        .await?;
+    let controls = [
+        (
+            control,
+            (unit.id, AccountClass::Equity),
+            ControlRoleV1::QuantityControl,
+        ),
+        (
+            carrying,
+            (usd().id, AccountClass::Asset),
+            ControlRoleV1::InvestmentCarrying,
+        ),
+    ];
+    for (account, kind, role) in controls {
+        let origin = AccountOriginV1::Internal(InternalAccountV1 {
+            role,
+            created_at: fixture::date("2015-01-01"),
+        });
+        let catalog = client.ids.catalog(account, kind, origin, "bench", vec![]);
+        client
+            .setup(OperationV1::SetAccountCatalog(catalog))
+            .await?;
+    }
+    let position = PositionV1 {
+        id: client.ids.next(),
+        security,
+        quantity_account: quantity,
+        carrying_account: carrying,
+    };
+    client.setup(OperationV1::DeclarePosition(position)).await?;
+    let mut cutoff = Day {
+        date: traded.date.previous_day().ok_or("day")?,
+        index: 0,
+    };
+    let binding = client.holdings(&listed, quantity, "5", cutoff).await?;
+    let mut segment = client.ids.next();
+    let opening = client
+        .ids
+        .quantity_opening(&binding, accounts, segment, cutoff)?;
+    client.setup(OperationV1::AdoptActivity(opening)).await?;
+    let rows = [("corrected".to_owned(), "-7.00", day)];
+    let [binding] =
+        <[_; 1]>::try_from(client.import(&usd(), &rows, false).await?).map_err(fail("rows"))?;
+    let purchase = client
+        .ids
+        .purchase(&binding, (checking, spending), day, None)?;
+    let mut corrected = recognition(&purchase)?;
+    client.setup(OperationV1::AdoptActivity(purchase)).await?;
+    for _ in 0..rounds {
+        cutoff = Day {
+            date: cutoff.date.previous_day().ok_or("day")?,
+            index: 0,
+        };
+        let binding = client.holdings(&listed, quantity, "5", cutoff).await?;
+        let successor = client.ids.next();
+        let replacement = SegmentReplacementV1 {
+            prior_segment: segment,
+            opening: (client.ids).quantity_opening(&binding, accounts, successor, cutoff)?,
+            approved_accounts: vec![quantity, control],
+            backfill: SegmentBackfillV1::Trades(vec![]),
+        };
+        client
+            .timed(OperationV1::ReplaceAccountingSegment(replacement))
+            .await?;
+        segment = successor;
+        let mut replacement = corrected.clone();
+        replacement.id = client.ids.next();
+        for posting in &mut replacement.postings {
+            posting.id = client.ids.next();
+        }
+        let correction = CorrectionRequestV1 {
+            revision: client.ids.next(),
+            correction: CorrectionV1 {
+                active_recognition: corrected.id,
+                replacement: vec![replacement.clone()],
+                remapping: vec![],
+                reason: "Synthetic identity correction".into(),
+            },
+            change: CorrectionChangeV1::Identity,
+        };
+        client
+            .timed(OperationV1::CorrectRecognition(correction))
+            .await?;
+        corrected = replacement;
     }
     client.service.close().await.map_err(fail("close"))?;
     remove_store(&working);
