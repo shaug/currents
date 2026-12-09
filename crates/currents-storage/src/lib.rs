@@ -37,8 +37,9 @@ pub use archive::{
 #[cfg(feature = "synthetic-test-fixtures")]
 #[doc(hidden)]
 pub use archive::{ArchiveFaults, ArchiveOmission};
-// Archive callers name the key without their own cipher dependency.
-pub use currents_cipher::RecoveryKey;
+// Archive and generation callers name their keys without their own cipher
+// dependency.
+pub use currents_cipher::{DatasetKey, RecoveryKey};
 
 mod scratch;
 pub use scratch::ScratchDirectory;

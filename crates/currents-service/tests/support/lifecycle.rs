@@ -76,6 +76,8 @@ pub struct Host {
     /// Runs once, the next time the service asks to show a missing result.
     pub on_missing: Mutex<Option<Box<dyn FnOnce() + Send>>>,
     session: AtomicU64,
+    /// The instance the fixture's contexts name.
+    instance: Mutex<InstanceId>,
     challenges: Mutex<BTreeMap<CommandId, ApprovalChallenge>>,
     /// The command whose approval check panics on its second call, which
     /// its task makes, and the calls made for it so far.
@@ -92,6 +94,7 @@ impl Host {
             shared_grant: AtomicBool::new(false),
             on_missing: Mutex::new(None),
             session: AtomicU64::new(1),
+            instance: Mutex::new(id(999)),
             challenges: Mutex::new(BTreeMap::new()),
             panicking: Mutex::new(None),
         }
@@ -121,7 +124,7 @@ impl Host {
             authenticated_client: id(800),
             session: id::<SessionId>(u128::from(self.session.load(Ordering::SeqCst)) + 800),
             grant_id: id::<GrantId>(900),
-            instance_id: id::<InstanceId>(999),
+            instance_id: *self.instance.lock().unwrap(),
         }
     }
 }
@@ -502,6 +505,24 @@ impl Fixture {
             self.clock.clone(),
             self.planner.clone(),
             ServiceProfile::Synthetic,
+        )
+        .await
+        .unwrap()
+    }
+    /// A new service over `store` with instance `instance`, which the
+    /// fixture's contexts name from now on. Like a fresh process, it needs a
+    /// full replay before commands.
+    pub async fn with_store(&self, store: EncryptedStore, instance: InstanceId) -> Service {
+        *self.host.instance.lock().unwrap() = instance;
+        self.host.reconnect();
+        Service::new(
+            store,
+            id::<DatasetId>(1000),
+            instance,
+            ServiceProfile::Synthetic,
+            self.host.clone(),
+            self.planner.clone(),
+            self.clock.clone(),
         )
         .await
         .unwrap()
