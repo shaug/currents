@@ -22,7 +22,7 @@ use currents_types::{
         AccountId, AssignmentId, Fraction, GrantId, LegId, OrganizationId, ProposalId,
         RecognitionId, RecordId, RuleGrantId, UnitId,
     },
-    ledger::{AuthorityKind, CorrectionV1, PostingV1},
+    ledger::{AuthorityKind, CorrectionV1, FinancialLegV1, PostingV1},
     organization::{
         AssignedValueV1, AssignmentRemapV1, CategoryPortionV1, CategoryRatioV1, CategorySplitV1,
         LegAssignedValueV1, OrganizationAssignmentV1, OrganizationFieldV1, OrganizationKindV1,
@@ -3340,4 +3340,189 @@ fn cur_019_3_replay_rejects_forged_rule_authority() {
     // Replay accepts the adoption as planned.
     let mut organized = organized;
     organized.commit_records(adoption.plan.records.clone());
+}
+
+/// Twelve generated purchases on account K, from 10,000 in steps of 50, and
+/// the two that arrive later. Purchase `i`'s observation is 12,000 plus ten
+/// times `i`, and its source revision is 13,000 plus ten times `i`.
+fn swept(i: u32) -> u32 {
+    10_000 + 50 * i
+}
+fn swept_observation(i: u32) -> u32 {
+    12_000 + 10 * i
+}
+/// The generated purchases' descriptions, which repeat in this order.
+const DESCRIPTIONS: [&str; 3] = ["alpha", "beta", "gamma"];
+/// The rule each table row previews, and rule S with its version 2 and its
+/// grant.
+const SWEEP_PREVIEW: u32 = 694;
+const S: u32 = 695;
+const S_V2: u32 = 696;
+const S_GRANT: u32 = 697;
+
+/// Purchase `i` arrives, reporting its description and the shared memo.
+fn arrive_swept(organized: &mut Organized, i: u32) {
+    let fields = serde_json::json!({
+        "amount": -100 - i64::from(i),
+        "date": "2026-11-20",
+        "description": DESCRIPTIONS[i as usize % 3],
+    });
+    organized.arrive(swept(i), swept_observation(i), &fields);
+    let Some(AuthoritativeRecordV1::ObservationVersion(observation)) = organized
+        .state
+        .records_mut()
+        .get_mut(&id(swept_observation(i)))
+    else {
+        panic!("observation {} missing", swept_observation(i))
+    };
+    observation.reported_fields.push(reported("memo", "shared"));
+}
+
+/// Commit a source revision of purchase `i`'s observation that reports
+/// `description` instead.
+fn redescribe(organized: &mut Organized, i: u32, description: &str) {
+    let (prior, revised) = (swept_observation(i), 13_000 + 10 * i);
+    let mut records = revision(&organized.state, prior, revised, "none");
+    if let Some(AuthoritativeRecordV1::ObservationVersion(o)) = records.first_mut() {
+        o.reported_fields
+            .retain(|f| f.name != "description" && f.name != "category");
+        o.reported_fields.push(reported("description", description));
+    }
+    organized.commit_records(records);
+}
+
+/// The legs of the generated purchases `purchases`, in leg ID order.
+fn swept_legs(purchases: &[u32]) -> Vec<LegId> {
+    purchases.iter().map(|i| leg(swept(*i))).collect()
+}
+
+/// `purchases` with the value each holds for the category.
+fn swept_held(organized: &Organized, purchases: &[u32]) -> Vec<HeldLegV1> {
+    let field = OrganizationFieldV1::Category;
+    purchases
+        .iter()
+        .map(|i| HeldLegV1 {
+            leg: leg(swept(*i)),
+            held: resolved(&organized.state, swept(*i), field),
+        })
+        .collect()
+}
+
+#[test]
+fn cur_019_rule_preview_reaches_every_matched_leg() {
+    // Purchases 3 and 4 carry the owner's category, so every rule skips
+    // them.
+    let mut organized = Organized::ruled();
+    for i in 0..12 {
+        arrive_swept(&mut organized, i);
+    }
+    organized.change(&category(
+        &[swept(3), swept(4)],
+        COFFEE,
+        OverrideActionV1::Replace,
+    ));
+    let every: Vec<u32> = (0..12).collect();
+    let alpha = [0, 3, 6, 9];
+
+    // Each predicate's preview lists exactly the generated legs a visit of
+    // every leg finds: none, some or all, in the dataset and on account K.
+    // The journey's purchases L1, L3 and L4 report no memo and none of the
+    // generated descriptions. A two-field predicate reaches its legs through
+    // either field.
+    let alpha_memo = [reported("memo", "shared"), reported("description", "alpha")];
+    let memo_alpha = [reported("description", "alpha"), reported("memo", "shared")];
+    let other = RuleScopeV1::Account(id::<AccountId>(E1));
+    let table: [(RuleScopeV1, &[ReportedFieldV1], &[u32]); 9] = [
+        (
+            RuleScopeV1::Dataset,
+            &[reported("description", "delta")],
+            &[],
+        ),
+        (RuleScopeV1::Dataset, &[reported("memo", "other")], &[]),
+        (
+            RuleScopeV1::Dataset,
+            &[reported("description", "alpha")],
+            &alpha,
+        ),
+        (
+            RuleScopeV1::Account(k()),
+            &[reported("description", "alpha")],
+            &alpha,
+        ),
+        (other, &[reported("description", "alpha")], &[]),
+        (RuleScopeV1::Dataset, &alpha_memo, &alpha),
+        (RuleScopeV1::Dataset, &memo_alpha, &alpha),
+        (RuleScopeV1::Dataset, &[reported("memo", "shared")], &every),
+        (
+            RuleScopeV1::Account(k()),
+            &[reported("memo", "shared")],
+            &every,
+        ),
+    ];
+    for (scope, predicate, matched) in table {
+        let rule = RuleDefinitionV1 {
+            predicate: predicate.to_vec(),
+            ..rule(SWEEP_PREVIEW, scope, 1, None, GROCERIES)
+        };
+        let preview = RuleEvaluator::propose(&organized.state, &rule).unwrap();
+        let (held, changed): (Vec<u32>, Vec<u32>) =
+            matched.iter().partition(|i| [3, 4].contains(*i));
+        assert_eq!(preview.changed, swept_legs(&changed), "{predicate:?}");
+        assert_eq!(preview.skipped, swept_held(&organized, &held));
+        assert!(preview.conflicts.is_empty());
+    }
+
+    // Version 1 of S sets Groceries on alpha's legs, and a grant covers its
+    // later legs on account K. Then purchases 12 and 13 arrive.
+    let s_v1 = rule(S, RuleScopeV1::Dataset, 1, Some("alpha"), GROCERIES);
+    let preview = organized.apply(&s_v1);
+    assert_eq!(preview.changed, swept_legs(&[0, 6, 9]));
+    organized.grant(&RuleGrantV1 {
+        id: id(S_GRANT),
+        revision: first_revision(id(S_GRANT)),
+        rule_id: id(S),
+        rule_version: 1,
+        accounts: vec![k()],
+        conditions: vec![],
+        operation_kinds: vec![OrganizationFieldV1::Category],
+    });
+    for i in [12, 13] {
+        arrive_swept(&mut organized, i);
+    }
+    let s_v2 = RuleDefinitionV1 {
+        id: id(S_V2),
+        revision: next_revision(s_v1.id, &s_v1.revision),
+        adopted_value: id(HOUSEHOLD),
+        ..s_v1
+    };
+    let preview = RuleEvaluator::propose(&organized.state, &s_v2).unwrap();
+    assert_eq!(preview.changed, swept_legs(&[12]));
+
+    // Purchase 1's observation now reports alpha and purchase 6's beta. The
+    // preview above read the field index, and these commits keep it
+    // current.
+    redescribe(&mut organized, 1, "alpha");
+    redescribe(&mut organized, 6, "beta");
+
+    // The adoption over every leg adopts on the legs that match now and
+    // hold no value of S's, and skips the owner's.
+    let legs: Vec<LegId> = organized
+        .state
+        .records()
+        .of::<FinancialLegV1>()
+        .map(|leg| leg.id)
+        .collect();
+    let adoption = RuleEvaluator::adopt(&organized.state, id(S), &legs).unwrap();
+    assert_eq!(adoption.adopted, swept_legs(&[1, 12]));
+    assert_eq!(adoption.skipped, swept_held(&organized, &[3]));
+    assert!(adoption.proposals.is_empty());
+
+    // Version 2 sets the matching legs without a value of S's, skips the
+    // owner's, and lists each value version 1 set as a conflict, though
+    // purchase 6 no longer matches. Replay admits its plan.
+    let preview = organized.apply(&s_v2);
+    assert_eq!(preview.changed, swept_legs(&[1, 12]));
+    assert_eq!(preview.skipped, swept_held(&organized, &[3]));
+    let conflicts = preview.conflicts.iter().map(|held| held.leg);
+    assert_eq!(conflicts.collect::<Vec<_>>(), swept_legs(&[0, 6, 9]));
 }
