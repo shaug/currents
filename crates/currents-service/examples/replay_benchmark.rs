@@ -42,8 +42,9 @@
 //! source with `Service::launch` and previews one command. It prints
 //! `ready_s`, the wall time from the start of `EncryptedStore::open` until
 //! that preview succeeds, the `through` the launch used, the launch's time,
-//! the time to load the snapshot alone, and the rest of the launch, spent on
-//! the commits after the snapshot.
+//! the time to read, check and decode the snapshot alone, and the rest of
+//! the launch: the commits after the snapshot, plus the tip check and record
+//! count every launch makes.
 //!
 //! All data is synthetic and every store uses the public fixture key.
 use currents_accounting::AccountingAdapter;
@@ -2369,10 +2370,11 @@ async fn snapshot(store: &Path, from: &Path, out: &Path) -> Fallible<()> {
 
 /// Launch a copy of the source as a host does and preview one command. The
 /// copy keeps the close's snapshot out of the source. `launch_s` times
-/// `Service::launch`. `load_s` times a separate read, decode and restore of
-/// the stored snapshot before the launch, and `tail_s` is `launch_s` less
-/// `load_s`: the time spent on the commits after the snapshot. `ready_s` runs from the start of `EncryptedStore::open`
-/// until the first `Service::preview` succeeds.
+/// `Service::launch`. `load_s` times a separate read, hash check, decode and
+/// restore of the stored snapshot before the launch. `tail_s` is `launch_s`
+/// less `load_s`: the commits after the snapshot, plus the tip check and
+/// record count every launch makes. `ready_s` runs from the start of
+/// `EncryptedStore::open` until the first `Service::preview` succeeds.
 async fn launch(source: &Path) -> Fallible<()> {
     let working = source.with_extension(format!("launch-{}.db", std::process::id()));
     remove_store(&working);
@@ -2394,9 +2396,11 @@ async fn launch_copy(working: &Path) -> Fallible<()> {
             .await
             .map_err(fail("read snapshot"))?
             .ok_or("no stored snapshot")?;
-        SnapshotV1::decode(&bytes)
-            .and_then(|snapshot| snapshot.restore())
-            .map_err(fail("restore snapshot"))
+        let snapshot = SnapshotV1::decode(&bytes).map_err(fail("decode snapshot"))?;
+        if Digest(Sha256::digest(&snapshot.replay_state).into()) != snapshot.state_hash {
+            return Err("the snapshot does not match its hash".to_owned());
+        }
+        snapshot.restore().map_err(fail("restore snapshot"))
     }
     .await;
     let load = started.elapsed();
