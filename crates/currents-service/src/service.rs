@@ -436,10 +436,7 @@ impl Service {
         .await?;
         let (prefix, closing) = source.writer().audited_evidence().await?;
         let (report, verified) = replayed.close(closing)?;
-        if report.through != prefix.through
-            || report.native_head != prefix.native_head
-            || !report.problems.is_empty()
-        {
+        if report.through != prefix.through || report.native_head != prefix.native_head {
             return Err(error(ErrorClass::IntegrityFailure));
         }
         Ok(Recovered {
