@@ -51,6 +51,12 @@ fn rust(gate: &str, manifest: Option<&Path>) -> Result<Value> {
             "-D",
             "clippy::panic",
             "-D",
+            "clippy::print_stdout",
+            "-D",
+            "clippy::print_stderr",
+            "-D",
+            "clippy::dbg_macro",
+            "-D",
             "clippy::arithmetic_side_effects",
             "-D",
             "clippy::allow_attributes_without_reason",
@@ -415,6 +421,189 @@ fn nested_cargo() -> Result<Value> {
         ));
     }
     Ok(json!({"reviewed_nested_cargo_functions": found.len()}))
+}
+
+/// Path prefixes that production code may not name: network and
+/// process-spawning APIs. `std::process::exit` and `std::process::id` stay
+/// allowed.
+const OUTBOUND: [&[&str]; 4] = [
+    &["std", "net"],
+    &["tokio", "net"],
+    &["tokio", "process"],
+    &["std", "process", "Command"],
+];
+
+/// Every path one file's production code names, and the full path each
+/// `use` alias stands for. Items under `#[cfg(test)]` are test code.
+#[derive(Default)]
+struct NamedPaths {
+    /// Paths in `use` items, expressions, types and macro arguments.
+    paths: Vec<Vec<String>>,
+    aliases: BTreeMap<String, Vec<String>>,
+    /// The paths of `use path::*` items.
+    globs: Vec<Vec<String>>,
+    /// The `#[cfg(test)] mod name;` modules whose files hold only test code.
+    test_modules: Vec<String>,
+}
+/// Whether `attrs` holds `#[cfg(test)]`.
+fn test_only(attrs: &[syn::Attribute]) -> bool {
+    attrs.iter().any(|attr| {
+        attr.path().is_ident("cfg")
+            && matches!(&attr.meta, syn::Meta::List(list) if list.tokens.to_string() == "test")
+    })
+}
+impl NamedPaths {
+    fn tree(&mut self, prefix: &mut Vec<String>, tree: &syn::UseTree) {
+        match tree {
+            syn::UseTree::Path(path) => {
+                prefix.push(path.ident.to_string());
+                self.tree(prefix, &path.tree);
+                prefix.pop();
+            }
+            syn::UseTree::Name(name) => self.alias(prefix, &name.ident, &name.ident),
+            syn::UseTree::Rename(rename) => self.alias(prefix, &rename.ident, &rename.rename),
+            syn::UseTree::Glob(_) => self.globs.push(prefix.clone()),
+            syn::UseTree::Group(group) => {
+                for tree in &group.items {
+                    self.tree(prefix, tree);
+                }
+            }
+        }
+    }
+    fn alias(&mut self, prefix: &[String], ident: &syn::Ident, alias: &syn::Ident) {
+        let mut path = prefix.to_vec();
+        if ident != "self" {
+            path.push(ident.to_string());
+        }
+        self.aliases.insert(alias.to_string(), path.clone());
+        self.paths.push(path);
+    }
+    /// The first named path that `OUTBOUND` forbids, with a leading `use`
+    /// alias expanded. A glob is forbidden when it could name a forbidden
+    /// path, such as `use std::process::*`.
+    fn outbound(&self) -> Option<String> {
+        let starts = |path: &[String], prefix: &[&str]| {
+            path.len() >= prefix.len() && path.iter().zip(prefix).all(|(a, b)| a == b)
+        };
+        let named = self.paths.iter().find_map(|path| {
+            let full = match path.split_first() {
+                Some((first, rest)) if self.aliases.contains_key(first) => {
+                    [self.aliases[first].as_slice(), rest].concat()
+                }
+                _ => path.clone(),
+            };
+            (OUTBOUND.iter())
+                .any(|prefix| starts(&full, prefix))
+                .then(|| full.join("::"))
+        });
+        named.or_else(|| {
+            self.globs.iter().find_map(|glob| {
+                let under = |prefix: &&[&str]| {
+                    prefix.len() > glob.len() && glob.iter().zip(prefix.iter()).all(|(a, b)| a == b)
+                };
+                (OUTBOUND
+                    .iter()
+                    .any(|prefix| starts(glob, prefix) || under(prefix)))
+                .then(|| format!("{}::*", glob.join("::")))
+            })
+        })
+    }
+}
+impl<'ast> syn::visit::Visit<'ast> for NamedPaths {
+    fn visit_item_use(&mut self, item: &'ast syn::ItemUse) {
+        if !test_only(&item.attrs) {
+            self.tree(&mut vec![], &item.tree);
+        }
+    }
+    fn visit_item_mod(&mut self, item: &'ast syn::ItemMod) {
+        if !test_only(&item.attrs) {
+            syn::visit::visit_item_mod(self, item);
+        } else if item.content.is_none() {
+            self.test_modules.push(item.ident.to_string());
+        }
+    }
+    fn visit_item_fn(&mut self, item: &'ast syn::ItemFn) {
+        if !test_only(&item.attrs) {
+            syn::visit::visit_item_fn(self, item);
+        }
+    }
+    fn visit_path(&mut self, path: &'ast syn::Path) {
+        (self.paths).push(path.segments.iter().map(|s| s.ident.to_string()).collect());
+        syn::visit::visit_path(self, path);
+    }
+    fn visit_macro(&mut self, mac: &'ast syn::Macro) {
+        // syn leaves macro bodies unparsed; most hold comma-separated expressions.
+        let parser = syn::punctuated::Punctuated::<syn::Expr, syn::Token![,]>::parse_terminated;
+        if let Ok(args) = mac.parse_body_with(parser) {
+            for arg in &args {
+                syn::visit::Visit::visit_expr(self, arg);
+            }
+        }
+        syn::visit::visit_macro(self, mac);
+    }
+}
+
+/// The paths `text`, the source of `file`, names.
+fn named_paths(file: &str, text: &str) -> Result<NamedPaths> {
+    let syntax =
+        syn::parse_file(text).map_err(|_| format!("outbound: invalid Rust syntax in {file}"))?;
+    let mut named = NamedPaths::default();
+    syn::visit::Visit::visit_file(&mut named, &syntax);
+    Ok(named)
+}
+
+/// Refuses `named`, the paths the production code of `file` names, when one
+/// starts with a path `OUTBOUND` forbids.
+fn refuse_outbound(file: &str, named: &NamedPaths) -> Result<()> {
+    match named.outbound() {
+        Some(path) => Err(format!(
+            "outbound: {file} names {path}; production code may not open a network connection or start a process"
+        )),
+        None => Ok(()),
+    }
+}
+
+/// Every `.rs` file under `crates/*/src`, apart from the files of
+/// `#[cfg(test)]` modules, must name no network or process-spawning API.
+fn outbound() -> Result<Value> {
+    let mut files = vec![];
+    for e in fs::read_dir(root().join("crates")).map_err(|e| e.to_string())? {
+        let source = e.map_err(|e| e.to_string())?.path().join("src");
+        if source.exists() {
+            walk(&source, &mut files)?;
+        }
+    }
+    let mut sources = BTreeMap::new();
+    let mut tests = vec![];
+    for file in files
+        .into_iter()
+        .filter(|p| p.extension().is_some_and(|s| s == "rs"))
+    {
+        let relative = file.strip_prefix(root()).map_err(|e| e.to_string())?;
+        let relative = relative.display().to_string();
+        let named = named_paths(&relative, &read(&file)?)?;
+        // `lib.rs`, `main.rs` and `mod.rs` hold their modules beside them;
+        // any other file holds them in the directory of its own name.
+        let directory = match file.file_stem().and_then(|s| s.to_str()) {
+            Some("lib" | "main" | "mod") | None => file.parent().map(Path::to_path_buf),
+            Some(stem) => file.parent().map(|parent| parent.join(stem)),
+        }
+        .ok_or("outbound: a source file has no directory")?;
+        for module in &named.test_modules {
+            tests.push(directory.join(format!("{module}.rs")));
+            tests.push(directory.join(module));
+        }
+        sources.insert(file, (relative, named));
+    }
+    let mut checked = 0;
+    for (file, (relative, named)) in &sources {
+        if tests.iter().any(|test| file.starts_with(test)) {
+            continue;
+        }
+        refuse_outbound(relative, named)?;
+        checked += 1;
+    }
+    Ok(json!({"outbound_checked_files": checked}))
 }
 
 /// How many bare refusal checks each listed file under `crates/` may hold.
@@ -1213,6 +1402,7 @@ pub fn all(with_docs: bool) -> Result<Value> {
     rust("lints", None)?;
     allowlist(None)?;
     nested_cargo()?;
+    outbound()?;
     bare_refusals(&root())?;
     schema(None)?;
     generators()?;
@@ -1224,7 +1414,7 @@ pub fn all(with_docs: bool) -> Result<Value> {
     }
     dependencies()?;
     Ok(
-        json!({"quality":"format/compiler/Clippy/allowlist/nested-cargo/bare-refusals/schema/generators/doc-links/header/migration/workflow/dependencies","docs":with_docs}),
+        json!({"quality":"format/compiler/Clippy/allowlist/nested-cargo/outbound/bare-refusals/schema/generators/doc-links/header/migration/workflow/dependencies","docs":with_docs}),
     )
 }
 pub fn qualify(gate: &str, args: &[String]) -> Result<Value> {
@@ -1233,6 +1423,7 @@ pub fn qualify(gate: &str, args: &[String]) -> Result<Value> {
         "format" | "compile" | "lints" => rust(gate, manifest.as_deref()),
         "allowlist" => allowlist(manifest.as_deref()),
         "nested-cargo" => nested_cargo(),
+        "outbound" => outbound(),
         "bare-refusals" => bare_refusals(&root()),
         "schema-drift" => schema(option(args, "--schema")?.as_deref()),
         "generated-drift" => generated(),
@@ -1249,7 +1440,8 @@ pub fn qualify(gate: &str, args: &[String]) -> Result<Value> {
 mod tests {
     use super::{
         BareRefusals, FIXTURES, bare_refusals, check_workflow, copy_fixtures, doc_links,
-        fixture_drift, starts_cargo, unused_dependencies, workflow_files,
+        fixture_drift, named_paths, outbound, refuse_outbound, starts_cargo, unused_dependencies,
+        workflow_files,
     };
     use crate::checks::root;
     use serde_json::{Value, json};
@@ -1293,6 +1485,55 @@ mod tests {
 
     fn native_steps(workflow: &mut Value) -> &mut Vec<Value> {
         workflow["jobs"]["observe"]["steps"].as_array_mut().unwrap()
+    }
+
+    /// The outbound check's answer for `source` as the file `file`.
+    fn outbound_source(file: &str, source: &str) -> Result<(), String> {
+        refuse_outbound(file, &named_paths(file, source)?)
+    }
+
+    #[test]
+    fn cur_049_3_outbound_sources() {
+        assert_eq!(outbound().map(|_| ()), Ok(()));
+        let file = "crates/fixture/src/lib.rs";
+        for (source, path) in [
+            (
+                "fn f() { let _ = std::net::TcpStream::connect(\"127.0.0.1:9\"); }",
+                "std::net::TcpStream::connect",
+            ),
+            ("use tokio::net::TcpStream;", "tokio::net::TcpStream"),
+            ("use std::process::Command;", "std::process::Command"),
+            (
+                "fn f() { let spawn = || std::process::Command::new(\"sh\"); }",
+                "std::process::Command::new",
+            ),
+            (
+                "struct Held { child: tokio::process::Child }",
+                "tokio::process::Child",
+            ),
+            ("use std::process::*;", "std::process::*"),
+            // A `use` alias expands before the check.
+            (
+                "use std::process as p;\nfn f() { p::Command::new(\"sh\"); }",
+                "std::process::Command::new",
+            ),
+            (
+                "fn f() { drop(format!(\"{:?}\", std::net::Ipv4Addr::LOCALHOST)); }",
+                "std::net::Ipv4Addr::LOCALHOST",
+            ),
+        ] {
+            let error = outbound_source(file, source).unwrap_err();
+            assert!(error.contains(&format!("{file} names {path};")), "{error}");
+        }
+        for source in [
+            "fn f() { std::process::exit(1) }",
+            "fn f() -> u32 { std::process::id() }",
+            "use std::process;\nfn f() -> u32 { process::id() }",
+            "#[cfg(test)]\nmod tests {\n    use std::process::Command;\n}",
+            "#[cfg(test)]\nfn spawn() { std::process::Command::new(\"sh\"); }",
+        ] {
+            assert_eq!(outbound_source(file, source), Ok(()), "{source}");
+        }
     }
 
     #[test]

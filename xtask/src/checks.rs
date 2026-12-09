@@ -229,16 +229,16 @@ fn refuse_forbidden(meta: &Value) -> Result<()> {
                     | "jiff"
                     | "jiff-tzdb"
             );
-            let forbidden = (d.starts_with("currents-") && !allowed_internal(name).contains(&d))
+            let network = matches!(d, "reqwest" | "hyper" | "ureq" | "curl" | "isahc" | "surf");
+            let forbidden = network
+                || (d.starts_with("currents-") && !allowed_internal(name).contains(&d))
                 || (pure && !d.starts_with("currents-") && !safe)
                 || (d == "doubleentry" && name != "currents-accounting")
                 || !sqlite_dependency_allowed(name, d)
                 || (name == "currents-cipher"
                     && !matches!(d, "sqlx" | "libsqlite3-sys" | "zeroize"))
                 || (name == "currents-verify"
-                    && (d == "reqwest"
-                        || d.starts_with("objc")
-                        || d.starts_with("core-foundation")));
+                    && (d.starts_with("objc") || d.starts_with("core-foundation")));
             if forbidden {
                 return Err(format!("forbidden dependency: {name} -> {d}"));
             }
@@ -441,7 +441,10 @@ fn ticket_suite(ticket: &str, suite: &Suite, list: &str, run: &str) -> Result<()
 pub(crate) fn run_suite(ticket: &str, suite: &Suite, libtest: &[&str]) -> Result<String> {
     let mut selector = vec!["test", "--locked", "-p", suite.package];
     let library = suite.package.replace('-', "_");
-    if suite.target == library {
+    if suite.package == "xtask" {
+        // xtask is a binary; its unit tests live in the binary target.
+        selector.extend(["--bin", "xtask"]);
+    } else if suite.target == library {
         selector.push("--lib");
     } else {
         selector.extend(["--test", suite.target]);
@@ -603,7 +606,7 @@ pub fn run(args: Vec<String>) -> Result<()> {
         ("check","quality")=>quality(), ("check","quality-ci")=>quality_ci(), ("check","core")=>core(false, None), ("check","msrv")=>core(true, None),
         ("check","docs")=>crate::quality::docs(None),
         ("check","privacy")=>crate::quality::privacy(&root()),
-        ("qualify", "format"|"compile"|"lints"|"allowlist"|"nested-cargo"|"bare-refusals"|"schema-drift"|"workflow-security"|"privacy"|"docs"|"generated-drift"|"doc-links"|"dependencies")=>crate::quality::qualify(gate, &args),
+        ("qualify", "format"|"compile"|"lints"|"allowlist"|"nested-cargo"|"outbound"|"bare-refusals"|"schema-drift"|"workflow-security"|"privacy"|"docs"|"generated-drift"|"doc-links"|"dependencies")=>crate::quality::qualify(gate, &args),
         ("qualify","workspace")=>workspace(),
         ("qualify","native-platform")=>crate::native::command(&root(), &args[2..]),
         ("qualify","financekit")=>crate::financekit_gate::qualify(&args[2..]),
@@ -800,5 +803,34 @@ mod planning_direction_tests {
             refuse_forbidden(&package("currents-service", &service)),
             Ok(())
         );
+    }
+}
+
+#[cfg(test)]
+mod network_direction_tests {
+    use super::refuse_forbidden;
+    use serde_json::{Value, json};
+    /// `cargo metadata` output for `name` with one dependency of `kind`.
+    fn depends(name: &str, dependency: &str, kind: Option<&str>) -> Value {
+        json!({"packages": [{
+            "name": name,
+            "dependencies": [{"name": dependency, "kind": kind}],
+        }]})
+    }
+    #[test]
+    fn cur_049_3_network_dependencies() {
+        for (name, dependency, kind) in [
+            ("currents-storage", "reqwest", None),
+            ("currents-acquisition", "hyper", Some("build")),
+        ] {
+            assert_eq!(
+                refuse_forbidden(&depends(name, dependency, kind)),
+                Err(format!("forbidden dependency: {name} -> {dependency}"))
+            );
+            assert_eq!(
+                refuse_forbidden(&depends(name, dependency, Some("dev"))),
+                Ok(())
+            );
+        }
     }
 }
