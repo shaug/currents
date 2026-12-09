@@ -374,11 +374,26 @@ impl Writer {
         let (evidence, tip) = self.history().evidence_and_tip().await?;
         Ok((self.prefix_at(tip).await?, evidence))
     }
+    /// The prefix that ends at the stored tip commit, compared under the
+    /// writer lock with the native head, without a pass over the history.
+    /// A launch from a snapshot verifies the commits after the snapshot
+    /// against it.
+    pub async fn tip_prefix(&self) -> Result<AccountingPrefixV1, EngineError> {
+        self.locked_prefix(None).await
+    }
     /// The prefix that ends at `audited`, the tip a verified pass just read,
     /// compared under the writer lock with the stored tip and native head.
     async fn prefix_at(
         &self,
         audited: Option<DomainCommitV1>,
+    ) -> Result<AccountingPrefixV1, EngineError> {
+        self.locked_prefix(Some(audited)).await
+    }
+    /// The prefix that ends at the stored tip, which must hold `audited`
+    /// when it is given, compared under the writer lock with the native head.
+    async fn locked_prefix(
+        &self,
+        audited: Option<Option<DomainCommitV1>>,
     ) -> Result<AccountingPrefixV1, EngineError> {
         let mut tx = self
             .accounting
@@ -403,7 +418,7 @@ impl Writer {
                         .map_err(|_| crate::schema::failure())
                 })
                 .transpose()?;
-            if tip != audited
+            if audited.is_some_and(|audited| audited != tip)
                 || tip
                     .as_ref()
                     .is_some_and(|c| c.native_head_after != tx.native_head())
