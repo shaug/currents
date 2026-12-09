@@ -152,12 +152,25 @@ pub(super) async fn bootstrap_genesis_in(
     units: &[UnitDefinition],
     zone: Option<&str>,
 ) -> (Fixture, NativeHead) {
+    bootstrap_genesis_with(path, evidence, shape, planner, units, zone, vec![]).await
+}
+/// `bootstrap_genesis_in`, with `declared` in the genesis commit too. Its
+/// metadata declaration declares each account component `declared` holds.
+pub(super) async fn bootstrap_genesis_with(
+    path: &Path,
+    evidence: &[RetainedEvidence<'_>],
+    shape: impl Fn(u32, &mut ObservationVersionV1, &mut AddressedParseProductV1),
+    planner: Arc<dyn CommandPlanner>,
+    units: &[UnitDefinition],
+    zone: Option<&str>,
+    declared: Vec<AuthoritativeRecordV1>,
+) -> (Fixture, NativeHead) {
     // Genesis goes in before any service opens the file, so the service
     // replays once, from genesis, instead of first recovering an empty file.
     let store = open(path).await;
     let empty = store.writer().audited_prefix().await.unwrap().native_head;
     let mut fixture = fixture::monetary_state();
-    let mut records = Vec::new();
+    let mut records = declared;
     for (_, r) in std::mem::take(fixture.records_mut()) {
         match r {
             AuthoritativeRecordV1::Dataset(mut d) => {
@@ -274,7 +287,12 @@ pub(super) async fn bootstrap_genesis_in(
     let native_state = DomainState::new(AccountingIndex::empty(empty.clone()));
     let batch = AccountingAdapter::freeze(
         &AccountingIntent::MetadataDeclaration(MetadataDeclarationV1 {
-            accounts: vec![],
+            accounts: (records.iter())
+                .filter_map(|r| match r {
+                    AuthoritativeRecordV1::AccountComponent(c) => Some(c.clone()),
+                    _ => None,
+                })
+                .collect(),
             units,
         }),
         &native_state,
