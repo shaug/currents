@@ -120,17 +120,19 @@ fn fails(output: &Output, line: &str) {
     );
 }
 
+/// Whether nothing, not even a dangling symlink, exists at `path`.
+fn missing(path: &Path) -> bool {
+    matches!(std::fs::symlink_metadata(path), Err(e) if e.kind() == std::io::ErrorKind::NotFound)
+}
+
 /// Asserts that nothing exists at `destination` or beside it as its
 /// `-wal` or `-shm` file.
 fn absent(destination: &Path) {
     for suffix in ["", "-wal", "-shm"] {
         let mut path = destination.as_os_str().to_owned();
         path.push(suffix);
-        assert!(
-            std::fs::symlink_metadata(&path).is_err(),
-            "{}",
-            Path::new(&path).display()
-        );
+        let path = PathBuf::from(path);
+        assert!(missing(&path), "{}", path.display());
     }
 }
 
@@ -259,7 +261,7 @@ async fn cur_029_6_paths() {
     std::fs::write(&wal, b"stale").unwrap();
     fails(&verify(archive, &fresh), READ);
     unchanged(&wal, b"stale");
-    assert!(std::fs::symlink_metadata(&fresh).is_err());
+    assert!(missing(&fresh));
 
     fails(&verify(archive, archive), READ);
 
