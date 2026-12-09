@@ -1,23 +1,23 @@
 //! Synthetic C04 authority behavior through the private storage API.
+#[path = "support/receipts.rs"]
+mod receipts;
 #[path = "../../currents-domain/tests/support/refusal.rs"]
 mod refusal;
 use currents_cipher::{CipherProfileV1, DatasetKey};
 use currents_storage::{EncryptedStore, HistoryAppend};
 use currents_types::{
     errors::{EngineError, ErrorClass},
-    evidence::{
-        ContentReferenceV1, ImportReceiptV1, ImportResult, ObservationKind, ObservationVersionV1,
-        SourceIdentityV1,
-    },
-    ids::{CommandId, CommitSeq, Count, DatasetPolicyId, Digest, Id},
+    evidence::{ImportResult, ObservationKind, ObservationVersionV1, SourceIdentityV1},
+    ids::{CommitSeq, DatasetPolicyId, Digest, Id},
     ledger::{AuthorityKind, DecisionKind},
     policy::{DatasetPolicyV1, DatePolicyReferenceV1, PolicyReferenceV1},
     records::{
         AuthoritativeRecordV1, DecisionEnvelopeV1, ReviewDisposition, ReviewRecordV1, RevisionV1,
     },
-    results::{CommandResultV1, CommandState, DomainCommitV1, EffectsV1},
+    results::DomainCommitV1,
     time::{SourceValue, TemporalValue},
 };
+use receipts::{command, receipt};
 use refusal::refuses;
 use sha2::{Digest as _, Sha256};
 
@@ -31,48 +31,6 @@ fn rolled_back<T>(result: Result<T, currents_storage::CommitFailure>) -> Result<
 
 fn id<T: Id>(n: u128) -> T {
     T::new(uuid::Uuid::from_u128(n)).unwrap()
-}
-fn command(n: u128) -> CommandResultV1 {
-    CommandResultV1 {
-        command_id: id::<CommandId>(n),
-        digest: Digest(Sha256::digest(n.to_be_bytes()).into()),
-        state: CommandState::Committed,
-        commit: None,
-        effects: EffectsV1 {
-            records: vec![],
-            accounts: vec![],
-            amounts: vec![],
-            invalidations: vec![],
-        },
-        health: vec![],
-        rule_runs: vec![],
-    }
-}
-fn receipt(n: u128, digest: Digest, size: usize, complete: bool) -> AuthoritativeRecordV1 {
-    AuthoritativeRecordV1::ImportReceipt(ImportReceiptV1 {
-        id: id(n),
-        source: SourceIdentityV1 {
-            source: "synthetic".into(),
-            connection_id: id(999),
-            device_id: None,
-        },
-        adapter_version: "1".into(),
-        parser_version: "1".into(),
-        requested_coverage: vec![],
-        reported_coverage: vec![],
-        received_time: serde_json::from_str("\"2026-01-01T00:00:00Z\"").unwrap(),
-        result: if complete {
-            ImportResult::Complete
-        } else {
-            ImportResult::Truncated
-        },
-        cursor: SourceValue::Known(format!("cursor-{n}")),
-        contents: vec![ContentReferenceV1 {
-            digest,
-            byte_count: Count(size as u64),
-            media_type: "text/plain".into(),
-        }],
-    })
 }
 /// Version `n` of dataset policy 500, whose first version is its identity.
 fn policy_version(n: u128) -> DatasetPolicyId {
