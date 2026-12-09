@@ -5,16 +5,21 @@ mod receipts;
 mod refusal;
 use currents_cipher::{CipherProfileV1, DatasetKey, RecoveryKey};
 use currents_storage::{
-    ArchiveContainer, ArchiveLimits, ArchiveManifestV1, EncryptedStore, HistoryAppend, ReplayReport,
+    ArchiveContainer, ArchiveFaults, ArchiveLimits, ArchiveManifestV1, EncryptedStore,
+    HistoryAppend, ReplayReport,
 };
 use currents_types::{
+    errors::{ErrorClass, SafeNextAction},
     ids::{CommitSeq, Count},
     schema::Schema,
 };
 use receipts::{command, receipt};
 use refusal::refuses;
 use sha2::{Digest as _, Sha256};
-use std::path::Path;
+use std::{
+    io::{BufRead, Write},
+    path::{Path, PathBuf},
+};
 
 const SQLITE_HEADER: &[u8] = b"SQLite format 3\0";
 const COMMITS: u64 = 3;
@@ -56,6 +61,11 @@ async fn state(store: &EncryptedStore) -> (CommitSeq, ReplayReport) {
         history.head().await.unwrap(),
         history.audit_report().await.unwrap(),
     )
+}
+fn partial(destination: &Path) -> PathBuf {
+    let mut name = destination.as_os_str().to_owned();
+    name.push(".partial");
+    name.into()
 }
 /// The names in `directory`, sorted.
 fn entries(directory: &Path) -> Vec<String> {
@@ -158,6 +168,130 @@ async fn cur_029_2() {
     assert_eq!(records, COMMITS.to_string());
     let reopened: ArchiveManifestV1 = serde_json::from_str(reopened).unwrap();
     assert_eq!(&reopened, manifest);
+}
+
+fn paused() {
+    println!("CUR029_PAUSED");
+    std::io::stdout().flush().unwrap();
+}
+#[tokio::test]
+async fn cur_029_4_kill() {
+    if let Some(dir) = std::env::var_os("CUR029_KILL_CHILD") {
+        let dir = PathBuf::from(dir);
+        let store = open(&dir.join("source.db")).await;
+        let faults = ArchiveFaults {
+            pause_after_chunk: Some((1, paused)),
+            ..ArchiveFaults::default()
+        };
+        let destination = dir.join("out").join("full.archive");
+        let result = ArchiveContainer::write_full_with_faults(
+            &store.history(),
+            &destination,
+            &key(),
+            small_chunks(),
+            faults,
+        )
+        .await;
+        panic!("the paused export returned {result:?}");
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("source.db");
+    let store = seeded(&source).await;
+    let before = state(&store).await;
+    store.close().await.unwrap();
+    let out = dir.path().join("out");
+    std::fs::create_dir(&out).unwrap();
+    let destination = out.join("full.archive");
+
+    let mut child = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", "cur_029_4_kill", "--nocapture"])
+        .env("CUR029_KILL_CHILD", dir.path())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+    let stdout = child.stdout.take().unwrap();
+    let (send, receive) = std::sync::mpsc::channel();
+    let reader = std::thread::spawn(move || {
+        for line in std::io::BufReader::new(stdout).lines() {
+            if line.unwrap_or_default().contains("CUR029_PAUSED") {
+                let _ = send.send(());
+                return;
+            }
+        }
+    });
+    let paused = receive
+        .recv_timeout(std::time::Duration::from_secs(20))
+        .is_ok();
+    child.kill().unwrap();
+    child.wait().unwrap();
+    reader.join().unwrap();
+    assert!(paused, "the child never paused between chunks");
+
+    assert_eq!(entries(&out), ["full.archive.partial"]);
+    assert!(encrypted(&partial(&destination)));
+    let store = open(&source).await;
+    assert_eq!(state(&store).await, before);
+    ArchiveContainer::write_full(&store.history(), &destination, &key(), small_chunks())
+        .await
+        .unwrap();
+    assert_eq!(entries(&out), ["full.archive.partial"]);
+    store.close().await.unwrap();
+}
+
+#[tokio::test]
+async fn cur_029_4_disk_full() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = seeded(&dir.path().join("source.db")).await;
+    let before = state(&store).await;
+    let out = tempfile::tempdir().unwrap();
+    let destination = out.path().join("full.archive");
+    let faults = ArchiveFaults {
+        max_page_count: Some(12),
+        ..ArchiveFaults::default()
+    };
+    let full = ArchiveContainer::write_full_with_faults(
+        &store.history(),
+        &destination,
+        &key(),
+        small_chunks(),
+        faults,
+    )
+    .await;
+    let error = refuses(full, ErrorClass::StorageFailure);
+    assert_eq!(error.next_action, SafeNextAction::RetrySameCommand);
+    assert!(!destination.exists());
+    for name in entries(out.path()) {
+        assert_eq!(name, "full.archive.partial");
+        assert!(encrypted(&partial(&destination)));
+    }
+    assert_eq!(state(&store).await, before);
+    store.close().await.unwrap();
+}
+
+#[tokio::test]
+async fn cur_029_4_space_shortage() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = seeded(&dir.path().join("source.db")).await;
+    let before = state(&store).await;
+    let out = tempfile::tempdir().unwrap();
+    let faults = ArchiveFaults {
+        free_bytes: Some(64 * 1024),
+        ..ArchiveFaults::default()
+    };
+    let short = ArchiveContainer::write_full_with_faults(
+        &store.history(),
+        &out.path().join("full.archive"),
+        &key(),
+        ArchiveLimits::default(),
+        faults,
+    )
+    .await;
+    let error = refuses(short, ErrorClass::StorageFailure);
+    assert_eq!(error.next_action, SafeNextAction::RetrySameCommand);
+    assert!(entries(out.path()).is_empty());
+    assert_eq!(state(&store).await, before);
+    store.close().await.unwrap();
 }
 
 #[tokio::test]

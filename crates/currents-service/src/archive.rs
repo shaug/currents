@@ -1,7 +1,7 @@
 //! C13 full archive export and verification through replay.
 use crate::{ReplayCoordinator, replay::empty_destination};
 #[cfg(feature = "synthetic-test-fixtures")]
-use currents_storage::ArchiveOmission;
+use currents_storage::ArchiveFaults;
 use currents_storage::{
     ArchiveContainer, ArchiveKindV1, ArchiveLimits, ArchiveManifestV1, ContainerReport,
     EncryptedStore, HistoryReader, RecoveryKey, ReplayReport, ScratchDirectory,
@@ -61,18 +61,18 @@ impl ArchiveCoordinator {
         let written = ArchiveContainer::write_full(source, destination, key, limits).await?;
         Self::publish_verified(destination, key, &written).await
     }
-    /// Test support: `export_full` of an archive that leaves out `omit`.
+    /// Test support: `export_full`, writing with `faults`.
     #[cfg(feature = "synthetic-test-fixtures")]
     #[doc(hidden)]
-    pub async fn synthetic_export_full_omitting(
+    pub async fn export_full_with_faults(
         source: &HistoryReader,
         destination: &Path,
         key: &RecoveryKey,
         limits: ArchiveLimits,
-        omit: ArchiveOmission,
+        faults: ArchiveFaults,
     ) -> Result<ArchiveReport, EngineError> {
         let written =
-            ArchiveContainer::synthetic_write_full_omitting(source, destination, key, limits, omit)
+            ArchiveContainer::write_full_with_faults(source, destination, key, limits, faults)
                 .await?;
         Self::publish_verified(destination, key, &written).await
     }

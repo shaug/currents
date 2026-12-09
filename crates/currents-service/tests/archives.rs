@@ -6,7 +6,8 @@ use currents_protocol::{CommandBodyV1, OperationV1, decode};
 // The lifecycle support names the service crate this way.
 use currents_service::{self as service_api, ArchiveCoordinator, ArchiveReport};
 use currents_storage::{
-    ArchiveContainer, ArchiveKindV1, ArchiveLimits, ArchiveOmission, EncryptedStore, RecoveryKey,
+    ArchiveContainer, ArchiveFaults, ArchiveKindV1, ArchiveLimits, ArchiveOmission, EncryptedStore,
+    RecoveryKey,
 };
 use currents_types::{
     errors::{EngineError, ErrorClass, SafeNextAction},
@@ -50,6 +51,14 @@ static SERIAL: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 fn key() -> RecoveryKey {
     RecoveryKey::new([0x29; 16], [0x61; 32])
+}
+
+/// The faults that leave `omit` out of an archive.
+fn omitting(omit: ArchiveOmission) -> ArchiveFaults {
+    ArchiveFaults {
+        omit: Some(omit),
+        ..ArchiveFaults::default()
+    }
 }
 
 /// The operation of the golden command `kind` in the contract fixtures.
@@ -123,12 +132,12 @@ impl Household {
     /// `omit`, and returns its path.
     async fn omitting(&self, destination: &str, omit: ArchiveOmission) -> PathBuf {
         let destination = self.path(destination);
-        ArchiveContainer::synthetic_write_full_omitting(
+        ArchiveContainer::write_full_with_faults(
             &self.source.history(),
             &destination,
             &key(),
             ArchiveLimits::default(),
-            omit,
+            omitting(omit),
         )
         .await
         .unwrap();
@@ -254,12 +263,12 @@ async fn cur_029_1_unpublished() {
     let h = Household::new().await;
     let before = names(h.dir.path());
     let destination = h.path("unpublished.archive");
-    let error = ArchiveCoordinator::synthetic_export_full_omitting(
+    let error = ArchiveCoordinator::export_full_with_faults(
         &h.source.history(),
         &destination,
         &key(),
         ArchiveLimits::default(),
-        h.balance_blob(),
+        omitting(h.balance_blob()),
     )
     .await
     .unwrap_err();

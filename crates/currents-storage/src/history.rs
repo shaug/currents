@@ -681,6 +681,19 @@ impl HistoryReader {
         }
         Ok(())
     }
+    /// The domain digest the commit at `at` records, without verifying it,
+    /// or `None` when history holds no such commit.
+    pub async fn digest_at(&self, at: CommitSeq) -> Result<Option<Digest>, EngineError> {
+        let digest: Option<Vec<u8>> =
+            sqlx::query_scalar("SELECT digest FROM currents_commits WHERE seq=?")
+                .bind(seq(at)?)
+                .fetch_optional(&self.pool)
+                .await
+                .map_err(|error| schema::pool_failure(&self.rejection, error))?;
+        digest
+            .map(|bytes| bytes.try_into().map(Digest).map_err(|_| schema::failure()))
+            .transpose()
+    }
     /// A fixed database snapshot. Each next() holds at most one bounded commit.
     pub async fn stream_prefix(&self, through: CommitSeq) -> Result<HistoryStream, EngineError> {
         let mut tx = self

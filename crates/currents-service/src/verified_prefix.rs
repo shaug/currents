@@ -155,17 +155,18 @@ pub(crate) async fn trusted_prior(
 }
 
 /// Move a verified projection and its trail forward in place over the
-/// commits appended after it, with replay's per-commit checks. The service
-/// rebuilds its pair from `genesis` this way. A busy store leaves the pair
-/// at the last commit it finished; after any other error the pair is
-/// unusable.
+/// commits appended after it, with replay's per-commit checks, and check
+/// that it ends exactly at `wanted`. The service rebuilds its pair from
+/// `genesis` this way, and a launch moves a snapshot's pair to the tip. A
+/// busy store leaves the pair at the last commit it finished; after any
+/// other error the pair is unusable.
 pub(crate) async fn advance(
     writer: &Writer,
     verified: &mut Verified,
     wanted: &AccountingPrefixV1,
 ) -> Result<(), EngineError> {
     let state = &mut verified.state;
-    if wanted.through.0 <= state.through().0 {
+    if wanted.through.0 < state.through().0 {
         return Err(error(ErrorClass::IntegrityFailure));
     }
     let source = writer.retained_history();
