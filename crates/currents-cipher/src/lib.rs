@@ -228,6 +228,16 @@ async fn initialize(
     profile: CipherProfileV1,
     mode: Mode,
 ) -> Result<(), CipherError> {
+    // SQLCipher's own log writes failure detail to stderr on Linux and to the
+    // system log on macOS. Errors leave only through `CipherError`, so the
+    // log stays off for the whole process.
+    let log: String = sqlx::query_scalar("PRAGMA cipher_log = off")
+        .fetch_one(&mut *connection)
+        .await
+        .map_err(|error| CipherError::of(&error))?;
+    if log != "0" {
+        return Err(CipherError::Rejected);
+    }
     let version: String = sqlx::query_scalar("PRAGMA cipher_version")
         .fetch_one(&mut *connection)
         .await
