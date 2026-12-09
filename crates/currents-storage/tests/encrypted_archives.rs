@@ -1,4 +1,6 @@
 //! C13 full archives, written from synthetic encrypted stores.
+#[path = "support/receipts.rs"]
+mod receipts;
 #[path = "../../currents-domain/tests/support/refusal.rs"]
 mod refusal;
 use currents_cipher::{CipherProfileV1, DatasetKey, RecoveryKey};
@@ -6,13 +8,10 @@ use currents_storage::{
     ArchiveContainer, ArchiveLimits, ArchiveManifestV1, EncryptedStore, HistoryAppend, ReplayReport,
 };
 use currents_types::{
-    evidence::{ContentReferenceV1, ImportReceiptV1, ImportResult, SourceIdentityV1},
-    ids::{CommandId, CommitSeq, Count, Digest, Id},
-    records::AuthoritativeRecordV1,
-    results::{CommandResultV1, CommandState, EffectsV1},
+    ids::{CommitSeq, Count},
     schema::Schema,
-    time::SourceValue,
 };
+use receipts::{command, receipt};
 use refusal::refuses;
 use sha2::{Digest as _, Sha256};
 use std::path::Path;
@@ -23,9 +22,6 @@ const EVIDENCE: usize = 12 * 1024;
 
 fn key() -> RecoveryKey {
     RecoveryKey::new([0x29; 16], [0x52; 32])
-}
-fn id<T: Id>(n: u128) -> T {
-    T::new(uuid::Uuid::from_u128(n)).unwrap()
 }
 async fn open(path: &Path) -> EncryptedStore {
     EncryptedStore::open(path, DatasetKey::new([0x61; 32]), CipherProfileV1)
@@ -39,47 +35,13 @@ async fn seeded(path: &Path) -> EncryptedStore {
     for n in 1..=COMMITS {
         let data: Vec<u8> = (0..EVIDENCE).map(|i| (i as u64 * n % 251) as u8).collect();
         let staged = store.stage(&data).await.unwrap();
-        let receipt = AuthoritativeRecordV1::ImportReceipt(ImportReceiptV1 {
-            id: id(u128::from(n)),
-            source: SourceIdentityV1 {
-                source: "synthetic".into(),
-                connection_id: id(999),
-                device_id: None,
-            },
-            adapter_version: "1".into(),
-            parser_version: "1".into(),
-            requested_coverage: vec![],
-            reported_coverage: vec![],
-            received_time: serde_json::from_str("\"2026-01-01T00:00:00Z\"").unwrap(),
-            result: ImportResult::Complete,
-            cursor: SourceValue::Known(format!("cursor-{n}")),
-            contents: vec![ContentReferenceV1 {
-                digest: staged.digest(),
-                byte_count: Count(EVIDENCE as u64),
-                media_type: "application/octet-stream".into(),
-            }],
-        });
-        let result = CommandResultV1 {
-            command_id: id::<CommandId>(u128::from(n) + 100),
-            digest: Digest(Sha256::digest(n.to_be_bytes()).into()),
-            state: CommandState::Committed,
-            commit: None,
-            effects: EffectsV1 {
-                records: vec![],
-                accounts: vec![],
-                amounts: vec![],
-                invalidations: vec![],
-            },
-            health: vec![],
-            rule_runs: vec![],
-        };
         store
             .writer()
             .synthetic_append_records(HistoryAppend {
                 prior_head: CommitSeq(n - 1),
-                records: vec![receipt],
+                records: vec![receipt(u128::from(n), staged.digest(), EVIDENCE, true)],
                 decisions: vec![],
-                result,
+                result: command(u128::from(n)),
                 staged: vec![staged],
             })
             .await

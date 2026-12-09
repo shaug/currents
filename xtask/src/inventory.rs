@@ -350,6 +350,7 @@ pub(crate) const GATES: &[Gate] = &[
         &[
             "crates/currents-storage/src/archive.rs",
             "crates/currents-storage/tests/encrypted_archives.rs",
+            "crates/currents-storage/tests/support/receipts.rs",
             "schemas/archive/v1/archive.sql",
             "schemas/archive/v1/manifest.json",
             "docs/formats/archive-v1.md",
