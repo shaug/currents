@@ -41,3 +41,6 @@ pub use segment_preflight::verify_segment_preflight;
 mod snapshot;
 mod verified_prefix;
 pub use snapshot::{PROJECTOR_VERSION, SCHEMA_VERSION, SnapshotV1};
+
+mod archive;
+pub use archive::{ArchiveCoordinator, ArchiveReport, VerifiedFullArchive};

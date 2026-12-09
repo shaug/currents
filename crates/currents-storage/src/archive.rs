@@ -1,21 +1,33 @@
 //! C13 full archive container. `docs/formats/archive-v1.md` defines the file.
 use crate::{HistoryReader, HistoryStream, ReplayReport, schema};
 use currents_cipher::{CipherPool, CipherProfileV1, RecoveryKey};
+#[cfg(feature = "synthetic-test-fixtures")]
+use currents_types::ids::RecordId;
 use currents_types::{
     errors::EngineError,
     ids::{CommitSeq, Count, DatasetId, Digest},
+    records::AuthoritativeRecordV1,
     results::{DomainCommitV1, NativeHead},
 };
 use sha2::{Digest as _, Sha256};
 use sqlx::{Connection, SqliteConnection};
 use std::{
+    collections::BTreeMap,
     io::Read,
     path::{Path, PathBuf},
 };
 
+mod load;
+
 const SCHEMA: &str = include_str!("../../../schemas/archive/v1/archive.sql");
 const FORMAT_VERSION: u32 = 1;
 const MAX_CHUNK: u64 = 1_048_576;
+const MAX_MANIFEST: i64 = 65_536;
+/// The `sqlite_schema` rows SQLite adds for the primary keys of `SCHEMA`.
+const AUTOINDEXES: [(&str, &str); 2] = [
+    ("sqlite_autoindex_archive_blobs_1", "archive_blobs"),
+    ("sqlite_autoindex_archive_chunks_1", "archive_chunks"),
+];
 const PAGE: u64 = 4096;
 /// The size estimate's allowance for each row, beside 1/32 of its bytes.
 const ROW_ALLOWANCE: u64 = 512;
@@ -64,6 +76,7 @@ currents_types::dto!(ArchiveManifestV1 {
     records: ArchiveSetV1,
     blobs: ArchiveSetV1,
     chunks: Count,
+    chunk_bytes: Count,
     evidence_bytes: Count,
     definitions: ArchiveSetV1,
     references: ArchiveSetV1,
@@ -122,6 +135,49 @@ pub struct ArchiveFaults {
     pub max_page_count: Option<u64>,
     /// The free bytes the preflight reads in place of the filesystem's.
     pub free_bytes: Option<u64>,
+    /// One item the archive leaves out. Its manifest's counts and digests
+    /// cover what it holds. An omitted record that names no blob passes
+    /// `open_full`'s checks, so only replay finds the gap. An omitted blob,
+    /// or a blob only an omitted record names, fails its relation checks,
+    /// so `write_full` refuses the archive.
+    #[cfg(feature = "synthetic-test-fixtures")]
+    pub omit: Option<ArchiveOmission>,
+    /// The domain hash the manifest records in place of the source's, so
+    /// only replay can find the archive wrong.
+    #[cfg(feature = "synthetic-test-fixtures")]
+    pub domain_hash: Option<Digest>,
+}
+/// Test support: one item an archive leaves out, by ID or digest.
+#[cfg(feature = "synthetic-test-fixtures")]
+#[derive(Clone, Copy, Debug)]
+pub enum ArchiveOmission {
+    Blob(Digest),
+    Record(RecordId),
+}
+impl ArchiveFaults {
+    fn keeps_record(self, record: &AuthoritativeRecordV1) -> bool {
+        #[cfg(feature = "synthetic-test-fixtures")]
+        if let Some(ArchiveOmission::Record(id)) = self.omit {
+            return record.id() != id;
+        }
+        let _ = record;
+        true
+    }
+    fn domain_hash(self, source: Digest) -> Digest {
+        #[cfg(feature = "synthetic-test-fixtures")]
+        if let Some(hash) = self.domain_hash {
+            return hash;
+        }
+        source
+    }
+    fn keeps_blob(self, digest: &[u8]) -> bool {
+        #[cfg(feature = "synthetic-test-fixtures")]
+        if let Some(ArchiveOmission::Blob(omitted)) = self.omit {
+            return digest != omitted.0;
+        }
+        let _ = digest;
+        true
+    }
 }
 
 /// A full archive opened read-only whose counts and digests match its manifest.
@@ -221,6 +277,33 @@ impl ArchiveContainer {
         }
         written
     }
+    /// The unpublished archive `write_full` writes for `destination`.
+    pub fn partial(destination: &Path) -> PathBuf {
+        sibling(destination, ".partial")
+    }
+    /// Removes the unpublished archive for `destination` and its rollback
+    /// journal, if they exist.
+    pub fn discard(destination: &Path) -> Result<(), EngineError> {
+        remove(&sibling(destination, ".partial"))
+    }
+    /// The byte count and SHA-256 of the file at `path`.
+    pub fn file_digest(path: &Path) -> Result<(u64, Digest), EngineError> {
+        let mut file = std::fs::File::open(path).map_err(|_| EngineError::unavailable())?;
+        let mut hash = Sha256::new();
+        let mut buffer = vec![0; MAX_CHUNK as usize];
+        let mut bytes = 0u64;
+        loop {
+            let read = file
+                .read(&mut buffer)
+                .map_err(|_| EngineError::unavailable())?;
+            if read == 0 {
+                break;
+            }
+            hash.update(&buffer[..read]);
+            bytes = bytes.saturating_add(read as u64);
+        }
+        Ok((bytes, Digest(hash.finalize().into())))
+    }
     /// Renames `<destination>.partial` to `destination` without replacing an
     /// existing file, then flushes the directory.
     pub fn publish(destination: &Path) -> Result<(), EngineError> {
@@ -287,32 +370,20 @@ impl Export<'_> {
                 return Err(schema::failure());
             }
         }
-        let mut file = std::fs::File::open(partial).map_err(|_| EngineError::unavailable())?;
-        file.sync_all().map_err(|_| EngineError::unavailable())?;
+        (std::fs::File::open(partial).and_then(|file| file.sync_all()))
+            .map_err(|_| EngineError::unavailable())?;
         let reopened = ArchiveContainer::open_full(partial, key).await?;
         let same = *reopened.manifest() == manifest;
         reopened.close().await;
         if !same {
             return Err(schema::failure());
         }
-        let mut hash = Sha256::new();
-        let mut buffer = vec![0; MAX_CHUNK as usize];
-        let mut encrypted_bytes = 0u64;
-        loop {
-            let read = file
-                .read(&mut buffer)
-                .map_err(|_| EngineError::unavailable())?;
-            if read == 0 {
-                break;
-            }
-            hash.update(&buffer[..read]);
-            encrypted_bytes = encrypted_bytes.saturating_add(read as u64);
-        }
+        let (encrypted_bytes, archive_digest) = ArchiveContainer::file_digest(partial)?;
         Ok(ContainerReport {
             encrypted_bytes,
             records: manifest.records.count.0,
             manifest,
-            archive_digest: Digest(hash.finalize().into()),
+            archive_digest,
         })
     }
     async fn fill(&mut self, pool: &CipherPool) -> Result<ArchiveManifestV1, EngineError> {
@@ -334,7 +405,9 @@ impl Export<'_> {
         let mut references = Set::new(b"references");
         let mut journal_hash = Digest::default();
         let mut tx = archive.begin().await.map_err(schema::sql_failure)?;
-        while let Some(commit) = self.stream.next().await? {
+        while let Some(mut commit) = self.stream.next().await? {
+            let faults = self.faults;
+            commit.records.retain(|record| faults.keeps_record(record));
             let bytes = canonical(&commit)?;
             let digest = Sha256::digest(&bytes);
             sqlx::query("INSERT INTO archive_records(seq,digest,canonical) VALUES(?,?,?)")
@@ -398,11 +471,12 @@ impl Export<'_> {
             records: records.finish(),
             blobs,
             chunks: Count(chunks),
+            chunk_bytes: Count(self.limits.chunk_bytes),
             evidence_bytes: Count(evidence_bytes),
             definitions: definitions.finish(),
             references: references.finish(),
             journal_hash,
-            domain_hash: self.report.domain_hash,
+            domain_hash: self.faults.domain_hash(self.report.domain_hash),
             posting_hash: self.report.posting_hash,
             identity_map_hash: self.report.identity_map_hash,
             native_head: self.report.native_head.clone(),
@@ -437,6 +511,10 @@ impl Export<'_> {
             let Some((digest, byte_count)) = blob else {
                 break;
             };
+            if !self.faults.keeps_blob(&digest) {
+                after = digest;
+                continue;
+            }
             sqlx::query("INSERT INTO archive_blobs(digest,byte_count) VALUES(?,?)")
                 .bind(&digest)
                 .bind(byte_count)
@@ -557,14 +635,20 @@ async fn check_size(
     Ok(())
 }
 
-/// Checks the manifest, then recomputes every count and digest it records.
+/// Checks the schema, the manifest, every field's size and the relations
+/// between rows, all before it reads a record or chunk, then recomputes every
+/// digest the manifest records.
 async fn verify(pool: &CipherPool, key: &RecoveryKey) -> Result<ArchiveManifestV1, EngineError> {
     let mut archive = pool.pool().acquire().await.map_err(schema::sql_failure)?;
-    let bytes: Vec<u8> = sqlx::query_scalar("SELECT canonical FROM archive_manifest WHERE slot=0")
-        .fetch_optional(&mut *archive)
-        .await
-        .map_err(schema::sql_failure)?
-        .ok_or_else(schema::failure)?;
+    check_schema(&mut archive).await?;
+    let bytes: Vec<u8> = sqlx::query_scalar(
+        "SELECT canonical FROM archive_manifest WHERE slot=0 AND typeof(canonical)='blob' AND length(canonical)<=?",
+    )
+    .bind(MAX_MANIFEST)
+    .fetch_optional(&mut *archive)
+    .await
+    .map_err(schema::sql_failure)?
+    .ok_or_else(schema::failure)?;
     let manifest: ArchiveManifestV1 =
         serde_json::from_slice(&bytes).map_err(|_| schema::failure())?;
     if manifest.format_version != FORMAT_VERSION {
@@ -573,19 +657,19 @@ async fn verify(pool: &CipherPool, key: &RecoveryKey) -> Result<ArchiveManifestV
     if canonical(&manifest)? != bytes
         || manifest.kind != ArchiveKindV1::Full
         || manifest.key_id != ArchiveKeyIdV1(key.id())
+        || !(1..=MAX_CHUNK).contains(&manifest.chunk_bytes.0)
     {
         return Err(schema::failure());
     }
+    check_rows(&mut archive, &manifest).await?;
     let mut records = Set::new(b"records");
+    let mut named = BTreeMap::new();
     for seq in 1..=manifest.cutoff.0 {
-        records.add(&read_record(&mut archive, seq).await?.0);
+        let (digest, bytes) = read_record(&mut archive, seq).await?;
+        records.add(&digest);
+        name_contents(&bytes, &mut named)?;
     }
-    let stored: i64 = sqlx::query_scalar("SELECT count(*) FROM archive_records")
-        .fetch_one(&mut *archive)
-        .await
-        .map_err(schema::sql_failure)?;
     let mut blobs = Set::new(b"blobs");
-    let (mut chunks, mut total) = (0u64, 0u64);
     let mut after = Vec::new();
     while let Some((digest, byte_count)) = sqlx::query_as::<_, (Vec<u8>, i64)>(
         "SELECT digest,byte_count FROM archive_blobs WHERE digest>? ORDER BY digest LIMIT 1",
@@ -595,8 +679,14 @@ async fn verify(pool: &CipherPool, key: &RecoveryKey) -> Result<ArchiveManifestV
     .await
     .map_err(schema::sql_failure)?
     {
+        let size = <[u8; 32]>::try_from(digest.as_slice())
+            .ok()
+            .and_then(|digest| named.remove(&Digest(digest)))
+            .ok_or_else(schema::failure)?;
+        if size.is_some_and(|size| size != byte_count) {
+            return Err(schema::failure());
+        }
         let mut hash = Sha256::new();
-        let mut read = 0u64;
         let mut position = 0i64;
         while let Some(bytes) = sqlx::query_scalar::<_, Vec<u8>>(
             "SELECT bytes FROM archive_chunks WHERE digest=? AND position=?",
@@ -608,31 +698,141 @@ async fn verify(pool: &CipherPool, key: &RecoveryKey) -> Result<ArchiveManifestV
         .map_err(schema::sql_failure)?
         {
             hash.update(&bytes);
-            read = read.saturating_add(bytes.len() as u64);
             position = position.saturating_add(1);
         }
-        if hash.finalize().as_slice() != digest || i64::try_from(read).ok() != Some(byte_count) {
+        if hash.finalize().as_slice() != digest {
             return Err(schema::failure());
         }
-        blobs.add(&[digest.as_slice(), &read.to_be_bytes()].concat());
-        chunks = chunks.saturating_add(position as u64);
-        total = total.saturating_add(read);
+        let byte_count = u64::try_from(byte_count).map_err(|_| schema::failure())?;
+        blobs.add(&[digest.as_slice(), &byte_count.to_be_bytes()].concat());
         after = digest;
     }
-    let stored_chunks: i64 = sqlx::query_scalar("SELECT count(*) FROM archive_chunks")
-        .fetch_one(&mut *archive)
-        .await
-        .map_err(schema::sql_failure)?;
-    if u64::try_from(stored).ok() != Some(manifest.cutoff.0)
-        || records.finish() != manifest.records
-        || blobs.finish() != manifest.blobs
-        || u64::try_from(stored_chunks).ok() != Some(chunks)
-        || Count(chunks) != manifest.chunks
-        || Count(total) != manifest.evidence_bytes
+    if !named.is_empty() || records.finish() != manifest.records || blobs.finish() != manifest.blobs
     {
         return Err(schema::failure());
     }
     Ok(manifest)
+}
+/// Refuses any `sqlite_schema` row that `SCHEMA` and its primary keys do not
+/// create, and any such row that is missing. It reads the rows only, so no
+/// trigger, view or virtual table ever runs.
+async fn check_schema(archive: &mut SqliteConnection) -> Result<(), EngineError> {
+    let mut expected: Vec<(String, String, String, Option<String>)> = AUTOINDEXES
+        .iter()
+        .map(|(name, table)| ("index".into(), (*name).into(), (*table).into(), None))
+        .collect();
+    let statements = SCHEMA
+        .lines()
+        .filter(|line| !line.starts_with("--"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    for statement in statements
+        .split(';')
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        let name = statement
+            .strip_prefix("CREATE TABLE ")
+            .and_then(|rest| rest.split_whitespace().next())
+            .ok_or_else(EngineError::invalid)?;
+        expected.push((
+            "table".into(),
+            name.into(),
+            name.into(),
+            Some(statement.into()),
+        ));
+    }
+    expected.sort();
+    let found: Vec<(String, String, String, Option<String>)> = sqlx::query_as(
+        "SELECT type,name,tbl_name,sql FROM sqlite_schema ORDER BY type,name,tbl_name,sql",
+    )
+    .fetch_all(&mut *archive)
+    .await
+    .map_err(schema::sql_failure)?;
+    if found != expected {
+        return Err(schema::failure());
+    }
+    Ok(())
+}
+/// Measures every field with `length()` before anything reads it, then checks
+/// that the rows form the archive the manifest describes: records 1 through
+/// the cutoff, each blob's chunks numbered from 0 with every chunk but the last
+/// full and their sizes adding up to its byte count, no chunk without its blob,
+/// and the counts the manifest records.
+async fn check_rows(
+    archive: &mut SqliteConnection,
+    manifest: &ArchiveManifestV1,
+) -> Result<(), EngineError> {
+    let bounds: i64 = sqlx::query_scalar(
+        "SELECT (SELECT count(*) FROM archive_manifest WHERE slot!=0)
+         + (SELECT count(*) FROM archive_records WHERE typeof(digest)!='blob' OR length(digest)!=32 OR typeof(canonical)!='blob' OR length(canonical)>?1)
+         + (SELECT count(*) FROM archive_blobs WHERE typeof(digest)!='blob' OR length(digest)!=32 OR typeof(byte_count)!='integer' OR byte_count NOT BETWEEN 0 AND ?2)
+         + (SELECT count(*) FROM archive_chunks WHERE typeof(digest)!='blob' OR length(digest)!=32 OR typeof(position)!='integer' OR typeof(bytes)!='blob' OR length(bytes) NOT BETWEEN 1 AND ?3)",
+    )
+    .bind(i64::try_from(crate::history::MAX_COMMIT).map_err(|_| EngineError::invalid())?)
+    .bind(i64::try_from(crate::staging::MAX_FILE).map_err(|_| EngineError::invalid())?)
+    .bind(sql_seq(manifest.chunk_bytes.0)?)
+    .fetch_one(&mut *archive)
+    .await
+    .map_err(schema::sql_failure)?;
+    let broken: i64 = sqlx::query_scalar(
+        "SELECT (SELECT count(*) FROM archive_chunks WHERE digest NOT IN (SELECT digest FROM archive_blobs))
+         + (SELECT count(*) FROM archive_blobs b LEFT JOIN (SELECT digest, count(*) n, min(position) lo, max(position) hi, sum(length(bytes)) total FROM archive_chunks GROUP BY digest) c USING(digest)
+            WHERE coalesce(c.total,0)!=b.byte_count OR c.lo!=0 OR c.hi!=c.n-1)
+         + (SELECT count(*) FROM (SELECT position, length(bytes) size, max(position) OVER (PARTITION BY digest) hi FROM archive_chunks) WHERE position<hi AND size!=?1)",
+    )
+    .bind(sql_seq(manifest.chunk_bytes.0)?)
+    .fetch_one(&mut *archive)
+    .await
+    .map_err(schema::sql_failure)?;
+    let counts: (i64, i64, i64, i64, i64, i64) = sqlx::query_as(
+        "SELECT (SELECT count(*) FROM archive_records), (SELECT coalesce(min(seq),1) FROM archive_records),
+         (SELECT coalesce(max(seq),0) FROM archive_records), (SELECT count(*) FROM archive_blobs),
+         (SELECT count(*) FROM archive_chunks), (SELECT coalesce(sum(byte_count),0) FROM archive_blobs)",
+    )
+    .fetch_one(&mut *archive)
+    .await
+    .map_err(schema::sql_failure)?;
+    // A count no SQLite row count can reach is damage too.
+    let stored = |n: u64| i64::try_from(n).map_err(|_| schema::failure());
+    let cutoff = stored(manifest.cutoff.0)?;
+    let expected = (
+        cutoff,
+        1,
+        cutoff,
+        stored(manifest.blobs.count.0)?,
+        stored(manifest.chunks.0)?,
+        stored(manifest.evidence_bytes.0)?,
+    );
+    if bounds != 0 || broken != 0 || counts != expected {
+        return Err(schema::failure());
+    }
+    Ok(())
+}
+/// Adds each blob that a record's items name, with the byte count an item
+/// states for it, to `named`. Two items that state different counts for one
+/// blob fail.
+fn name_contents(
+    bytes: &[u8],
+    named: &mut BTreeMap<Digest, Option<i64>>,
+) -> Result<(), EngineError> {
+    let commit: DomainCommitV1 = serde_json::from_slice(bytes).map_err(|_| schema::failure())?;
+    let decisions = commit
+        .decisions
+        .into_iter()
+        .map(AuthoritativeRecordV1::Decision);
+    for item in commit.records.into_iter().chain(decisions) {
+        let described = crate::references::describe(&item).map_err(|_| schema::failure())?;
+        for content in described.contents {
+            let size = named.entry(content.digest).or_insert(content.size);
+            match (*size, content.size) {
+                (Some(stated), Some(also)) if stated != also => return Err(schema::failure()),
+                (None, Some(also)) => *size = Some(also),
+                _ => {}
+            }
+        }
+    }
+    Ok(())
 }
 /// Record `seq` and its stored digest, which must be the SHA-256 of its bytes.
 async fn read_record(
