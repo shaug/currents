@@ -72,6 +72,11 @@
       "reason": "Took 59.9 s at most (Linux) in the 20 main CI runs from 46496365194 to 46635117487."
     },
     {
+      "test": "currents-service/snapshot_launch snapshot_at_ten_thousand_records",
+      "limit_seconds": 120,
+      "reason": "Commits 11,000 records through Service::submit to reach the 10,000-record snapshot threshold. Took 27 s locally on an idle M-series Mac; the PR CI durations follow."
+    },
+    {
       "test": "currents-service/synthetic_slice cur_014_2_slice_fault",
       "limit_seconds": 100,
       "reason": "Took 49.6 s at most (MSRV) in the 20 main CI runs from 46496365194 to 46635117487."
