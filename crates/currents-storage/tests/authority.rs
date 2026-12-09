@@ -379,6 +379,33 @@ async fn duplicate_bytes() {
     assert_ne!(commits[0].records[2], commits[2].records[2]);
     store.close().await.unwrap();
 }
+/// The one stored replay snapshot: a write replaces the earlier row, the read
+/// returns the last `through` and bytes unchanged, and the store opens again
+/// with the row in place.
+#[tokio::test]
+async fn snapshot_row_is_replaced() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("data.db");
+    let store = open(&path).await;
+    let writer = store.writer();
+    assert_eq!(writer.read_snapshot().await.unwrap(), None);
+    writer.write_snapshot(CommitSeq(3), b"first").await.unwrap();
+    let last = [0, 1, 0xff, b'x'];
+    writer.write_snapshot(CommitSeq(2), &last).await.unwrap();
+    let stored = Some((CommitSeq(2), last.to_vec()));
+    assert_eq!(writer.read_snapshot().await.unwrap(), stored);
+    store.close().await.unwrap();
+    let pool = tamper_pool(&path).await;
+    let rows: i64 = sqlx::query_scalar("SELECT count(*) FROM currents_snapshot")
+        .fetch_one(pool.pool())
+        .await
+        .unwrap();
+    assert_eq!(rows, 1);
+    pool.close().await;
+    let store = open(&path).await;
+    assert_eq!(store.writer().read_snapshot().await.unwrap(), stored);
+    store.close().await.unwrap();
+}
 #[tokio::test]
 async fn staging_failure() {
     if let Some(path) = std::env::var_os("CUR008_CRASH_PATH") {

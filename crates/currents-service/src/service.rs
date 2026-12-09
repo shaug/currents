@@ -1503,6 +1503,21 @@ impl Service {
         }
         Ok(())
     }
+    /// Synthetic tests only: the exact-current verified projection and its
+    /// audit trail, as a replay snapshot would hold them.
+    #[cfg(feature = "synthetic-test-fixtures")]
+    #[doc(hidden)]
+    pub fn verified_projection_and_trail(
+        &self,
+    ) -> Result<(DomainState, currents_domain::audit_trail::AuditTrail), EngineError> {
+        let projection = self
+            .inner
+            .projection
+            .try_read()
+            .map_err(|_| error(ErrorClass::IncompleteBasis))?;
+        let verified = self.current(&projection)?;
+        Ok((verified.state.clone(), verified.trail.clone()))
+    }
     /// Synthetic tests only: while held, a running recovery waits at each
     /// checkpoint until stepped, released or canceled.
     #[cfg(feature = "synthetic-test-fixtures")]
