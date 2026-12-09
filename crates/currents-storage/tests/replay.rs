@@ -103,15 +103,15 @@ async fn cur_011_3() {
             .unwrap();
     }
     pool.close().await;
-    let result = EncryptedStore::open(&path, DatasetKey::new([0x61; 32]), CipherProfileV1).await;
-    let rejected = result.is_err();
-    if let Ok(store) = result {
-        store.close().await.unwrap();
-    }
-    assert!(
-        rejected,
-        "startup must not admit a divergent native projection"
-    );
+    // Open reads no history, so full replay from the store refuses the
+    // divergent native projection.
+    let store = open(&path).await;
+    let destination = open(&dir.path().join("trusted-rebuilt.db")).await;
+    let refused = currents_service::ReplayCoordinator::rebuild(store.history(), destination)
+        .await
+        .unwrap_err();
+    assert_eq!(refused.class, ErrorClass::IntegrityFailure);
+    store.close().await.unwrap();
     let forensic =
         currents_storage::ForensicStore::open(&path, DatasetKey::new([0x61; 32]), CipherProfileV1)
             .await
@@ -127,12 +127,12 @@ async fn cur_011_3() {
         "source damage must remain disclosed"
     );
     forensic.close().await;
-    assert!(
-        EncryptedStore::open(&path, DatasetKey::new([0x61; 32]), CipherProfileV1)
-            .await
-            .is_err(),
-        "rebuild must not repair source in place"
-    );
+    // Rebuild did not repair the source in place: its audit still fails.
+    currents_storage::ForensicStore::open(&path, DatasetKey::new([0x61; 32]), CipherProfileV1)
+        .await
+        .unwrap()
+        .close()
+        .await;
     let read_only = currents_cipher::open_pool_read_only(
         &path,
         DatasetKey::new([0x61; 32]),

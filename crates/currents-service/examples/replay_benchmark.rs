@@ -12,6 +12,10 @@
 //!     measure --source DIR/source-5000.db --runs 2 [--modes replay,phases]
 //! cargo run --release --locked -p currents-service --example replay_benchmark -- \
 //!     commands --source DIR/source-5000.db [--rounds N]
+//! cargo run --release --locked -p currents-service --example replay_benchmark -- \
+//!     snapshot --store DIR/source-50000.db --from DIR/source-45000.db --out DIR/launch.db
+//! cargo run --release --locked -p currents-service --example replay_benchmark -- \
+//!     launch --source DIR/launch.db
 //! ```
 //!
 //! `generate` writes one history and copies the store each time its record
@@ -30,6 +34,17 @@
 //! whole-history pass. `commands` replays a copy of the store into a service
 //! and then times `Service::preview`, `Service::submit` and position queries
 //! as an owner's client calls them.
+//!
+//! `snapshot` copies `--store` to `--out` and writes into the copy the
+//! snapshot that a full-replay launch and clean close of a copy of `--from`
+//! store. `--from` must be a prefix of `--store`; with the same store as
+//! both, the snapshot sits at the tip. `launch` launches a copy of the
+//! source with `Service::launch` and previews one command. It prints
+//! `ready_s`, the wall time from the start of `EncryptedStore::open` until
+//! that preview succeeds, the `through` the launch used, the launch's time,
+//! the time to read, check and decode the snapshot alone, and the rest of
+//! the launch: the commits after the snapshot, plus the tip check and record
+//! count every launch makes.
 //!
 //! All data is synthetic and every store uses the public fixture key.
 use currents_accounting::AccountingAdapter;
@@ -54,7 +69,7 @@ use currents_protocol::{
 };
 use currents_service::{
     ApprovalChallenge, DomainPlanner, HostGrants, ImportEvidence, ResultAccess, Service,
-    ServiceProfile,
+    ServiceProfile, SnapshotV1,
 };
 use currents_storage::{
     CommitControl, EncryptedStore, EvidenceHashes, PreparedCommit, UncheckedBasis,
@@ -2258,6 +2273,184 @@ async fn replay(source: &Path) -> Fallible<()> {
     Ok(())
 }
 
+/// Opens the store at `path` as a service and runs `Service::launch` with a
+/// fresh encrypted shadow for a full replay. Returns the service, the
+/// `through` of the snapshot the launch used, or `None` after full replay,
+/// and the time `Service::launch` took.
+async fn launch_store(path: &Path) -> Fallible<(Service, Option<CommitSeq>, Duration)> {
+    let now = Day {
+        date: Date::from_ordinal_date(2060, 15).map_err(fail("day"))?,
+        index: 0,
+    }
+    .instant("23:30:00")?
+    .0;
+    let store = EncryptedStore::open(path, source_key(), CipherProfileV1)
+        .await
+        .map_err(fail("open source"))?;
+    let service = Service::new(
+        store,
+        dataset(),
+        fresh(999),
+        ServiceProfile::Synthetic,
+        Arc::new(Owner),
+        Arc::new(DomainPlanner),
+        Arc::new(At(now)),
+    )
+    .await
+    .map_err(fail("service"))?;
+    let target = destination_path(path);
+    remove_store(&target);
+    let destination = EncryptedStore::open(&target, DatasetKey::new([0x20; 32]), CipherProfileV1)
+        .await
+        .map_err(fail("open destination"))?;
+    let started = Instant::now();
+    let launched = service.launch(destination).await;
+    let elapsed = started.elapsed();
+    remove_store(&target);
+    match launched {
+        Ok(through) => Ok((service, through, elapsed)),
+        Err(error) => {
+            let _ = service.close().await;
+            Err(fail("launch")(error))
+        }
+    }
+}
+
+/// Copy `store` to `out` and write into the copy the snapshot that a
+/// full-replay launch and clean close of a copy of `from` store. `from`
+/// must be a prefix of `store`.
+async fn snapshot(store: &Path, from: &Path, out: &Path) -> Fallible<()> {
+    let working = from.with_extension(format!("snapshot-{}.db", std::process::id()));
+    remove_store(&working);
+    std::fs::copy(from, &working).map_err(fail("copy --from"))?;
+    let made = async {
+        let (service, launched, _) = launch_store(&working).await?;
+        service.close().await.map_err(fail("close"))?;
+        if launched.is_some() {
+            return Err("--from already holds a snapshot".to_owned());
+        }
+        let closed = EncryptedStore::open(&working, source_key(), CipherProfileV1)
+            .await
+            .map_err(fail("open --from copy"))?;
+        let stored = closed.writer().read_snapshot().await;
+        closed.close().await.map_err(fail("close"))?;
+        stored
+            .map_err(fail("read snapshot"))?
+            .ok_or_else(|| "the close stored no snapshot".to_owned())
+    }
+    .await;
+    remove_store(&working);
+    let (through, bytes) = made?;
+    let prefix = SnapshotV1::decode(&bytes)
+        .map_err(fail("decode snapshot"))?
+        .prefix_digest;
+    remove_store(out);
+    std::fs::copy(store, out).map_err(fail("copy --store"))?;
+    let copy = EncryptedStore::open(out, source_key(), CipherProfileV1)
+        .await
+        .map_err(fail("open --out"))?;
+    let written = async {
+        if copy
+            .history()
+            .digest_at(through)
+            .await
+            .map_err(fail("digest"))?
+            != Some(prefix)
+        {
+            return Err("--from is not a prefix of --store".to_owned());
+        }
+        copy.writer()
+            .write_snapshot(through, &bytes)
+            .await
+            .map_err(fail("write snapshot"))?;
+        copy.history().head().await.map_err(fail("head"))
+    }
+    .await;
+    copy.close().await.map_err(fail("close"))?;
+    let head = written?;
+    println!(
+        "snapshot through={} commits={} bytes={}",
+        through.0,
+        head.0,
+        bytes.len()
+    );
+    Ok(())
+}
+
+/// Launch a copy of the source as a host does and preview one command. The
+/// copy keeps the close's snapshot out of the source. `launch_s` times
+/// `Service::launch`. `load_s` times a separate read, hash check, decode and
+/// restore of the stored snapshot before the launch. `tail_s` is `launch_s`
+/// less `load_s`: the commits after the snapshot, plus the tip check and
+/// record count every launch makes. `ready_s` runs from the start of
+/// `EncryptedStore::open` until the first `Service::preview` succeeds.
+async fn launch(source: &Path) -> Fallible<()> {
+    let working = source.with_extension(format!("launch-{}.db", std::process::id()));
+    remove_store(&working);
+    std::fs::copy(source, &working).map_err(fail("copy"))?;
+    let result = launch_copy(&working).await;
+    remove_store(&working);
+    result
+}
+
+async fn launch_copy(working: &Path) -> Fallible<()> {
+    let store = EncryptedStore::open(working, source_key(), CipherProfileV1)
+        .await
+        .map_err(fail("open source"))?;
+    let started = Instant::now();
+    let loaded = async {
+        let (_, bytes) = store
+            .writer()
+            .read_snapshot()
+            .await
+            .map_err(fail("read snapshot"))?
+            .ok_or("no stored snapshot")?;
+        let snapshot = SnapshotV1::decode(&bytes).map_err(fail("decode snapshot"))?;
+        if Digest(Sha256::digest(&snapshot.replay_state).into()) != snapshot.state_hash {
+            return Err("the snapshot does not match its hash".to_owned());
+        }
+        snapshot.restore().map_err(fail("restore snapshot"))
+    }
+    .await;
+    let load = started.elapsed();
+    let head = store.history().head().await;
+    store.close().await.map_err(fail("close"))?;
+    loaded?;
+    let head = head.map_err(fail("head"))?;
+    let started = Instant::now();
+    let (service, through, launched) = launch_store(working).await?;
+    let category = fresh(0x6c61_756e_6368_0001);
+    let body = CommandBodyV1 {
+        protocol_version: ProtocolVersion,
+        dataset_id: dataset(),
+        command_id: fresh(0x6c61_756e_6368_0002),
+        expected_head: head,
+        operation: OperationV1::SetOrganization(OrganizationChangeV1 {
+            records: vec![OrganizationRecordV1 {
+                id: category,
+                revision: RevisionV1::first(category),
+                kind: OrganizationKindV1::Category { parent: None },
+                text: "Synthetic launch category".into(),
+            }],
+            values: vec![],
+        }),
+    };
+    let previewed = service.preview(owner(), body).await;
+    let ready = started.elapsed();
+    service.close().await.map_err(fail("close"))?;
+    previewed.map_err(fail("preview"))?;
+    println!(
+        "launch commits={} through={} ready_s={} launch_s={} load_s={} tail_s={}",
+        head.0,
+        through.map_or_else(|| "none".to_owned(), |t| t.0.to_string()),
+        seconds(ready),
+        seconds(launched),
+        seconds(load),
+        seconds(launched.saturating_sub(load))
+    );
+    Ok(())
+}
+
 /// The account and component of the account `name` names in its first
 /// catalog revision, which a later rename keeps.
 fn named(state: &DomainState, name: &str) -> Fallible<(AccountId, ComponentId)> {
@@ -4120,6 +4313,13 @@ fn main() -> Fallible<()> {
         Some("replay") => runtime.block_on(replay(&source()?)),
         Some("phases") => runtime.block_on(phases(&source()?)),
         Some("read") => runtime.block_on(read(&source()?)),
+        Some("snapshot") => {
+            let store = flag(&args, "--store").map(PathBuf::from).ok_or("--store")?;
+            let from = flag(&args, "--from").map(PathBuf::from).ok_or("--from")?;
+            let out = flag(&args, "--out").map(PathBuf::from).ok_or("--out")?;
+            runtime.block_on(snapshot(&store, &from, &out))
+        }
+        Some("launch") => runtime.block_on(launch(&source()?)),
         Some("commands") => {
             let rounds: usize = flag(&args, "--rounds")
                 .unwrap_or_else(|| "40".into())
@@ -4143,7 +4343,7 @@ fn main() -> Fallible<()> {
             measure(&source()?, runs, &modes)
         }
         _ => Err(
-            "usage: replay_benchmark generate|open|read|replay|phases|commands|measure (see the file header)"
+            "usage: replay_benchmark generate|open|read|replay|phases|snapshot|launch|commands|measure (see the file header)"
                 .into(),
         ),
     }

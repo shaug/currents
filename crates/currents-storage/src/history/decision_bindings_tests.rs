@@ -416,13 +416,15 @@ async fn rejects_rehashed_binding_in_read_and_reopen(container: Container, bindi
     drop(stream);
     pool.close().await;
     store.close().await.unwrap();
-    match EncryptedStore::open(&path, DatasetKey::new([0x47; 32]), CipherProfileV1).await {
-        Ok(reopened) => {
-            failures.push("accepted rehashed reopen");
-            reopened.close().await.unwrap();
-        }
+    // Open reads no history; full replay's audit of the source refuses it.
+    let reopened = EncryptedStore::open(&path, DatasetKey::new([0x47; 32]), CipherProfileV1)
+        .await
+        .unwrap();
+    match reopened.history().replay_evidence().await {
+        Ok(_) => failures.push("accepted rehashed history"),
         Err(error) => assert_eq!(error.class, ErrorClass::IntegrityFailure),
     }
+    reopened.close().await.unwrap();
     assert!(
         failures.is_empty(),
         "{container:?} {binding:?}: {failures:?}"

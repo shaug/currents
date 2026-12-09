@@ -105,6 +105,9 @@ pub struct ReplayCoordinator;
 impl ReplayCoordinator {
     /// Consumes and explicitly closes the destination on success and failure.
     /// A failure leaves that disposable destination untrusted, never activated.
+    /// The source's whole history and native ledger are audited: a store's
+    /// own reader fails with native damage, and a forensic reader reports it
+    /// in the report's `problems`.
     pub async fn rebuild(
         source: HistoryReader,
         destination: EncryptedStore,
@@ -190,7 +193,7 @@ impl Replayed {
     /// Checks the source's closing evidence, read after the replay. It must
     /// hold exactly the commits the replay read, so the source did not change
     /// while it ran, and it must correspond to the destination. The report
-    /// keeps the source's native-projection problems.
+    /// keeps a forensic source's native-projection problems.
     pub(crate) fn close(
         self,
         source: ReplayEvidence,

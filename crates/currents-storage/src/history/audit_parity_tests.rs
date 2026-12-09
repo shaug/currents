@@ -325,14 +325,16 @@ async fn assert_read_and_reopen_error(store: EncryptedStore, path: &Path, class:
         Err(error) => failures.push(format!("prefix returned {error:?}")),
     }
     store.close().await.unwrap();
-    match EncryptedStore::open(path, DatasetKey::new([0x47; 32]), CipherProfileV1).await {
-        Ok(reopened) => {
-            failures.push("accepted rehashed reopen".to_string());
-            reopened.close().await.unwrap();
-        }
+    // Open reads no history; full replay's audit of the source refuses it.
+    let reopened = EncryptedStore::open(path, DatasetKey::new([0x47; 32]), CipherProfileV1)
+        .await
+        .unwrap();
+    match reopened.history().replay_evidence().await {
+        Ok(_) => failures.push("accepted rehashed history".to_string()),
         Err(error) if error.class == class && error.next_action == action => {}
-        Err(error) => failures.push(format!("reopen returned {error:?}")),
+        Err(error) => failures.push(format!("audit returned {error:?}")),
     }
+    reopened.close().await.unwrap();
     assert!(failures.is_empty(), "{failures:?}");
 }
 

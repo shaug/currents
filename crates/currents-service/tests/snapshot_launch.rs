@@ -742,10 +742,105 @@ async fn damaged_tail_fails_launch() {
     let failed = launch_error(&f).await;
     assert_eq!(failed.class, ErrorClass::IntegrityFailure);
 
-    // A tail commit whose chain link is damaged. Opening the store audits
-    // the whole history, so the error may come from the open or the launch.
+    // A tail commit whose chain link is damaged. The store opens, and the
+    // launch fails.
     restore(&path, &saved);
     damage_link(&path, through).await;
+    open(&path).await.close().await.unwrap();
     let failed = launch_error(&f).await;
     assert_eq!(failed.class, ErrorClass::IntegrityFailure);
+}
+
+/// Changes the path of one native ledger account in the closed store at
+/// `path`, so the native ledger no longer matches the history.
+async fn damage_native(path: &std::path::Path) {
+    let pool = currents_cipher::open_pool(path, DatasetKey::new([0x10; 32]), CipherProfileV1, 1)
+        .await
+        .unwrap();
+    let triggers: Vec<(String, String)> = sqlx::query_as(
+        "SELECT name,sql FROM sqlite_schema WHERE type='trigger' AND tbl_name='accounts'",
+    )
+    .fetch_all(pool.pool())
+    .await
+    .unwrap();
+    for (name, _) in &triggers {
+        sqlx::raw_sql(sqlx::AssertSqlSafe(format!("DROP TRIGGER \"{name}\"")))
+            .execute(pool.pool())
+            .await
+            .unwrap();
+    }
+    let changed = sqlx::query(
+        "UPDATE accounts SET path='Assets:synthetic-damage' \
+         WHERE handle=(SELECT min(handle) FROM accounts)",
+    )
+    .execute(pool.pool())
+    .await
+    .unwrap();
+    assert_eq!(changed.rows_affected(), 1);
+    for (_, sql) in triggers {
+        sqlx::raw_sql(sqlx::AssertSqlSafe(sql))
+            .execute(pool.pool())
+            .await
+            .unwrap();
+    }
+    pool.close().await;
+}
+
+/// A new empty encrypted shadow named `name` in `dir`.
+async fn shadow(dir: &std::path::Path, name: &str) -> currents_storage::EncryptedStore {
+    currents_storage::EncryptedStore::open(
+        &dir.join(name),
+        DatasetKey::new([0x55; 32]),
+        CipherProfileV1,
+    )
+    .await
+    .unwrap()
+}
+
+#[tokio::test]
+async fn full_replay_keeps_whole_history_audits() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("audited.db");
+    let (f, _, _) = small(&path).await;
+    let saved = files(&path);
+    for case in ["commit before the tip", "native ledger row"] {
+        restore(&path, &saved);
+        if case == "native ledger row" {
+            damage_native(&path).await;
+        } else {
+            damage_link(&path, CommitSeq(1)).await;
+        }
+        let store = open(&path).await;
+        let rebuilt = service_api::ReplayCoordinator::rebuild(
+            store.history(),
+            shadow(dir.path(), &format!("rebuilt-{}.db", case.len())).await,
+        )
+        .await;
+        assert_eq!(
+            rebuilt.unwrap_err().class,
+            ErrorClass::IntegrityFailure,
+            "{case}"
+        );
+        f.host.reconnect();
+        let service = service_api::Service::new(
+            store,
+            dataset(),
+            support::id(999),
+            service_api::ServiceProfile::Synthetic,
+            f.host.clone(),
+            f.planner.clone(),
+            f.clock.clone(),
+        )
+        .await
+        .unwrap();
+        let recovered = service
+            .recover_into(shadow(dir.path(), &format!("recovered-{}.db", case.len())).await)
+            .await;
+        assert_eq!(
+            recovered.unwrap_err().class,
+            ErrorClass::IntegrityFailure,
+            "{case}"
+        );
+        service.close().await.unwrap();
+    }
 }
