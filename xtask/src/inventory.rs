@@ -1426,7 +1426,14 @@ pub(crate) const SUITES: &[Suite] = &[
         "currents-storage",
         "encrypted_archives",
         "",
-        &["archive_manifest_schema", "cur_029_2", "cur_029_limits"],
+        &[
+            "archive_manifest_schema",
+            "cur_029_2",
+            "cur_029_4_disk_full",
+            "cur_029_4_kill",
+            "cur_029_4_space_shortage",
+            "cur_029_limits",
+        ],
     ),
     Suite::exact(
         "CUR-044",
