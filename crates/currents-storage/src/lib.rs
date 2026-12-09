@@ -29,11 +29,16 @@ mod forensic;
 pub use forensic::{ForensicStore, ReadOnlyStore};
 
 mod archive;
-#[cfg(feature = "synthetic-test-fixtures")]
-#[doc(hidden)]
-pub use archive::ArchiveFaults;
 pub use archive::{
     ArchiveCipherV1, ArchiveContainer, ArchiveContentV1, ArchiveKeyIdV1, ArchiveKindV1,
     ArchiveLimits, ArchiveManifestV1, ArchiveProfileV1, ArchiveSetV1, ContainerReport,
     ValidatedArchiveSource,
 };
+#[cfg(feature = "synthetic-test-fixtures")]
+#[doc(hidden)]
+pub use archive::{ArchiveFaults, ArchiveOmission};
+// Archive callers name the key without their own cipher dependency.
+pub use currents_cipher::RecoveryKey;
+
+mod scratch;
+pub use scratch::ScratchDirectory;

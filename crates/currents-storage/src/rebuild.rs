@@ -1,10 +1,10 @@
 //! Storage-only frozen replay I/O. No policy evaluation or service dependency.
-use crate::{EncryptedStore, HistoryReader, history::HistoryAppend};
+use crate::{EncryptedStore, HistoryReader, StagedBatchHandle, history::HistoryAppend};
 use currents_accounting::{AccountingAdapter, ClosureControl};
 use currents_types::{
     accounting::{AccountingBatchV1, AccountingIndex, FrozenAccountingManifestV1},
     errors::EngineError,
-    ids::CommitSeq,
+    ids::{CommitSeq, Digest},
     records::AuthoritativeRecordV1,
     results::DomainCommitV1,
     state::{DomainState, Records},
@@ -74,13 +74,7 @@ impl HistoryReader {
         prior: &DomainState,
         commit: &DomainCommitV1,
     ) -> Result<FrozenCommit, EngineError> {
-        let mut manifests = commit.records.iter().filter_map(|record| match record {
-            AuthoritativeRecordV1::FrozenAccountingManifest(m) => Some(m),
-            _ => None,
-        });
-        let (Some(manifest), None) = (manifests.next(), manifests.next()) else {
-            return Err(crate::schema::failure());
-        };
+        let manifest = frozen_manifest(commit)?;
         let instructions = self
             .content_bytes(commit.seq, manifest.instructions.digest)
             .await?;
@@ -121,45 +115,89 @@ impl HistoryReader {
         commit: &DomainCommitV1,
         hashes: &mut crate::EvidenceHashes,
     ) -> Result<(), EngineError> {
-        let mut seen = BTreeSet::new();
         let mut staged = Vec::new();
-        for record in &commit.records {
-            let metadata = crate::references::describe(record)?;
-            for content in metadata.contents {
-                if seen.insert(content.digest.0) {
-                    let bytes = self.content_bytes(commit.seq, content.digest).await?;
-                    staged.push(destination.stage(&bytes).await?);
-                }
-            }
+        for digest in content_digests(commit)? {
+            let bytes = self.content_bytes(commit.seq, digest).await?;
+            staged.push(destination.stage(&bytes).await?);
         }
-        let input = HistoryAppend {
-            prior_head: frozen.prior_through,
-            records: commit.records.clone(),
-            decisions: commit.decisions.clone(),
-            result: commit.command_result.clone(),
+        append_copy(
+            destination,
+            commit,
+            frozen.prior_through,
+            &frozen.batch,
             staged,
-        };
-        let written = destination
-            .writer()
-            .append_closure(
-                input,
-                AccountingAdapter::prepare_closure(&frozen.batch)?,
-                &ClosureControl::default(),
-                |_| Ok(()),
-            )
-            .await;
-        // A busy destination is retryable; any other failed replay is damage.
-        let written = written.map_err(|failure| match failure {
-            crate::CommitFailure::DefinitelyRolledBack(error)
-                if error == EngineError::unavailable() =>
-            {
-                error
-            }
-            _ => crate::schema::failure(),
-        })?;
-        if written != *commit {
-            return Err(crate::schema::failure());
-        }
+        )
+        .await?;
         hashes.add(commit, std::slice::from_ref(&frozen.batch))
     }
+}
+
+/// The one frozen accounting manifest every commit holds.
+pub(crate) fn frozen_manifest(
+    commit: &DomainCommitV1,
+) -> Result<&FrozenAccountingManifestV1, EngineError> {
+    let mut manifests = commit.records.iter().filter_map(|record| match record {
+        AuthoritativeRecordV1::FrozenAccountingManifest(m) => Some(m),
+        _ => None,
+    });
+    let (Some(manifest), None) = (manifests.next(), manifests.next()) else {
+        return Err(crate::schema::failure());
+    };
+    Ok(manifest)
+}
+
+/// The digest of each evidence object the commit's records name, once each,
+/// in the order they first appear.
+pub(crate) fn content_digests(commit: &DomainCommitV1) -> Result<Vec<Digest>, EngineError> {
+    let mut seen = BTreeSet::new();
+    let mut digests = Vec::new();
+    for record in &commit.records {
+        for content in crate::references::describe(record)?.contents {
+            if seen.insert(content.digest.0) {
+                digests.push(content.digest);
+            }
+        }
+    }
+    Ok(digests)
+}
+
+/// Appends `commit`, accepted in another store, to `destination` after
+/// `prior_head`, with its `staged` evidence and the closure of its frozen
+/// `batch`, and requires the stored commit to be identical.
+pub(crate) async fn append_copy(
+    destination: &EncryptedStore,
+    commit: &DomainCommitV1,
+    prior_head: CommitSeq,
+    batch: &AccountingBatchV1,
+    staged: Vec<StagedBatchHandle>,
+) -> Result<(), EngineError> {
+    let input = HistoryAppend {
+        prior_head,
+        records: commit.records.clone(),
+        decisions: commit.decisions.clone(),
+        result: commit.command_result.clone(),
+        staged,
+    };
+    let written = destination
+        .writer()
+        .append_closure(
+            input,
+            AccountingAdapter::prepare_closure(batch)?,
+            &ClosureControl::default(),
+            |_| Ok(()),
+        )
+        .await;
+    // A busy destination is retryable; any other failed copy is damage.
+    let written = written.map_err(|failure| match failure {
+        crate::CommitFailure::DefinitelyRolledBack(error)
+            if error == EngineError::unavailable() =>
+        {
+            error
+        }
+        _ => crate::schema::failure(),
+    })?;
+    if written != *commit {
+        return Err(crate::schema::failure());
+    }
+    Ok(())
 }
