@@ -49,6 +49,6 @@ mod generations;
 #[doc(hidden)]
 pub use generations::{GenerationFault, GenerationFaults, GenerationStep};
 pub use generations::{
-    GenerationId, GenerationMarkerV1, GenerationRegistry, KeyId, RetainedGeneration,
+    GenerationId, GenerationMarkerV1, GenerationRegistry, KeyId, PrivateRoot, RetainedGeneration,
     StagedGeneration,
 };
