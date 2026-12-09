@@ -238,18 +238,12 @@ impl AuthorityTransaction<'_> {
     ) -> Result<Option<(Vec<u8>, i64)>, EngineError> {
         self.inner.dataset_commit(id).await.map_err(sorted)
     }
-    pub async fn insert_reference(
+    pub async fn insert_references(
         &mut self,
         seq: i64,
-        position: i64,
-        kind: &str,
-        id: &str,
-        version: i64,
+        rows: &[(i64, &str, &str, i64)],
     ) -> Result<(), EngineError> {
-        self.inner
-            .insert_reference(seq, position, kind, id, version)
-            .await
-            .map_err(sorted)
+        self.inner.insert_references(seq, rows).await.map_err(sorted)
     }
     pub async fn promote_content(
         &mut self,
