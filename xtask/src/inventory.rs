@@ -355,6 +355,8 @@ pub(crate) const GATES: &[Gate] = &[
             "crates/currents-service/tests/archives.rs",
             "crates/currents-storage/tests/encrypted_archives.rs",
             "crates/currents-storage/tests/support/receipts.rs",
+            "crates/currents-verify/src/main.rs",
+            "crates/currents-verify/tests/replay_cli.rs",
             "schemas/archive/v1/archive.sql",
             "schemas/archive/v1/manifest.json",
             "docs/formats/archive-v1.md",
@@ -1455,6 +1457,13 @@ pub(crate) const SUITES: &[Suite] = &[
             "cur_029_1_scratch",
             "cur_029_1_unpublished",
         ],
+    ),
+    Suite::exact(
+        "CUR-029",
+        "currents-verify",
+        "replay_cli",
+        "",
+        &["cur_029_6", "cur_029_6_paths"],
     ),
     Suite::exact(
         "CUR-044",

@@ -400,11 +400,16 @@ dependencies = [
 name = "currents-verify"
 version = "0.0.0"
 dependencies = [
+ "currents-accounting",
  "currents-cipher",
  "currents-service",
  "currents-storage",
+ "currents-types",
+ "serde_json",
+ "sqlx",
  "tempfile",
  "tokio",
+ "uuid",
 ]
 
 [[package]]

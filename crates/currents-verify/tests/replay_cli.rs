@@ -1,59 +1,279 @@
-//! The public fixture key is not suitable for private data.
-use currents_cipher::{CipherProfileV1, DatasetKey};
-use currents_storage::EncryptedStore;
-use std::process::Command;
-#[tokio::test]
-async fn synthetic_headless_verification_preserves_source_and_rejects_collisions() {
-    let dir = tempfile::tempdir().unwrap();
-    let source = dir.path().join("source.db");
-    let store = EncryptedStore::open(&source, DatasetKey::new([0x61; 32]), CipherProfileV1)
+//! CUR-029: `currents-verify` checks a full archive offline and rebuilds its
+//! dataset. The public fixture key is not suitable for private data.
+#[path = "../../currents-storage/tests/support/closure.rs"]
+#[allow(dead_code)]
+mod fixture;
+use currents_accounting::{AccountingAdapter, ClosureControl};
+use currents_cipher::{CipherProfileV1, DatasetKey, RecoveryKey, open_archive_pool};
+use currents_service::{ArchiveCoordinator, ArchiveReport};
+use currents_storage::{ArchiveLimits, EncryptedStore, HistoryAppend};
+use currents_types::{
+    ids::{CommandId, CommitSeq, Digest},
+    records::AuthoritativeRecordV1,
+    results::{CommandResultV1, CommandState, EffectsV1},
+};
+use std::{
+    path::{Path, PathBuf},
+    process::{Command, Output},
+};
+
+/// The verifier's fixed archive key: ID and secret.
+const KEY_ID: [u8; 16] = [0x61; 16];
+const SECRET: [u8; 32] = [0x61; 32];
+
+/// A synthetic history of one metadata commit, exported to `archive.cur` with
+/// the verifier's key.
+struct Exported {
+    dir: tempfile::TempDir,
+    store: EncryptedStore,
+    archive: PathBuf,
+    report: ArchiveReport,
+}
+impl Exported {
+    async fn new() -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        let store = EncryptedStore::open(
+            &dir.path().join("source.db"),
+            DatasetKey::new([0x61; 32]),
+            CipherProfileV1,
+        )
         .await
         .unwrap();
-    store.close().await.unwrap();
-    let before = std::fs::read(&source).unwrap();
-    let destination = dir.path().join("destination.db");
-    let run = |destination: &std::path::Path| {
-        Command::new(env!("CARGO_BIN_EXE_currents-verify"))
-            .arg("--synthetic")
-            .arg(&source)
-            .arg(destination)
-            .output()
-            .unwrap()
-    };
-    let result = run(&destination);
-    assert!(
-        result.status.success(),
-        "{}",
-        String::from_utf8_lossy(&result.stderr)
-    );
-    assert!(String::from_utf8_lossy(&result.stdout).contains("verified synthetic replay"));
-    assert_eq!(std::fs::read(&source).unwrap(), before);
-    let destination_before = std::fs::read(&destination).unwrap();
-    assert!(!run(&destination).status.success());
-    assert_eq!(std::fs::read(&destination).unwrap(), destination_before);
-    assert!(!run(&source).status.success());
-    #[cfg(unix)]
-    {
-        let link = dir.path().join("destination-link.db");
-        std::os::unix::fs::symlink(&source, &link).unwrap();
-        assert!(!run(&link).status.success());
-        assert!(
-            !Command::new(env!("CARGO_BIN_EXE_currents-verify"))
-                .arg("--synthetic")
-                .arg(&link)
-                .arg(dir.path().join("from-link.db"))
-                .output()
-                .unwrap()
-                .status
-                .success()
-        );
-        assert!(!dir.path().join("from-link.db").exists());
+        metadata(&store).await;
+        let archive = dir.path().join("archive.cur");
+        let report = export(&store, &archive, &RecoveryKey::new(KEY_ID, SECRET)).await;
+        Self {
+            dir,
+            store,
+            archive,
+            report,
+        }
     }
-    assert!(
-        !Command::new(env!("CARGO_BIN_EXE_currents-verify"))
-            .output()
-            .unwrap()
-            .status
-            .success()
+    fn path(&self, name: &str) -> PathBuf {
+        self.dir.path().join(name)
+    }
+    async fn close(self) {
+        self.store.close().await.unwrap();
+    }
+}
+
+async fn export(store: &EncryptedStore, archive: &Path, key: &RecoveryKey) -> ArchiveReport {
+    ArchiveCoordinator::export_full(&store.history(), archive, key, ArchiveLimits::default())
+        .await
+        .unwrap()
+}
+
+/// Commits one metadata batch, as `crates/currents-storage/tests/replay.rs` does.
+async fn metadata(store: &EncryptedStore) {
+    let prefix = store.writer().audited_prefix().await.unwrap();
+    let state = fixture::initial_state(prefix.native_head);
+    let (batch, mut records) = fixture::metadata(&state);
+    records.push(AuthoritativeRecordV1::FrozenAccountingManifest(
+        AccountingAdapter::manifest(fixture::id(90000), &batch).unwrap(),
+    ));
+    store
+        .writer()
+        .synthetic_append(
+            HistoryAppend {
+                prior_head: CommitSeq(0),
+                records,
+                decisions: vec![],
+                staged: vec![],
+                result: CommandResultV1 {
+                    command_id: fixture::id::<CommandId>(90001),
+                    digest: Digest([1; 32]),
+                    state: CommandState::Committed,
+                    commit: None,
+                    effects: EffectsV1 {
+                        records: vec![],
+                        accounts: vec![],
+                        amounts: vec![],
+                        invalidations: vec![],
+                    },
+                    health: vec![],
+                    rule_runs: vec![],
+                },
+            },
+            AccountingAdapter::prepare_closure(&batch).unwrap(),
+            &ClosureControl::default(),
+        )
+        .await
+        .unwrap();
+}
+
+fn verify(archive: &Path, destination: &Path) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_currents-verify"))
+        .arg("--synthetic")
+        .arg(archive)
+        .arg(destination)
+        .output()
+        .unwrap()
+}
+
+/// Asserts that `output` is a failed run that printed only `line`.
+fn fails(output: &Output, line: &str) {
+    assert!(!output.status.success());
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "");
+    assert_eq!(
+        String::from_utf8_lossy(&output.stderr),
+        format!("currents-verify: {line}\n")
     );
+}
+
+/// Asserts that nothing exists at `destination` or beside it as its
+/// `-wal` or `-shm` file.
+fn absent(destination: &Path) {
+    for suffix in ["", "-wal", "-shm"] {
+        let mut path = destination.as_os_str().to_owned();
+        path.push(suffix);
+        assert!(
+            std::fs::symlink_metadata(&path).is_err(),
+            "{}",
+            Path::new(&path).display()
+        );
+    }
+}
+
+/// A digest as the success line writes it.
+fn hex(digest: Digest) -> String {
+    serde_json::to_value(digest)
+        .unwrap()
+        .as_str()
+        .unwrap()
+        .to_owned()
+}
+
+const READ: &str = "read: InvalidReference, next action CorrectInput";
+
+#[tokio::test]
+async fn cur_029_6() {
+    let exported = Exported::new().await;
+    let archive = &exported.archive;
+    let before = std::fs::read(archive).unwrap();
+
+    let missing = exported.path("missing.cur");
+    let destination = exported.path("missing.db");
+    fails(&verify(&missing, &destination), READ);
+    absent(&destination);
+
+    let foreign = exported.path("foreign.cur");
+    export(
+        &exported.store,
+        &foreign,
+        &RecoveryKey::new(KEY_ID, [0x62; 32]),
+    )
+    .await;
+    let foreign_before = std::fs::read(&foreign).unwrap();
+    let destination = exported.path("foreign.db");
+    fails(
+        &verify(&foreign, &destination),
+        "decrypt: IntegrityFailure, next action Recover",
+    );
+    absent(&destination);
+    assert_eq!(std::fs::read(&foreign).unwrap(), foreign_before);
+
+    let altered = exported.path("altered.cur");
+    std::fs::copy(archive, &altered).unwrap();
+    let pool = open_archive_pool(
+        &altered,
+        &RecoveryKey::new(KEY_ID, SECRET),
+        CipherProfileV1,
+        1,
+    )
+    .await
+    .unwrap();
+    let changed = sqlx::query(
+        "UPDATE archive_records SET canonical=CAST(canonical||x'20' AS BLOB) WHERE seq=1",
+    )
+    .execute(pool.pool())
+    .await
+    .unwrap();
+    assert_eq!(changed.rows_affected(), 1);
+    pool.close().await;
+    let altered_before = std::fs::read(&altered).unwrap();
+    let destination = exported.path("altered.db");
+    fails(
+        &verify(&altered, &destination),
+        "verify: IntegrityFailure, next action Recover",
+    );
+    absent(&destination);
+    assert_eq!(std::fs::read(&altered).unwrap(), altered_before);
+
+    let destination = exported.path("rebuilt.db");
+    let output = verify(archive, &destination);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{stderr}");
+    assert_eq!(stderr, "");
+    let report = &exported.report;
+    let (journal, domain) = (hex(report.journal_hash), hex(report.domain_hash));
+    for digest in [&journal, &domain] {
+        assert_eq!(digest.len(), 64);
+        assert!(
+            digest
+                .bytes()
+                .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+        );
+    }
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert_eq!(
+        stdout,
+        format!(
+            "verified archive kind=Full records={} cutoff={} journal={journal} domain={domain}\n",
+            report.records, report.cutoff.0
+        )
+    );
+    for debug in ["{", "Digest(", "ArchiveReport"] {
+        assert!(!stdout.contains(debug), "{stdout}");
+    }
+    assert!(std::fs::metadata(&destination).unwrap().len() > 0);
+    assert_eq!(std::fs::read(archive).unwrap(), before);
+    exported.close().await;
+}
+
+#[tokio::test]
+async fn cur_029_6_paths() {
+    let exported = Exported::new().await;
+    let archive = &exported.archive;
+    let before = std::fs::read(archive).unwrap();
+    let unchanged = |path: &Path, bytes: &[u8]| assert_eq!(std::fs::read(path).unwrap(), bytes);
+
+    let existing = exported.path("existing.db");
+    std::fs::write(&existing, b"existing").unwrap();
+    fails(&verify(archive, &existing), READ);
+    unchanged(&existing, b"existing");
+
+    let linked = exported.path("linked.db");
+    std::os::unix::fs::symlink(&existing, &linked).unwrap();
+    fails(&verify(archive, &linked), READ);
+    unchanged(&existing, b"existing");
+    assert_eq!(std::fs::read_link(&linked).unwrap(), existing);
+
+    let dangling = exported.path("dangling.db");
+    let target = exported.path("target.db");
+    std::os::unix::fs::symlink(&target, &dangling).unwrap();
+    fails(&verify(archive, &dangling), READ);
+    absent(&target);
+
+    let fresh = exported.path("fresh.db");
+    let wal = exported.path("fresh.db-wal");
+    std::fs::write(&wal, b"stale").unwrap();
+    fails(&verify(archive, &fresh), READ);
+    unchanged(&wal, b"stale");
+    assert!(std::fs::symlink_metadata(&fresh).is_err());
+
+    fails(&verify(archive, archive), READ);
+
+    let archive_link = exported.path("archive-link.cur");
+    std::os::unix::fs::symlink(archive, &archive_link).unwrap();
+    let destination = exported.path("from-link.db");
+    fails(&verify(&archive_link, &destination), READ);
+    absent(&destination);
+
+    let bare = Command::new(env!("CARGO_BIN_EXE_currents-verify"))
+        .output()
+        .unwrap();
+    fails(&bare, READ);
+
+    unchanged(archive, &before);
+    exported.close().await;
 }
