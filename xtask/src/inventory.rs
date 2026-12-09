@@ -349,6 +349,10 @@ pub(crate) const GATES: &[Gate] = &[
         "CUR-029",
         &[
             "crates/currents-storage/src/archive.rs",
+            "crates/currents-storage/src/archive/load.rs",
+            "crates/currents-storage/src/scratch.rs",
+            "crates/currents-service/src/archive.rs",
+            "crates/currents-service/tests/archives.rs",
             "crates/currents-storage/tests/encrypted_archives.rs",
             "crates/currents-storage/tests/support/receipts.rs",
             "schemas/archive/v1/archive.sql",
@@ -1438,6 +1442,18 @@ pub(crate) const SUITES: &[Suite] = &[
             "cur_029_4_kill",
             "cur_029_4_space_shortage",
             "cur_029_limits",
+        ],
+    ),
+    Suite::exact(
+        "CUR-029",
+        "currents-service",
+        "archives",
+        "",
+        &[
+            "cur_029_1",
+            "cur_029_1_omissions",
+            "cur_029_1_scratch",
+            "cur_029_1_unpublished",
         ],
     ),
     Suite::exact(
