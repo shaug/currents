@@ -50,6 +50,11 @@ CREATE TABLE currents_staging_chunks (
  token BLOB NOT NULL REFERENCES currents_staging(token), position INTEGER NOT NULL CHECK(position>=0), bytes BLOB NOT NULL CHECK(length(bytes)<=1048576),
  chunk_digest BLOB NOT NULL CHECK(length(chunk_digest)=32), PRIMARY KEY(token,position)
 ) STRICT;
+-- C06 replay snapshot: at most one row of opaque bytes, which storage never
+-- decodes. A disposable cache, not authority, so a write replaces the row.
+CREATE TABLE currents_snapshot (
+ slot INTEGER PRIMARY KEY CHECK(slot=0), through INTEGER NOT NULL CHECK(through>0), bytes BLOB NOT NULL
+) STRICT;
 CREATE TRIGGER currents_commits_no_update BEFORE UPDATE ON currents_commits BEGIN SELECT RAISE(ABORT,'immutable authority'); END;
 CREATE TRIGGER currents_commits_no_delete BEFORE DELETE ON currents_commits BEGIN SELECT RAISE(ABORT,'immutable authority'); END;
 CREATE TRIGGER currents_items_no_update BEFORE UPDATE ON currents_items BEGIN SELECT RAISE(ABORT,'immutable authority'); END;

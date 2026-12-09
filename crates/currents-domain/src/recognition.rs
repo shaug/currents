@@ -695,7 +695,8 @@ pub(crate) fn restore(
 /// What one ownership check established over a set of adoptions: the
 /// pending adoptions consumed, the legs, recognitions and facts owned, and
 /// each pending adoption that nothing consumed.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
 pub(crate) struct Ownership {
     pub(crate) consumed: BTreeSet<AdoptionId>,
     pub(crate) legs: BTreeSet<LegId>,
@@ -705,7 +706,8 @@ pub(crate) struct Ownership {
 }
 /// A pending adoption's facts, which only the posted adoption that consumes
 /// it may share, and its legs' accounts, which that adoption's legs match.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
 pub(crate) struct Pending {
     pub(crate) facts: BTreeSet<Fact>,
     pub(crate) accounts: BTreeSet<AccountId>,

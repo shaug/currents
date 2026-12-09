@@ -426,6 +426,7 @@ pub(crate) const SUITES: &[Suite] = &[
             "chain_tamper",
             "duplicate_bytes",
             "prefix_visibility",
+            "snapshot_row_is_replaced",
             "staging_failure",
         ],
     ),
