@@ -7,7 +7,7 @@ use sqlx::{Row, SqlitePool};
 
 // Generated from the reviewed native/Currents schema, not from the opened file.
 const EXPECTED_SCHEMA_SHA256: &str =
-    "bbadeb721ee266f07a0effe2c7f711d6763bfbcfa09a57f785188aab21462912";
+    "6ab9443af66303b560460b0313785c40b9d3b257d9d2cfed71d49d1575629267";
 
 pub struct SchemaAttestation {
     pub schema_sha256: String,

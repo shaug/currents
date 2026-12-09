@@ -62,13 +62,15 @@ keep a rejected open from doing that:
 
 `EncryptedStore::open(path, key, profile)` creates native metadata through the
 accounting adapter, the namespaced Currents atomic-record table, then the CUR008
-authority migration. Existing files must match the reviewed 162-object schema
-fingerprint before native open; missing tables, indexes and triggers are not
-silently repaired. The attestation includes a length-prefixed hash of ordered
+authority migration. That migration also creates `currents_snapshot`, which
+holds at most one replay snapshot (C06) as opaque bytes beside its `through`;
+a write replaces the row, and storage never decodes it. Existing files must
+match the reviewed 163-object schema fingerprint before native open; missing
+tables, indexes and triggers are not silently repaired. The attestation includes a length-prefixed hash of ordered
 object type/name/table/SQL and a separate migration source hash.
 `fixtures/storage/schema-v1.json` records the complete inventory from a freshly
 initialized SQLCipher file, including native and authority objects. Its schema
-SHA-256 is `bbadeb721ee266f07a0effe2c7f711d6763bfbcfa09a57f785188aab21462912`.
+SHA-256 is `6ab9443af66303b560460b0313785c40b9d3b257d9d2cfed71d49d1575629267`.
 Changes to either schema require regenerating and reviewing this evidence.
 
 Authority definitions, references and content references have covering indexes

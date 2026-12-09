@@ -324,8 +324,14 @@ dto!(StagedEvidenceV1 {
 });
 /// A file on the owner's machine that host maintenance reads or writes: an
 /// absolute path of at most 4,096 bytes with no NUL byte.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, PartialEq, Eq, Serialize)]
 pub struct ArchivePathV1(String);
+/// Debug output never shows the path.
+impl std::fmt::Debug for ArchivePathV1 {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("ArchivePathV1(..)")
+    }
+}
 impl ArchivePathV1 {
     const MAX_BYTES: usize = 4096;
     /// `path`, or `None` when it is relative, too long or holds a NUL byte.

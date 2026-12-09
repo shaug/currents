@@ -299,6 +299,40 @@ impl Writer {
             result: commit.command_result,
         })
     }
+    /// Store `bytes` as the dataset's one replay snapshot, which ends at
+    /// commit `through`, in place of any earlier one. Storage never decodes
+    /// them.
+    pub async fn write_snapshot(
+        &self,
+        through: CommitSeq,
+        bytes: &[u8],
+    ) -> Result<(), EngineError> {
+        let through = i64::try_from(through.0).map_err(|_| EngineError::invalid())?;
+        sqlx::query(
+            "INSERT INTO currents_snapshot(slot,through,bytes) VALUES(0,?,?) \
+             ON CONFLICT(slot) DO UPDATE SET through=excluded.through, bytes=excluded.bytes",
+        )
+        .bind(through)
+        .bind(bytes)
+        .execute(&self.pool)
+        .await
+        .map_err(|error| crate::schema::pool_failure(&self.rejection, error))?;
+        Ok(())
+    }
+    /// The stored replay snapshot's `through` and bytes, as `write_snapshot`
+    /// stored them, or `None` when the dataset holds none.
+    pub async fn read_snapshot(&self) -> Result<Option<(CommitSeq, Vec<u8>)>, EngineError> {
+        let row: Option<(i64, Vec<u8>)> =
+            sqlx::query_as("SELECT through,bytes FROM currents_snapshot WHERE slot=0")
+                .fetch_optional(&self.pool)
+                .await
+                .map_err(|error| crate::schema::pool_failure(&self.rejection, error))?;
+        row.map(|(through, bytes)| {
+            let through = u64::try_from(through).map_err(|_| crate::schema::failure())?;
+            Ok((CommitSeq(through), bytes))
+        })
+        .transpose()
+    }
     /// Complete structural authority audit followed by a locked exact-tip/native
     /// comparison. This is not C06 financial replay or a production-ready claim.
     pub async fn audited_prefix(&self) -> Result<AccountingPrefixV1, EngineError> {

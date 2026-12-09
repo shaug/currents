@@ -16,7 +16,7 @@ use zeroize::Zeroizing;
 
 /// Host-supplied raw 256-bit secret. It is neither serializable, Debug nor Clone.
 /// Clearing is best effort: this cannot erase caller copies, swap or crash memory.
-/// ```compile_fail
+/// ```compile_fail,E0277
 /// let key = currents_cipher::DatasetKey::new([0; 32]);
 /// println!("{key:?}");
 /// ```
@@ -24,6 +24,30 @@ pub struct DatasetKey(Zeroizing<[u8; 32]>);
 impl DatasetKey {
     pub fn new(bytes: [u8; 32]) -> Self {
         Self(Zeroizing::new(bytes))
+    }
+}
+
+/// Host-supplied raw 256-bit archive secret and the nonsecret 16-byte ID the
+/// host names it by. Like `DatasetKey`, it is neither serializable, Debug nor
+/// Clone, and clearing is best effort. Only the archive opens take one:
+/// ```compile_fail,E0308
+/// # use currents_cipher::{CipherProfileV1, DatasetKey, open_archive_pool};
+/// let key = DatasetKey::new([0; 32]);
+/// let _ = open_archive_pool(std::path::Path::new("/a"), &key, CipherProfileV1, 1);
+/// ```
+pub struct RecoveryKey {
+    id: [u8; 16],
+    secret: Zeroizing<[u8; 32]>,
+}
+impl RecoveryKey {
+    pub fn new(id: [u8; 16], bytes: [u8; 32]) -> Self {
+        Self {
+            id,
+            secret: Zeroizing::new(bytes),
+        }
+    }
+    pub fn id(&self) -> [u8; 16] {
+        self.id
     }
 }
 
@@ -172,11 +196,37 @@ async fn apply_key(
     Ok(())
 }
 
+/// How a pool's connections open their file. A dataset uses WAL. An archive
+/// uses a rollback journal, so a finished archive is one file, and SQLite's
+/// defensive settings, because its contents come from outside the dataset.
+#[derive(Clone, Copy)]
+struct Mode {
+    archive: bool,
+    read_only: bool,
+}
+impl Mode {
+    const DATASET: Self = Self {
+        archive: false,
+        read_only: false,
+    };
+    const ARCHIVE: Self = Self {
+        archive: true,
+        read_only: false,
+    };
+    /// A read-only connection to the same kind of file.
+    fn reader(self) -> Self {
+        Self {
+            read_only: true,
+            ..self
+        }
+    }
+}
+
 async fn initialize(
     connection: &mut SqliteConnection,
     key: &RetainedKey,
     profile: CipherProfileV1,
-    read_only: bool,
+    mode: Mode,
 ) -> Result<(), CipherError> {
     let version: String = sqlx::query_scalar("PRAGMA cipher_version")
         .fetch_one(&mut *connection)
@@ -204,21 +254,37 @@ async fn initialize(
         .fetch_one(&mut *connection)
         .await
         .map_err(|error| CipherError::of(&error))?;
-    if read_only {
-        sqlx::raw_sql("PRAGMA query_only=ON; PRAGMA synchronous=FULL; PRAGMA foreign_keys=ON; PRAGMA recursive_triggers=ON;")
-            .execute(&mut *connection).await.map_err(|error| CipherError::of(&error))?;
+    let access = match (mode.read_only, mode.archive) {
+        (true, _) => "PRAGMA query_only=ON;",
+        (false, false) => "PRAGMA journal_mode=WAL;",
+        (false, true) => "PRAGMA journal_mode=DELETE;",
+    };
+    let defensive = if mode.archive {
+        "PRAGMA trusted_schema=OFF; PRAGMA cell_size_check=ON;"
     } else {
-        sqlx::raw_sql("PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA foreign_keys=ON; PRAGMA recursive_triggers=ON;")
-            .execute(&mut *connection).await.map_err(|error| CipherError::of(&error))?;
-    }
+        ""
+    };
+    sqlx::raw_sql(AssertSqlSafe(format!("{access} {defensive} PRAGMA synchronous=FULL; PRAGMA foreign_keys=ON; PRAGMA recursive_triggers=ON;")))
+        .execute(&mut *connection).await.map_err(|error| CipherError::of(&error))?;
     let flags: (i64, i64, i64, i64) = sqlx::query_as("SELECT foreign_keys, recursive_triggers, synchronous, temp_store FROM pragma_foreign_keys, pragma_recursive_triggers, pragma_synchronous, pragma_temp_store")
         .fetch_one(&mut *connection).await.map_err(|error| CipherError::of(&error))?;
     let journal: String = sqlx::query_scalar("PRAGMA journal_mode")
         .fetch_one(&mut *connection)
         .await
         .map_err(|error| CipherError::of(&error))?;
-    if flags != (1, 1, 2, 2) || journal != "wal" {
+    if flags != (1, 1, 2, 2) || journal != if mode.archive { "delete" } else { "wal" } {
         return Err(CipherError::Rejected);
+    }
+    if mode.archive {
+        let defensive: (i64, i64) = sqlx::query_as(
+            "SELECT trusted_schema, cell_size_check FROM pragma_trusted_schema, pragma_cell_size_check",
+        )
+        .fetch_one(&mut *connection)
+        .await
+        .map_err(|error| CipherError::of(&error))?;
+        if defensive != (0, 1) {
+            return Err(CipherError::Rejected);
+        }
     }
     Ok(())
 }
@@ -231,7 +297,7 @@ pub async fn open_pool(
     profile: CipherProfileV1,
     max_connections: u32,
 ) -> Result<CipherPool, CipherError> {
-    open_pool_mode(path, key, profile, max_connections, false).await
+    open_pool_mode(path, key, profile, max_connections, Mode::DATASET).await
 }
 /// Existing-file evidence access. SQLite enforces read-only and query-only on
 /// every connection; no database creation or journal-mode mutation is requested.
@@ -241,15 +307,44 @@ pub async fn open_pool_read_only(
     profile: CipherProfileV1,
     max_connections: u32,
 ) -> Result<CipherPool, CipherError> {
-    open_pool_mode(path, key, profile, max_connections, true).await
+    open_pool_mode(path, key, profile, max_connections, Mode::DATASET.reader()).await
+}
+/// Creates or opens an archive for writing. The pool keeps its own copy of
+/// the secret and clears it at close, so the caller can reuse `key`.
+pub async fn open_archive_pool(
+    path: &Path,
+    key: &RecoveryKey,
+    profile: CipherProfileV1,
+    max_connections: u32,
+) -> Result<CipherPool, CipherError> {
+    let secret = DatasetKey(key.secret.clone());
+    open_pool_mode(path, secret, profile, max_connections, Mode::ARCHIVE).await
+}
+/// Opens an existing archive read-only and query-only.
+pub async fn open_archive_pool_read_only(
+    path: &Path,
+    key: &RecoveryKey,
+    profile: CipherProfileV1,
+    max_connections: u32,
+) -> Result<CipherPool, CipherError> {
+    let secret = DatasetKey(key.secret.clone());
+    open_pool_mode(
+        path,
+        secret,
+        profile,
+        max_connections,
+        Mode::ARCHIVE.reader(),
+    )
+    .await
 }
 async fn open_pool_mode(
     path: &Path,
     key: DatasetKey,
     profile: CipherProfileV1,
     max_connections: u32,
-    read_only: bool,
+    mode: Mode,
 ) -> Result<CipherPool, CipherError> {
+    let read_only = mode.read_only;
     profile.crypto_provider()?;
     if !(1..=16).contains(&max_connections) {
         return Err(CipherError::Rejected);
@@ -266,9 +361,13 @@ async fn open_pool_mode(
                 .try_exists()
                 .map_err(|_| CipherError::Rejected)?
         {
-            connect(path, &key, profile, 1, true).await?.0.close().await;
+            connect(path, &key, profile, 1, mode.reader())
+                .await?
+                .0
+                .close()
+                .await;
         }
-        connect(path, &key, profile, max_connections, read_only).await
+        connect(path, &key, profile, max_connections, mode).await
     }
     .await;
     match opened {
@@ -292,7 +391,7 @@ async fn connect(
     key: &RetainedKey,
     profile: CipherProfileV1,
     max_connections: u32,
-    read_only: bool,
+    mode: Mode,
 ) -> Result<(SqlitePool, Rejection), CipherError> {
     let retained = key.clone();
     let rejection = Rejection::default();
@@ -304,7 +403,7 @@ async fn connect(
             let key = retained.clone();
             let seen = seen.clone();
             Box::pin(async move {
-                initialize(connection, &key, profile, read_only)
+                initialize(connection, &key, profile, mode)
                     .await
                     .map_err(|error| {
                         if error == CipherError::Rejected {
@@ -316,8 +415,8 @@ async fn connect(
         })
         .connect_lazy_with(
             connection_options(path)
-                .create_if_missing(!read_only)
-                .read_only(read_only),
+                .create_if_missing(!mode.read_only)
+                .read_only(mode.read_only),
         );
     match pool.acquire().await {
         Ok(connection) => {
