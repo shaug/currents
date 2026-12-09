@@ -36,7 +36,7 @@
     },
     "Cargo.lock": {
       "upstream_sha256": "072ce8be2c6a1b605aa029b80524044179f2fe7588cb48e55c8002ae5d350f05",
-      "patched_sha256": "58a353d046973019fde13a084feb46df21cd42764992ed53156f2b2fc458324e"
+      "patched_sha256": "51c2d2a15f7163b790451a88d1fa810edb41c5bd03e050ea9a409536e319b598"
     },
     "Cargo.toml": {
       "upstream_sha256": "0ea037bbdd701554282ef42d80da736d7aebe5b370064799d3a55fecd5427fd8",
@@ -2010,5 +2010,5 @@
   "initialization_patch_sha256": "a18e357c5b74ef67daa7a25bf962141d6d0a9851a9825c864f9783845bf8f544",
   "authority_patch_sha256": "f905037c8456c2e9923418db0d18292a1d50a5be9ce57029d32884e0b26f7edb",
   "multi_operation_patch_sha256": "2e9ef50c5f58e6cc38e11140a6a5931fac091c12b9f0a32d30a4598c1969a547",
-  "qualification_worker_patch_sha256": "429c4cba208931294ff777dfdc168504e44b19bd64fb81aa6f67c56a13cd4c5b"
+  "qualification_worker_patch_sha256": "9bb1303ac16632cd4e456d3e1beb7df0556657dbe807b3094d8724a3e69450f9"
 }
