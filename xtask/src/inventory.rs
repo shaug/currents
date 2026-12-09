@@ -365,6 +365,19 @@ pub(crate) const GATES: &[Gate] = &[
             "docs/formats/archive-v1.md",
         ],
     ),
+    Gate::suites(
+        "CUR-030",
+        &[
+            "crates/currents-service/src/service.rs",
+            "crates/currents-service/src/snapshot.rs",
+            "crates/currents-protocol/src/v1.rs",
+            "crates/currents-service/tests/snapshot_launch.rs",
+            "crates/currents-service/tests/support/every_variant.rs",
+            "crates/currents-service/tests/archives.rs",
+            "fixtures/contracts/v1/maintenance-responses.json",
+            "docs/replay.md",
+        ],
+    ),
     Gate::suites("CUR-044", &[]),
     Gate::suites(
         "CUR-047",
@@ -1472,6 +1485,19 @@ pub(crate) const SUITES: &[Suite] = &[
         "replay_cli",
         "",
         &["cur_029_6", "cur_029_6_fixture", "cur_029_6_paths"],
+    ),
+    Suite::exact(
+        "CUR-030",
+        "currents-service",
+        "snapshot_launch",
+        "cur_030",
+        &[
+            "cur_030_1",
+            "cur_030_3_damaged_history",
+            "cur_030_3_matched",
+            "cur_030_3_mismatch",
+            "cur_030_3_refusals",
+        ],
     ),
     Suite::exact(
         "CUR-044",

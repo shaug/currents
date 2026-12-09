@@ -31,6 +31,16 @@ from source staleness, coverage and freshness. A query answers at the commit its
 basis names and labels an earlier one historical, so it never returns a stale
 result as current.
 
+`Service::maintain` answers `MaintenanceRequestV1::Rebuild` with a check of
+the service's projection against full replay. The check holds the writer lock,
+so commands and queries wait while it runs, and withholds the prefix as
+`recover_into` does. It replays the whole history into a store in a scratch
+directory under a random key that nothing keeps, so it needs no recovery key.
+It compares the snapshot hash of the projection it replaced with the replayed
+projection's, keeps the replayed projection either way, and stores a snapshot
+of it when the two differ. Damaged history fails the check as it fails
+recovery.
+
 This is not active-generation switching. Rebuilding another file does not make a
 damaged original writable. C13/CUR-032 owns subsequent file/key activation.
 

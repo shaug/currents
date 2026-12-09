@@ -5,8 +5,9 @@ mod refusal;
 use currents_protocol::{
     ArchivePathV1, ArchiveReportV1, AuthorizationEnvelope, CanonicalLimits, EvidenceBytesV1,
     MAX_DEPTH, MAX_EVIDENCE_CHUNK_BYTES, MAX_MESSAGE_BYTES, MaintenanceRequestV1,
-    MaintenanceResponseV1, QueryV1, RequestV1, ResponseV1, VerifyRequestV1, canonical_bytes,
-    canonical_bytes_with_limits, decode, encode_answer_with_limits, encode_request,
+    MaintenanceResponseV1, QueryV1, RebuildReportV1, RequestV1, ResponseV1, VerifyRequestV1,
+    canonical_bytes, canonical_bytes_with_limits, decode, encode_answer_with_limits,
+    encode_request,
 };
 use currents_types::{
     errors::{ErrorClass, SafeNextAction},
@@ -229,9 +230,10 @@ fn cur_029_7_vectors() {
         MaintenanceResponseV1::schema()
     );
     assert_eq!(schema("ArchiveReportV1"), ArchiveReportV1::schema());
+    assert_eq!(schema("RebuildReportV1"), RebuildReportV1::schema());
     assert_eq!(
         round_trip::<MaintenanceResponseV1>("maintenance-responses.json"),
-        ["Archive", "Error"]
+        ["Archive", "Rebuilt", "Error"]
     );
     let report = &fixture("maintenance-responses.json")[0]["value"];
     let decoded: ArchiveReportV1 = decode(&serde_json::to_vec(report).unwrap()).unwrap();
