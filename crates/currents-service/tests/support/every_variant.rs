@@ -5,17 +5,16 @@
 //! and corrections (`correction_routes.rs`), the investment, currency and
 //! loan commands (`route_commands.rs`), planning (`forecast_matching.rs`)
 //! and reconciliation (`reconciliation_claims.rs`). The including test
-//! supplies `golden` and the support modules this file names. All input is
-//! synthetic.
+//! supplies the support modules this file names. All input is synthetic.
 use super::{
-    claims, fixture, generations, golden, security_transfers, segments, support,
-    support_financial::*, transfer_fixtures,
+    claims, fixture, generations, security_transfers, segments, support, support_financial::*,
+    transfer_fixtures,
 };
 use currents_acquisition::{
     capture::BoundedEvidence, identity::RelationshipSourceParser, parse::FileParser,
 };
 use currents_domain::{catalog::CatalogEngine, reconciliation::ReconciliationEngine};
-use currents_protocol::OperationV1;
+use currents_protocol::{CommandBodyV1, OperationV1, decode};
 use currents_service::{DomainPlanner, ImportEvidence};
 use currents_types::{
     associations::{RelationshipAmountCorrectionV1, RelationshipCorrectionProfileV1},
@@ -144,6 +143,21 @@ fn csv(receipt: u32, csv: &str, unit: UnitDefinition) -> CaptureBatch {
     FileParser::parse(input.unwrap(), profile).unwrap()
 }
 
+/// The operation of the golden command `kind` in the contract fixtures.
+pub fn golden(kind: &str) -> OperationV1 {
+    let cases: Vec<serde_json::Value> = serde_json::from_str(include_str!(
+        "../../../../fixtures/contracts/v1/specified-commands.json"
+    ))
+    .unwrap();
+    let case = cases
+        .into_iter()
+        .find(|c| c["operation"]["kind"] == kind)
+        .unwrap();
+    decode::<CommandBodyV1>(&serde_json::to_vec(&case).unwrap())
+        .unwrap()
+        .operation
+}
+
 /// The service that commits the history, and the serial of its last
 /// command.
 pub struct EveryVariant {
@@ -172,6 +186,14 @@ impl EveryVariant {
 
     /// The history, in a new service at `path`.
     pub async fn new(path: &Path) -> Self {
+        let mut h = Self::through_loan(path).await;
+        h.after_loan().await;
+        h
+    }
+
+    /// The history's ledger families, through the loan family, in a new
+    /// service at `path`. `after_loan` commits the rest.
+    pub async fn through_loan(path: &Path) -> Self {
         use ObservationKind::{Balance, Movement};
         let evidence = [
             (2900, 3300, "2026-11-01", Balance),
@@ -234,12 +256,17 @@ impl EveryVariant {
         h.investments().await;
         h.currencies().await;
         h.loan().await;
-        h.planning().await;
-        h.reconciliation().await;
-        h.organization().await;
-        h.relationship_parse().await;
-        h.review_and_policy().await;
         h
+    }
+
+    /// The planning, reconciliation, organization, parse, review and policy
+    /// families.
+    pub async fn after_loan(&mut self) {
+        self.planning().await;
+        self.reconciliation().await;
+        self.organization().await;
+        self.relationship_parse().await;
+        self.review_and_policy().await;
     }
 
     /// Savings opens at 3,300 USD on 2026-11-01 in segment 707. A transfer

@@ -392,10 +392,24 @@ dto!(ArchiveReportV1 {
     journal_hash: Digest,
     domain_hash: Digest
 });
+// What one rebuild found: the replay's commit `through`, its posting and
+// domain hashes as `journal_hash` and `domain_hash`, the replayed
+// projection's snapshot hash, and the snapshot hash of the projection the
+// rebuild replaced, or none when the service held no projection at the
+// head. The two snapshot hashes differ when the replaced projection did not
+// match full replay.
+dto!(RebuildReportV1 {
+    dataset_id: DatasetId,
+    through: CommitSeq,
+    journal_hash: Digest,
+    domain_hash: Digest,
+    state_hash: Digest,
+    prior_state_hash: Option<Digest>
+});
 // The answer to one `MaintenanceRequestV1`, which only the host receives.
-// `Archive` answers an export or a verification, and `Error` any request the
-// owner refused.
-tagged!(MaintenanceResponseV1 { Archive(ArchiveReportV1), Error(EngineError) });
+// `Archive` answers an export or a verification, `Rebuilt` a rebuild, and
+// `Error` any request the owner refused.
+tagged!(MaintenanceResponseV1 { Archive(ArchiveReportV1), Rebuilt(RebuildReportV1), Error(EngineError) });
 /// Host-supplied context. There is intentionally no Deserialize implementation.
 pub struct RequestContext {
     pub authenticated_client: ClientId,
