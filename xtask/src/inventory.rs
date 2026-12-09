@@ -1429,6 +1429,11 @@ pub(crate) const SUITES: &[Suite] = &[
         &[
             "archive_manifest_schema",
             "cur_029_2",
+            "cur_029_3_key_and_profile",
+            "cur_029_3_oversized_fields",
+            "cur_029_3_relations",
+            "cur_029_3_schema_objects",
+            "cur_029_3_unexpected_schema",
             "cur_029_4_disk_full",
             "cur_029_4_kill",
             "cur_029_4_space_shortage",

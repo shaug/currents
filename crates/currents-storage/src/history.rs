@@ -20,7 +20,7 @@ use sha2::{Digest as _, Sha256};
 use sqlx::{Row, Sqlite, SqlitePool, Transaction};
 use std::collections::BTreeMap;
 
-const MAX_COMMIT: usize = 64 * 1_048_576;
+pub(crate) const MAX_COMMIT: usize = 64 * 1_048_576;
 const MAX_OBSERVATIONS: usize = 10_000;
 // Shared with the private schema query-plan regression so it explains the reader SQL.
 // Each reads one table's rows for a whole commit; the reader groups them by item.
