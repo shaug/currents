@@ -50,7 +50,8 @@ The manifest holds no secret. Its fields:
   8-byte big-endian length and its bytes. A record member is the record's
   SHA-256; a blob member is the object's digest and its 8-byte big-endian byte
   count. Records go in sequence order and blobs in digest order.
-- `chunks` and `evidence_bytes`: the chunk count and the evidence byte total.
+- `chunks`, `chunk_bytes` and `evidence_bytes`: the chunk count, the chunk
+  size the writer used and the evidence byte total.
 - `definitions` (the semantic definitions) and `references` (the reference
   closure): sets over the source's definition and reference index rows, in
   commit order. Each member is the canonical JSON of
@@ -85,6 +86,49 @@ whose estimate passes `encrypted_bytes`, and returns a retryable storage
 failure when the estimate passes the destination filesystem's free space. While
 it writes, it refuses again once the record count or the file's pages pass
 those limits.
+
+## Reader checks
+
+`open_full` refuses an archive that is not exactly this format, before it
+returns a `ValidatedArchiveSource`. Every refusal is an `IntegrityFailure`
+with next action `Recover`, except a manifest `format_version` other than 1,
+which is an unsupported-version refusal. It checks, in order:
+
+1. **Key and profile.** `open_archive_pool_read_only` decrypts the file with
+   the given `RecoveryKey` under `CipherProfileV1` only. A wrong key or a file
+   written under other cipher settings, such as 1,024-byte pages, fails.
+2. **Schema.** Each `sqlite_schema` row's `type`, `name`, `tbl_name` and `sql`
+   must equal a statement in `archive.sql`, or one of the two automatic
+   indexes SQLite adds for the primary keys of `archive_blobs` and
+   `archive_chunks`. Every such row must be present. The check reads the rows
+   only, so a trigger, view, virtual table, extra or missing table, index or
+   column, or changed column type fails before anything loads or runs it.
+3. **Field bounds.** SQL `length()` and `typeof()` measure every TEXT and BLOB
+   field before anything reads it:
+
+   | Column | Bound |
+   | --- | --- |
+   | `archive_manifest.canonical` | a BLOB of at most 65,536 bytes, in slot 0 only |
+   | `archive_records.digest`, `archive_blobs.digest`, `archive_chunks.digest` | a BLOB of exactly 32 bytes |
+   | `archive_records.canonical` | a BLOB of at most 64 MiB, the bound on one commit |
+   | `archive_blobs.byte_count` | an integer from 0 to 100 MiB, the bound on one evidence object |
+   | `archive_chunks.bytes` | a BLOB of 1 to the manifest's `chunk_bytes` bytes |
+
+   The manifest's `chunk_bytes` must be from 1 byte to 1 MiB.
+4. **Relations.** Records run from sequence 1 through the cutoff with no gap
+   or repeat. Each blob's chunks run from position 0 with no gap or repeat,
+   every chunk but the last holds exactly `chunk_bytes` bytes, and their sizes
+   add up to the blob's byte count. Each chunk belongs to a blob
+   in `archive_blobs`. The manifest's
+   record, blob and chunk counts and evidence total equal the rows'. Every
+   blob a record names is present, every blob present is named, and a named
+   byte count equals the stored one.
+5. **Digests.** Each record's bytes match its stored SHA-256, each blob's
+   chunks hash to its digest, and the record and blob sets match the
+   manifest.
+
+Checks that need the domain, such as a reference to a missing policy or
+calendar definition, belong to the replay that verifies a full archive.
 
 ## Publication
 
