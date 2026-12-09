@@ -10,7 +10,7 @@ timed operation's preview and its submit cost at most 1.5 times as much at
 50,000 records as at 5,000, or less than 1 ms at both sizes, except five. The
 dataset policy preview, the split correction, the recognition correction and
 the segment replacement are the bound's listed exceptions. `AssociateLegs`
-costs 5.5 times as much in its submit, because each association revision
+costs 5.6 times as much in its submit, because each association revision
 makes the audit trail start over (#619). A position query runs no full
 recognition audit, and
 `crates/currents-service/tests/audit_fallbacks.rs` fails when a routed command
@@ -54,15 +54,16 @@ before it checks for an anchor, and it selects among a component's balances by
 comparing each with every other.
 
 On the benchmark history, the reads the six timed queries run stay far under
-the target at 630,002 records. Checking 0's query sums its legs, in 3.81 ms at
-the median. SCA's query reads every trade, every association head and every
-holdings snapshot, in 3.28 ms. Savings 0 and savings 1 each choose among about
-5,170 daily balances, and savings 0's query builds a Balance claim for its
-selected balance though it has no anchor; each takes under 18 ms at the
-median. The timed queries never read the FX rates or the snapshot prices,
-because euro cash and SCA have no balance, anchor or opening and so no known
-amount to value. They never read the import receipts either, because the
-history holds no transfers.
+the target at 630,037 records. Checking 0's query sums its legs, in 3.67 ms at
+the median. Euro cash's query adds its legs to its opening and converts the
+sum to dollars with the latest euro rate, which it finds by reading all 5,172
+rate imports, in 3.50 ms. SCA's query reads every trade, every association
+head and every holdings snapshot, then sorts the snapshots' 15,516 prices by
+date to value its shares at the latest price, in 4.88 ms. Savings 0 and
+savings 1 each choose among about 5,170 daily balances, and savings 0's query
+builds a Balance claim for its selected balance though it has no anchor; each
+takes under 18 ms at the median. The timed queries never read the import
+receipts, because the history holds no transfers.
 
 ## The benchmark
 
@@ -74,24 +75,27 @@ replay verifies real content. A record is one authoritative row: an
 observation, a parse product, a leg, an adoption, a recognition, a manifest, a
 decision and so on.
 
-The household has 55 accounts: 3 checking, 4 savings, 4 cards, brokerage
+The household has 56 accounts: 3 checking, 4 savings, 4 cards, brokerage
 cash, a euro account, 3 security positions with their controls, 19 spending
-and 2 income categories, the exchange, opening, unresolved, disposal and gain
-controls, a house and a car, a mortgage and a car loan, and an interest
-account for each loan. Savings 0 and savings 1 each declare an alias for their
-import connection. From 2016-01-01 each account imports its rows once a day,
-as a feed does, and the owner adopts each row in its own command: about four
-purchases a day, two paychecks every two weeks, monthly utilities and
-interest, a buy of each position and a sale of one share of one position each
-month, two dollar-to-euro exchanges a month and occasional euro spending. The
-other kinds come at these rates:
+and 2 income categories, the exchange, unresolved, disposal and gain
+controls, an opening control for each currency, a house and a car, a mortgage
+and a car loan, and an interest account for each loan. Savings 0 and
+savings 1 each declare an alias for their import connection. From 2016-01-01
+each account imports its rows once a day, as a feed does, and the owner adopts
+each row in its own command: about four purchases a day, two paychecks every
+two weeks, monthly utilities and interest, a buy of each position and a sale
+of one share of one position each month, two dollar-to-euro exchanges a month
+and occasional euro spending. The other kinds come at these rates:
 
 - Each day the household imports the day's euro rate in dollars, the broker's
   holdings snapshot of the three positions with a price for each, and a posted
   balance for savings 0 and savings 1. The owner never adopts the balances.
-- On the first day, before any other activity, the owner opens savings 1 from
-  its balance the day before. That opening anchors savings 1's balances.
-  Savings 0 has no anchor.
+- On the first day, before any other activity, the owner opens savings 1 and
+  euro cash from their balances the day before, and each opening anchors its
+  account's balances. The owner also opens SCA, the first position's
+  quantity account, from a holdings snapshot of the day before that lists 10
+  shares. SCA's query counts its shares from that opening. Savings 0 has no
+  anchor.
 - About half of the card purchases first arrive as a pending hold. A hold
   posts one to three days later, a quarter of them at a higher amount, as a
   tip does. About one hold in 25 never posts, and the owner expires it a week
@@ -114,12 +118,12 @@ other kinds come at these rates:
   first one on every leg a synthetic row reports, and a standing grant for
   that rule on the cards. The owner's category replaces the rule's.
 
-That is about 43,000 records and 8,600 commits a year. The 630,002-record
-history runs from 2016-01-01 to 2030-02-27 in 124,581 commits. It holds 5,172
+That is about 43,000 records and 8,600 commits a year. The 630,037-record
+history runs from 2016-01-01 to 2030-02-27 in 124,588 commits. It holds 5,172
 rate imports and 5,172 holdings snapshots, 10,344 savings balances, 510 buys
-and 170 sales, one opening, 6,949 holds, 16,145 other posted adoptions, 229
-loan payments and 340 exchanges. The 50,025-record store ends on 2017-02-26
-and the 5,058-record store on 2016-02-11.
+and 170 sales, three openings, 6,949 holds, 16,145 other posted adoptions,
+229 loan payments and 340 exchanges. The 50,060-record store ends on
+2017-02-26 and the 5,093-record store on 2016-02-11.
 
 With `--statements KIB`, each account instead imports one statement a month:
 a file of the month's rows, and a statement document of `KIB` kibibytes as
@@ -150,7 +154,9 @@ planner refuses. Each round:
   (`SetOrganization`);
 - queries the position of six components at the head: checking 0, which
   receives each round's import; checking 2, which no activity touches; euro
-  cash; SCA, the first position's quantity account; savings 0, with a daily
+  cash, whose query converts its euros to dollars with the latest euro rate;
+  SCA, whose query values its shares at the latest snapshot price; savings
+  0, with a daily
   balance and no anchor; and savings 1, with a daily balance and an opening
   anchor;
 - queries checking 0's position at the commit before the round's import,
@@ -241,63 +247,64 @@ less the `open` run's, because `replay` opens the store first.
 
 Median and 95th percentile of 40 rounds, in milliseconds:
 
-| Query | 5,058 records | 50,025 records | 630,002 records |
+| Query | 5,093 records | 50,060 records | 630,037 records |
 | --- | ---: | ---: | ---: |
-| Checking 0 | 0.17 / 0.21 | 0.42 / 0.50 | 3.81 / 4.10 |
-| Checking 2 | 0.07 / 0.08 | 0.08 / 0.12 | 0.29 / 0.35 |
-| Euro cash | 0.07 / 0.09 | 0.12 / 0.16 | 0.89 / 0.98 |
-| SCA | 0.10 / 0.13 | 0.33 / 0.37 | 3.28 / 3.45 |
-| Savings 0 | 0.15 / 0.18 | 0.88 / 0.96 | 17.28 / 18.41 |
-| Savings 1 | 0.15 / 0.16 | 0.86 / 0.99 | 17.74 / 18.66 |
-| Checking 0 at the earlier commit | 4.12 / 5.37 | 31.86 / 33.96 | 416.79 / 448.59 |
+| Checking 0 | 0.15 / 0.19 | 0.35 / 0.40 | 3.67 / 3.81 |
+| Checking 2 | 0.06 / 0.08 | 0.07 / 0.09 | 0.26 / 0.32 |
+| Euro cash | 0.11 / 0.13 | 0.30 / 0.33 | 3.50 / 3.71 |
+| SCA | 0.12 / 0.14 | 0.33 / 0.38 | 4.88 / 5.42 |
+| Savings 0 | 0.15 / 0.16 | 0.81 / 0.86 | 17.75 / 18.48 |
+| Savings 1 | 0.15 / 0.16 | 0.80 / 0.85 | 17.78 / 18.73 |
+| Checking 0 at the earlier commit | 3.80 / 5.06 | 31.36 / 33.01 | 422.30 / 441.24 |
 
-Checking 2's query costs about the same at 50,025 records as at 5,058,
+Checking 2's query costs about the same at 50,060 records as at 5,093,
 because no activity touches checking 2. The query at the earlier commit copies
 the records and the accounting index through that commit, so it grows with the
 history.
 
 ### Commands
 
-Medians of 40 rounds, in milliseconds, at 5,058 / 50,025 / 630,002 records,
-and the ratio of the 50,025-record median to the 5,058-record one:
+Medians of 40 rounds, in milliseconds, at 5,093 / 50,060 / 630,037 records,
+and the ratio of the 50,060-record median to the 5,093-record one:
 
 | Operation | Preview | Ratio | Submit | Ratio |
 | --- | ---: | ---: | ---: | ---: |
-| `PublishImport` | 0.13 / 0.16 / 0.17 | 1.23 | 4.38 / 4.84 / 5.18 | 1.11 |
-| `AdoptActivity` | 0.33 / 0.37 / 0.78 | 1.12 | 5.23 / 5.84 / 6.01 | 1.12 |
-| `SetOccurrenceMatch` | 0.65 / 0.75 / 0.85 | 1.15 | 2.18 / 2.34 / 2.43 | 1.07 |
-| `SetOrganization` | 0.08 / 0.10 / 0.10 | 1.25 | 2.06 / 2.20 / 2.36 | 1.07 |
-| `SetDatasetPolicy` | 7.87 / 16.37 / 205.71 | 2.08 | 2.58 / 3.36 / 11.48 | 1.30 |
-| `ExpirePending` | 0.08 / 0.08 / 0.08 | 1.00 | 2.15 / 2.30 / 2.43 | 1.07 |
-| `RecordManualPosition` | 0.09 / 0.11 / 0.13 | 1.22 | 2.03 / 2.17 / 2.36 | 1.07 |
-| `RecordLoanPayment` | 0.48 / 0.53 / 0.53 | 1.10 | 6.27 / 6.65 / 6.92 | 1.06 |
-| `RecordFxExchange` | 0.56 / 0.61 / 0.62 | 1.09 | 7.18 / 7.64 / 7.96 | 1.06 |
-| `SetCommitment` | 0.79 / 0.85 / 0.94 | 1.08 | 2.38 / 2.55 / 2.61 | 1.07 |
-| `DeclareSecurity` | 0.12 / 0.14 / 0.14 | 1.17 | 2.96 / 3.20 / 3.31 | 1.08 |
-| `SetAccountCatalog` | 0.14 / 0.15 / 0.15 | 1.07 | 3.33 / 3.56 / 3.72 | 1.07 |
-| `DeclarePosition` | 0.10 / 0.12 / 0.22 | 1.20 | 2.09 / 2.18 / 2.43 | 1.04 |
-| `RecordTrade` | 0.61 / 0.67 / 0.78 | 1.10 | 7.04 / 7.52 / 7.79 | 1.07 |
-| `AdoptDisposalBasis` | 0.48 / 0.67 / 2.75 | 1.40 | 5.40 / 5.82 / 7.74 | 1.08 |
-| `RecordCorporateAction` | 0.32 / 0.35 / 0.41 | 1.09 | 4.58 / 4.87 / 5.17 | 1.06 |
-| `CorrectSplit` | 2.97 / 17.34 / 201.68 | 5.84 | 12.23 / 70.53 / 956.23 | 5.77 |
-| `SetScenario` | 0.08 / 0.08 / 0.10 | 1.00 | 2.39 / 2.52 / 2.73 | 1.05 |
-| `SetForecastAssumption` | 0.08 / 0.09 / 0.10 | 1.12 | 2.23 / 2.38 / 2.53 | 1.07 |
-| `SaveForecast` | 1.21 / 1.41 / 4.06 | 1.17 | 7.81 / 8.06 / 8.60 | 1.03 |
-| `SetReviewDisposition` | 0.06 / 0.07 / 0.07 | 1.17 | 2.07 / 2.32 / 2.76 | 1.12 |
-| `SetRule` | 0.08 / 0.09 / – | 1.12 | 2.14 / 2.28 / – | 1.07 |
-| `SetRuleGrant` | 0.07 / 0.08 / 0.11 | 1.14 | 2.02 / 2.21 / 2.52 | 1.09 |
-| `DisputeReconciliation` | 0.06 / 0.07 / 0.12 | 1.17 | 1.96 / 2.23 / 3.68 | 1.14 |
-| `EvaluateReconciliation` | 0.10 / 0.16 / 0.82 | 1.60 | 2.63 / 3.90 / 19.11 | 1.48 |
-| `ConfirmReconciliation` | 0.07 / 0.11 / 0.67 | 1.57 | 1.95 / 2.31 / 4.30 | 1.18 |
-| `TransferLots` | 0.51 / 0.80 / 4.16 | 1.57 | 5.26 / 6.01 / 10.36 | 1.14 |
-| `AssociateLegs` | 1.26 / 2.00 / 12.71 | 1.59 | 14.71 / 80.59 / 1117.54 | 5.48 |
-| `ReplaceAccountingSegment` | 16.12 / 110.05 / 1558.05 | 6.83 | 31.83 / 193.28 / 2742.17 | 6.07 |
-| `CorrectRecognition` | 0.71 / 2.80 / 39.18 | 3.94 | 15.42 / 84.47 / 1207.83 | 5.48 |
+| `PublishImport` | 0.13 / 0.14 / 0.16 | 1.08 | 4.37 / 4.55 / 5.13 | 1.04 |
+| `AdoptActivity` | 0.33 / 0.34 / 0.46 | 1.03 | 5.11 / 5.52 / 5.85 | 1.08 |
+| `SetOccurrenceMatch` | 0.67 / 0.74 / 0.80 | 1.10 | 2.13 / 2.22 / 2.43 | 1.04 |
+| `SetOrganization` | 0.08 / 0.09 / 0.09 | 1.12 | 2.05 / 2.12 / 2.41 | 1.03 |
+| `SetDatasetPolicy` | 8.14 / 15.40 / 206.55 | 1.89 | 2.56 / 3.15 / 11.49 | 1.23 |
+| `ExpirePending` | 0.08 / 0.08 / 0.08 | 1.00 | 2.16 / 2.22 / 2.49 | 1.03 |
+| `RecordManualPosition` | 0.09 / 0.09 / 0.12 | 1.00 | 2.03 / 2.11 / 2.36 | 1.04 |
+| `RecordLoanPayment` | 0.46 / 0.49 / 0.51 | 1.07 | 6.24 / 6.33 / 6.97 | 1.01 |
+| `RecordFxExchange` | 0.55 / 0.58 / 0.61 | 1.05 | 7.25 / 7.35 / 7.93 | 1.01 |
+| `SetCommitment` | 0.77 / 0.83 / 0.94 | 1.08 | 2.35 / 2.43 / 2.67 | 1.03 |
+| `DeclareSecurity` | 0.12 / 0.12 / 0.13 | 1.00 | 2.94 / 3.04 / 3.34 | 1.03 |
+| `SetAccountCatalog` | 0.13 / 0.14 / 0.14 | 1.08 | 3.32 / 3.45 / 3.81 | 1.04 |
+| `DeclarePosition` | 0.10 / 0.10 / 0.21 | 1.00 | 2.09 / 2.10 / 2.42 | 1.00 |
+| `RecordTrade` | 0.59 / 0.62 / 0.74 | 1.05 | 7.13 / 7.25 / 7.92 | 1.02 |
+| `AdoptDisposalBasis` | 0.47 / 0.61 / 2.80 | 1.30 | 5.33 / 5.57 / 7.75 | 1.05 |
+| `RecordCorporateAction` | 0.32 / 0.34 / 0.40 | 1.06 | 4.61 / 4.69 / 5.17 | 1.02 |
+| `CorrectSplit` | 2.78 / 17.88 / 215.49 | 6.43 | 12.11 / 68.41 / 958.07 | 5.65 |
+| `SetScenario` | 0.08 / 0.08 / 0.08 | 1.00 | 2.38 / 2.37 / 2.54 | 1.00 |
+| `SetForecastAssumption` | 0.08 / 0.08 / 0.09 | 1.00 | 2.22 / 2.24 / 2.37 | 1.01 |
+| `SaveForecast` | 1.21 / 1.34 / 3.44 | 1.11 | 7.90 / 7.80 / 8.02 | 0.99 |
+| `SetReviewDisposition` | 0.06 / 0.06 / 0.06 | 1.00 | 2.12 / 2.08 / 2.25 | 0.98 |
+| `SetRule` | 0.08 / 0.08 / 0.09 | 1.00 | 2.18 / 2.19 / 2.26 | 1.00 |
+| `SetRuleGrant` | 0.07 / 0.07 / 0.07 | 1.00 | 2.03 / 2.02 / 2.17 | 1.00 |
+| `DisputeReconciliation` | 0.06 / 0.06 / 0.08 | 1.00 | 1.94 / 2.10 / 3.39 | 1.08 |
+| `EvaluateReconciliation` | 0.11 / 0.15 / 0.68 | 1.36 | 2.69 / 3.71 / 18.08 | 1.38 |
+| `ConfirmReconciliation` | 0.07 / 0.11 / 0.60 | 1.57 | 1.98 / 2.14 / 3.92 | 1.08 |
+| `TransferLots` | 0.51 / 0.74 / 3.68 | 1.45 | 5.20 / 5.60 / 8.50 | 1.08 |
+| `AssociateLegs` | 1.20 / 1.89 / 12.08 | 1.57 | 14.93 / 84.18 / 1238.56 | 5.64 |
+| `ReplaceAccountingSegment` | 15.89 / 114.51 / 1688.88 | 7.21 | 31.48 / 201.43 / 2972.23 | 6.40 |
+| `CorrectRecognition` | 0.66 / 2.52 / 37.55 | 3.82 | 15.17 / 87.35 / 1306.39 | 5.76 |
 
-The `SetRule` row has no 630,002-record medians. At that size, a revision of
-the household's own rule, which matches most legs, fails with
-`ResponseTooLarge`: its preview lists 32,052 skipped legs, more than one list
-may hold (#632). Storage takes most of each submit. Five operations exceed the
+The `SetRule` rounds revise a rule of the benchmark's own, which matches no
+leg. A revision of the household's own rule, which matches most legs, fails
+at about 630,000 records with `ResponseTooLarge`, because its preview lists
+more skipped legs than one list may hold (#632). Storage takes most of each
+submit. Five operations exceed the
 bound:
 
 - The dataset policy preview answers each component's position twice, once
