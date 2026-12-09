@@ -340,6 +340,7 @@ dependencies = [
  "currents-storage",
  "currents-types",
  "jiff-tzdb",
+ "proptest",
  "serde",
  "serde_json",
  "serde_json_canonicalizer",
@@ -347,6 +348,8 @@ dependencies = [
  "sqlx",
  "tempfile",
  "tokio",
+ "tracing",
+ "tracing-subscriber",
  "uuid",
 ]
 

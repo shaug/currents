@@ -407,6 +407,14 @@ pub(crate) const GATES: &[Gate] = &[
     ),
     Gate::suites("CUR-044", &[]),
     Gate::suites(
+        "CUR-049",
+        &[
+            "crates/currents-service/tests/privacy_and_hostile_input.rs",
+            "crates/currents-service/Cargo.toml",
+            "xtask/src/inventory.rs",
+        ],
+    ),
+    Gate::suites(
         "CUR-047",
         &[
             "schemas/setup/inventory-v1.json",
@@ -1596,6 +1604,18 @@ pub(crate) const SUITES: &[Suite] = &[
         "household_readiness",
         "",
         &["cur_047_1", "cur_047_2", "cur_047_3"],
+    ),
+    Suite::exact(
+        "CUR-049",
+        "currents-service",
+        "privacy_and_hostile_input",
+        "",
+        &[
+            "cur_049_1_canary_channels",
+            "cur_049_2_archive_bytes",
+            "cur_049_2_import_bytes",
+            "cur_049_2_request_bytes",
+        ],
     ),
 ];
 
