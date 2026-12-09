@@ -1,7 +1,9 @@
 //! C06 replay snapshots: the service's verified projection and its audit
 //! trail as bytes the dataset's encrypted database can hold, and those bytes
 //! decoded back into the state and trail full replay builds.
+use crate::verified_prefix::Verified;
 use currents_domain::audit_trail::AuditTrail;
+use currents_storage::Writer;
 use currents_types::{
     errors::EngineError,
     ids::{CommitSeq, DatasetId, Digest},
@@ -17,6 +19,30 @@ use sha2::{Digest as _, Sha256};
 pub const PROJECTOR_VERSION: u32 = 1;
 /// The version of this snapshot encoding.
 pub const SCHEMA_VERSION: u32 = 1;
+/// The service writes a snapshot after each commit that takes the committed
+/// record count to or past a multiple of this.
+pub(crate) const EVERY: u64 = 10_000;
+/// A clean close writes a snapshot when at least this many records follow
+/// the stored one.
+pub(crate) const CLOSE_TAIL: u64 = 1_000;
+
+/// Whether a commit that takes the committed record count from `before` to
+/// `after` reaches a multiple of `EVERY`.
+pub(crate) fn crosses(before: u64, after: u64) -> bool {
+    after / EVERY > before / EVERY
+}
+
+/// Stores a snapshot of `verified`, dataset `dataset_id`'s verified
+/// projection at the store's tip, in place of the stored one. A snapshot is
+/// a disposable cache, so a failed write leaves the stored one and reports
+/// nothing.
+pub(crate) async fn store(writer: &Writer, dataset_id: DatasetId, verified: &Verified) {
+    let encoded = SnapshotV1::of(dataset_id, &verified.state, &verified.trail)
+        .and_then(|snapshot| Ok((snapshot.through, snapshot.encode()?)));
+    if let Ok((through, bytes)) = encoded {
+        let _ = writer.write_snapshot(through, &bytes).await;
+    }
+}
 
 /// A verified projection at commit `through` of dataset `dataset_id`, whose
 /// domain digest there is `prefix_digest`. `replay_state` holds the encoded
