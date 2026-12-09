@@ -69,15 +69,49 @@ implied by synthetic replay.
 
 ## Synthetic command-line verifier
 
-`currents-verify --synthetic SOURCE DESTINATION` opens an existing read-only
-source and reserves a new destination without overwriting. Both use the public
-fixture key consisting of 32 bytes of `0x61`. This is deliberately public test
-material, not a way to encrypt private financial data. There is no production
-mode or key argument/environment input. Direct source symlinks, existing
-outputs, output symlinks and same-file destinations are rejected. Output includes
-only status and safe correspondence hashes. A reconstructed destination with
-source damage is reported as a source trust failure, never a successful source
-activation.
+`currents-verify --synthetic ARCHIVE DESTINATION` verifies a full archive
+offline and rebuilds its dataset at DESTINATION. It uses the public fixture key:
+32 bytes of `0x61`, with an archive key ID of 16 bytes of `0x61`. This is
+deliberately public test material, not a way to encrypt private financial data.
+There is no production mode or key argument/environment input.
+
+The verifier runs three steps:
+
+1. **read** checks the arguments, requires ARCHIVE to be a readable regular
+   file and not a symlink, and requires DESTINATION to be a new path that is
+   not a symlink and not ARCHIVE, with no `-wal` or `-shm` file beside it. It
+   reserves DESTINATION without overwriting anything.
+2. **decrypt** opens ARCHIVE in archive read mode with the fixed key and the v1
+   cipher profile, then closes it. This step checks only the key and profile.
+3. **verify** creates the dataset store at DESTINATION and calls
+   `ArchiveCoordinator::verify_into`, which checks the archive's schema,
+   bounds, relations and digests and replays its history into the store.
+
+A failed step prints one line on stderr and the verifier exits nonzero:
+
+```text
+currents-verify: <step>: <ErrorClass>, next action <SafeNextAction>
+```
+
+The class and action are the error's variant names. Every read failure is
+`InvalidReference, next action CorrectInput`; a wrong key or altered archive
+content is `IntegrityFailure, next action Recover`. A failed run removes
+DESTINATION and its `-wal` and `-shm` files, so it leaves no DESTINATION. The
+verifier never changes ARCHIVE or any file that existed before it ran.
+
+Success prints one line on stdout and the verifier exits 0:
+
+```text
+verified archive kind=<kind> records=<records> cutoff=<cutoff> journal=<journal_hash> domain=<domain_hash>
+```
+
+The kind is its variant name, such as `Full`. The counts are decimal and the
+hashes are lowercase hex. The output holds no record content.
+
+`fixtures/archive/v1/synthetic-full.cur` is one such archive, exported on macOS
+arm64 from a synthetic history. Its test copies that one file and requires the
+success line macOS printed for it, so each platform's CI run compares the
+verifier's output for the same file.
 
 Replay moves one projection over each commit in place. It writes the commit's
 records into the projection and keeps the values they replace, so a check turns

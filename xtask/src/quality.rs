@@ -1061,6 +1061,12 @@ const SOURCELESS: &[(&str, &str, &str)] = &[
         "The route tests include currents-domain's support/admission.rs, which digests each \
          test commit's canonical bytes with it.",
     ),
+    (
+        "currents-verify",
+        "uuid",
+        "The command-line tests include currents-storage's support/closure.rs, which \
+         builds its fixture IDs with it.",
+    ),
 ];
 
 /// What the gate says when a dependency has no use.
