@@ -579,18 +579,13 @@ impl Writer {
                 )
                 .await?;
             }
+            // One statement writes every reference: a commit can name many.
+            let mut rows = Vec::new();
             for (position, (meta, probed)) in metadata.iter().zip(&references).enumerate() {
                 for probed in probed {
                     let (kind, version) =
                         probed.single(&answers).ok_or_else(EngineError::invalid)?;
-                    tx.insert_reference(
-                        number,
-                        position as i64,
-                        kind,
-                        &probed.reference.id,
-                        version,
-                    )
-                    .await?;
+                    rows.push((position as i64, kind, probed.reference.id.as_str(), version));
                 }
                 for content in &meta.contents {
                     let size = tx
@@ -603,6 +598,9 @@ impl Writer {
                     tx.insert_content_reference(number, position as i64, &content.digest.0)
                         .await?;
                 }
+            }
+            if !rows.is_empty() {
+                tx.insert_references(number, &rows).await?;
             }
             // The last cancel point comes before `check`, which may move the
             // caller's projection over the commit.

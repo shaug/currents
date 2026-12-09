@@ -309,19 +309,41 @@ impl CurrentsAuthorityTransaction<'_> {
     pub async fn dataset_commit(&mut self, id: &str) -> Result<Option<(Vec<u8>, i64)>, StoreError> {
         sqlx::query_as("SELECT c.canonical, d.position FROM currents_definitions d JOIN currents_commits c ON c.seq=d.seq WHERE d.kind='Dataset' AND d.id=? AND d.version=0").bind(id).fetch_optional(&mut *self.session.tx).await.map_err(|e|self.session.fail(e))
     }
-    /// Insert reference.
+    /// Insert every reference of commit `seq` in one statement, in order.
+    /// Each row is `(position, kind, id, version)`. The rows are bound as one
+    /// JSON value; no caller text reaches the SQL.
     ///
     /// # Errors
     /// Returns the underlying transaction failure without exposing arbitrary SQL.
-    pub async fn insert_reference(
+    pub async fn insert_references(
         &mut self,
         seq: i64,
-        position: i64,
-        kind: &str,
-        id: &str,
-        version: i64,
+        rows: &[(i64, &str, &str, i64)],
     ) -> Result<(), StoreError> {
-        sqlx::query("INSERT INTO currents_references(seq,position,target_kind,target_id,target_version) VALUES(?,?,?,?,?)").bind(seq).bind(position).bind(kind).bind(id).bind(version).execute(&mut *self.session.tx).await.map_err(|e|self.session.fail(e))?;
+        let mut json = String::from("[");
+        for (index, (position, kind, id, version)) in rows.iter().enumerate() {
+            if index > 0 {
+                json.push(',');
+            }
+            json.push('[');
+            json.push_str(&position.to_string());
+            json.push(',');
+            json_string(&mut json, kind);
+            json.push(',');
+            json_string(&mut json, id);
+            json.push(',');
+            json.push_str(&version.to_string());
+            json.push(']');
+        }
+        json.push(']');
+        sqlx::query(
+            "INSERT INTO currents_references(seq,position,target_kind,target_id,target_version) SELECT ?1,json_extract(p.value,'$[0]'),json_extract(p.value,'$[1]'),json_extract(p.value,'$[2]'),json_extract(p.value,'$[3]') FROM json_each(?2) AS p ORDER BY p.key",
+        )
+        .bind(seq)
+        .bind(json)
+        .execute(&mut *self.session.tx)
+        .await
+        .map_err(|e| self.session.fail(e))?;
         Ok(())
     }
     /// Promote content.
