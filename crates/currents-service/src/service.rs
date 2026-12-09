@@ -456,6 +456,8 @@ impl Service {
     }
     /// Returns only an exact-current verified projection. A later append makes
     /// this snapshot unavailable until replay catches up; it never reads stale.
+    /// It copies the whole state, so only tests and the benchmark call it.
+    #[cfg(feature = "synthetic-test-fixtures")]
     pub fn verified_projection(&self) -> Result<DomainState, EngineError> {
         // A commit or step in progress holds the projection, which is not
         // current yet.
