@@ -7,7 +7,7 @@ use currents_types::{
     errors::EngineError,
     evidence::{
         AddressedParseProductV1, ImportReceiptV1, ImportResult, ObservationKind,
-        ObservationVersionV1, ParseProductV1, SourceIdentityV1,
+        ObservationVersionV1, ParseProductV1, ReportedFieldV1, SourceIdentityV1,
     },
     ids::{
         AccountId, AssociationId, AssumptionId, CommitSeq, CommitmentId, Digest, FacetId, Id,
@@ -138,6 +138,13 @@ fn commitment(n: u128, version: u128) -> AuthoritativeRecordV1 {
     AuthoritativeRecordV1::Commitment(c)
 }
 
+fn reported(name: &str, value: SourceValue<String>) -> ReportedFieldV1 {
+    ReportedFieldV1 {
+        name: name.into(),
+        value,
+    }
+}
+
 /// Source `n`: connection `3000 + n`.
 fn source(n: u128) -> SourceIdentityV1 {
     SourceIdentityV1 {
@@ -149,7 +156,8 @@ fn source(n: u128) -> SourceIdentityV1 {
 
 /// An observation version under `n` from source `version` that revises the
 /// observation whose identity is `1 + version`, with the original IDs
-/// `shared` and `id-{version}`. Its version falls as `n` rises.
+/// `shared` and `id-{version}`. Its version falls as `n` rises. It reports
+/// `kind` as `movement`, `row` as `row-{version}` and a missing `memo`.
 fn observation(n: u128, version: u128) -> AuthoritativeRecordV1 {
     AuthoritativeRecordV1::ObservationVersion(ObservationVersionV1 {
         id: id(n),
@@ -161,7 +169,11 @@ fn observation(n: u128, version: u128) -> AuthoritativeRecordV1 {
         source: source(version),
         original_ids: vec!["shared".into(), format!("id-{version}")],
         sanitized_representation: "synthetic".into(),
-        reported_fields: vec![],
+        reported_fields: vec![
+            reported("kind", SourceValue::Known("movement".into())),
+            reported("row", SourceValue::Known(format!("row-{version}"))),
+            reported("memo", SourceValue::Missing),
+        ],
         temporal: TemporalValue::Unknown {
             original_text: "synthetic".into(),
         },
@@ -580,6 +592,34 @@ fn assert_reads_match_scan(records: &Records) {
                 .filter(|r| r.source == source(n))
                 .collect::<Vec<_>>()
         );
+    }
+    // A field without a known value, like `memo`, and no fields match no
+    // version.
+    let kind = reported("kind", SourceValue::Known("movement".into()));
+    let memo = reported("memo", SourceValue::Missing);
+    for row in ["row-0", "row-1", "row-9"] {
+        let row = reported("row", SourceValue::Known(row.into()));
+        for fields in [
+            vec![],
+            vec![kind.clone()],
+            vec![row.clone()],
+            vec![kind.clone(), row.clone()],
+            vec![row.clone(), kind.clone()],
+            vec![row.clone(), memo.clone()],
+        ] {
+            let known = fields
+                .iter()
+                .all(|f| matches!(f.value, SourceValue::Known(_)));
+            assert_eq!(
+                records.reporting(&fields).collect::<Vec<_>>(),
+                scan::<ObservationVersionV1>(records)
+                    .into_iter()
+                    .filter(|o| !fields.is_empty()
+                        && known
+                        && fields.iter().all(|f| o.reported_fields.contains(f)))
+                    .collect::<Vec<_>>()
+            );
+        }
     }
     // An opening's own evidence, facet 2009, binds nothing here.
     for facet in [0, 1, 2, 9] {
