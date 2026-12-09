@@ -2,24 +2,33 @@
 //! stored in the dataset's encrypted database and read back, decodes to the
 //! state and audit trail full replay builds. A fixture records the state hash
 //! of a fixed synthetic history at the current projector version, so a change
-//! to derived state that keeps `PROJECTOR_VERSION` fails.
+//! to derived state that keeps `PROJECTOR_VERSION` fails. The service stores
+//! a snapshot after the commit that takes the committed record count to
+//! 10,000, and on a clean close when at least 1,000 records follow the last.
+use currents_acquisition::{capture::BoundedEvidence, parse::FileParser};
 use currents_domain::audit_trail::AuditTrail;
 use currents_protocol::OperationV1;
 // The lifecycle support names the service crate this way.
-use currents_service::{self as service_api, PROJECTOR_VERSION, SCHEMA_VERSION, SnapshotV1};
+use currents_service::{
+    self as service_api, ImportEvidence, PROJECTOR_VERSION, SCHEMA_VERSION, SnapshotV1,
+};
 use currents_types::{
     associations::{
         AssociationRequestV1, AssociationRevisionV1, FacetAllocationModeV1,
         QuantifiedFacetAllocationV1,
     },
-    evidence::{ObservationKind, RelationshipKind},
-    ids::{CorrectionRevisionId, DatasetId, Digest, RecognitionId},
+    evidence::{
+        ImportContext, ImportFormat, ImportRowIds, ObservationKind, ParserProfile,
+        RelationshipKind, SourceIdentityV1,
+    },
+    ids::{CommitSeq, CorrectionRevisionId, DatasetId, Digest, RecognitionId},
     ledger::{
         AccountClass, CorrectionChangeV1, CorrectionRequestV1, CorrectionV1, NormalSign,
-        RecognitionCorrectionRevisionV1, ReinterpretationV1,
+        RecognitionCorrectionRevisionV1, ReinterpretationV1, UnitDefinition, UnitKind,
     },
     recognition::{AccountOriginV1, ActivityRequestV1, ControlRoleV1, InternalAccountV1},
     records::RevisionV1,
+    results::CommandState,
     state::DomainState,
 };
 use serde::{Deserialize, Serialize};
@@ -290,4 +299,127 @@ async fn projector_version_guard() {
         "derived state changed: raise PROJECTOR_VERSION and record the fixture again"
     );
     f.service.close().await.unwrap();
+}
+
+/// A synthetic CSV of `rows` rows as the import of receipt `receipt`, each
+/// row's observation, product and facet the next three IDs.
+fn rows(receipt: u32, rows: u32) -> ImportEvidence {
+    let mut csv = String::from("original_id,amount,unit,effective,description\n");
+    for i in 0..rows {
+        csv.push_str(&format!(
+            "synthetic-{receipt}-{i},-96,USD,2026-11-01,synthetic row\n"
+        ));
+    }
+    let context = ImportContext {
+        receipt_id: fixture::id(receipt),
+        source: SourceIdentityV1 {
+            source: "synthetic".into(),
+            connection_id: fixture::id(102),
+            device_id: None,
+        },
+        captured_at: serde_json::from_str("\"2026-11-01T12:00:00Z\"").unwrap(),
+        received_at: serde_json::from_str("\"2026-11-02T12:00:00Z\"").unwrap(),
+        coverage: vec![],
+        row_ids: (0..rows)
+            .map(|i| ImportRowIds {
+                observation: fixture::id(receipt + 1 + 3 * i),
+                product: fixture::id(receipt + 2 + 3 * i),
+                facet: fixture::id(receipt + 3 + 3 * i),
+            })
+            .collect(),
+    };
+    let profile = ParserProfile {
+        format: ImportFormat::SyntheticCsv,
+        parser_version: "1".into(),
+        unit: UnitDefinition {
+            id: fixture::id(1),
+            exponent: 2,
+            native_code: "USD".into(),
+            kind: UnitKind::Currency,
+        },
+    };
+    let input = BoundedEvidence::new("synthetic.csv", csv.into_bytes(), context).unwrap();
+    ImportEvidence::new(FileParser::parse(input, profile).unwrap()).unwrap()
+}
+
+/// Publishes an import of `rows` CSV rows from receipt `receipt` and adds
+/// the records and decisions its commit holds to `count`: the decision's
+/// records (each row's observation and product, and the receipt), the
+/// manifest and the decision. Returns the commit.
+async fn import(f: &mut support::Fixture, receipt: u32, rows: u32, count: &mut usize) -> CommitSeq {
+    let result = submit_import(f, u128::from(receipt), self::rows(receipt, rows)).await;
+    assert_eq!(result.state, CommandState::Committed);
+    let adopted = 2 * rows as usize + 1;
+    assert_eq!(result.effects.records.len(), adopted);
+    *count += adopted + 2;
+    result.commit.unwrap()
+}
+
+/// The records genesis writes: the dataset, its policy, date conversion
+/// policy and unit catalog, and the manifest. It holds no decision.
+fn genesis(f: &support::Fixture) -> usize {
+    let count = f.state().records().len();
+    assert_eq!(count, 5);
+    count
+}
+
+/// The stored snapshot's `through` and the snapshot its bytes decode to,
+/// read from the closed store at `path`.
+async fn stored(path: &std::path::Path) -> Option<(CommitSeq, SnapshotV1)> {
+    let store = open(path).await;
+    let stored = store.writer().read_snapshot().await.unwrap();
+    store.close().await.unwrap();
+    stored.map(|(through, bytes)| (through, SnapshotV1::decode(&bytes).unwrap()))
+}
+
+#[tokio::test]
+async fn snapshot_at_ten_thousand_records() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("ten-thousand.db");
+    let (mut f, _) = bootstrap(&path).await;
+    let mut count = genesis(&f);
+    // Three imports take the count to exactly 10,000; the first two leave
+    // it below.
+    for (receipt, rows) in [(100_000, 1664), (200_000, 1664)] {
+        import(&mut f, receipt, rows, &mut count).await;
+        assert!(count < 10_000);
+        assert_eq!(f.service.snapshot_through().await.unwrap(), None);
+    }
+    let crossing = import(&mut f, 300_000, 1665, &mut count).await;
+    assert_eq!(count, 10_000);
+    assert_eq!(f.service.snapshot_through().await.unwrap(), Some(crossing));
+    // Exactly 1,000 more records cross no multiple of 10,000.
+    import(&mut f, 400_000, 248, &mut count).await;
+    let tip = import(&mut f, 500_000, 249, &mut count).await;
+    assert_eq!(count, 11_000);
+    assert_eq!(f.service.snapshot_through().await.unwrap(), Some(crossing));
+    f.service.close().await.unwrap();
+    let (through, snapshot) = stored(&path).await.unwrap();
+    assert_eq!((through, snapshot.through), (tip, tip));
+    assert_eq!(snapshot.dataset_id, dataset());
+}
+
+#[tokio::test]
+async fn close_snapshot_threshold() {
+    let dir = tempfile::tempdir().unwrap();
+    // After the genesis records, two imports reach 999 and one reaches
+    // 1,000.
+    let below = dir.path().join("999.db");
+    let (mut f, _) = bootstrap(&below).await;
+    let mut count = genesis(&f);
+    import(&mut f, 100_000, 247, &mut count).await;
+    import(&mut f, 200_000, 247, &mut count).await;
+    assert_eq!(count, 999);
+    f.service.close().await.unwrap();
+    assert!(stored(&below).await.is_none());
+
+    let at = dir.path().join("1000.db");
+    let (mut f, _) = bootstrap(&at).await;
+    let mut count = genesis(&f);
+    let tip = import(&mut f, 100_000, 496, &mut count).await;
+    assert_eq!(count, 1_000);
+    assert_eq!(f.service.snapshot_through().await.unwrap(), None);
+    f.service.close().await.unwrap();
+    let (through, snapshot) = stored(&at).await.unwrap();
+    assert_eq!((through, snapshot.through), (tip, tip));
 }
