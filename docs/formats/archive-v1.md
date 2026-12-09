@@ -81,8 +81,10 @@ it will write: one per record and per object, plus at most one chunk per
 `chunk_bytes` of evidence and one per object. The estimate is
 `B + B/32 + 512·R + 64 KiB`, where `B/32` covers each page's encryption
 reserve. The writer refuses an export whose record count passes `records` or
-whose estimate passes `encrypted_bytes`. While it writes, it refuses again once
-the record count or the file's pages pass those limits.
+whose estimate passes `encrypted_bytes`, and returns a retryable storage
+failure when the estimate passes the destination filesystem's free space. While
+it writes, it refuses again once the record count or the file's pages pass
+those limits.
 
 ## Publication
 

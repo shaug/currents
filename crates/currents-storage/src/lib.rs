@@ -29,6 +29,9 @@ mod forensic;
 pub use forensic::{ForensicStore, ReadOnlyStore};
 
 mod archive;
+#[cfg(feature = "synthetic-test-fixtures")]
+#[doc(hidden)]
+pub use archive::ArchiveFaults;
 pub use archive::{
     ArchiveCipherV1, ArchiveContainer, ArchiveContentV1, ArchiveKeyIdV1, ArchiveKindV1,
     ArchiveLimits, ArchiveManifestV1, ArchiveProfileV1, ArchiveSetV1, ContainerReport,
