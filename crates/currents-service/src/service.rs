@@ -186,6 +186,26 @@ fn rule_command(owner: CommandId, rule: RuleId) -> Result<CommandId, EngineError
     CommandId::new(uuid::Builder::from_custom_bytes(bytes).into_uuid())
         .ok_or_else(|| EngineError::refused("command_id"))
 }
+/// What a recovery publishes: the verified prefix, the number of records
+/// and decisions in the commits through it, and the projection there, with
+/// the answer it returns.
+struct Recovered<T> {
+    answer: T,
+    prefix: AccountingPrefixV1,
+    records: u64,
+    verified: Verified,
+}
+impl<T> Recovered<T> {
+    /// The same recovery, returning `answer`.
+    fn answering<U>(self, answer: U) -> Recovered<U> {
+        Recovered {
+            answer,
+            prefix: self.prefix,
+            records: self.records,
+            verified: self.verified,
+        }
+    }
+}
 impl Service {
     /// Trusted owner construction, never a transport entrypoint. The current
     /// unsigned implementation accepts synthetic profiles only. Rejected stores
@@ -322,28 +342,125 @@ impl Service {
         let result = async {
             let store = self.inner.store.read().await;
             let source = store.as_ref().ok_or_else(|| error(ErrorClass::Locked))?;
-            // The replay reads the source history once. One closing pass then
-            // proves the source still holds exactly the replayed commits and
-            // yields the prefix to publish.
-            let replayed = crate::ReplayCoordinator::rebuild_inner(
-                &source.history(),
-                &destination,
-                empty,
-                &self.inner.recovery,
-            )
-            .await?;
-            let (prefix, closing) = source.writer().audited_evidence().await?;
-            let (report, verified) = replayed.close(closing)?;
-            if report.through != prefix.through
-                || report.native_head != prefix.native_head
-                || !report.problems.is_empty()
-            {
-                return Err(error(ErrorClass::IntegrityFailure));
-            }
-            let records = source.writer().records_after(CommitSeq(0)).await?;
-            Ok((report, prefix, records, verified))
+            self.replay(source, &destination, empty).await
         }
         .await;
+        self.finish_recovery(destination, prior, result).await
+    }
+    /// Launches the service: seeds its verified projection from the stored
+    /// snapshot and verifies only the commits after it, or runs full replay
+    /// into `destination`, an empty encrypted shadow, as `recover_into` does,
+    /// when the store holds no usable snapshot. A launch from the snapshot
+    /// closes `destination` unused and returns the snapshot's `through`; a
+    /// full replay returns `None`. A commit after the snapshot that fails
+    /// its checks fails the launch with `IntegrityFailure` and never falls
+    /// back. Cancel, close and failures behave as for `recover_into`.
+    pub async fn launch(
+        &self,
+        destination: EncryptedStore,
+    ) -> Result<Option<CommitSeq>, EngineError> {
+        let service = self.clone();
+        tokio::spawn(async move { service.launch_inner(destination).await })
+            .await
+            .map_err(|_| error(ErrorClass::ResultUnknown))?
+    }
+    async fn launch_inner(
+        &self,
+        destination: EncryptedStore,
+    ) -> Result<Option<CommitSeq>, EngineError> {
+        let _writer = self.inner.serial.lock().await;
+        let (empty, prior) = match self.begin_recovery(&destination).await {
+            Ok(begun) => begun,
+            Err(refusal) => {
+                let _ = destination.close().await;
+                return Err(refusal);
+            }
+        };
+        let result = async {
+            let store = self.inner.store.read().await;
+            let source = store.as_ref().ok_or_else(|| error(ErrorClass::Locked))?;
+            match self.seed(source.writer()).await? {
+                Some(seeded) => Ok(seeded),
+                None => Ok(self
+                    .replay(source, &destination, empty)
+                    .await?
+                    .answering(None)),
+            }
+        }
+        .await;
+        self.finish_recovery(destination, prior, result).await
+    }
+    /// The projection seeded from the stored snapshot and moved over every
+    /// commit after it to the stored tip, or `None` when the store holds no
+    /// usable snapshot. The tip is compared with the native head without a
+    /// pass over the history. A failed check of a commit after the snapshot
+    /// is an `IntegrityFailure`; a busy store stays busy.
+    async fn seed(
+        &self,
+        writer: &Writer,
+    ) -> Result<Option<Recovered<Option<CommitSeq>>>, EngineError> {
+        let tip = writer.tip_prefix().await?;
+        let Some(mut verified) =
+            crate::snapshot::SnapshotManager::select(writer, self.inner.dataset, tip.through)
+                .await?
+        else {
+            return Ok(None);
+        };
+        let through = verified.state.through();
+        crate::verified_prefix::advance(writer, &mut verified, &tip)
+            .await
+            .map_err(refused)?;
+        Ok(Some(Recovered {
+            answer: Some(through),
+            records: writer.records_after(CommitSeq(0)).await?,
+            prefix: tip,
+            verified,
+        }))
+    }
+    /// Full replay of `source` into `destination`, which `empty` names
+    /// empty. The replay reads the source history once. One closing pass
+    /// then proves the source still holds exactly the replayed commits and
+    /// yields the prefix to publish.
+    async fn replay(
+        &self,
+        source: &EncryptedStore,
+        destination: &EncryptedStore,
+        empty: NativeHead,
+    ) -> Result<Recovered<currents_storage::ReplayReport>, EngineError> {
+        let replayed = crate::ReplayCoordinator::rebuild_inner(
+            &source.history(),
+            destination,
+            empty,
+            &self.inner.recovery,
+        )
+        .await?;
+        let (prefix, closing) = source.writer().audited_evidence().await?;
+        let (report, verified) = replayed.close(closing)?;
+        if report.through != prefix.through
+            || report.native_head != prefix.native_head
+            || !report.problems.is_empty()
+        {
+            return Err(error(ErrorClass::IntegrityFailure));
+        }
+        Ok(Recovered {
+            answer: report,
+            records: source.writer().records_after(CommitSeq(0)).await?,
+            prefix,
+            verified,
+        })
+    }
+    /// Closes `destination`, then publishes the recovered prefix, record
+    /// count and projection with `Healthy` replay health and returns the
+    /// recovery's answer. A cancel that reached the recovery returns
+    /// `Canceled`. A busy store puts back `prior`, the prefix, projection
+    /// and health the recovery withheld; any other failure withholds the
+    /// prefix and sets the health it calls for.
+    async fn finish_recovery<T>(
+        &self,
+        destination: EncryptedStore,
+        prior: (Option<AccountingPrefixV1>, Option<Verified>, Health),
+        result: Result<Recovered<T>, EngineError>,
+    ) -> Result<T, EngineError> {
         let closed = destination.close().await;
         let result = result.and_then(|value| closed.map(|()| value));
         let mut projection = self.write_projection().await;
@@ -357,13 +474,13 @@ impl Service {
         // so a cancel after the last checkpoint still wins.
         let result = result.and_then(|value| self.inner.recovery.check().map(|()| value));
         match result {
-            Ok((report, prefix, records, verified)) => {
-                meta.prefix = Some(prefix);
-                meta.records = records;
-                *projection = Some(verified);
+            Ok(recovered) => {
+                meta.prefix = Some(recovered.prefix);
+                meta.records = recovered.records;
+                *projection = Some(recovered.verified);
                 // This is local replay health only, never source freshness/coverage.
                 meta.replay_health = Health::Healthy;
-                Ok(report)
+                Ok(recovered.answer)
             }
             // A busy store checked nothing, and the writer lock kept the
             // source as it was.
@@ -1583,6 +1700,22 @@ impl Service {
             .writer()
             .snapshot_through()
             .await
+    }
+    /// Synthetic tests only: stores a snapshot of the exact-current verified
+    /// projection now, as a commit that reaches a multiple of 10,000 records
+    /// does, so launch tests need no long history.
+    #[cfg(feature = "synthetic-test-fixtures")]
+    #[doc(hidden)]
+    pub async fn store_snapshot(&self) -> Result<(), EngineError> {
+        let _writer = self.inner.serial.lock().await;
+        let store = self.inner.store.read().await;
+        let writer = store
+            .as_ref()
+            .ok_or_else(|| error(ErrorClass::Locked))?
+            .writer();
+        let projection = self.inner.projection.read().await;
+        crate::snapshot::store(writer, self.inner.dataset, self.current(&projection)?).await;
+        Ok(())
     }
     /// Synthetic tests only: while held, a running recovery waits at each
     /// checkpoint until stepped, released or canceled.

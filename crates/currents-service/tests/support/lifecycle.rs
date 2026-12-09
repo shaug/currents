@@ -479,9 +479,8 @@ impl Fixture {
         planner: Arc<dyn CommandPlanner>,
         profile: ServiceProfile,
     ) -> Result<Service, EngineError> {
-        let store = EncryptedStore::open(path, DatasetKey::new([0x10; 32]), CipherProfileV1)
-            .await
-            .unwrap();
+        let store =
+            EncryptedStore::open(path, DatasetKey::new([0x10; 32]), CipherProfileV1).await?;
         Service::new(
             store,
             id::<DatasetId>(1000),
@@ -506,6 +505,37 @@ impl Fixture {
         )
         .await
         .unwrap()
+    }
+    /// Opens a new service on the same file, as `reopen` does, and launches
+    /// it from its stored snapshot or by full replay into a host-supplied
+    /// encrypted shadow. Returns the service and the snapshot's `through`,
+    /// or `None` after full replay. A store that fails to open or launch
+    /// returns that error.
+    pub async fn launch(&self) -> Result<(Service, Option<CommitSeq>), EngineError> {
+        self.host.reconnect();
+        let service = Self::open(
+            &self.path,
+            self.host.clone(),
+            self.clock.clone(),
+            self.planner.clone(),
+            ServiceProfile::Synthetic,
+        )
+        .await?;
+        let dir = tempfile::tempdir().unwrap();
+        let destination = EncryptedStore::open(
+            &dir.path().join("replay.db"),
+            DatasetKey::new([0x55; 32]),
+            CipherProfileV1,
+        )
+        .await
+        .unwrap();
+        match service.launch(destination).await {
+            Ok(through) => Ok((service, through)),
+            Err(e) => {
+                service.close().await.unwrap();
+                Err(e)
+            }
+        }
     }
     pub async fn production(&self) -> Result<Service, EngineError> {
         let d = tempfile::tempdir().unwrap();
