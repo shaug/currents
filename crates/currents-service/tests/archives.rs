@@ -1,7 +1,8 @@
 //! CUR-029: full archives exported and verified through replay, from a
 //! synthetic household history that one encrypted service commits: a
 //! retained balance and time-zone data, a commitment and its revision, and a
-//! dataset policy revision.
+//! dataset policy revision. `cur_029_1_every_variant` archives a history
+//! that holds every record kind a route writes.
 use currents_protocol::{
     ArchivePathV1, ArchiveReportV1, ArchiveRequestV1, CommandBodyV1, MaintenanceRequestV1,
     MaintenanceResponseV1, MigrateRequestV1, OperationV1, RebuildRequestV1, VerifyRequestV1,
@@ -18,11 +19,18 @@ use currents_types::{
     ids::{CommitSeq, DatasetId, Digest},
     policy::{PolicyChangeV1, SetDatasetPolicyV1},
     records::AuthoritativeRecordV1,
+    schema::Schema,
     time::{DateBasis, DateScope, ReadBasis, SourceValue},
 };
 use sha2::{Digest as _, Sha256};
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
+#[path = "support/claims.rs"]
+#[allow(dead_code)]
+mod claims;
+#[path = "support/every_variant.rs"]
+mod every_variant;
 #[path = "../../currents-domain/tests/support/recognition.rs"]
 #[allow(dead_code)]
 mod fixture;
@@ -31,12 +39,21 @@ mod fixture;
 mod generations;
 #[path = "../../currents-domain/tests/support/refusal.rs"]
 mod refusal;
+#[path = "../../currents-domain/tests/support/security_transfers.rs"]
+#[allow(dead_code)]
+mod security_transfers;
+#[path = "support/segments.rs"]
+#[allow(dead_code)]
+mod segments;
 #[path = "support/lifecycle.rs"]
 #[allow(dead_code)]
 mod support;
 #[path = "support/financial_service.rs"]
 #[allow(dead_code)]
 mod support_financial;
+#[path = "../../currents-domain/tests/support/transfers.rs"]
+#[allow(dead_code)]
+mod transfer_fixtures;
 use refusal::refuses;
 use support_financial::*;
 
@@ -341,6 +358,85 @@ async fn cur_029_1_scratch() {
     assert_eq!(error.next_action, SafeNextAction::Recover);
     assert_eq!(scratch(), before);
     h.close().await;
+}
+
+/// Record kinds that no routed command or genesis commit writes, which the
+/// every-variant history leaves out: #636 tracks `Reinvestment`, which
+/// #491's `RecordReinvestment` routes, and #637 `OrganizationProposal`.
+const UNREACHABLE: [&str; 2] = ["Reinvestment", "OrganizationProposal"];
+
+/// The record kinds `AuthoritativeRecordV1::schema()` lists.
+fn record_kinds() -> Vec<String> {
+    let schema = AuthoritativeRecordV1::schema();
+    let variants = schema["oneOf"].as_array().unwrap();
+    (variants.iter())
+        .map(|v| {
+            v["properties"]["kind"]["const"]
+                .as_str()
+                .unwrap()
+                .to_owned()
+        })
+        .collect()
+}
+
+/// The kinds of `listed` that `found` lacks, apart from `UNREACHABLE`.
+fn missing(listed: &[String], found: &BTreeSet<String>) -> Vec<String> {
+    (listed.iter())
+        .filter(|kind| !found.contains(*kind) && !UNREACHABLE.contains(&kind.as_str()))
+        .cloned()
+        .collect()
+}
+
+#[tokio::test]
+async fn cur_029_1_every_variant() {
+    let _serial = SERIAL.lock().await;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("every-variant.db");
+    let h = every_variant::EveryVariant::new(&path).await;
+    let source = open(&path).await;
+    let history = source.history();
+    let audit = history.audit_report().await.unwrap();
+    let destination = dir.path().join("every-variant.archive");
+    ArchiveCoordinator::export_full(&history, &destination, &key(), ArchiveLimits::default())
+        .await
+        .unwrap();
+    let verified = ArchiveCoordinator::verify_full(&destination, &key())
+        .await
+        .unwrap();
+    let report = verified.report();
+    assert_eq!(
+        (report.journal_hash, report.domain_hash),
+        (audit.posting_hash, audit.domain_hash)
+    );
+    let manifest = verified.source().manifest();
+    assert_eq!(
+        (&manifest.native_head, manifest.native_leaf_hash),
+        (&audit.native_head, audit.native_leaf_hash)
+    );
+    verified.close().await;
+
+    // The archive's records and decisions hold every kind the schema lists.
+    let mut archive = ArchiveContainer::open_full(&destination, &key())
+        .await
+        .unwrap();
+    let mut found = BTreeSet::new();
+    while let Some(commit) = archive.next_record().await.unwrap() {
+        let decisions = commit
+            .decisions
+            .into_iter()
+            .map(AuthoritativeRecordV1::Decision);
+        for record in commit.records.into_iter().chain(decisions) {
+            found.insert(record.kind().to_owned());
+        }
+    }
+    archive.close().await;
+    let listed = record_kinds();
+    assert_eq!(missing(&listed, &found), Vec::<String>::new());
+    // A kind the schema gains before the history holds it fails the check.
+    let extended = [listed, vec!["NewKind".into()]].concat();
+    assert_eq!(missing(&extended, &found), ["NewKind"]);
+    source.close().await.unwrap();
+    h.f.service.close().await.unwrap();
 }
 
 /// The report in a maintenance answer, or the refusal.
