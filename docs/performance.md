@@ -294,10 +294,11 @@ and the ratio of the 50,025-record median to the 5,058-record one:
 | `ReplaceAccountingSegment` | 16.12 / 110.05 / 1558.05 | 6.83 | 31.83 / 193.28 / 2742.17 | 6.07 |
 | `CorrectRecognition` | 0.71 / 2.80 / 39.18 | 3.94 | 15.42 / 84.47 / 1207.83 | 5.48 |
 
-The `SetRule` row has no 630,002-record medians. At that size, a revision of
-the household's own rule, which matches most legs, fails with
-`ResponseTooLarge`: its preview lists 32,052 skipped legs, more than one list
-may hold (#632). Storage takes most of each submit. Five operations exceed the
+The `SetRule` row has no 630,002-record medians. In one run on a
+630,037-record history, a revision of the household's own rule previewed in
+110.9 ms and submitted in 111.4 ms. The rule matches 32,052 legs and the owner
+holds the category on each, so the preview counts all 32,052 skipped legs and
+lists the first 1,000. Storage takes most of each submit. Five operations exceed the
 bound:
 
 - The dataset policy preview answers each component's position twice, once
