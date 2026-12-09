@@ -7,13 +7,12 @@ The benchmark's `commands` mode checks the command bound for every operation a
 client can send. It times all of them but two: `AdoptRuleValues`, which only
 the service sends, and `AdoptInterpretation`, which the planner refuses. Each
 timed operation's preview and its submit cost at most 1.5 times as much at
-50,000 records as at 5,000, or less than 1 ms at both sizes, except six. The
+50,000 records as at 5,000, or less than 1 ms at both sizes, except five. The
 dataset policy preview, the split correction, the recognition correction and
 the segment replacement are the bound's listed exceptions. `AssociateLegs`
 costs 5.5 times as much in its submit, because each association revision
-makes the audit trail start over (#619). `SetRule` costs 7.2 times as much in
-its preview, because it visits every leg in the history (#623). A position
-query runs no full recognition audit, and
+makes the audit trail start over (#619). A position query runs no full
+recognition audit, and
 `crates/currents-service/tests/audit_fallbacks.rs` fails when a routed command
 or a position read runs the full audit without a named reason.
 
@@ -285,7 +284,7 @@ and the ratio of the 50,025-record median to the 5,058-record one:
 | `SetForecastAssumption` | 0.08 / 0.09 / 0.10 | 1.12 | 2.23 / 2.38 / 2.53 | 1.07 |
 | `SaveForecast` | 1.21 / 1.41 / 4.06 | 1.17 | 7.81 / 8.06 / 8.60 | 1.03 |
 | `SetReviewDisposition` | 0.06 / 0.07 / 0.07 | 1.17 | 2.07 / 2.32 / 2.76 | 1.12 |
-| `SetRule` | 0.43 / 3.10 / 40.88 | 7.21 | 2.42 / 4.87 / 43.16 | 2.01 |
+| `SetRule` | 0.08 / 0.09 / – | 1.12 | 2.14 / 2.28 / – | 1.07 |
 | `SetRuleGrant` | 0.07 / 0.08 / 0.11 | 1.14 | 2.02 / 2.21 / 2.52 | 1.09 |
 | `DisputeReconciliation` | 0.06 / 0.07 / 0.12 | 1.17 | 1.96 / 2.23 / 3.68 | 1.14 |
 | `EvaluateReconciliation` | 0.10 / 0.16 / 0.82 | 1.60 | 2.63 / 3.90 / 19.11 | 1.48 |
@@ -295,17 +294,17 @@ and the ratio of the 50,025-record median to the 5,058-record one:
 | `ReplaceAccountingSegment` | 16.12 / 110.05 / 1558.05 | 6.83 | 31.83 / 193.28 / 2742.17 | 6.07 |
 | `CorrectRecognition` | 0.71 / 2.80 / 39.18 | 3.94 | 15.42 / 84.47 / 1207.83 | 5.48 |
 
-Storage takes most of each submit. Six operations exceed the bound:
+The `SetRule` row has no 630,002-record medians. At that size, a revision of
+the household's own rule, which matches most legs, fails with
+`ResponseTooLarge`: its preview lists 32,052 skipped legs, more than one list
+may hold (#632). Storage takes most of each submit. Five operations exceed the
+bound:
 
 - The dataset policy preview answers each component's position twice, once
   under each policy, so it grows with every account's legs and balances. The
   rounds add six accounts each, so it also grows during the run.
 - The split correction plans on a copy of the whole state, and its commit
   makes the audit trail start over with a full audit.
-- `SetRule` visits every leg in the history to find the legs its rule
-  matches, in its preview and again when its commit replays (#623). A
-  revision of the household's rule, which matches most legs, would list
-  each one it leaves alone in its answer.
 - An `AssociateLegs` commit adds an association revision, which also makes
   the audit trail start over (#619). Its preview reads every recognition's
   lineage and every family's current revision.

@@ -23,7 +23,7 @@ use crate::replay::{Overlay, both, written};
 use currents_types::{
     errors::EngineError,
     evidence::{ObservationVersionV1, ReportedFieldV1},
-    ids::{AssignmentId, LegId, RecordId, RuleId},
+    ids::{AssignmentId, LegId, ObservationId, RecordId, RuleId},
     ledger::FinancialLegV1,
     organization::{
         AssignedValueV1, OrganizationAssignmentV1, OrganizationFieldV1, OrganizationSourceV1,
@@ -213,6 +213,41 @@ fn visit(
     Ok(visits)
 }
 
+/// The legs `visit` must see for `rule`, in leg ID order: each leg in the
+/// rule's scope that binds an observation with a version that reports every
+/// predicate field, or with no predicate, every leg in the scope. A leg an
+/// earlier version of the rule set a value on matched then, and a revision
+/// keeps the scope and predicate, so the reach holds it too. `visit` tests
+/// the predicate against each observation's current version, so it passes
+/// over a leg only an older observation version matched and the rule never
+/// set. The cost grows with the legs the rule may match, not with every leg
+/// in the records.
+fn reach(records: &Records, rule: &RuleDefinitionV1) -> BTreeSet<LegId> {
+    if rule.predicate.is_empty() {
+        return match rule.scope {
+            RuleScopeV1::Account(account) => records.legs_on(account).map(|l| l.id).collect(),
+            RuleScopeV1::Dataset => records.of::<FinancialLegV1>().map(|l| l.id).collect(),
+        };
+    }
+    let mut legs = BTreeSet::new();
+    let observations: BTreeSet<ObservationId> = records
+        .reporting(&rule.predicate)
+        .map(|o| o.revision.identity)
+        .collect();
+    for observation in observations {
+        for version in records.revisions(observation) {
+            let bound = records
+                .allocating(version.id)
+                .filter(|leg| match rule.scope {
+                    RuleScopeV1::Account(account) => leg.account_id == account,
+                    RuleScopeV1::Dataset => true,
+                });
+            legs.extend(bound.map(|leg| leg.id));
+        }
+    }
+    legs
+}
+
 fn propose(state: &DomainState, rule: &RuleDefinitionV1) -> Result<RulePreviewV1, EngineError> {
     let records = state.records();
     definition(records, rule)?;
@@ -229,7 +264,9 @@ fn propose(state: &DomainState, rule: &RuleDefinitionV1) -> Result<RulePreviewV1
     let mut changed = Vec::new();
     let mut skipped = Vec::new();
     let mut conflicts = Vec::new();
-    let legs = next.of::<FinancialLegV1>().map(|leg| leg.id);
+    // The rule version adds no leg, observation or assignment, so the
+    // state's records give its reach.
+    let legs = reach(records, rule);
     for visit in visit(state, &resolver, rule, source.rule, legs)? {
         match visit.standing {
             Standing::Changes => {
