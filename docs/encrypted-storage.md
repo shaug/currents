@@ -12,7 +12,9 @@ SQLx0.9.1/sys0.37.0 and the reviewed official source adaptation.
 
 `open_pool` is trusted private-library plumbing shared by storage and the
 transfer-only library. SQLx options never contain the key; statement and slow
-logging are disabled and statement caching is disabled. Every initial, lazy or
+logging are disabled and statement caching is disabled. Each connection turns
+SQLCipher's own log off before anything else, so failure detail leaves only as
+a `CipherError` and never reaches stderr or the system log. Every initial, lazy or
 replacement pool connection verifies the cipher, applies key/profile before its
 first schema access, authenticates existing contents, and enforces WAL/FULL,
 foreign keys, recursive triggers and memory-only temp storage. Missing cipher,
