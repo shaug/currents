@@ -14,7 +14,8 @@ use currents_cipher::{CipherProfileV1, DatasetKey};
 use currents_domain::audit_trail::AuditTrail;
 use currents_protocol::{
     ArchivePathV1, ArchiveRequestV1, MaintenanceRequestV1, MaintenanceResponseV1, OperationV1,
-    PositionQueryV1, QueryOutputV1, QueryV1, RebuildReportV1, RebuildRequestV1, VerifyRequestV1,
+    PositionQueryV1, QueryOutputV1, QueryV1, RebuildReportV1, RebuildRequestV1, RequestContext,
+    VerifyRequestV1,
 };
 // The lifecycle support names the service crate this way.
 use currents_service::{
@@ -1192,6 +1193,20 @@ async fn cur_030_3_refusals() {
         refuses(maintain(&f, request).await, ErrorClass::Locked);
     }
     assert_eq!(files(), before);
+
+    // Every request checks the caller first, even one no key could answer.
+    let backup = MaintenanceRequestV1::Backup(ArchiveRequestV1 {
+        basis: f.basis(tip.through()),
+        destination: archive().unwrap(),
+    });
+    for request in [backup, rebuild()] {
+        let stranger = RequestContext {
+            instance_id: support::id(998),
+            ..f.ctx()
+        };
+        let answer = f.service.maintain(stranger, request, None).await;
+        refuses(answered(answer), ErrorClass::Unauthorized);
+    }
 
     f.service.close().await.unwrap();
     refuses(maintain(&f, rebuild()).await, ErrorClass::Locked);

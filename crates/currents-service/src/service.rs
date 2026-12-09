@@ -1608,9 +1608,12 @@ impl Service {
         request: MaintenanceRequestV1,
         key: Option<&RecoveryKey>,
     ) -> MaintenanceResponseV1 {
+        if let Err(refusal) = self.authenticate(&ctx, None) {
+            return MaintenanceResponseV1::Error(refusal);
+        }
         let answer = match (request, key) {
             (MaintenanceRequestV1::Rebuild(rebuild), _) => self
-                .rebuild(&ctx, rebuild.dataset_id)
+                .rebuild(rebuild.dataset_id)
                 .await
                 .map(MaintenanceResponseV1::Rebuilt),
             (MaintenanceRequestV1::Backup(_) | MaintenanceRequestV1::Migrate(_), _) => {
@@ -1630,7 +1633,6 @@ impl Service {
         request: MaintenanceRequestV1,
         key: &RecoveryKey,
     ) -> Result<ArchiveReport, EngineError> {
-        self.authenticate(ctx, None)?;
         match request {
             MaintenanceRequestV1::Export(export) => {
                 if export.basis.dataset_id != self.inner.dataset {
@@ -1670,12 +1672,7 @@ impl Service {
     /// snapshot of the replayed one in place of the stored snapshot. Damaged
     /// history fails as recovery fails. The rebuild runs in a task the
     /// service owns, so dropping this future does not leave it half done.
-    async fn rebuild(
-        &self,
-        ctx: &RequestContext,
-        dataset_id: DatasetId,
-    ) -> Result<RebuildReportV1, EngineError> {
-        self.authenticate(ctx, None)?;
+    async fn rebuild(&self, dataset_id: DatasetId) -> Result<RebuildReportV1, EngineError> {
         if dataset_id != self.inner.dataset {
             return Err(error(ErrorClass::Unauthorized));
         }
