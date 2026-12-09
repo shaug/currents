@@ -91,9 +91,11 @@ and occasional euro spending. The other kinds come at these rates:
   holdings snapshot of the three positions with a price for each, and a posted
   balance for savings 0 and savings 1. The owner never adopts the balances.
 - On the first day, before any other activity, the owner opens savings 1 and
-  euro cash from their balances the day before, and SCA, the first
-  position's quantity account, from a holdings snapshot of the day before
-  that lists 10 shares. Each opening anchors its account. Savings 0 has no anchor.
+  euro cash from their balances the day before, and each opening anchors its
+  account's balances. The owner also opens SCA, the first position's
+  quantity account, from a holdings snapshot of the day before that lists 10
+  shares. SCA's query counts its shares from that opening. Savings 0 has no
+  anchor.
 - About half of the card purchases first arrive as a pending hold. A hold
   posts one to three days later, a quarter of them at a higher amount, as a
   tip does. About one hold in 25 never posts, and the owner expires it a week

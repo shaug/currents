@@ -1396,10 +1396,11 @@ impl Generator {
     }
 
     /// The owner opens `account` from what its source reports on the day
-    /// before `day`, which anchors the account (C08). A position's quantity
-    /// account opens against its quantity control from the holding of
-    /// `amount` shares a snapshot lists. A cash account opens against the
-    /// opening control of its currency from its balance of `amount` cents.
+    /// before `day`. A cash account opens against the opening control of its
+    /// currency from its balance of `amount` cents, which anchors its later
+    /// balances (C08). A position's quantity account opens against its
+    /// quantity control from the holding of `amount` shares a snapshot lists,
+    /// and its holdings read counts the quantity from that opening.
     async fn open(
         &mut self,
         household: &Household,
