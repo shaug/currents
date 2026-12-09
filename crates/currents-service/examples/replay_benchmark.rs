@@ -369,9 +369,10 @@ enum Act {
     Holdings([i64; 3]),
     /// A daily balance of an aliased account, which the owner never adopts.
     Balance,
-    /// The owner opens savings 1 from its balance of this many cents the
-    /// day before the history starts.
-    Open(i64),
+    /// The owner opens an account from what its source reports the day
+    /// before the history starts: a balance in cents for a cash account, a
+    /// holding in shares for a position's quantity account.
+    Open(AccountId, i64),
 }
 
 impl Act {
@@ -391,7 +392,7 @@ impl Act {
             Self::Rates(_) => "rates",
             Self::Holdings(_) => "holdings",
             Self::Balance => "balance",
-            Self::Open(_) => "open",
+            Self::Open(..) => "open",
         }
     }
 }
@@ -439,6 +440,7 @@ struct Household {
     expenses: Vec<AccountId>,
     euro_expense: AccountId,
     opening: AccountId,
+    opening_eur: AccountId,
     disposal: AccountId,
     salary: AccountId,
     interest: AccountId,
@@ -908,6 +910,9 @@ impl Generator {
         let opening = self
             .internal(&usd, ControlRoleV1::OpeningEquity, "opening")
             .await?;
+        let opening_eur = self
+            .internal(&eur, ControlRoleV1::OpeningEquity, "opening eur")
+            .await?;
         let exchange_usd = self
             .internal(&usd, ControlRoleV1::ExchangeControl, "exchange usd")
             .await?;
@@ -1010,6 +1015,7 @@ impl Generator {
             expenses,
             euro_expense,
             opening,
+            opening_eur,
             disposal,
             salary,
             interest,
@@ -1317,20 +1323,37 @@ impl Generator {
         shares: [i64; 3],
         day: Day,
     ) -> Fallible<()> {
+        let listed: Vec<(usize, i64)> = shares.into_iter().enumerate().collect();
+        let batch = self.snapshot_file(household, &listed, true, day)?;
+        self.publish(batch, &BTreeSet::new()).await
+    }
+
+    /// The broker's complete holdings snapshot as of `day` of each position
+    /// `n` in `listed` with its quantity in shares, and with its price when
+    /// `priced`.
+    fn snapshot_file(
+        &mut self,
+        household: &Household,
+        listed: &[(usize, i64)],
+        priced: bool,
+        day: Day,
+    ) -> Fallible<CaptureBatch> {
         let source_id = |n: usize| SecuritySourceIdV1 {
             source: "synthetic-broker".into(),
             identifier: format!("SYN-000{n}"),
         };
         let mut file = SyntheticHoldingsV1 {
             as_of: day.text(),
-            scope: household.securities.iter().map(|s| s.quantity).collect(),
+            scope: vec![],
             completeness: CoverageStatus::Complete,
             market_value: None,
             positions: vec![],
             prices: vec![],
         };
         let mut securities = vec![];
-        for (n, (security, quantity)) in household.securities.iter().zip(shares).enumerate() {
+        for &(n, quantity) in listed {
+            let security = household.securities.get(n).ok_or("position")?;
+            file.scope.push(security.quantity);
             let SecuritySourceIdV1 { source, identifier } = source_id(n);
             file.positions.push(SyntheticHoldingRowV1 {
                 source: source.clone(),
@@ -1339,16 +1362,18 @@ impl Generator {
                 quantity: quantity.to_string(),
                 market_value: None,
             });
-            file.prices.push(SyntheticPriceRowV1 {
-                source,
-                identifier,
-                venue: "synthetic-exchange".into(),
-                price: decimal(share_price(day, n)),
-                currency: "USD".into(),
-                observed: day.text(),
-                precision: 2,
-                basis: 1,
-            });
+            if priced {
+                file.prices.push(SyntheticPriceRowV1 {
+                    source,
+                    identifier,
+                    venue: "synthetic-exchange".into(),
+                    price: decimal(share_price(day, n)),
+                    currency: "USD".into(),
+                    observed: day.text(),
+                    precision: 2,
+                    basis: 1,
+                });
+            }
             securities.push(HoldingsSecurity {
                 identifier: source_id(n),
                 security: security.id,
@@ -1367,66 +1392,55 @@ impl Generator {
         };
         let input =
             BoundedEvidence::new("holdings.json", bytes, context).map_err(fail("holdings"))?;
-        let batch = FileParser::parse_holdings(input, profile).map_err(fail("parse holdings"))?;
-        self.publish(batch, &BTreeSet::new()).await
+        FileParser::parse_holdings(input, profile).map_err(fail("parse holdings"))
     }
 
-    /// The owner opens savings 1 against the opening control from its
-    /// balance of `cents` on the day before `day`, which anchors its later
-    /// balances (C08).
-    async fn open(&mut self, household: &Household, cents: i64, day: Day) -> Fallible<()> {
-        let account = *household.savings.get(1).ok_or("savings 1")?;
+    /// The owner opens `account` from what its source reports on the day
+    /// before `day`, which anchors the account (C08). A position's quantity
+    /// account opens against its quantity control from the holding of
+    /// `amount` shares a snapshot lists. A cash account opens against the
+    /// opening control of its currency from its balance of `amount` cents.
+    async fn open(
+        &mut self,
+        household: &Household,
+        (account, amount): (AccountId, i64),
+        day: Day,
+    ) -> Fallible<()> {
         let cutoff = Day {
             date: day.date.previous_day().ok_or("no previous day")?,
             index: day.index,
         };
-        let row = Row {
-            account,
-            balance: true,
-            unit: usd(),
-            original: balance_id(account),
-            amount: decimal(cents),
-            day: cutoff,
+        let position = (household.securities.iter()).position(|s| s.quantity == account);
+        let (evidence, control) = match position {
+            Some(n) => {
+                let batch = self.snapshot_file(household, &[(n, amount)], false, cutoff)?;
+                let [(_, binding)] =
+                    <[_; 1]>::try_from(row_bindings(&batch)?).map_err(fail("holding"))?;
+                self.publish(batch, &BTreeSet::new()).await?;
+                (binding, household.securities[n].control)
+            }
+            None => {
+                let (unit, control) = if account == household.euro_cash {
+                    (eur(), household.opening_eur)
+                } else {
+                    (usd(), household.opening)
+                };
+                let row = Row {
+                    account,
+                    balance: true,
+                    unit,
+                    original: balance_id(account),
+                    amount: decimal(amount),
+                    day: cutoff,
+                };
+                let bindings = self.import(vec![row], 0).await?;
+                let binding = bindings.get(&balance_id(account)).cloned();
+                (binding.ok_or("opening balance")?, control)
+            }
         };
-        let bindings = self.import(vec![row], 0).await?;
-        let evidence = bindings
-            .get(&balance_id(account))
-            .cloned()
-            .ok_or("opening balance")?;
-        let adopted = Self::interpretation(&[&evidence]);
-        let event = self.id();
-        let leg = self.ids.leg(event, account, &evidence, cutoff);
-        let postings = vec![
-            self.ids.posting(account, evidence.amount, cutoff),
-            self.ids.posting(
-                household.opening,
-                evidence.amount.checked_neg().map_err(fail("negate"))?,
-                cutoff,
-            ),
-        ];
-        let terms = self.ids.terms(postings, cutoff);
-        let opening = OpeningBasisV1 {
-            segment_id: self.id(),
-            component_id: self.component(account)?,
-            amount: evidence.amount,
-            cutoff: fixture::date(&cutoff.text()),
-            evidence,
-            included_activity: vec![],
-        };
-        let request = ActivityRequestV1 {
-            adoption_id: self.id(),
-            event: FinancialEventV1 {
-                id: event,
-                legs: vec![leg.leg.id],
-            },
-            legs: vec![leg],
-            status: ActivityStatusV1::Posted(PostedActivityV1 {
-                terms,
-                kind: ActivityKindV1::Opening(Box::new(opening)),
-            }),
-            interpretation: adopted,
-            governing_policy: governing(),
-        };
+        let accounts = (account, self.component(account)?, control);
+        let segment = self.id();
+        let request = self.ids.opening(&evidence, accounts, segment, cutoff)?;
         let plan = RecognitionEngine::adopt_traced(&self.state, &request, Some(&self.trail))
             .map_err(fail("opening"))?;
         self.commit(plan, vec![], DecisionKind::Recognition).await
@@ -1520,7 +1534,9 @@ impl Generator {
             (Act::Rates(rate), [], None) => self.rates(rate, day).await,
             (Act::Holdings(shares), [], None) => self.holdings(household, shares, day).await,
             (Act::Balance, [_], Some(_)) => Ok(()),
-            (Act::Open(cents), [], None) => self.open(household, cents, day).await,
+            (Act::Open(account, amount), [], None) => {
+                self.open(household, (account, amount), day).await
+            }
             _ => Err("activity shape".into()),
         }
     }
@@ -1810,6 +1826,11 @@ struct Schedule {
 const OPENING_CENTS: i64 = 1_000_000;
 const UNANCHORED_CENTS: i64 = 500_000;
 
+/// Euro cash's opening balance in cents, and SCA's opening holding in
+/// shares.
+const EURO_OPENING_CENTS: i64 = 100_000;
+const OPENING_SHARES: i64 = 10;
+
 /// The price in cents of one share of position `n` on `day`.
 fn share_price(day: Day, n: usize) -> i64 {
     10_000 + i64::from(day.index) * 3 + 1_000 * n as i64
@@ -1821,8 +1842,8 @@ fn share_price(day: Day, n: usize) -> i64 {
 /// monthly buy of each position and a sale of one share of one of them, two
 /// exchanges a month and occasional euro spending. Each day ends with the
 /// day's euro rate, the broker's holdings snapshot and the balance of each
-/// aliased savings account, and the first day starts with the opening of
-/// savings 1. With daily feeds, about half of the card purchases first
+/// aliased savings account, and the first day starts with the openings of
+/// savings 1, euro cash and SCA. With daily feeds, about half of the card purchases first
 /// arrive as a pending hold that posts one to three days later, a quarter
 /// of those at a higher amount, as a tip does; about one hold in 25 never
 /// posts and the owner expires it a week later. Each month the owner renames
@@ -1839,7 +1860,10 @@ fn activities(
     let mut push = |act, rows| list.push(Activity { act, day, rows });
     let pick = |rng: &mut Rng, items: &[AccountId]| items[rng.below(items.len() as u64) as usize];
     if day.index == 0 {
-        push(Act::Open(OPENING_CENTS), vec![]);
+        push(Act::Open(household.savings[1], OPENING_CENTS), vec![]);
+        push(Act::Open(household.euro_cash, EURO_OPENING_CENTS), vec![]);
+        let quantity = household.securities[0].quantity;
+        push(Act::Open(quantity, OPENING_SHARES), vec![]);
     }
     for (act, rows) in schedule.later.remove(&day.index).unwrap_or_default() {
         push(act, rows);
@@ -2008,7 +2032,7 @@ async fn generate(out: &Path, sizes: &[usize], statement: Option<usize>) -> Fall
         holds: 0,
         balances: household.loans.iter().map(|loan| loan.balance).collect(),
         statements: statement.is_some(),
-        shares: [0; 3],
+        shares: [OPENING_SHARES, 0, 0],
         savings: [UNANCHORED_CENTS, OPENING_CENTS],
     };
     let mut day = Day::first()?;
@@ -3172,10 +3196,10 @@ impl Ids {
         }
     }
 
-    /// The opening of the quantity account `account`, whose component is
-    /// `component`, under segment `segment` at the end of `day`, from the
-    /// holding `binding` lists then, against `control`.
-    fn quantity_opening(
+    /// The opening of `account`, whose component is `component`, under
+    /// segment `segment` at the end of `day`, from the balance or holding
+    /// `binding` reports then, against `control`.
+    fn opening(
         &mut self,
         binding: &SourceFacetBindingV1,
         (account, component, control): (AccountId, ComponentId, AccountId),
@@ -3380,6 +3404,26 @@ const QUERIED: [&str; 6] = [
     "savings 1",
 ];
 
+/// Refuse the position response `output` of the `QUERIED` component `name`
+/// when it skips the read the benchmark times it for: euro cash's amount
+/// converts to dollars with the latest euro rate, and SCA's shares take
+/// their value from the latest snapshot price.
+fn valued(name: &str, output: &QueryOutputV1) -> Fallible<()> {
+    let QueryOutputV1::Position(response) = output else {
+        return Err(format!("{name}'s query answered no position"));
+    };
+    let reached = match name {
+        "euro cash" => (response.conversions.iter()).any(|c| c.converted.is_some()),
+        "SCA" => (response.valuations.iter()).any(|v| v.value.is_some()),
+        _ => true,
+    };
+    if reached {
+        Ok(())
+    } else {
+        Err(format!("{name}'s query valued nothing"))
+    }
+}
+
 /// Replay a copy of the source into a service, then time `rounds` rounds of
 /// an owner's client, each operation through `Service::preview` and
 /// `Service::submit`. Each round imports one card purchase into checking 0,
@@ -3567,8 +3611,10 @@ async fn commands(source: &Path, rounds: usize) -> Fallible<()> {
         client.timed(OperationV1::SetOrganization(change)).await?;
         let at_head = queries
             .iter_mut()
+            .zip(QUERIED)
             .zip(components.iter().map(|c| (*c, client.head)));
-        for (times, (queried, at)) in at_head.chain([(&mut earlier, (component, before))]) {
+        let at_earlier = ((&mut earlier, "checking 0"), (component, before));
+        for ((times, name), (queried, at)) in at_head.chain([at_earlier]) {
             let query = QueryV1::QueryPosition(PositionQueryV1 {
                 basis: basis(at, day)?,
                 scope: AccountScope {
@@ -3577,12 +3623,13 @@ async fn commands(source: &Path, rounds: usize) -> Fallible<()> {
                 },
             });
             let started = Instant::now();
-            client
+            let output = client
                 .service
                 .query(owner(), query)
                 .await
                 .map_err(fail("query"))?;
             times.push(started.elapsed());
+            valued(name, &output.output)?;
         }
         let round_days = u64::try_from(round).map_err(fail("round"))?;
         let days = [30 + round_days % 60, 90 + round_days % 90];
@@ -3971,9 +4018,7 @@ async fn commands(source: &Path, rounds: usize) -> Fallible<()> {
     };
     let binding = client.holdings(&listed, quantity, "5", cutoff).await?;
     let mut segment = client.ids.next();
-    let opening = client
-        .ids
-        .quantity_opening(&binding, accounts, segment, cutoff)?;
+    let opening = client.ids.opening(&binding, accounts, segment, cutoff)?;
     client.setup(OperationV1::AdoptActivity(opening)).await?;
     let rows = [("corrected".to_owned(), "-7.00", day)];
     let [binding] =
@@ -3992,7 +4037,7 @@ async fn commands(source: &Path, rounds: usize) -> Fallible<()> {
         let successor = client.ids.next();
         let replacement = SegmentReplacementV1 {
             prior_segment: segment,
-            opening: (client.ids).quantity_opening(&binding, accounts, successor, cutoff)?,
+            opening: (client.ids).opening(&binding, accounts, successor, cutoff)?,
             approved_accounts: vec![quantity, control],
             backfill: SegmentBackfillV1::Trades(vec![]),
         };
