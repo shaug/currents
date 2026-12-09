@@ -33,7 +33,9 @@
 //!
 //! All data is synthetic and every store uses the public fixture key.
 use currents_accounting::AccountingAdapter;
-use currents_acquisition::{capture::BoundedEvidence, parse::FileParser};
+use currents_acquisition::{
+    capture::BoundedEvidence, identity::RelationshipSourceParser, parse::FileParser,
+};
 use currents_cipher::{CipherProfileV1, DatasetKey};
 use currents_domain::{
     ReplayEngine, audit_trail::AuditTrail, catalog::CatalogEngine, evidence::EvidenceEngine,
@@ -60,6 +62,7 @@ use currents_storage::{
 use currents_types::{
     accounting::{AccountingIndex, FrozenNativeOperationV1},
     amount::Amount,
+    associations::{AssociationRequestV1, RelationshipSourceRowV1},
     errors::{EngineError, Health},
     evidence::{
         BalanceFacetKindV1, BalanceKindV1, CaptureBatch, CoverageStatus, EvidenceAllocationV1,
@@ -70,13 +73,16 @@ use currents_types::{
     },
     fx::{FxBasisV1, FxFeesV1, FxQuoteV1, FxRateTermsV1, FxRequestV1},
     ids::{
-        AccountId, AdoptionId, CommandId, CommitSeq, CommitmentId, ComponentId, ConnectionId,
-        DatasetId, Digest, EventId, Fraction, Id, InstanceId, LegId, ObservationId, Ordinal,
-        OrganizationId, PlannedLegId, PositionId, RuleGrantId, RuleId, Seconds, SecurityId,
+        AccountId, AdoptionId, CaptureId, CommandId, CommitSeq, CommitmentId, ComponentId,
+        ConnectionId, DatasetId, Digest, EventId, Fraction, Id, InstanceId, LegId, ObservationId,
+        Ordinal, OrganizationId, PlannedLegId, PositionId, RuleGrantId, RuleId, Seconds,
+        SecurityId, UnitId,
     },
     investments::{
-        PositionV1, SecurityDeclarationV1, SecuritySourceIdV1, SecurityV1, TradeRequestV1,
-        TradeSideV1,
+        CorporateActionRequestTermsV1, CorporateActionRequestV1, DisposalBasisRequestV1,
+        LotSelectionV1, LotTransferRequestV1, PositionV1, SecurityDeclarationV1,
+        SecuritySourceIdV1, SecurityV1, SplitAdjustmentRequestV1, SplitCorrectionRequestV1,
+        SplitRequestV1, SplitV1, TradeRequestV1, TradeSideV1,
     },
     ledger::{
         AccountClass, AuthorityKind, DecisionKind, FinancialEventV1, FinancialLegV1,
@@ -128,6 +134,14 @@ use std::time::{Duration, Instant};
     reason = "the benchmark uses a few of the shared fixture helpers"
 )]
 mod fixture;
+#[path = "../../currents-domain/tests/support/security_transfers.rs"]
+mod security_transfers;
+#[path = "../../currents-domain/tests/support/transfers.rs"]
+#[allow(
+    dead_code,
+    reason = "the benchmark uses the transfer family the security families build on"
+)]
+mod transfer_fixtures;
 
 type Fallible<T> = Result<T, String>;
 
@@ -758,30 +772,9 @@ impl Generator {
                 original_id: balance_id(account),
             });
         }
-        let sign = match class {
-            AccountClass::Asset | AccountClass::Expense => NormalSign::Debit,
-            _ => NormalSign::Credit,
-        };
-        let request = CatalogRequestV1 {
-            revision_id: self.id(),
-            prior_revision: None,
-            catalog: SetAccountCatalogV1 {
-                account_id: account,
-                component_id: self.id(),
-                account_class: class,
-                unit_id: unit.id,
-                normal_sign: sign,
-                aliases,
-                lifecycle: Lifecycle::Open,
-                display_name: format!("Synthetic {name}"),
-            },
-            ownership: OwnershipV1 {
-                account_id: account,
-                share: Fraction::ONE,
-            },
-            origin,
-            overlaps: vec![],
-        };
+        let request = self
+            .ids
+            .catalog(account, (unit.id, class), origin, name, aliases);
         let plan = CatalogEngine::set(&self.state, &request).map_err(fail("catalog"))?;
         self.commit(plan, vec![], DecisionKind::Catalog).await?;
         self.catalog.insert(account, request);
@@ -944,21 +937,7 @@ impl Generator {
                 native_code: code.into(),
                 kind: UnitKind::Security,
             };
-            let declaration = SecurityDeclarationV1 {
-                security: SecurityV1 {
-                    id,
-                    revision: RevisionV1::first(id),
-                    unit_id: unit.id,
-                    source_identifiers: vec![SecuritySourceIdV1 {
-                        source: "synthetic-broker".into(),
-                        identifier: format!("SYN-000{n}"),
-                    }],
-                    display_symbol: Some(format!("SYN{n}")),
-                    local_mappings: vec![],
-                },
-                unit: unit.clone(),
-                unit_catalog: self.id(),
-            };
+            let declaration = self.ids.security(id, unit.clone(), n);
             let plan = InvestmentEngine::declare_security(&self.state, &declaration)
                 .map_err(fail("security"))?;
             self.commit(plan, vec![], DecisionKind::Catalog).await?;
@@ -1191,15 +1170,7 @@ impl Generator {
 
     /// The owner's expiry of a hold that never posted.
     async fn expire(&mut self, pending: AdoptionId) -> Fallible<()> {
-        let mut interpretation = fixture::interpretation();
-        interpretation.evidence = vec![];
-        interpretation.reason = "Synthetic hold that never posted".into();
-        let expiry = PendingExpiryV1 {
-            id: self.id(),
-            pending_adoption: pending,
-            interpretation,
-            governing_policy: governing(),
-        };
+        let expiry = self.ids.expiry(pending);
         let plan = PendingExpiryEngine::expire_traced(&self.state, &expiry, &self.trail)
             .map_err(fail("expire"))?;
         self.commit(plan, vec![], DecisionKind::Interpretation)
@@ -1240,46 +1211,15 @@ impl Generator {
             TradeSideV1::Buy => security.carrying,
             TradeSideV1::Sell => household.disposal,
         };
-        let (brokerage, holding, control, id) = (
+        let accounts = [
             household.brokerage,
+            counter,
             security.quantity,
             security.control,
-            security.position,
-        );
-        let adopted = Self::interpretation(&[cash, quantity]);
-        let event = self.id();
-        let cash_leg = self.ids.leg(event, brokerage, cash, day);
-        let quantity_leg = self.ids.leg(event, holding, quantity, day);
-        let postings = vec![
-            self.ids.posting(brokerage, cash.amount, day),
-            self.ids.posting(
-                counter,
-                cash.amount.checked_neg().map_err(fail("negate"))?,
-                day,
-            ),
-            self.ids.posting(holding, quantity.amount, day),
-            self.ids.posting(
-                control,
-                quantity.amount.checked_neg().map_err(fail("negate"))?,
-                day,
-            ),
         ];
-        let terms = self.ids.terms(postings, day);
-        let request = TradeRequestV1 {
-            id: self.id(),
-            position: id,
-            side,
-            event: FinancialEventV1 {
-                id: event,
-                legs: vec![cash_leg.leg.id, quantity_leg.leg.id],
-            },
-            cash: Some(cash_leg),
-            quantity: Some(quantity_leg),
-            fee: Money::zero(fixture::id(1)),
-            terms,
-            interpretation: adopted,
-            governing_policy: governing(),
-        };
+        let request = self
+            .ids
+            .trade((security.position, side), accounts, [cash, quantity], day)?;
         let plan = InvestmentEngine::recognize(&self.state, &request).map_err(fail("trade"))?;
         self.commit(plan, vec![], DecisionKind::Recognition).await
     }
@@ -1293,63 +1233,13 @@ impl Generator {
         day: Day,
     ) -> Fallible<()> {
         let checking = *household.checking.first().ok_or("checking")?;
-        let adopted = Self::interpretation(&[paid, received]);
-        let event = self.id();
-        let source = self.ids.leg(event, checking, paid, day);
-        let destination = self.ids.leg(event, household.euro_cash, received, day);
-        let postings = vec![
-            self.ids.posting(checking, paid.amount, day),
-            self.ids.posting(
-                household.exchange_usd,
-                paid.amount.checked_neg().map_err(fail("negate"))?,
-                day,
-            ),
-            self.ids.posting(household.euro_cash, received.amount, day),
-            self.ids.posting(
-                household.exchange_eur,
-                received.amount.checked_neg().map_err(fail("negate"))?,
-                day,
-            ),
+        let accounts = [
+            checking,
+            household.euro_cash,
+            household.exchange_usd,
+            household.exchange_eur,
         ];
-        let terms = self.ids.terms(postings, day);
-        let quoted_at = serde_json::from_value(serde_json::json!({
-            "kind": "Instant",
-            "utc": format!("{}T14:00:00Z", day.text()),
-            "original_offset": null,
-            "original_zone": null,
-            "precision": "Second",
-            "original_text": format!("{}T14:00Z", day.text()),
-        }))
-        .map_err(fail("quote time"))?;
-        let request = FxRequestV1 {
-            id: self.id(),
-            event: FinancialEventV1 {
-                id: event,
-                legs: vec![source.leg.id, destination.leg.id],
-            },
-            terms,
-            source,
-            destination,
-            fees: FxFeesV1 {
-                source: None,
-                destination: None,
-            },
-            basis: FxBasisV1::Validated(FxRateTermsV1 {
-                quote: FxQuoteV1 {
-                    rate: Rate {
-                        per: usd().id,
-                        price: Money::new(9, 1, eur().id).map_err(fail("quote"))?,
-                    },
-                    quoted_at,
-                    source: "synthetic-bank".into(),
-                },
-                increment: Money::new(1, 2, eur().id).map_err(fail("increment"))?,
-            }),
-            source_control: household.exchange_usd,
-            destination_control: household.exchange_eur,
-            interpretation: adopted,
-            governing_policy: governing(),
-        };
+        let request = self.ids.exchange(accounts, [paid, received], day)?;
         let plan = FxEngine::recognize(&self.state, &request).map_err(fail("exchange"))?;
         self.commit(plan, vec![], DecisionKind::Recognition).await
     }
@@ -1364,51 +1254,11 @@ impl Generator {
         (principal, interest): (i64, i64),
         day: Day,
     ) -> Fallible<()> {
-        let adopted = Self::interpretation(&[cash]);
-        let event = self.id();
-        let cash_leg = self.ids.leg(event, loan.payer, cash, day);
-        let (principal, interest) = (dollars(principal)?, dollars(interest)?);
-        let principal_leg = AdoptedLegV1 {
-            leg: FinancialLegV1 {
-                id: self.id(),
-                event_id: event,
-                account_id: loan.account,
-                movement: principal,
-                allocations: vec![],
-                effective: fixture::date(&day.text()),
-                posting: fixture::date(&day.text()),
-            },
-            sources: vec![],
-        };
-        let postings = vec![
-            self.ids.posting(loan.payer, cash.amount, day),
-            self.ids.posting(loan.account, principal, day),
-            self.ids.posting(loan.interest, interest, day),
-        ];
-        let terms = self.ids.terms(postings, day);
-        let portion = |amount| Money::of(amount, &usd(), "portions").map_err(fail("portions"));
-        let request = LoanPaymentV1 {
-            id: self.id(),
-            loan: self.component(loan.account)?,
-            event: FinancialEventV1 {
-                id: event,
-                legs: vec![cash_leg.leg.id, principal_leg.leg.id],
-            },
-            cash: cash_leg,
-            principal_leg: Some(principal_leg),
-            portions: LoanPortionsV1 {
-                principal: LoanAmountV1::Known(portion(principal)?),
-                interest: LoanInterestV1 {
-                    account: loan.interest,
-                    amount: LoanAmountV1::Known(portion(interest)?),
-                },
-                fees: vec![],
-            },
-            unresolved_account: None,
-            terms,
-            interpretation: adopted,
-            governing_policy: governing(),
-        };
+        let loan_accounts = (loan.account, loan.interest, loan.payer);
+        let component = self.component(loan.account)?;
+        let request =
+            self.ids
+                .payment((component, loan_accounts), cash, (principal, interest), day)?;
         let plan = LoanEngine::recognize(&self.state, &request).map_err(fail("loan payment"))?;
         self.commit(plan, vec![], DecisionKind::Recognition).await
     }
@@ -1574,16 +1424,8 @@ impl Generator {
     /// The owner's dated estimate of `account`'s value, a manual
     /// observation that posts nothing.
     async fn estimate(&mut self, account: AccountId, cents: i64, day: Day) -> Fallible<()> {
-        let request = ManualPositionV1 {
-            id: self.id(),
-            prior_observation: None,
-            component: self.component(account)?,
-            amount: dollars(cents)?,
-            as_of: fixture::date(&day.text()),
-            method: "synthetic estimate".into(),
-            evidence: vec![],
-            ownership_share: SourceValue::Known(Fraction::ONE),
-        };
+        let component = self.component(account)?;
+        let request = self.ids.estimate(component, cents, day)?;
         let plan = ManualEngine::observe(&self.state, &request).map_err(fail("estimate"))?;
         self.commit(plan, vec![], DecisionKind::Interpretation)
             .await
@@ -2419,55 +2261,249 @@ fn named(state: &DomainState, name: &str) -> Fallible<(AccountId, ComponentId)> 
         .ok_or_else(|| format!("no account {name}"))
 }
 
-/// Preview and submit `operation` as the owner at the service's head
-/// `head`, with `evidence` for an import. Returns the time each call took,
-/// and the head after the owner's commit and any rule commit after it.
-async fn command(
-    service: &Service,
-    (id, head): (CommandId, &mut CommitSeq),
-    operation: OperationV1,
-    evidence: Option<ImportEvidence>,
-) -> Fallible<[Duration; 2]> {
-    let body = CommandBodyV1 {
-        protocol_version: ProtocolVersion,
-        dataset_id: dataset(),
-        command_id: id,
-        expected_head: *head,
-        operation,
-    };
-    let started = Instant::now();
-    match evidence {
-        Some(evidence) => {
-            service
-                .preview_import(owner(), body.clone(), evidence)
-                .await
+/// The field `commands` prints an operation's preview and submit medians
+/// under, or `None` for an operation it does not time. The match names every
+/// operation, so a new one fails to compile here until it gets an arm.
+fn field(operation: &OperationV1) -> Option<&'static str> {
+    use OperationV1 as O;
+    match operation {
+        O::PublishImport(_) => Some("publish_import"),
+        O::AdoptActivity(_) => Some("adopt_activity"),
+        O::SetOccurrenceMatch(_) => Some("set_occurrence_match"),
+        O::SetOrganization(_) => Some("set_organization"),
+        O::SetDatasetPolicy(_) => Some("set_dataset_policy"),
+        O::SetAccountCatalog(_) => Some("set_account_catalog"),
+        O::AssociateLegs(_) => Some("associate_legs"),
+        O::ExpirePending(_) => Some("expire_pending"),
+        O::RecordManualPosition(_) => Some("record_manual_position"),
+        O::RecordLoanPayment(_) => Some("record_loan_payment"),
+        O::RecordFxExchange(_) => Some("record_fx_exchange"),
+        O::DeclareSecurity(_) => Some("declare_security"),
+        O::DeclarePosition(_) => Some("declare_position"),
+        O::RecordTrade(_) => Some("record_trade"),
+        O::AdoptDisposalBasis(_) => Some("adopt_disposal_basis"),
+        O::TransferLots(_) => Some("transfer_lots"),
+        O::RecordCorporateAction(_) => Some("record_corporate_action"),
+        O::CorrectSplit(_) => Some("correct_split"),
+        O::SetCommitment(_) => Some("set_commitment"),
+        // Timed in #599.
+        O::SetScenario(_)
+        | O::SetForecastAssumption(_)
+        | O::SaveForecast(_)
+        | O::EvaluateReconciliation(_)
+        | O::ConfirmReconciliation(_)
+        | O::DisputeReconciliation(_)
+        | O::SetReviewDisposition(_)
+        | O::SetRule(_)
+        | O::SetRuleGrant(_)
+        | O::CorrectRecognition(_)
+        | O::ReplaceAccountingSegment(_) => None,
+        // Service-only, not timed. The service refuses it from a client and
+        // sends it itself in the rule run after an owner commit that writes
+        // legs, so its cost falls inside that commit's submit time.
+        O::AdoptRuleValues(_) => None,
+        // Unrouted: the planner refuses it.
+        O::AdoptInterpretation(_) => None,
+    }
+}
+
+/// The owner's client in `commands`: the service, the head after its last
+/// commit, the IDs it builds requests with, the connection and day of its
+/// imports, and the times of each operation it times, by field.
+struct Client {
+    service: Service,
+    head: CommitSeq,
+    ids: Ids,
+    connection: ConnectionId,
+    day: Day,
+    times: BTreeMap<&'static str, [Vec<Duration>; 2]>,
+}
+
+impl Client {
+    /// Preview and submit `operation` as the owner at the head, with
+    /// `evidence` for an import, and take the next head from the submit's
+    /// result: the owner's commit or the rule commit after it. When `timed`,
+    /// record each call's time under the operation's field.
+    async fn send(
+        &mut self,
+        operation: OperationV1,
+        evidence: Option<ImportEvidence>,
+        timed: bool,
+    ) -> Fallible<()> {
+        let field = field(&operation);
+        let body = CommandBodyV1 {
+            protocol_version: ProtocolVersion,
+            dataset_id: dataset(),
+            command_id: self.ids.next(),
+            expected_head: self.head,
+            operation,
+        };
+        let started = Instant::now();
+        match evidence {
+            Some(evidence) => {
+                self.service
+                    .preview_import(owner(), body.clone(), evidence)
+                    .await
+            }
+            None => self.service.preview(owner(), body.clone()).await,
         }
-        None => service.preview(owner(), body.clone()).await,
+        .map_err(fail("preview"))?;
+        let previewed = started.elapsed();
+        let approval = AuthorizationEnvelope {
+            session: owner().session,
+            capability: "owner".into(),
+            approval: Some("owner".into()),
+        };
+        let started = Instant::now();
+        let result = self
+            .service
+            .submit(owner(), body, approval)
+            .await
+            .map_err(fail("submit"))?;
+        let submitted = started.elapsed();
+        if result.state != CommandState::Committed || result.health != vec![Health::Healthy] {
+            return Err(format!("not committed: {result:?}"));
+        }
+        self.head = result
+            .rule_runs
+            .iter()
+            .filter_map(|run| run.commit)
+            .chain(result.commit)
+            .max()
+            .ok_or("no commit")?;
+        if timed {
+            let field = field.ok_or("an operation `commands` does not time")?;
+            let [preview, submit] = self.times.entry(field).or_default();
+            preview.push(previewed);
+            submit.push(submitted);
+        }
+        Ok(())
     }
-    .map_err(fail("preview"))?;
-    let previewed = started.elapsed();
-    let approval = AuthorizationEnvelope {
-        session: owner().session,
-        capability: "owner".into(),
-        approval: Some("owner".into()),
-    };
-    let started = Instant::now();
-    let result = service
-        .submit(owner(), body, approval)
-        .await
-        .map_err(fail("submit"))?;
-    let submitted = started.elapsed();
-    if result.state != CommandState::Committed || result.health != vec![Health::Healthy] {
-        return Err(format!("not committed: {result:?}"));
+
+    /// Commit `operation` and record its times.
+    async fn timed(&mut self, operation: OperationV1) -> Fallible<()> {
+        self.send(operation, None, true).await
     }
-    *head = result
-        .rule_runs
-        .iter()
-        .filter_map(|run| run.commit)
-        .chain(result.commit)
-        .max()
-        .ok_or("no commit")?;
-    Ok([previewed, submitted])
+
+    /// Commit `operation` untimed, as another round's setup.
+    async fn setup(&mut self, operation: OperationV1) -> Fallible<()> {
+        self.send(operation, None, false).await
+    }
+
+    /// Import one file of `rows` in `unit`, each its original ID, amount
+    /// and day, and return each row's binding in order.
+    async fn import(
+        &mut self,
+        unit: &UnitDefinition,
+        rows: &[(String, &str, Day)],
+        timed: bool,
+    ) -> Fallible<Vec<SourceFacetBindingV1>> {
+        let mut csv = String::from("original_id,amount,unit,effective,description\n");
+        for (original, amount, day) in rows {
+            let (code, day) = (&unit.native_code, day.text());
+            csv.push_str(&format!(
+                "{original},{amount},{code},{day},synthetic benchmark row\n"
+            ));
+        }
+        let context = self.ids.context(self.connection, self.day, rows.len())?;
+        let format = ImportFormat::SyntheticCsv;
+        let batch = parse("bench.csv", csv.into_bytes(), context, format, unit.clone())?;
+        let bindings = row_bindings(&batch)?.into_iter().map(|(_, b)| b).collect();
+        let evidence = ImportEvidence::new(batch).map_err(fail("evidence"))?;
+        let request = evidence.request();
+        self.send(OperationV1::PublishImport(request), Some(evidence), timed)
+            .await?;
+        Ok(bindings)
+    }
+
+    /// Import retained transfer rows `name-out` and `name-in` that move one
+    /// share of `code` out of one account and into another on the day, and
+    /// return their capture and rows.
+    async fn relate(
+        &mut self,
+        code: &str,
+        name: &str,
+    ) -> Fallible<(CaptureId, Vec<RelationshipSourceRowV1>)> {
+        let (out, into, day) = (format!("{name}-out"), format!("{name}-in"), self.day.text());
+        let rows = security_transfers::movement_rows(&[
+            (&out, &day, "-1", code),
+            (&into, &day, "1", code),
+        ]);
+        let bytes = serde_json::to_vec(&rows).map_err(fail("transfer rows"))?;
+        let context = self.ids.context(self.connection, self.day, 0)?;
+        let input =
+            BoundedEvidence::new("relationship.json", bytes, context).map_err(fail("transfer"))?;
+        let capture = self.ids.next();
+        let parsed = RelationshipSourceParser::capture(input, capture).map_err(fail("capture"))?;
+        let evidence = ImportEvidence::new_relationship(parsed).map_err(fail("evidence"))?;
+        let request = evidence.request();
+        self.send(OperationV1::PublishImport(request), Some(evidence), false)
+            .await?;
+        Ok((capture, rows))
+    }
+}
+
+/// One round's security in `commands`: the fixture IDs from `n` of its unit
+/// and of the accounts its transfers post, which a transfer family names,
+/// the unit's code, its two positions' carrying accounts and the position
+/// its transfers arrive in.
+struct Shares {
+    n: u32,
+    code: String,
+    carrying: [AccountId; 2],
+    destination: PositionId,
+}
+
+impl Shares {
+    /// A family from fixture ID `base` that moves one share from the first
+    /// position's quantity account to the second's, through clearing.
+    fn family(
+        &self,
+        (capture, rows): (CaptureId, Vec<RelationshipSourceRowV1>),
+        base: u32,
+    ) -> AssociationRequestV1 {
+        let n = self.n;
+        let legs = [(n + 1, 0, n, n + 3), (n + 2, 1, n, n + 3)];
+        security_transfers::security_family(capture, &rows, base, &legs)
+    }
+}
+
+/// The owner's split of `security` by `ratio` to one on `day`, which adds
+/// `ratio - 1` shares to a position that holds one, on `quantity` against
+/// `control`.
+fn split(
+    ids: &mut Ids,
+    (security, unit): (SecurityId, UnitId),
+    ratio: i64,
+    (position, [quantity, control]): (PositionId, [AccountId; 2]),
+    day: Day,
+) -> Fallible<CorporateActionRequestV1> {
+    let added = Amount::new((ratio - 1).into(), 0, unit).map_err(fail("shares"))?;
+    let postings = vec![
+        ids.posting(quantity, added, day),
+        ids.posting(control, added.checked_neg().map_err(fail("negate"))?, day),
+    ];
+    let mut interpretation = fixture::interpretation();
+    interpretation.evidence = vec![];
+    interpretation.reason = "Owner confirmed the corporate action terms".into();
+    Ok(CorporateActionRequestV1 {
+        id: ids.next(),
+        security,
+        effective: fixture::date(&day.text()),
+        terms: CorporateActionRequestTermsV1::Split(SplitRequestV1 {
+            split: SplitV1 {
+                ratio: Fraction::new(ratio, 1).ok_or("ratio")?,
+                prior_basis: 1,
+                resulting_basis: 2,
+            },
+            adjustments: vec![SplitAdjustmentRequestV1 {
+                position,
+                terms: ids.terms(postings, day),
+            }],
+            cash_in_lieu: vec![],
+        }),
+        interpretation,
+    })
 }
 
 /// IDs counted up from a base, and the synthetic requests built with them.
@@ -2476,6 +2512,275 @@ impl Ids {
     fn next<T: Id>(&mut self) -> T {
         self.0 += 1;
         fresh(self.0)
+    }
+
+    /// The first catalog revision of `account` in `unit` and `class`, named
+    /// `name`, wholly owned.
+    fn catalog(
+        &mut self,
+        account: AccountId,
+        (unit, class): (UnitId, AccountClass),
+        origin: AccountOriginV1,
+        name: &str,
+        aliases: Vec<SourceAliasV1>,
+    ) -> CatalogRequestV1 {
+        let sign = match class {
+            AccountClass::Asset | AccountClass::Expense => NormalSign::Debit,
+            _ => NormalSign::Credit,
+        };
+        CatalogRequestV1 {
+            revision_id: self.next(),
+            prior_revision: None,
+            catalog: SetAccountCatalogV1 {
+                account_id: account,
+                component_id: self.next(),
+                account_class: class,
+                unit_id: unit,
+                normal_sign: sign,
+                aliases,
+                lifecycle: Lifecycle::Open,
+                display_name: format!("Synthetic {name}"),
+            },
+            ownership: OwnershipV1 {
+                account_id: account,
+                share: Fraction::ONE,
+            },
+            origin,
+            overlaps: vec![],
+        }
+    }
+
+    /// The declaration of security `id` in `unit`, the broker's `n`th.
+    fn security(
+        &mut self,
+        id: SecurityId,
+        unit: UnitDefinition,
+        n: usize,
+    ) -> SecurityDeclarationV1 {
+        SecurityDeclarationV1 {
+            security: SecurityV1 {
+                id,
+                revision: RevisionV1::first(id),
+                unit_id: unit.id,
+                source_identifiers: vec![SecuritySourceIdV1 {
+                    source: "synthetic-broker".into(),
+                    identifier: format!("SYN-000{n}"),
+                }],
+                display_symbol: Some(format!("SYN{n}")),
+                local_mappings: vec![],
+            },
+            unit,
+            unit_catalog: self.next(),
+        }
+    }
+
+    /// A trade of `position` from its imported `cash` and `quantity` rows.
+    /// The cash moves between `brokerage` and `counter`, the carrying
+    /// account for a buy and disposal clearing for a sale, and the quantity
+    /// between `holding` and its `control`.
+    fn trade(
+        &mut self,
+        (position, side): (PositionId, TradeSideV1),
+        [brokerage, counter, holding, control]: [AccountId; 4],
+        [cash, quantity]: [&SourceFacetBindingV1; 2],
+        day: Day,
+    ) -> Fallible<TradeRequestV1> {
+        let adopted = Generator::interpretation(&[cash, quantity]);
+        let event = self.next();
+        let cash_leg = self.leg(event, brokerage, cash, day);
+        let quantity_leg = self.leg(event, holding, quantity, day);
+        let postings = vec![
+            self.posting(brokerage, cash.amount, day),
+            self.posting(
+                counter,
+                cash.amount.checked_neg().map_err(fail("negate"))?,
+                day,
+            ),
+            self.posting(holding, quantity.amount, day),
+            self.posting(
+                control,
+                quantity.amount.checked_neg().map_err(fail("negate"))?,
+                day,
+            ),
+        ];
+        let terms = self.terms(postings, day);
+        Ok(TradeRequestV1 {
+            id: self.next(),
+            position,
+            side,
+            event: FinancialEventV1 {
+                id: event,
+                legs: vec![cash_leg.leg.id, quantity_leg.leg.id],
+            },
+            cash: Some(cash_leg),
+            quantity: Some(quantity_leg),
+            fee: Money::zero(fixture::id(1)),
+            terms,
+            interpretation: adopted,
+            governing_policy: governing(),
+        })
+    }
+
+    /// A validated exchange of dollars from `checking` for euros in
+    /// `euro_cash` at 0.9, from the imported `paid` and `received` rows.
+    fn exchange(
+        &mut self,
+        [checking, euro_cash, exchange_usd, exchange_eur]: [AccountId; 4],
+        [paid, received]: [&SourceFacetBindingV1; 2],
+        day: Day,
+    ) -> Fallible<FxRequestV1> {
+        let adopted = Generator::interpretation(&[paid, received]);
+        let event = self.next();
+        let source = self.leg(event, checking, paid, day);
+        let destination = self.leg(event, euro_cash, received, day);
+        let postings = vec![
+            self.posting(checking, paid.amount, day),
+            self.posting(
+                exchange_usd,
+                paid.amount.checked_neg().map_err(fail("negate"))?,
+                day,
+            ),
+            self.posting(euro_cash, received.amount, day),
+            self.posting(
+                exchange_eur,
+                received.amount.checked_neg().map_err(fail("negate"))?,
+                day,
+            ),
+        ];
+        let terms = self.terms(postings, day);
+        let quoted_at = serde_json::from_value(serde_json::json!({
+            "kind": "Instant",
+            "utc": format!("{}T14:00:00Z", day.text()),
+            "original_offset": null,
+            "original_zone": null,
+            "precision": "Second",
+            "original_text": format!("{}T14:00Z", day.text()),
+        }))
+        .map_err(fail("quote time"))?;
+        let request = FxRequestV1 {
+            id: self.next(),
+            event: FinancialEventV1 {
+                id: event,
+                legs: vec![source.leg.id, destination.leg.id],
+            },
+            terms,
+            source,
+            destination,
+            fees: FxFeesV1 {
+                source: None,
+                destination: None,
+            },
+            basis: FxBasisV1::Validated(FxRateTermsV1 {
+                quote: FxQuoteV1 {
+                    rate: Rate {
+                        per: usd().id,
+                        price: Money::new(9, 1, eur().id).map_err(fail("quote"))?,
+                    },
+                    quoted_at,
+                    source: "synthetic-bank".into(),
+                },
+                increment: Money::new(1, 2, eur().id).map_err(fail("increment"))?,
+            }),
+            source_control: exchange_usd,
+            destination_control: exchange_eur,
+            interpretation: adopted,
+            governing_policy: governing(),
+        };
+        Ok(request)
+    }
+
+    /// A payment on the loan `component` declares from the payer's
+    /// imported `cash` row: the principal reduces the loan and the interest
+    /// goes to expense. The lender reports no row, so the principal leg
+    /// binds none.
+    fn payment(
+        &mut self,
+        (component, (account, interest_account, payer)): (
+            ComponentId,
+            (AccountId, AccountId, AccountId),
+        ),
+        cash: &SourceFacetBindingV1,
+        (principal, interest): (i64, i64),
+        day: Day,
+    ) -> Fallible<LoanPaymentV1> {
+        let adopted = Generator::interpretation(&[cash]);
+        let event = self.next();
+        let cash_leg = self.leg(event, payer, cash, day);
+        let (principal, interest) = (dollars(principal)?, dollars(interest)?);
+        let principal_leg = AdoptedLegV1 {
+            leg: FinancialLegV1 {
+                id: self.next(),
+                event_id: event,
+                account_id: account,
+                movement: principal,
+                allocations: vec![],
+                effective: fixture::date(&day.text()),
+                posting: fixture::date(&day.text()),
+            },
+            sources: vec![],
+        };
+        let postings = vec![
+            self.posting(payer, cash.amount, day),
+            self.posting(account, principal, day),
+            self.posting(interest_account, interest, day),
+        ];
+        let terms = self.terms(postings, day);
+        let portion = |amount| Money::of(amount, &usd(), "portions").map_err(fail("portions"));
+        Ok(LoanPaymentV1 {
+            id: self.next(),
+            loan: component,
+            event: FinancialEventV1 {
+                id: event,
+                legs: vec![cash_leg.leg.id, principal_leg.leg.id],
+            },
+            cash: cash_leg,
+            principal_leg: Some(principal_leg),
+            portions: LoanPortionsV1 {
+                principal: LoanAmountV1::Known(portion(principal)?),
+                interest: LoanInterestV1 {
+                    account: interest_account,
+                    amount: LoanAmountV1::Known(portion(interest)?),
+                },
+                fees: vec![],
+            },
+            unresolved_account: None,
+            terms,
+            interpretation: adopted,
+            governing_policy: governing(),
+        })
+    }
+
+    /// The owner's expiry of hold `pending`, which never posted.
+    fn expiry(&mut self, pending: AdoptionId) -> PendingExpiryV1 {
+        let mut interpretation = fixture::interpretation();
+        interpretation.evidence = vec![];
+        interpretation.reason = "Synthetic hold that never posted".into();
+        PendingExpiryV1 {
+            id: self.next(),
+            pending_adoption: pending,
+            interpretation,
+            governing_policy: governing(),
+        }
+    }
+
+    /// The owner's dated estimate of `component`'s value in cents, a manual
+    /// observation that posts nothing.
+    fn estimate(
+        &mut self,
+        component: ComponentId,
+        cents: i64,
+        day: Day,
+    ) -> Fallible<ManualPositionV1> {
+        Ok(ManualPositionV1 {
+            id: self.next(),
+            prior_observation: None,
+            component,
+            amount: dollars(cents)?,
+            as_of: fixture::date(&day.text()),
+            method: "synthetic estimate".into(),
+            evidence: vec![],
+            ownership_share: SourceValue::Known(Fraction::ONE),
+        })
     }
 
     /// The capture context of a file of `rows` rows from `connection`,
@@ -2682,18 +2987,29 @@ const QUERIED: [&str; 6] = [
 ];
 
 /// Replay a copy of the source into a service, then time `rounds` rounds of
-/// an owner's client. Each round imports one card purchase into checking 0,
+/// an owner's client, each operation through `Service::preview` and
+/// `Service::submit`. Each round imports one card purchase into checking 0,
 /// adopts it, matches it to an occurrence of the spending commitment and puts
-/// a category on its leg, each through `Service::preview` and
-/// `Service::submit`, then queries the position of each `QUERIED` component
-/// at the head and checking 0's position again at the commit before the
-/// round's import, then revises the freshness thresholds of the house's and
-/// the car's estimates through `Service::preview` and `Service::submit`.
-/// Even rounds adopt the purchase as a pending hold, and odd rounds post it
-/// against a spending category and settle the hold. An odd round's match is
-/// the next version of the allocation that the hold's match carries to the
-/// posted leg. Each submit's result gives the next head, so no round copies
-/// the service's state.
+/// a category on its leg, then queries the position of each `QUERIED`
+/// component at the head and checking 0's position again at the commit before
+/// the round's import, then revises the freshness thresholds of the house's
+/// and the car's estimates. Even rounds adopt the purchase as a pending hold,
+/// and odd rounds post it against a spending category and settle the hold.
+/// An odd round's match is the next version of the allocation that the
+/// hold's match carries to the posted leg.
+///
+/// Each round then expires a second hold, estimates the house, pays the
+/// mortgage, exchanges dollars for euros and adds a spending commitment. It
+/// declares a security of its own, a quantity account and a position for it,
+/// buys two shares, adopts the basis of a one-share sale, splits the security
+/// two for one and corrects the split to three for one. Rows those commands
+/// need are imported untimed. After every round, a second loop moves one
+/// share of each round's security to a second position under a transfer
+/// family, committed untimed, and transfers its lots. A last loop times one
+/// more transfer family per round: the first association turns on the
+/// identity audit after every commit, so it runs after every other round.
+/// Each submit's result gives the next head, so no round copies the
+/// service's state.
 async fn commands(source: &Path, rounds: usize) -> Fallible<()> {
     let working = source.with_extension(format!("commands-{}.db", std::process::id()));
     remove_store(&working);
@@ -2702,9 +3018,18 @@ async fn commands(source: &Path, rounds: usize) -> Fallible<()> {
         .await
         .map_err(fail("open copy"))?;
     // A day after the last day of every history `generate` writes: a
-    // 630,000-record history ends in 2030.
+    // 630,000-record history ends in 2030. Each round's trades fall two
+    // days before it and its split one day before.
     let day = Day {
         date: Date::from_ordinal_date(2060, 15).map_err(fail("day"))?,
+        index: 0,
+    };
+    let split_day = Day {
+        date: day.date.previous_day().ok_or("day")?,
+        index: 0,
+    };
+    let traded = Day {
+        date: split_day.date.previous_day().ok_or("day")?,
         index: 0,
     };
     let now = day.instant("23:30:00")?.0;
@@ -2729,7 +3054,6 @@ async fn commands(source: &Path, rounds: usize) -> Fallible<()> {
     recovered.map_err(fail("recover_into"))?;
     let state = service.verified_projection().map_err(fail("state"))?;
     let commits = state.through().0;
-    let mut head = state.through();
     let (checking, component) = named(&state, "checking 0")?;
     let mut components = Vec::new();
     for name in QUERIED {
@@ -2737,6 +3061,17 @@ async fn commands(source: &Path, rounds: usize) -> Fallible<()> {
     }
     let (spending, _) = named(&state, "spending 0")?;
     let estimates = [named(&state, "house")?.1, named(&state, "car")?.1];
+    let (mortgage, loan) = named(&state, "mortgage")?;
+    let loan_accounts = (mortgage, named(&state, "mortgage interest")?.0, checking);
+    let exchange = [
+        checking,
+        named(&state, "euro cash")?.0,
+        named(&state, "exchange usd")?.0,
+        named(&state, "exchange eur")?.0,
+    ];
+    let brokerage = named(&state, "brokerage cash")?.0;
+    let disposal = named(&state, "disposal clearing")?.0;
+    let gain = named(&state, "realized gain")?.0;
     let category = state
         .records()
         .of::<OrganizationRecordV1>()
@@ -2750,70 +3085,50 @@ async fn commands(source: &Path, rounds: usize) -> Fallible<()> {
         .of::<DatasetPolicyRevisionV1>()
         .map(|r| r.version)
         .max();
-    let (commitment, planned) = state
+    let budget = state
         .records()
         .of::<CommitmentV1>()
-        .find_map(|c| {
-            let leg = c.legs.first().filter(|leg| leg.account_id == checking)?;
-            Some((c.id, leg.id))
-        })
+        .find(|c| c.legs.first().is_some_and(|leg| leg.account_id == checking))
+        .cloned()
         .ok_or("no commitment on checking 0")?;
+    let (commitment, planned) = (budget.id, budget.legs.first().ok_or("no leg")?.id);
     // The occurrences after the history's last day, one for each two rounds.
     let first = u64::try_from((day.date - Day::first()?.date).whole_days()).map_err(fail("day"))?;
+    let mut client = Client {
+        service,
+        head: state.through(),
+        // IDs no generated history uses.
+        ids: Ids(0xc0de << 64),
+        connection: fresh(0xc0de << 64),
+        day,
+        times: BTreeMap::new(),
+    };
     drop(state);
-    // IDs no generated history uses.
-    let mut ids = Ids(0xc0de << 64);
-    let connection: ConnectionId = ids.next();
-    let mut times: [Vec<Duration>; 10] = Default::default();
     let mut queries = vec![Vec::new(); QUERIED.len()];
     let mut earlier = Vec::new();
     let mut hold = None;
+    let mut held = Vec::new();
     for round in 0..rounds {
-        let before = head;
-        let csv = format!(
-            "original_id,amount,unit,effective,description\nbench-{round},-12.34,USD,{},synthetic benchmark row\n",
-            day.text()
-        );
-        let context = ids.context(connection, day, 1)?;
-        let batch = parse(
-            "bench.csv",
-            csv.into_bytes(),
-            context,
-            ImportFormat::SyntheticCsv,
-            usd(),
-        )?;
-        let (_, binding) = row_bindings(&batch)?.into_iter().next().ok_or("no row")?;
-        let evidence = ImportEvidence::new(batch).map_err(fail("evidence"))?;
-        let [previewed, submitted] = command(
-            &service,
-            (ids.next(), &mut head),
-            OperationV1::PublishImport(evidence.request()),
-            Some(evidence),
-        )
-        .await?;
-        times[0].push(previewed);
-        times[1].push(submitted);
+        let before = client.head;
+        let purchase = [(format!("bench-{round}"), "-12.34", day)];
+        let [binding] = <[_; 1]>::try_from(client.import(&usd(), &purchase, true).await?)
+            .map_err(fail("rows"))?;
         let request = match hold.take() {
             None => {
-                let request = ids.hold(&binding, checking, day);
+                let request = client.ids.hold(&binding, checking, day);
                 hold = Some(request.adoption_id);
                 request
             }
-            Some(prior) => ids.purchase(&binding, (checking, spending), day, Some(prior))?,
+            Some(prior) => {
+                let counter = (checking, spending);
+                client.ids.purchase(&binding, counter, day, Some(prior))?
+            }
         };
-        let [previewed, submitted] = command(
-            &service,
-            (ids.next(), &mut head),
-            OperationV1::AdoptActivity(request.clone()),
-            None,
-        )
-        .await?;
-        times[2].push(previewed);
-        times[3].push(submitted);
         let leg = request.legs.first().ok_or("no leg")?.leg.id;
+        client.timed(OperationV1::AdoptActivity(request)).await?;
         let pair = u64::try_from(round / 2).map_err(fail("round"))?;
         let m = OccurrenceMatchV1 {
-            id: ids.next(),
+            id: client.ids.next(),
             occurrence: OccurrenceKeyV1 {
                 commitment_id: commitment,
                 series_generation: 1,
@@ -2826,27 +3141,12 @@ async fn commands(source: &Path, rounds: usize) -> Fallible<()> {
             inclusion: StartingInclusionV1::Unknown,
             pending: hold.is_some(),
         };
-        let [previewed, submitted] = command(
-            &service,
-            (ids.next(), &mut head),
-            OperationV1::SetOccurrenceMatch(m),
-            None,
-        )
-        .await?;
-        times[8].push(previewed);
-        times[9].push(submitted);
-        let [previewed, submitted] = command(
-            &service,
-            (ids.next(), &mut head),
-            OperationV1::SetOrganization(category_change(vec![leg], category)),
-            None,
-        )
-        .await?;
-        times[6].push(previewed);
-        times[7].push(submitted);
+        client.timed(OperationV1::SetOccurrenceMatch(m)).await?;
+        let change = category_change(vec![leg], category);
+        client.timed(OperationV1::SetOrganization(change)).await?;
         let at_head = queries
             .iter_mut()
-            .zip(components.iter().map(|c| (*c, head)));
+            .zip(components.iter().map(|c| (*c, client.head)));
         for (times, (queried, at)) in at_head.chain([(&mut earlier, (component, before))]) {
             let query = QueryV1::QueryPosition(PositionQueryV1 {
                 basis: ReadBasis {
@@ -2868,38 +3168,227 @@ async fn commands(source: &Path, rounds: usize) -> Fallible<()> {
                 },
             });
             let started = Instant::now();
-            service.query(owner(), query).await.map_err(fail("query"))?;
+            client
+                .service
+                .query(owner(), query)
+                .await
+                .map_err(fail("query"))?;
             times.push(started.elapsed());
         }
         let round_days = u64::try_from(round).map_err(fail("round"))?;
         let days = [30 + round_days % 60, 90 + round_days % 90];
-        let request = freshness(version, estimates, days, day, head)?;
-        let [previewed, submitted] = command(
-            &service,
-            (ids.next(), &mut head),
-            OperationV1::SetDatasetPolicy(request),
-            None,
-        )
-        .await?;
-        times[4].push(previewed);
-        times[5].push(submitted);
+        let request = freshness(version, estimates, days, day, client.head)?;
+        client.timed(OperationV1::SetDatasetPolicy(request)).await?;
         version = Some(version.map_or(1, |v| v + 1));
+
+        // The round's other operations.
+        let rows = [
+            (format!("expire-{round}"), "-5.00", day),
+            (format!("loan-{round}"), "-2100.00", day),
+            (format!("paid-{round}"), "-100.00", day),
+            (format!("buy-{round}"), "-120.00", traded),
+            (format!("sale-{round}"), "66.00", traded),
+        ];
+        let [expiring, payment, paid, buy, sale] =
+            <[_; 5]>::try_from(client.import(&usd(), &rows, false).await?).map_err(fail("rows"))?;
+        let rows = [(format!("received-{round}"), "90.00", day)];
+        let [received] =
+            <[_; 1]>::try_from(client.import(&eur(), &rows, false).await?).map_err(fail("rows"))?;
+        let pending = client.ids.hold(&expiring, checking, day);
+        let expiry = client.ids.expiry(pending.adoption_id);
+        client.setup(OperationV1::AdoptActivity(pending)).await?;
+        client.timed(OperationV1::ExpirePending(expiry)).await?;
+        let cents = 30_000_000 + i64::try_from(round).map_err(fail("round"))?;
+        let estimate = client.ids.estimate(estimates[0], cents, day)?;
+        client
+            .timed(OperationV1::RecordManualPosition(estimate))
+            .await?;
+        let portions = (100_000, 110_000);
+        let payment = client
+            .ids
+            .payment((loan, loan_accounts), &payment, portions, day)?;
+        client
+            .timed(OperationV1::RecordLoanPayment(payment))
+            .await?;
+        let fx = client.ids.exchange(exchange, [&paid, &received], day)?;
+        client.timed(OperationV1::RecordFxExchange(fx)).await?;
+        let mut budget = budget.clone();
+        budget.id = client.ids.next();
+        budget.revision = RevisionV1::first(budget.id);
+        for leg in &mut budget.legs {
+            leg.id = client.ids.next();
+        }
+        budget.start = CivilDateV1(day.date);
+        budget.due_date = budget.start;
+        client.timed(OperationV1::SetCommitment(budget)).await?;
+
+        // The round's security, whose accounts and unit have fixture IDs
+        // from `n` so its transfer families can name them.
+        let n = u32::try_from(round)
+            .ok()
+            .filter(|r| *r < 26 * 26)
+            .and_then(|r| r.checked_mul(1000))
+            .and_then(|r| r.checked_add(1_000_000_000))
+            .ok_or("too many rounds")?;
+        // Transfer rows name a unit by three capital letters.
+        let letter = |place: usize| char::from(b'A' + (round / place % 26) as u8);
+        let code: String = ['Q', letter(26), letter(1)].into_iter().collect();
+        let unit = UnitDefinition {
+            id: fixture::id(n),
+            exponent: 4,
+            native_code: code,
+            kind: UnitKind::Security,
+        };
+        let security = client.ids.next();
+        let declaration = client.ids.security(security, unit.clone(), 100 + round);
+        client
+            .timed(OperationV1::DeclareSecurity(declaration))
+            .await?;
+        let [quantity, second, clearing] = [n + 1, n + 2, n + 3].map(fixture::id::<AccountId>);
+        let [carrying, second_carrying, control] = [(); 3].map(|()| client.ids.next());
+        let internal = |role| {
+            AccountOriginV1::Internal(InternalAccountV1 {
+                role,
+                created_at: fixture::date("2015-01-01"),
+            })
+        };
+        let external = AccountOriginV1::External;
+        let (asset, shares, cash) = (AccountClass::Asset, unit.id, usd().id);
+        let catalog = client.ids.catalog(
+            quantity,
+            (shares, asset),
+            external.clone(),
+            "bench shares",
+            vec![],
+        );
+        client
+            .timed(OperationV1::SetAccountCatalog(catalog))
+            .await?;
+        let carrying_role = internal(ControlRoleV1::InvestmentCarrying);
+        let others = [
+            (second, (shares, asset), external),
+            (carrying, (cash, asset), carrying_role.clone()),
+            (second_carrying, (cash, asset), carrying_role),
+            (
+                control,
+                (shares, AccountClass::Equity),
+                internal(ControlRoleV1::QuantityControl),
+            ),
+            (clearing, (shares, asset), internal(ControlRoleV1::Clearing)),
+        ];
+        for (account, kind, origin) in others {
+            let catalog = client.ids.catalog(account, kind, origin, "bench", vec![]);
+            client
+                .setup(OperationV1::SetAccountCatalog(catalog))
+                .await?;
+        }
+        let [position, destination] = [(); 2].map(|()| client.ids.next());
+        client
+            .timed(OperationV1::DeclarePosition(PositionV1 {
+                id: position,
+                security,
+                quantity_account: quantity,
+                carrying_account: carrying,
+            }))
+            .await?;
+        client
+            .setup(OperationV1::DeclarePosition(PositionV1 {
+                id: destination,
+                security,
+                quantity_account: second,
+                carrying_account: second_carrying,
+            }))
+            .await?;
+        let rows = [
+            (format!("buy-{round}"), "2", traded),
+            (format!("sale-{round}"), "-1", traded),
+        ];
+        let [bought, sold] =
+            <[_; 2]>::try_from(client.import(&unit, &rows, false).await?).map_err(fail("rows"))?;
+        let accounts = [brokerage, carrying, quantity, control];
+        let side = (position, TradeSideV1::Buy);
+        let trade = client.ids.trade(side, accounts, [&buy, &bought], traded)?;
+        client.timed(OperationV1::RecordTrade(trade)).await?;
+        let accounts = [brokerage, disposal, quantity, control];
+        let side = (position, TradeSideV1::Sell);
+        let sale = client.ids.trade(side, accounts, [&sale, &sold], traded)?;
+        let sold = sale.quantity.as_ref().ok_or("no quantity")?.leg.id;
+        client.setup(OperationV1::RecordTrade(sale)).await?;
+        // The sale's one share cost half the 120 USD buy: 60 USD against
+        // 66 USD of proceeds.
+        let postings = vec![
+            client.ids.posting(disposal, dollars(6_600)?, traded),
+            client.ids.posting(carrying, dollars(-6_000)?, traded),
+            client.ids.posting(gain, dollars(-600)?, traded),
+        ];
+        let basis = DisposalBasisRequestV1 {
+            id: client.ids.next(),
+            disposal: sold,
+            selection: LotSelectionV1::Fifo,
+            gain_account: gain,
+            terms: client.ids.terms(postings, traded),
+        };
+        client.timed(OperationV1::AdoptDisposalBasis(basis)).await?;
+        let held_by = (position, [quantity, control]);
+        let action = split(&mut client.ids, (security, unit.id), 2, held_by, split_day)?;
+        let retired = action.id;
+        client
+            .timed(OperationV1::RecordCorporateAction(action))
+            .await?;
+        let correction = SplitCorrectionRequestV1 {
+            id: client.ids.next(),
+            action: retired,
+            corrected: split(&mut client.ids, (security, unit.id), 3, held_by, split_day)?,
+            reason: "Synthetic owner correction of the split ratio".into(),
+        };
+        client.timed(OperationV1::CorrectSplit(correction)).await?;
+        held.push(Shares {
+            n,
+            code: unit.native_code,
+            carrying: [carrying, second_carrying],
+            destination,
+        });
     }
-    service.close().await.map_err(fail("close"))?;
+    // The lot transfers, each after its family. A third of the 60 USD cost
+    // of the three shares the corrected split leaves moves with one share.
+    for (round, shares) in held.iter().enumerate() {
+        let rows = client
+            .relate(&shares.code, &format!("move-{round}"))
+            .await?;
+        let family = shares.family(rows, shares.n + 100);
+        let id = family.revision.id;
+        client.setup(OperationV1::AssociateLegs(family)).await?;
+        let [departs, arrives] = shares.carrying;
+        let postings = vec![
+            client.ids.posting(arrives, dollars(2_000)?, day),
+            client.ids.posting(departs, dollars(-2_000)?, day),
+        ];
+        let transfer = LotTransferRequestV1 {
+            id: client.ids.next(),
+            family: id,
+            selection: LotSelectionV1::Fifo,
+            destination: shares.destination,
+            terms: Some(client.ids.terms(postings, day)),
+        };
+        client.timed(OperationV1::TransferLots(transfer)).await?;
+    }
+    for (round, shares) in held.iter().enumerate() {
+        let rows = client
+            .relate(&shares.code, &format!("again-{round}"))
+            .await?;
+        let family = shares.family(rows, shares.n + 200);
+        client.timed(OperationV1::AssociateLegs(family)).await?;
+    }
+    client.service.close().await.map_err(fail("close"))?;
     remove_store(&working);
-    let [
-        import_preview,
-        import_submit,
-        adopt_preview,
-        adopt_submit,
-        policy_preview,
-        policy_submit,
-        organize_preview,
-        organize_submit,
-        match_preview,
-        match_submit,
-    ] = &mut times;
     let mut fields = String::new();
+    for (field, [preview, submit]) in &mut client.times {
+        fields.push_str(&format!(
+            " {field}_preview_ms={} {field}_submit_ms={}",
+            median_ms(preview),
+            median_ms(submit)
+        ));
+    }
     let names = QUERIED.iter().map(|n| n.replace(' ', "_"));
     for (name, times) in names
         .chain(["earlier".to_owned()])
@@ -2911,22 +3400,7 @@ async fn commands(source: &Path, rounds: usize) -> Fallible<()> {
             p95_ms(times)
         ));
     }
-    println!(
-        "commands commits={commits} rounds={rounds} import_preview_ms={} import_submit_ms={} \
-         adopt_preview_ms={} adopt_submit_ms={} match_preview_ms={} match_submit_ms={} \
-         organize_preview_ms={} organize_submit_ms={}{fields} policy_preview_ms={} \
-         policy_submit_ms={}",
-        median_ms(import_preview),
-        median_ms(import_submit),
-        median_ms(adopt_preview),
-        median_ms(adopt_submit),
-        median_ms(match_preview),
-        median_ms(match_submit),
-        median_ms(organize_preview),
-        median_ms(organize_submit),
-        median_ms(policy_preview),
-        median_ms(policy_submit)
-    );
+    println!("commands commits={commits} rounds={rounds}{fields}");
     Ok(())
 }
 
