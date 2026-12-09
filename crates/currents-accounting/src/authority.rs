@@ -243,7 +243,10 @@ impl AuthorityTransaction<'_> {
         seq: i64,
         rows: &[(i64, &str, &str, i64)],
     ) -> Result<(), EngineError> {
-        self.inner.insert_references(seq, rows).await.map_err(sorted)
+        self.inner
+            .insert_references(seq, rows)
+            .await
+            .map_err(sorted)
     }
     pub async fn promote_content(
         &mut self,
