@@ -305,8 +305,7 @@ leg. In one run on the 630,037-record history, a revision of the household's
 own rule previewed in 110.9 ms and submitted in 111.4 ms. That rule matches
 32,052 legs and the owner holds the category on each, so the preview counts
 all 32,052 skipped legs and lists the first 1,000. Storage takes most of each
-submit. Five operations exceed the
-bound:
+submit. Five operations exceed the bound:
 
 - The dataset policy preview answers each component's position twice, once
   under each policy, so it grows with every account's legs and balances. The
