@@ -2374,7 +2374,7 @@ impl Client {
             }
             None => self.service.preview(owner(), body.clone()).await,
         }
-        .map_err(fail("preview"))?;
+        .map_err(|e| format!("{} preview: {e:?}", field.unwrap_or("operation")))?;
         let previewed = started.elapsed();
         let approval = AuthorizationEnvelope {
             session: owner().session,
@@ -2386,7 +2386,7 @@ impl Client {
             .service
             .submit(owner(), body, approval)
             .await
-            .map_err(fail("submit"))?;
+            .map_err(|e| format!("{} submit: {e:?}", field.unwrap_or("operation")))?;
         let submitted = started.elapsed();
         if result.state != CommandState::Committed || result.health != vec![Health::Healthy] {
             return Err(format!("not committed: {result:?}"));
@@ -3206,7 +3206,7 @@ const QUERIED: [&str; 6] = [
 /// two for one and corrects the split to three for one. Rows those commands
 /// need are imported untimed. After every round, a second loop revises one
 /// scenario and one forecast assumption, saves a forecast, flags the round's
-/// purchase, revises the household's rule and grants its new version, and
+/// purchase, revises a rule of its own and grants its new version, and
 /// disputes one claim on savings 1's balance and confirms another. A third
 /// loop moves one share of each round's security to a second position under
 /// a transfer family, committed untimed, and transfers its lots. A fourth
@@ -3300,16 +3300,6 @@ async fn commands(source: &Path, rounds: usize) -> Fallible<()> {
         .cloned()
         .ok_or("no commitment on checking 0")?;
     let (commitment, planned) = (budget.id, budget.legs.first().ok_or("no leg")?.id);
-    // The household's dataset rule and the rule's grant on the cards, which
-    // the rule rounds revise and grant again.
-    let mut rule = (state.records().of::<RuleDefinitionV1>())
-        .max_by_key(|r| r.revision.version)
-        .cloned()
-        .ok_or("no rule")?;
-    let granted = (state.records().of::<RuleGrantV1>())
-        .next()
-        .cloned()
-        .ok_or("no grant")?;
     // Savings 1's balances on the history's last two days, which the
     // reconciliation rounds claim against its anchored journal balance.
     let (savings, _) = named(&state, "savings 1")?;
@@ -3575,10 +3565,26 @@ async fn commands(source: &Path, rounds: usize) -> Fallible<()> {
             destination,
         });
     }
-    // One scenario, one forecast assumption and the household's rule, each
-    // revised once a round, with a saved forecast, a flag on the round's
-    // purchase, a grant of the rule's new version and two claims on savings
-    // 1's balances, one disputed and one confirmed.
+    // One scenario, one forecast assumption and one rule of the benchmark's
+    // own, each revised once a round, with a saved forecast, a flag on the
+    // round's purchase, a grant of the rule's new version and two claims on
+    // savings 1's balances, one disputed and one confirmed. The rule's
+    // predicate matches no leg, so its revision's answer lists none, and
+    // the rule run after each later owner commit adopts nothing.
+    let id = client.ids.next();
+    let mut rule = RuleDefinitionV1 {
+        id,
+        revision: RevisionV1::first(id),
+        scope: RuleScopeV1::Dataset,
+        priority: 2,
+        predicate: vec![ReportedFieldV1 {
+            name: "description".into(),
+            value: SourceValue::Known("synthetic benchmark rule row".into()),
+        }],
+        field: OrganizationFieldV1::Category,
+        adopted_value: category,
+    };
+    client.setup(OperationV1::SetRule(rule.clone())).await?;
     let mut scenario: Option<ScenarioV1> = None;
     let mut assumption: Option<ForecastAssumptionV1> = None;
     for (round, leg) in adopted.into_iter().enumerate() {
@@ -3648,8 +3654,11 @@ async fn commands(source: &Path, rounds: usize) -> Fallible<()> {
         let grant = RuleGrantV1 {
             id,
             revision: RevisionV1::first(id),
+            rule_id: rule.revision.identity,
             rule_version: rule.revision.version,
-            ..granted.clone()
+            accounts: vec![checking],
+            conditions: vec![],
+            operation_kinds: vec![OrganizationFieldV1::Category],
         };
         client.timed(OperationV1::SetRuleGrant(grant)).await?;
         let request = balance_claim(savings, disputed, basis(client.head, day)?);
