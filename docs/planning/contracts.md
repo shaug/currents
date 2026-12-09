@@ -2471,8 +2471,10 @@ grant lists. A `SetOrganization` preview also names the account of each leg in
 The preview's `skipped` lists the legs of `OrganizationPreviewV1.skipped` or
 of `RulePreviewV1.skipped`, `party_changes` the legs of
 `OrganizationPreviewV1.party_changes`, and `conflicts` the legs of
-`RulePreviewV1.conflicts`. They name legs only, not the values those legs
-hold. The owner answers an organization remap through
+`RulePreviewV1.conflicts`. Each list shows the first 1,000 of those legs in
+leg ID order, and `skipped_count`, `party_changes_count` and
+`conflicts_count` give the totals (C03). They name legs only, not the values
+those legs hold. The owner answers an organization remap through
 `AssociationRequestV1.remapping` or `CorrectionV1.remapping`, which need no
 tag of their own. `OrganizationEngine::propose` has no tag.
 
