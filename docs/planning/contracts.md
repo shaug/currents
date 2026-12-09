@@ -3999,6 +3999,8 @@ Files: `crates/currents-cipher/src/lib.rs`, `crates/currents-storage/src/{archiv
 
 In `crates/currents-protocol/src/v1.rs`, `MaintenanceRequestV1 = Export(ArchiveRequestV1) | Backup(ArchiveRequestV1) | Verify(VerifyRequestV1) | Rebuild(RebuildRequestV1) | Migrate(MigrateRequestV1)` holds design section 10's maintenance operations. Only authorized host maintenance accepts one. None is a command body, so none commits to history. `ArchiveRequestV1 { basis, destination:ArchivePathV1 }` names the basis an export or backup archives and the file it writes; `VerifyRequestV1 { archive:ArchivePathV1 }` names the archive to verify; `RebuildRequestV1 { dataset_id }` names the dataset whose projection to rebuild; `MigrateRequestV1 { dataset_id, target_version }` names the dataset and its target schema version. `ArchivePathV1` is an absolute path on the owner's machine, at most 4,096 bytes, with no NUL byte. The host supplies keys, and no request includes one.
 
+The only export is the encrypted full archive. No maintenance request, command or query writes a plaintext copy of the dataset, in JSONL, CSV or any other format.
+
 `BackupPolicy::evaluate(state:&ProtectionState,now:OffsetDateTime)->BackupAction` encodes 24 hours changed-data/due-on-unlock/degraded status and no pruning. `RetentionEngine::plan(request:RetentionRequestV1)->Result<RetentionPlanV1,EngineError>` supports seven-day transient cleanup, disconnect credential removal and explicitly confirmed whole dataset destruction, never selective committed erasure. Key retirement/removal is separately recorded; unreachable archives remain disclosed.
 
 <a id="c14"></a>
