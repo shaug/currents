@@ -1451,6 +1451,7 @@ pub(crate) const SUITES: &[Suite] = &[
         "",
         &[
             "cur_029_1",
+            "cur_029_1_every_variant",
             "cur_029_1_omissions",
             "cur_029_1_scratch",
             "cur_029_1_unpublished",
