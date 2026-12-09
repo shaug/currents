@@ -1843,12 +1843,12 @@ fn share_price(day: Day, n: usize) -> i64 {
 /// exchanges a month and occasional euro spending. Each day ends with the
 /// day's euro rate, the broker's holdings snapshot and the balance of each
 /// aliased savings account, and the first day starts with the openings of
-/// savings 1, euro cash and SCA. With daily feeds, about half of the card purchases first
-/// arrive as a pending hold that posts one to three days later, a quarter
-/// of those at a higher amount, as a tip does; about one hold in 25 never
-/// posts and the owner expires it a week later. Each month the owner renames
-/// a category and estimates the house's value, and each quarter the car's
-/// value and the freshness thresholds for both estimates.
+/// savings 1, euro cash and SCA. With daily feeds, about half of the card
+/// purchases first arrive as a pending hold that posts one to three days
+/// later, a quarter of those at a higher amount, as a tip does; about one
+/// hold in 25 never posts and the owner expires it a week later. Each month
+/// the owner renames a category and estimates the house's value, and each
+/// quarter the car's value and the freshness thresholds for both estimates.
 fn activities(
     day: Day,
     household: &Household,
