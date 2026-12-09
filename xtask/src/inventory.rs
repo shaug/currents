@@ -969,6 +969,8 @@ pub(crate) const SUITES: &[Suite] = &[
             "cur_019_route_sets_rule_and_grant",
             "cur_019_route_rule_skips_owner_values",
             "cur_019_route_lists_rule_conflicts",
+            "cur_019_route_rule_samples_skipped_legs",
+            "cur_019_route_rule_lists_every_skipped_leg_of_a_sample",
             "cur_019_route_refusals",
             "cur_019_route_remap_names_replacement_accounts",
             "cur_019_rule_run_adopts_granted_values",
