@@ -136,8 +136,10 @@ pub struct ArchiveFaults {
     /// The free bytes the preflight reads in place of the filesystem's.
     pub free_bytes: Option<u64>,
     /// One item the archive leaves out. Its manifest's counts and digests
-    /// cover what it holds, so it passes `open_full`'s checks and a later
-    /// check must find the gap.
+    /// cover what it holds. An omitted record that names no blob passes
+    /// `open_full`'s checks, so only replay finds the gap. An omitted blob,
+    /// or a blob only an omitted record names, fails its relation checks,
+    /// so `write_full` refuses the archive.
     #[cfg(feature = "synthetic-test-fixtures")]
     pub omit: Option<ArchiveOmission>,
     /// The domain hash the manifest records in place of the source's, so

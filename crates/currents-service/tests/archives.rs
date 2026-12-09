@@ -253,8 +253,19 @@ async fn cur_029_1_omissions() {
         panic!("the revised commitment")
     };
     assert_eq!(revised.revision.prior, Some(fixture::id(GYM)));
+    // A blob that a record names but the archive lacks fails `open_full`'s
+    // relation checks, so `write_full` refuses it before any replay.
+    let missing = ArchiveContainer::write_full_with_faults(
+        &h.source.history(),
+        &h.path("omitted-blob.archive"),
+        &key(),
+        ArchiveLimits::default(),
+        omitting(h.balance_blob()),
+    )
+    .await;
+    let error = refuses(missing, ErrorClass::IntegrityFailure);
+    assert_eq!(error.next_action, SafeNextAction::Recover);
     let omissions = [
-        h.balance_blob(),
         ArchiveOmission::Record(fixture::id(POLICY)),
         ArchiveOmission::Record(fixture::id(GYM_REVISED)),
         ArchiveOmission::Record(fixture::id(GYM)),
@@ -306,7 +317,10 @@ async fn cur_029_1_scratch() {
     assert_eq!(before, Vec::<String>::new());
     let (archive, _) = h.export("full.archive").await;
     let damaged = h
-        .faulty("damaged.archive", omitting(h.balance_blob()))
+        .faulty(
+            "damaged.archive",
+            omitting(ArchiveOmission::Record(fixture::id(POLICY))),
+        )
         .await;
     let verified = ArchiveCoordinator::verify_full(&archive, &key()).await;
     verified.unwrap().close().await;
