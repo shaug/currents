@@ -17,6 +17,7 @@ currents-accounting.workspace = true
 currents-cipher.workspace = true
 sqlx.workspace = true
 sha2.workspace = true
+rustix.workspace = true
 
 [dev-dependencies]
 currents-domain.workspace = true

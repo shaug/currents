@@ -359,6 +359,7 @@ dependencies = [
  "currents-service",
  "currents-storage",
  "currents-types",
+ "rustix",
  "serde",
  "serde_json",
  "serde_json_canonicalizer",

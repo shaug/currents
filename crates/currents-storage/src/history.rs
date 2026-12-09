@@ -808,6 +808,11 @@ pub struct HistoryStream {
     catalogs: BTreeMap<String, UnitCatalogId>,
 }
 impl HistoryStream {
+    /// The stream's read transaction, so a caller reads other rows from the
+    /// same snapshot.
+    pub(crate) fn transaction(&mut self) -> &mut sqlx::SqliteConnection {
+        &mut self.tx
+    }
     pub async fn next(&mut self) -> Result<Option<DomainCommitV1>, EngineError> {
         if self.next > self.through {
             return Ok(None);

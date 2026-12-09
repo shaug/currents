@@ -345,6 +345,16 @@ pub(crate) const GATES: &[Gate] = &[
             "fixtures/planning/suggestions/allocation.json",
         ],
     ),
+    Gate::suites(
+        "CUR-029",
+        &[
+            "crates/currents-storage/src/archive.rs",
+            "crates/currents-storage/tests/encrypted_archives.rs",
+            "schemas/archive/v1/archive.sql",
+            "schemas/archive/v1/manifest.json",
+            "docs/formats/archive-v1.md",
+        ],
+    ),
     Gate::suites("CUR-044", &[]),
     Gate::suites(
         "CUR-047",
@@ -1395,6 +1405,27 @@ pub(crate) const SUITES: &[Suite] = &[
             "cur_028_3_exclusions",
             "cur_028_4",
         ],
+    ),
+    Suite::exact(
+        "CUR-029",
+        "currents-cipher",
+        "currents_cipher",
+        "cur_029_",
+        &["tests::cur_029_5"],
+    ),
+    Suite::exact(
+        "CUR-029",
+        "currents-protocol",
+        "wire_envelopes",
+        "cur_029_",
+        &["cur_029_8"],
+    ),
+    Suite::exact(
+        "CUR-029",
+        "currents-storage",
+        "encrypted_archives",
+        "",
+        &["archive_manifest_schema", "cur_029_2", "cur_029_limits"],
     ),
     Suite::exact(
         "CUR-044",
