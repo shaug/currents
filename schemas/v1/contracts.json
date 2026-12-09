@@ -104493,6 +104493,11 @@
           "maxItems": 16384,
           "type": "array"
         },
+        "conflicts_count": {
+          "maxLength": 20,
+          "pattern": "^(0|[1-9][0-9]{0,19})$",
+          "type": "string"
+        },
         "digest": {
           "pattern": "^[0-9a-f]{64}$",
           "type": "string"
@@ -104590,6 +104595,11 @@
           "maxItems": 16384,
           "type": "array"
         },
+        "party_changes_count": {
+          "maxLength": 20,
+          "pattern": "^(0|[1-9][0-9]{0,19})$",
+          "type": "string"
+        },
         "skipped": {
           "items": {
             "format": "uuid",
@@ -104600,6 +104610,11 @@
           },
           "maxItems": 16384,
           "type": "array"
+        },
+        "skipped_count": {
+          "maxLength": 20,
+          "pattern": "^(0|[1-9][0-9]{0,19})$",
+          "type": "string"
         },
         "warnings": {
           "items": {
@@ -104633,8 +104648,11 @@
         "warnings",
         "approval_scope",
         "skipped",
+        "skipped_count",
         "party_changes",
+        "party_changes_count",
         "conflicts",
+        "conflicts_count",
         "closure_digest"
       ],
       "type": "object"
@@ -179330,6 +179348,11 @@
                   "maxItems": 16384,
                   "type": "array"
                 },
+                "conflicts_count": {
+                  "maxLength": 20,
+                  "pattern": "^(0|[1-9][0-9]{0,19})$",
+                  "type": "string"
+                },
                 "digest": {
                   "pattern": "^[0-9a-f]{64}$",
                   "type": "string"
@@ -179427,6 +179450,11 @@
                   "maxItems": 16384,
                   "type": "array"
                 },
+                "party_changes_count": {
+                  "maxLength": 20,
+                  "pattern": "^(0|[1-9][0-9]{0,19})$",
+                  "type": "string"
+                },
                 "skipped": {
                   "items": {
                     "format": "uuid",
@@ -179437,6 +179465,11 @@
                   },
                   "maxItems": 16384,
                   "type": "array"
+                },
+                "skipped_count": {
+                  "maxLength": 20,
+                  "pattern": "^(0|[1-9][0-9]{0,19})$",
+                  "type": "string"
                 },
                 "warnings": {
                   "items": {
@@ -179470,8 +179503,11 @@
                 "warnings",
                 "approval_scope",
                 "skipped",
+                "skipped_count",
                 "party_changes",
+                "party_changes_count",
                 "conflicts",
+                "conflicts_count",
                 "closure_digest"
               ],
               "type": "object"

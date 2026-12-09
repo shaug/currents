@@ -228,9 +228,13 @@ dto!(ApprovalScopeV1 { accounts:Vec<AccountId>, operation:DecisionKind });
 // `skipped` lists the legs a `Preserve` set or a rule version leaves alone,
 // `party_changes` the legs whose resolved party an organization change
 // alters, and `conflicts` the legs where a rule version meets another value
-// of equal priority. Each is in leg ID order and empty for every other
-// command.
-dto!(PreviewV1 { digest:Digest, expected_head:CommitSeq, effects:EffectsV1, warnings:Vec<ErrorClass>, approval_scope:ApprovalScopeV1, skipped:Vec<LegId>, party_changes:Vec<LegId>, conflicts:Vec<LegId>, closure_digest:Digest });
+// of equal priority. Each list holds the first `PREVIEW_SAMPLE_LEGS` of its
+// legs in leg ID order, and the count beside it holds the total. Each list
+// is empty and each count zero for every other command. The closure digest
+// binds every leg.
+dto!(PreviewV1 { digest:Digest, expected_head:CommitSeq, effects:EffectsV1, warnings:Vec<ErrorClass>, approval_scope:ApprovalScopeV1, skipped:Vec<LegId>, skipped_count:Count, party_changes:Vec<LegId>, party_changes_count:Count, conflicts:Vec<LegId>, conflicts_count:Count, closure_digest:Digest });
+/// The most legs each of a preview's leg lists shows.
+pub const PREVIEW_SAMPLE_LEGS: usize = 1000;
 // One account's recurrence proposals and its variable-rate estimate for
 // each known category, which the query stores nowhere.
 dto!(SuggestionsV1 { recurrence:Vec<RecurrenceProposalV1>, variable_rates:Vec<VariableAssumptionV1> });
