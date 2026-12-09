@@ -1,5 +1,6 @@
 //! C13 full archive export and verification through replay.
 use crate::{ReplayCoordinator, replay::empty_destination};
+use currents_protocol::ArchiveReportV1;
 #[cfg(feature = "synthetic-test-fixtures")]
 use currents_storage::ArchiveFaults;
 use currents_storage::{
@@ -9,7 +10,7 @@ use currents_storage::{
 };
 use currents_types::{
     errors::{EngineError, ErrorClass, SafeNextAction},
-    ids::{CommitSeq, DatasetId, Digest},
+    ids::{CommitSeq, Count, DatasetId, Digest},
 };
 use std::path::Path;
 
@@ -26,6 +27,21 @@ pub struct ArchiveReport {
     /// The replay's hash of canonical ordered postings.
     pub journal_hash: Digest,
     pub domain_hash: Digest,
+}
+
+impl From<ArchiveReport> for ArchiveReportV1 {
+    fn from(report: ArchiveReport) -> Self {
+        Self {
+            kind: report.kind,
+            dataset_id: report.dataset_id,
+            cutoff: report.cutoff,
+            records: Count(report.records),
+            encrypted_bytes: Count(report.encrypted_bytes),
+            archive_digest: report.archive_digest,
+            journal_hash: report.journal_hash,
+            domain_hash: report.domain_hash,
+        }
+    }
 }
 
 /// A full archive whose replay matched its manifest. Only `verify_full` and

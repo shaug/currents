@@ -41,6 +41,7 @@ save('requests.json',[example(v) for v in s['RequestV1']['oneOf']])
 save('queries.json',[example(v) for v in s['QueryV1']['oneOf']])
 save('responses.json',[example(v) for v in s['ResponseV1']['oneOf']])
 save('maintenance.json',[example(v) for v in s['MaintenanceRequestV1']['oneOf']])
+save('maintenance-responses.json',[example(v) for v in s['MaintenanceResponseV1']['oneOf']])
 
 import hashlib
 body=json.loads((f/'command.json').read_text())

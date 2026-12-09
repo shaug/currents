@@ -1,0 +1,25 @@
+[
+  {
+    "kind": "Archive",
+    "value": {
+      "archive_digest": "0000000000000000000000000000000000000000000000000000000000000000",
+      "cutoff": "1",
+      "dataset_id": null,
+      "domain_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+      "encrypted_bytes": "1",
+      "journal_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+      "kind": "Full",
+      "records": "1"
+    }
+  },
+  {
+    "kind": "Error",
+    "value": {
+      "affected_scope": [],
+      "class": "unauthorized",
+      "detail": null,
+      "field": null,
+      "next_action": "authenticate"
+    }
+  }
+]

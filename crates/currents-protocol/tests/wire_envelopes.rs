@@ -3,10 +3,10 @@
 #[path = "../../currents-domain/tests/support/refusal.rs"]
 mod refusal;
 use currents_protocol::{
-    ArchivePathV1, AuthorizationEnvelope, CanonicalLimits, EvidenceBytesV1, MAX_DEPTH,
-    MAX_EVIDENCE_CHUNK_BYTES, MAX_MESSAGE_BYTES, MaintenanceRequestV1, QueryV1, RequestV1,
-    ResponseV1, VerifyRequestV1, canonical_bytes, canonical_bytes_with_limits, decode,
-    encode_answer_with_limits, encode_request,
+    ArchivePathV1, ArchiveReportV1, AuthorizationEnvelope, CanonicalLimits, EvidenceBytesV1,
+    MAX_DEPTH, MAX_EVIDENCE_CHUNK_BYTES, MAX_MESSAGE_BYTES, MaintenanceRequestV1,
+    MaintenanceResponseV1, QueryV1, RequestV1, ResponseV1, VerifyRequestV1, canonical_bytes,
+    canonical_bytes_with_limits, decode, encode_answer_with_limits, encode_request,
 };
 use currents_types::{
     errors::{ErrorClass, SafeNextAction},
@@ -218,6 +218,36 @@ fn maintenance_requests_name_absolute_paths() {
     ] {
         assert!(!decodes::<MaintenanceRequestV1>(&verify(&refused)));
     }
+}
+
+/// Maintenance answers round-trip their vectors, and neither they nor
+/// client answers can carry an archive path.
+#[test]
+fn cur_029_7_vectors() {
+    assert_eq!(
+        schema("MaintenanceResponseV1"),
+        MaintenanceResponseV1::schema()
+    );
+    assert_eq!(schema("ArchiveReportV1"), ArchiveReportV1::schema());
+    assert_eq!(
+        round_trip::<MaintenanceResponseV1>("maintenance-responses.json"),
+        ["Archive", "Error"]
+    );
+    let report = &fixture("maintenance-responses.json")[0]["value"];
+    let decoded: ArchiveReportV1 = decode(&serde_json::to_vec(report).unwrap()).unwrap();
+    assert_eq!(
+        canonical_bytes(&decoded).unwrap(),
+        canonical_bytes(report).unwrap()
+    );
+    let path = ArchivePathV1::schema().to_string();
+    assert!(MaintenanceRequestV1::schema().to_string().contains(&path));
+    for answer in [ResponseV1::schema(), MaintenanceResponseV1::schema()] {
+        assert!(!answer.to_string().contains(&path));
+    }
+    assert_eq!(
+        round_trip::<ResponseV1>("responses.json"),
+        ["Preview", "Result", "Query", "Staged", "Error"]
+    );
 }
 
 #[test]
