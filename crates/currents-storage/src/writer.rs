@@ -46,6 +46,8 @@ pub struct CommitReceipt {
     pub native_head: NativeHead,
     pub domain_digest: Digest,
     pub result: CommandResultV1,
+    /// The number of records and decisions the commit holds.
+    pub records: u64,
 }
 /// The caller's verified state at a commit's prior head. `commit` freezes
 /// the plan at `prior`, then calls `check` with the new commit and its
@@ -292,11 +294,13 @@ impl Writer {
                 },
             )
             .await?;
+        let records = commit.records.len().saturating_add(commit.decisions.len()) as u64;
         Ok(CommitReceipt {
             commit: commit.seq,
             native_head: commit.native_head_after,
             domain_digest: commit.digest,
             result: commit.command_result,
+            records,
         })
     }
     /// Store `bytes` as the dataset's one replay snapshot, which ends at
@@ -332,6 +336,29 @@ impl Writer {
             Ok((CommitSeq(through), bytes))
         })
         .transpose()
+    }
+    /// The stored replay snapshot's `through`, without its bytes, or `None`
+    /// when the dataset holds none.
+    pub async fn snapshot_through(&self) -> Result<Option<CommitSeq>, EngineError> {
+        let through: Option<i64> =
+            sqlx::query_scalar("SELECT through FROM currents_snapshot WHERE slot=0")
+                .fetch_optional(&self.pool)
+                .await
+                .map_err(|error| crate::schema::pool_failure(&self.rejection, error))?;
+        through
+            .map(|through| u64::try_from(through).map(CommitSeq))
+            .transpose()
+            .map_err(|_| crate::schema::failure())
+    }
+    /// The number of records and decisions in the commits after `after`.
+    pub async fn records_after(&self, after: CommitSeq) -> Result<u64, EngineError> {
+        let after = i64::try_from(after.0).map_err(|_| EngineError::invalid())?;
+        let count: i64 = sqlx::query_scalar("SELECT count(*) FROM currents_items WHERE seq>?")
+            .bind(after)
+            .fetch_one(&self.pool)
+            .await
+            .map_err(|error| crate::schema::pool_failure(&self.rejection, error))?;
+        u64::try_from(count).map_err(|_| crate::schema::failure())
     }
     /// Complete structural authority audit followed by a locked exact-tip/native
     /// comparison. This is not C06 financial replay or a production-ready claim.
