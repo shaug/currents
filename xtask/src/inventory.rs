@@ -365,6 +365,16 @@ pub(crate) const GATES: &[Gate] = &[
             "docs/formats/archive-v1.md",
         ],
     ),
+    Gate::suites(
+        "CUR-031",
+        &[
+            "crates/currents-storage/src/generations.rs",
+            "crates/currents-storage/src/lib.rs",
+            "crates/currents-storage/tests/generation_activation.rs",
+            "crates/currents-storage/tests/support/receipts.rs",
+            "docs/encrypted-storage.md",
+        ],
+    ),
     Gate::suites("CUR-044", &[]),
     Gate::suites(
         "CUR-047",
@@ -1472,6 +1482,20 @@ pub(crate) const SUITES: &[Suite] = &[
         "replay_cli",
         "",
         &["cur_029_6", "cur_029_6_fixture", "cur_029_6_paths"],
+    ),
+    Suite::exact(
+        "CUR-031",
+        "currents-storage",
+        "generation_activation",
+        "",
+        &[
+            "cur_031_1_exclusive",
+            "cur_031_1_io_faults",
+            "cur_031_1_kill",
+            "cur_031_1_marker_refusals",
+            "cur_031_1_registry",
+            "cur_031_1_retained",
+        ],
     ),
     Suite::exact(
         "CUR-044",

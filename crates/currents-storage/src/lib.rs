@@ -42,3 +42,12 @@ pub use currents_cipher::RecoveryKey;
 
 mod scratch;
 pub use scratch::ScratchDirectory;
+
+mod generations;
+#[cfg(feature = "synthetic-test-fixtures")]
+#[doc(hidden)]
+pub use generations::{GenerationFault, GenerationFaults, GenerationStep};
+pub use generations::{
+    GenerationId, GenerationMarkerV1, GenerationRegistry, KeyId, RetainedGeneration,
+    StagedGeneration,
+};
