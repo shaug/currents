@@ -4,9 +4,8 @@
 //! dataset policy revision. `cur_029_1_every_variant` archives a history
 //! that holds every record kind a route writes.
 use currents_protocol::{
-    ArchivePathV1, ArchiveReportV1, ArchiveRequestV1, CommandBodyV1, MaintenanceRequestV1,
-    MaintenanceResponseV1, MigrateRequestV1, OperationV1, RebuildRequestV1, VerifyRequestV1,
-    decode,
+    ArchivePathV1, ArchiveReportV1, ArchiveRequestV1, MaintenanceRequestV1, MaintenanceResponseV1,
+    MigrateRequestV1, OperationV1, VerifyRequestV1,
 };
 // The lifecycle support names the service crate this way.
 use currents_service::{self as service_api, ArchiveCoordinator, ArchiveReport};
@@ -54,6 +53,7 @@ mod support_financial;
 #[path = "../../currents-domain/tests/support/transfers.rs"]
 #[allow(dead_code)]
 mod transfer_fixtures;
+use every_variant::golden;
 use refusal::refuses;
 use support_financial::*;
 
@@ -89,21 +89,6 @@ fn wrong_domain_hash() -> ArchiveFaults {
         domain_hash: Some(Digest([0x77; 32])),
         ..ArchiveFaults::default()
     }
-}
-
-/// The operation of the golden command `kind` in the contract fixtures.
-fn golden(kind: &str) -> OperationV1 {
-    let cases: Vec<serde_json::Value> = serde_json::from_str(include_str!(
-        "../../../fixtures/contracts/v1/specified-commands.json"
-    ))
-    .unwrap();
-    let case = cases
-        .into_iter()
-        .find(|c| c["operation"]["kind"] == kind)
-        .unwrap();
-    decode::<CommandBodyV1>(&serde_json::to_vec(&case).unwrap())
-        .unwrap()
-        .operation
 }
 
 /// The household history, committed through one service, and a second
@@ -443,6 +428,7 @@ async fn cur_029_1_every_variant() {
 fn answered(response: MaintenanceResponseV1) -> Result<ArchiveReportV1, EngineError> {
     match response {
         MaintenanceResponseV1::Archive(report) => Ok(report),
+        MaintenanceResponseV1::Rebuilt(report) => panic!("a rebuild report: {report:?}"),
         MaintenanceResponseV1::Error(error) => Err(error),
     }
 }
@@ -452,7 +438,8 @@ async fn cur_029_7() {
     let _serial = SERIAL.lock().await;
     let h = Household::new().await;
     let head = h.source.history().head().await.unwrap();
-    let maintain = async |request| answered(h.f.service.maintain(h.f.ctx(), request, &key()).await);
+    let maintain =
+        async |request| answered(h.f.service.maintain(h.f.ctx(), request, Some(&key())).await);
     let path = |name: &str| ArchivePathV1::new(h.path(name).to_str().unwrap().into()).unwrap();
     let export = |basis: ReadBasis, name: &str| {
         MaintenanceRequestV1::Export(ArchiveRequestV1 {
@@ -477,14 +464,13 @@ async fn cur_029_7() {
         ErrorClass::Unauthorized,
     );
     assert_eq!(names(h.dir.path()), before);
-    // Backup, rebuild and migration have no owner yet.
+    // Backup and migration have no owner yet.
     let dataset_id = support::id::<DatasetId>(1000);
     for request in [
         MaintenanceRequestV1::Backup(ArchiveRequestV1 {
             basis: generations::read_basis(head),
             destination: path("backup.archive"),
         }),
-        MaintenanceRequestV1::Rebuild(RebuildRequestV1 { dataset_id }),
         MaintenanceRequestV1::Migrate(MigrateRequestV1 {
             dataset_id,
             target_version: 2,

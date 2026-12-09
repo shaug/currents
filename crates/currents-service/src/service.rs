@@ -1,6 +1,6 @@
 //! One serialized writer; dropping a submit future never drops admitted work.
 use crate::{
-    ArchiveCoordinator, ArchiveReport, ImportEvidence,
+    ArchiveCoordinator, ArchiveReport, ImportEvidence, SnapshotV1,
     admission::*,
     commands::*,
     verified_prefix::{Basis, Verified, refused},
@@ -10,12 +10,12 @@ use currents_planning::{calendar::CalendarEngine, forecast::ForecastEngine};
 use currents_protocol::{
     AuthorizationEnvelope, CanonicalLimits, CommandBodyV1, MAX_MESSAGE_BYTES, MaintenanceRequestV1,
     MaintenanceResponseV1, OperationV1, PREVIEW_SAMPLE_LEGS, PreviewV1, ProtocolVersion,
-    QueryOutputV1, QueryResponseV1, QueryV1, RequestContext, TrustedClock, canonical_bytes,
-    command_digest, encode_answer, encode_answer_with_limits,
+    QueryOutputV1, QueryResponseV1, QueryV1, RebuildReportV1, RequestContext, TrustedClock,
+    canonical_bytes, command_digest, encode_answer, encode_answer_with_limits,
 };
 use currents_storage::{
     ArchiveLimits, CommitControl, CommitFailure, EncryptedStore, PreparedCommit, RecoveryKey,
-    Writer,
+    ScratchDirectory, Writer,
 };
 use currents_types::{
     accounting::AccountingPrefixV1,
@@ -544,6 +544,23 @@ impl Service {
         meta.recovering = true;
         self.inner.recovery.reset();
         Ok((empty, prior))
+    }
+    /// The snapshot hash of the projection at the head, or `None` when the
+    /// service holds none there. A closing service is `Locked`. The caller
+    /// holds the writer lock.
+    async fn head_state_hash(&self) -> Result<Option<Digest>, EngineError> {
+        if (self.inner.meta.lock())
+            .map_err(|_| error(ErrorClass::IntegrityFailure))?
+            .closing
+        {
+            return Err(error(ErrorClass::Locked));
+        }
+        let projection = self.inner.projection.read().await;
+        let Ok(verified) = self.current(&projection) else {
+            return Ok(None);
+        };
+        let snapshot = SnapshotV1::of(self.inner.dataset, &verified.state, &verified.trail)?;
+        Ok(Some(snapshot.state_hash))
     }
     /// Asks a running `recover_into` to stop at its next checkpoint, at most
     /// one replayed commit or full-history check away. A recovery this reaches
@@ -1579,20 +1596,36 @@ impl Service {
         encode_answer(&response)?;
         Ok(response)
     }
-    /// Answers one C13 host maintenance request under the host's recovery
-    /// key. `Export` writes a full archive at the head its basis names, and
-    /// `Verify` replays an archive file. Backup, rebuild and migration answer
-    /// `UnsupportedVersion`. Any refusal answers `Error`.
+    /// Answers one C13 host maintenance request. `Export` writes a full
+    /// archive at the head its basis names, and `Verify` replays an archive
+    /// file; both need the host's recovery key and answer `Locked` without
+    /// one. `Rebuild` compares the projection with full replay and never
+    /// reads the key. Backup and migration answer `UnsupportedVersion`. Any
+    /// refusal answers `Error`.
     pub async fn maintain(
         &self,
         ctx: RequestContext,
         request: MaintenanceRequestV1,
-        key: &RecoveryKey,
+        key: Option<&RecoveryKey>,
     ) -> MaintenanceResponseV1 {
-        match self.archive(&ctx, request, key).await {
-            Ok(report) => MaintenanceResponseV1::Archive(report.into()),
-            Err(error) => MaintenanceResponseV1::Error(error),
+        if let Err(refusal) = self.authenticate(&ctx, None) {
+            return MaintenanceResponseV1::Error(refusal);
         }
+        let answer = match (request, key) {
+            (MaintenanceRequestV1::Rebuild(rebuild), _) => self
+                .rebuild(rebuild.dataset_id)
+                .await
+                .map(MaintenanceResponseV1::Rebuilt),
+            (MaintenanceRequestV1::Backup(_) | MaintenanceRequestV1::Migrate(_), _) => {
+                Err(EngineError::version())
+            }
+            (request, Some(key)) => self
+                .archive(&ctx, request, key)
+                .await
+                .map(|report| MaintenanceResponseV1::Archive(report.into())),
+            (_, None) => Err(error(ErrorClass::Locked)),
+        };
+        answer.unwrap_or_else(MaintenanceResponseV1::Error)
     }
     async fn archive(
         &self,
@@ -1600,7 +1633,6 @@ impl Service {
         request: MaintenanceRequestV1,
         key: &RecoveryKey,
     ) -> Result<ArchiveReport, EngineError> {
-        self.authenticate(ctx, None)?;
         match request {
             MaintenanceRequestV1::Export(export) => {
                 if export.basis.dataset_id != self.inner.dataset {
@@ -1630,10 +1662,67 @@ impl Service {
                 verified.close().await;
                 Ok(report)
             }
-            MaintenanceRequestV1::Backup(_)
-            | MaintenanceRequestV1::Rebuild(_)
-            | MaintenanceRequestV1::Migrate(_) => Err(EngineError::version()),
+            _ => Err(EngineError::version()),
         }
+    }
+    /// Replays the whole history into a scratch store under the writer lock,
+    /// so commands and queries wait while it runs, and withholds the prefix
+    /// as `recover_into` does. It installs the replayed projection whether
+    /// or not it matches the one it replaced, and on a mismatch stores a
+    /// snapshot of the replayed one in place of the stored snapshot. Damaged
+    /// history fails as recovery fails. The rebuild runs in a task the
+    /// service owns, so dropping this future does not leave it half done.
+    async fn rebuild(&self, dataset_id: DatasetId) -> Result<RebuildReportV1, EngineError> {
+        if dataset_id != self.inner.dataset {
+            return Err(error(ErrorClass::Unauthorized));
+        }
+        let scratch = ScratchDirectory::create()?;
+        let destination = scratch.store("rebuild.db").await?;
+        let service = self.clone();
+        tokio::spawn(async move {
+            let rebuilt = service.compare(destination).await;
+            drop(scratch);
+            rebuilt
+        })
+        .await
+        .map_err(|_| error(ErrorClass::ResultUnknown))?
+    }
+    async fn compare(&self, destination: EncryptedStore) -> Result<RebuildReportV1, EngineError> {
+        let _writer = self.inner.serial.lock().await;
+        let begun = match self.head_state_hash().await {
+            Ok(hash) => (self.begin_recovery(&destination).await).map(|begun| (hash, begun)),
+            Err(refusal) => Err(refusal),
+        };
+        let (prior_state_hash, (empty, prior)) = match begun {
+            Ok(begun) => begun,
+            Err(refusal) => {
+                let _ = destination.close().await;
+                return Err(refusal);
+            }
+        };
+        let dataset_id = self.inner.dataset;
+        let result = async {
+            let store = self.inner.store.read().await;
+            let source = store.as_ref().ok_or_else(|| error(ErrorClass::Locked))?;
+            let recovered = self.replay(source, &destination, empty).await?;
+            let replayed = &recovered.verified;
+            let state_hash =
+                SnapshotV1::of(dataset_id, &replayed.state, &replayed.trail)?.state_hash;
+            if prior_state_hash.is_some_and(|prior| prior != state_hash) {
+                crate::snapshot::store(source.writer(), dataset_id, replayed).await;
+            }
+            let report = RebuildReportV1 {
+                dataset_id,
+                through: recovered.answer.through,
+                journal_hash: recovered.answer.posting_hash,
+                domain_hash: recovered.answer.domain_hash,
+                state_hash,
+                prior_state_hash,
+            };
+            Ok(recovered.answering(report))
+        }
+        .await;
+        self.finish_recovery(destination, prior, result).await
     }
     /// Await admitted operations, not just the lifetime of their callers.
     /// A finished task that failed leaves its command's outcome unknown.

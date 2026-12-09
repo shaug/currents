@@ -5,11 +5,18 @@
 //! to derived state that keeps `PROJECTOR_VERSION` fails. The service stores
 //! a snapshot after the commit that takes the committed record count to
 //! 10,000, and on a clean close when at least 1,000 records follow the last.
+//! CUR-030: snapshot-plus-tail state equals full replay for the planning and
+//! organization records of the every-variant history, and a host rebuild
+//! compares the service's projection with full replay and keeps the replay.
 use currents_accounting::AccountingAdapter;
 use currents_acquisition::{capture::BoundedEvidence, parse::FileParser};
 use currents_cipher::{CipherProfileV1, DatasetKey};
 use currents_domain::audit_trail::AuditTrail;
-use currents_protocol::{OperationV1, PositionQueryV1, QueryOutputV1, QueryV1};
+use currents_protocol::{
+    ArchivePathV1, ArchiveRequestV1, MaintenanceRequestV1, MaintenanceResponseV1, OperationV1,
+    PositionQueryV1, QueryOutputV1, QueryV1, RebuildReportV1, RebuildRequestV1, RequestContext,
+    VerifyRequestV1,
+};
 // The lifecycle support names the service crate this way.
 use currents_service::{
     self as service_api, ImportEvidence, PROJECTOR_VERSION, SCHEMA_VERSION, SnapshotV1,
@@ -27,8 +34,8 @@ use currents_types::{
     },
     ids::{CommandId, CommitSeq, CorrectionRevisionId, DatasetId, Digest, RecognitionId},
     ledger::{
-        AccountClass, CorrectionChangeV1, CorrectionRequestV1, CorrectionV1, NormalSign,
-        RecognitionCorrectionRevisionV1, ReinterpretationV1, UnitDefinition, UnitKind,
+        AccountClass, CorrectionChangeV1, CorrectionRequestV1, CorrectionV1, FinancialLegV1,
+        NormalSign, RecognitionCorrectionRevisionV1, ReinterpretationV1, UnitDefinition, UnitKind,
     },
     organization::{OrganizationKindV1, OrganizationRecordV1},
     queries::AccountScope,
@@ -42,12 +49,27 @@ use currents_types::{
 };
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
+use std::collections::BTreeSet;
 use std::sync::{Arc, atomic::Ordering::SeqCst};
 
+#[path = "support/claims.rs"]
+#[allow(dead_code)]
+mod claims;
+#[path = "support/every_variant.rs"]
+#[allow(dead_code)]
+mod every_variant;
 #[path = "../../currents-domain/tests/support/recognition.rs"]
 #[allow(dead_code)]
 mod fixture;
 use fixture::{KindMut, TermsMut};
+#[path = "support/generations.rs"]
+#[allow(dead_code)]
+mod generations;
+#[path = "../../currents-domain/tests/support/refusal.rs"]
+mod refusal;
+#[path = "../../currents-domain/tests/support/security_transfers.rs"]
+#[allow(dead_code)]
+mod security_transfers;
 #[path = "support/segments.rs"]
 #[allow(dead_code)]
 mod segments;
@@ -57,6 +79,10 @@ mod support;
 #[path = "support/financial_service.rs"]
 #[allow(dead_code)]
 mod support_financial;
+#[path = "../../currents-domain/tests/support/transfers.rs"]
+#[allow(dead_code)]
+mod transfer_fixtures;
+use refusal::refuses;
 use segments::{ACCOUNT_A, account, dated_draft, retained};
 use support_financial::*;
 
@@ -843,4 +869,345 @@ async fn full_replay_keeps_whole_history_audits() {
         );
         service.close().await.unwrap();
     }
+}
+
+/// The planning and organization record kinds the every-variant history
+/// commits after its loan family.
+const PLANNING_AND_ORGANIZATION: [&str; 7] = [
+    "Commitment",
+    "OccurrenceMatch",
+    "ForecastAssumption",
+    "ForecastRun",
+    "Organization",
+    "RuleDefinition",
+    "RuleGrant",
+];
+
+/// The kinds of the records `state` holds.
+fn kinds(state: &DomainState) -> BTreeSet<&'static str> {
+    state
+        .records()
+        .values()
+        .map(AuthoritativeRecordV1::kind)
+        .collect()
+}
+
+/// The service's verified projection, its audit trail and its snapshot's
+/// state hash.
+fn projection(f: &support::Fixture) -> (DomainState, AuditTrail, Digest) {
+    let (state, trail) = f.service.verified_projection_and_trail().unwrap();
+    let hash = SnapshotV1::of(dataset(), &state, &trail)
+        .unwrap()
+        .state_hash;
+    (state, trail, hash)
+}
+
+/// Closes the fixture's service, opens a new one on the same file by full
+/// replay and returns the replay's report.
+async fn full_replay(f: &mut support::Fixture) -> currents_storage::ReplayReport {
+    f.service.close().await.unwrap();
+    f.service = f.reopen().await;
+    let dir = tempfile::tempdir().unwrap();
+    let destination = shadow(dir.path(), "replay.db").await;
+    f.service.recover_into(destination).await.unwrap()
+}
+
+/// The posting and domain hashes of the whole history of the closed store
+/// at `path`.
+async fn audited(path: &std::path::Path) -> (Digest, Digest) {
+    let store = open(path).await;
+    let audit = store.history().audit_report().await.unwrap();
+    store.close().await.unwrap();
+    (audit.posting_hash, audit.domain_hash)
+}
+
+#[tokio::test]
+async fn cur_030_1() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("every-variant.db");
+    let mut h = every_variant::EveryVariant::through_loan(&path).await;
+    let through = snapshot_now(&h.f).await;
+    h.after_loan().await;
+    let mut f = h.f;
+    f.service.close().await.unwrap();
+    let (_, snapshot) = stored(&path).await.unwrap();
+    let (before, _) = snapshot.restore().unwrap();
+    assert!(kinds(&before).is_disjoint(&BTreeSet::from(PLANNING_AND_ORGANIZATION)));
+
+    // The commits after the snapshot hold every planning and organization
+    // kind.
+    let launched;
+    (f.service, launched) = f.launch().await.unwrap();
+    assert_eq!(launched, Some(through));
+    let from_tail = projection(&f);
+    let found = kinds(&from_tail.0);
+    for kind in PLANNING_AND_ORGANIZATION {
+        assert!(found.contains(kind), "{kind}");
+    }
+
+    // A snapshot at the tip holds those records itself.
+    let tip = snapshot_now(&f).await;
+    f.service.close().await.unwrap();
+    let launched;
+    (f.service, launched) = f.launch().await.unwrap();
+    assert_eq!(launched, Some(tip));
+    let from_tip = projection(&f);
+
+    let report = full_replay(&mut f).await;
+    let replayed = projection(&f);
+    for (case, launched) in [("tail", from_tail), ("tip", from_tip)] {
+        assert_same_state(&launched.0, &replayed.0);
+        assert_eq!(launched.1, replayed.1, "{case}");
+        assert_eq!(launched.2, replayed.2, "{case}");
+    }
+    f.service.close().await.unwrap();
+    assert_eq!(
+        audited(&path).await,
+        (report.posting_hash, report.domain_hash)
+    );
+}
+
+/// A rebuild of the fixtures' dataset.
+fn rebuild() -> MaintenanceRequestV1 {
+    MaintenanceRequestV1::Rebuild(RebuildRequestV1 {
+        dataset_id: dataset(),
+    })
+}
+
+/// The report in a maintenance answer, or the refusal.
+fn answered(response: MaintenanceResponseV1) -> Result<RebuildReportV1, EngineError> {
+    match response {
+        MaintenanceResponseV1::Rebuilt(report) => Ok(report),
+        MaintenanceResponseV1::Archive(report) => panic!("an archive report: {report:?}"),
+        MaintenanceResponseV1::Error(error) => Err(error),
+    }
+}
+
+/// The answer to `request` without a recovery key.
+async fn maintain(
+    f: &support::Fixture,
+    request: MaintenanceRequestV1,
+) -> Result<RebuildReportV1, EngineError> {
+    answered(f.service.maintain(f.ctx(), request, None).await)
+}
+
+/// The stored snapshot's `through` and bytes in the closed store at `path`.
+async fn stored_bytes(path: &std::path::Path) -> Option<(CommitSeq, Vec<u8>)> {
+    let store = open(path).await;
+    let stored = store.writer().read_snapshot().await.unwrap();
+    store.close().await.unwrap();
+    stored
+}
+
+#[tokio::test]
+async fn cur_030_3_matched() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("matched.db");
+    let (mut f, through, tip) = small(&path).await;
+    let before = stored_bytes(&path).await;
+    let launched;
+    (f.service, launched) = f.launch().await.unwrap();
+    assert_eq!(launched, Some(through));
+    let report = maintain(&f, rebuild()).await.unwrap();
+    assert_eq!(
+        (report.dataset_id, report.through),
+        (dataset(), tip.through())
+    );
+    assert_eq!(report.prior_state_hash, Some(report.state_hash));
+    assert_eq!(f.service.replay_health().unwrap(), Health::Healthy);
+    assert_eq!(f.state().through(), tip.through());
+    f.service.close().await.unwrap();
+    assert_eq!(stored_bytes(&path).await, before);
+    assert_eq!(
+        audited(&path).await,
+        (report.journal_hash, report.domain_hash)
+    );
+}
+
+/// Changes, in `snapshot`'s replay state, the record whose ID is `id` with
+/// `change`, and recomputes the state hash, so a launch accepts it.
+fn change_record(
+    snapshot: &mut SnapshotV1,
+    id: serde_json::Value,
+    change: impl FnOnce(&mut serde_json::Value),
+) {
+    let (length, rest) = snapshot.replay_state.split_first_chunk::<8>().unwrap();
+    let (state, trail) = rest.split_at(usize::try_from(u64::from_be_bytes(*length)).unwrap());
+    let (version, json) = state.split_at(4);
+    let mut value: serde_json::Value = serde_json::from_slice(json).unwrap();
+    let record = (value["records"].as_object_mut().unwrap().values_mut())
+        .find(|record| record["value"]["id"] == id)
+        .unwrap();
+    change(record);
+    let mut state = version.to_vec();
+    serde_json::to_writer(&mut state, &value).unwrap();
+    let mut replay_state = (state.len() as u64).to_be_bytes().to_vec();
+    replay_state.extend_from_slice(&state);
+    replay_state.extend_from_slice(trail);
+    snapshot.state_hash = Digest(Sha256::digest(&replay_state).into());
+    snapshot.replay_state = replay_state;
+}
+
+/// A position query on account A at the service's head.
+async fn account_a(f: &support::Fixture) -> QueryOutputV1 {
+    let query = QueryV1::QueryPosition(PositionQueryV1 {
+        basis: ReadBasis {
+            effective_scope: serde_json::from_value(serde_json::json!(
+                {"start": null, "end": "2026-11-15", "basis": "Effective"}
+            ))
+            .unwrap(),
+            ..f.basis(f.state().through())
+        },
+        scope: AccountScope {
+            accounts: vec![account(ACCOUNT_A)],
+            components: vec![],
+        },
+    });
+    f.service.query(f.ctx(), query).await.unwrap().output
+}
+
+/// Waits until the service's held recovery reaches a checkpoint.
+async fn wait_held(service: &service_api::Service) {
+    for _ in 0..6_000 {
+        if service.recovery_held() > 0 {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    panic!("the rebuild never reached a checkpoint");
+}
+
+#[tokio::test]
+async fn cur_030_3_mismatch() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("mismatch.db");
+    let (mut f, _, adopted) = snapshot_partway(&path).await;
+    f.host.every_record.store(true, SeqCst);
+    f.host.every_account.store(true, SeqCst);
+    // A snapshot at the tip, so the launch checks no commit after it.
+    (f.service, _) = f.launch().await.unwrap();
+    let through = snapshot_now(&f).await;
+    replay_in_full(&mut f).await;
+    let full = projection(&f);
+    let full_answers = (answers(&f, &adopted).await, account_a(&f).await);
+    f.service.close().await.unwrap();
+
+    // The snapshot moves the deposit to account A tenfold.
+    let deposit = (full.0.records().of::<FinancialLegV1>())
+        .find(|leg| leg.account_id == account(ACCOUNT_A) && leg.movement == fixture::amount(1200))
+        .unwrap();
+    let deposit = serde_json::to_value(deposit.id).unwrap();
+    rewrite(&path, |s| {
+        change_record(s, deposit, |r| {
+            r["value"]["movement"] = serde_json::to_value(fixture::amount(12_000)).unwrap();
+        });
+    })
+    .await;
+    let launched;
+    (f.service, launched) = f.launch().await.unwrap();
+    assert_eq!(launched, Some(through));
+    assert_ne!(account_a(&f).await, full_answers.1);
+
+    // While the rebuild runs, the service holds no projection.
+    f.service.hold_recovery(true);
+    let (service, ctx) = (f.service.clone(), f.ctx());
+    let running = tokio::spawn(async move { service.maintain(ctx, rebuild(), None).await });
+    wait_held(&f.service).await;
+    assert_eq!(
+        f.service.replay_health().unwrap(),
+        Health::RecoveryInProgress
+    );
+    refuses(f.service.verified_projection(), ErrorClass::IncompleteBasis);
+    f.service.hold_recovery(false);
+    let report = answered(running.await.unwrap()).unwrap();
+    assert!(report.prior_state_hash.is_some());
+    assert_ne!(report.prior_state_hash, Some(report.state_hash));
+    assert_eq!(report.state_hash, full.2);
+    assert_eq!(f.service.replay_health().unwrap(), Health::Healthy);
+    let rebuilt = (answers(&f, &adopted).await, account_a(&f).await);
+    assert_eq!(rebuilt, full_answers);
+
+    // The rebuild replaced the stored snapshot.
+    f.service.close().await.unwrap();
+    let launched;
+    (f.service, launched) = f.launch().await.unwrap();
+    assert_eq!(launched, Some(full.0.through()));
+    let relaunched = projection(&f);
+    assert_same_state(&relaunched.0, &full.0);
+    assert_eq!((relaunched.1, relaunched.2), (full.1, full.2));
+    f.service.close().await.unwrap();
+}
+
+#[tokio::test]
+async fn cur_030_3_damaged_history() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("damaged-history.db");
+    let (mut f, through, _) = small(&path).await;
+    // The link from the second commit to the first, before the snapshot.
+    assert!(through.0 > 2);
+    damage_link(&path, CommitSeq(1)).await;
+    let launched;
+    (f.service, launched) = f.launch().await.unwrap();
+    assert_eq!(launched, Some(through));
+    refuses(maintain(&f, rebuild()).await, ErrorClass::IntegrityFailure);
+    assert_eq!(f.service.replay_health().unwrap(), Health::IntegrityFailed);
+    refuses(
+        f.service.query(f.ctx(), f.query()).await,
+        ErrorClass::IntegrityFailure,
+    );
+    f.service.close().await.unwrap();
+}
+
+#[tokio::test]
+async fn cur_030_3_refusals() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("refusals.db");
+    let (mut f, _, tip) = small(&path).await;
+    (f.service, _) = f.launch().await.unwrap();
+
+    // A held recovery would wait, so a rebuild for another dataset that
+    // returns has replayed nothing.
+    f.service.hold_recovery(true);
+    let other = MaintenanceRequestV1::Rebuild(RebuildRequestV1 {
+        dataset_id: support::id(1001),
+    });
+    refuses(maintain(&f, other).await, ErrorClass::Unauthorized);
+    assert_eq!(f.service.recovery_held(), 0);
+    assert_eq!(f.service.replay_health().unwrap(), Health::Healthy);
+    f.service.hold_recovery(false);
+    let report = maintain(&f, rebuild()).await.unwrap();
+    assert_eq!(report.through, tip.through());
+
+    // Export and verification need the recovery key.
+    let files = || std::fs::read_dir(dir.path()).unwrap().count();
+    let before = files();
+    let archive = || ArchivePathV1::new(dir.path().join("full.archive").to_str().unwrap().into());
+    let export = MaintenanceRequestV1::Export(ArchiveRequestV1 {
+        basis: f.basis(tip.through()),
+        destination: archive().unwrap(),
+    });
+    let verify = MaintenanceRequestV1::Verify(VerifyRequestV1 {
+        archive: archive().unwrap(),
+    });
+    for request in [export, verify] {
+        refuses(maintain(&f, request).await, ErrorClass::Locked);
+    }
+    assert_eq!(files(), before);
+
+    // Every request checks the caller first, even one no key could answer.
+    let backup = MaintenanceRequestV1::Backup(ArchiveRequestV1 {
+        basis: f.basis(tip.through()),
+        destination: archive().unwrap(),
+    });
+    for request in [backup, rebuild()] {
+        let stranger = RequestContext {
+            instance_id: support::id(998),
+            ..f.ctx()
+        };
+        let answer = f.service.maintain(stranger, request, None).await;
+        refuses(answered(answer), ErrorClass::Unauthorized);
+    }
+
+    f.service.close().await.unwrap();
+    refuses(maintain(&f, rebuild()).await, ErrorClass::Locked);
 }
