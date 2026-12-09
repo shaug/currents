@@ -27,3 +27,10 @@ pub use rebuild::FrozenCommit;
 
 mod forensic;
 pub use forensic::{ForensicStore, ReadOnlyStore};
+
+mod archive;
+pub use archive::{
+    ArchiveCipherV1, ArchiveContainer, ArchiveContentV1, ArchiveKeyIdV1, ArchiveKindV1,
+    ArchiveLimits, ArchiveManifestV1, ArchiveProfileV1, ArchiveSetV1, ContainerReport,
+    ValidatedArchiveSource,
+};

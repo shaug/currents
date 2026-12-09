@@ -1,0 +1,206 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "blobs": {
+      "additionalProperties": false,
+      "properties": {
+        "count": {
+          "maxLength": 20,
+          "pattern": "^(0|[1-9][0-9]{0,19})$",
+          "type": "string"
+        },
+        "digest": {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "count",
+        "digest"
+      ],
+      "type": "object"
+    },
+    "chunks": {
+      "maxLength": 20,
+      "pattern": "^(0|[1-9][0-9]{0,19})$",
+      "type": "string"
+    },
+    "cipher": {
+      "enum": [
+        "SqlCipher4"
+      ],
+      "type": "string"
+    },
+    "coverage": {
+      "items": {
+        "enum": [
+          "Records",
+          "Evidence"
+        ],
+        "type": "string"
+      },
+      "maxItems": 16384,
+      "type": "array"
+    },
+    "cutoff": {
+      "maxLength": 20,
+      "pattern": "^(0|[1-9][0-9]{0,19})$",
+      "type": "string"
+    },
+    "dataset_id": {
+      "anyOf": [
+        {
+          "format": "uuid",
+          "not": {
+            "const": "00000000-0000-0000-0000-000000000000"
+          },
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "definitions": {
+      "additionalProperties": false,
+      "properties": {
+        "count": {
+          "maxLength": 20,
+          "pattern": "^(0|[1-9][0-9]{0,19})$",
+          "type": "string"
+        },
+        "digest": {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "count",
+        "digest"
+      ],
+      "type": "object"
+    },
+    "domain_hash": {
+      "pattern": "^[0-9a-f]{64}$",
+      "type": "string"
+    },
+    "evidence_bytes": {
+      "maxLength": 20,
+      "pattern": "^(0|[1-9][0-9]{0,19})$",
+      "type": "string"
+    },
+    "format_version": {
+      "maximum": 4294967295,
+      "minimum": 0,
+      "type": "integer"
+    },
+    "identity_map_hash": {
+      "pattern": "^[0-9a-f]{64}$",
+      "type": "string"
+    },
+    "journal_hash": {
+      "pattern": "^[0-9a-f]{64}$",
+      "type": "string"
+    },
+    "key_id": {
+      "pattern": "^[0-9a-f]{32}$",
+      "type": "string"
+    },
+    "kind": {
+      "enum": [
+        "Full",
+        "Ingress",
+        "Acknowledgment"
+      ],
+      "type": "string"
+    },
+    "native_head": {
+      "additionalProperties": false,
+      "properties": {
+        "checkpoint": {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "checkpoint"
+      ],
+      "type": "object"
+    },
+    "native_leaf_hash": {
+      "pattern": "^[0-9a-f]{64}$",
+      "type": "string"
+    },
+    "posting_hash": {
+      "pattern": "^[0-9a-f]{64}$",
+      "type": "string"
+    },
+    "profile": {
+      "enum": [
+        "CipherProfileV1"
+      ],
+      "type": "string"
+    },
+    "records": {
+      "additionalProperties": false,
+      "properties": {
+        "count": {
+          "maxLength": 20,
+          "pattern": "^(0|[1-9][0-9]{0,19})$",
+          "type": "string"
+        },
+        "digest": {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "count",
+        "digest"
+      ],
+      "type": "object"
+    },
+    "references": {
+      "additionalProperties": false,
+      "properties": {
+        "count": {
+          "maxLength": 20,
+          "pattern": "^(0|[1-9][0-9]{0,19})$",
+          "type": "string"
+        },
+        "digest": {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "count",
+        "digest"
+      ],
+      "type": "object"
+    }
+  },
+  "required": [
+    "format_version",
+    "kind",
+    "cipher",
+    "profile",
+    "key_id",
+    "dataset_id",
+    "cutoff",
+    "coverage",
+    "records",
+    "blobs",
+    "chunks",
+    "evidence_bytes",
+    "definitions",
+    "references",
+    "journal_hash",
+    "domain_hash",
+    "posting_hash",
+    "identity_map_hash",
+    "native_head",
+    "native_leaf_hash"
+  ],
+  "type": "object"
+}

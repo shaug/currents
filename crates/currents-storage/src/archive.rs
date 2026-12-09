@@ -1,0 +1,663 @@
+//! C13 full archive container. `docs/formats/archive-v1.md` defines the file.
+use crate::{HistoryReader, HistoryStream, ReplayReport, schema};
+use currents_cipher::{CipherPool, CipherProfileV1, RecoveryKey};
+use currents_types::{
+    errors::EngineError,
+    ids::{CommitSeq, Count, DatasetId, Digest},
+    results::{DomainCommitV1, NativeHead},
+};
+use sha2::{Digest as _, Sha256};
+use sqlx::{Connection, SqliteConnection};
+use std::{
+    io::Read,
+    path::{Path, PathBuf},
+};
+
+const SCHEMA: &str = include_str!("../../../schemas/archive/v1/archive.sql");
+const FORMAT_VERSION: u32 = 1;
+const MAX_CHUNK: u64 = 1_048_576;
+const PAGE: u64 = 4096;
+/// The size estimate's allowance for each row, beside 1/32 of its bytes.
+const ROW_ALLOWANCE: u64 = 512;
+/// The size estimate's allowance for the schema and manifest.
+const FIXED_ALLOWANCE: u64 = 65_536;
+
+/// The bounds of one full archive. The owner may pass larger byte or record
+/// limits; `chunk_bytes` may be smaller than 1 MiB, never larger.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ArchiveLimits {
+    pub encrypted_bytes: u64,
+    pub records: u64,
+    pub chunk_bytes: u64,
+}
+impl Default for ArchiveLimits {
+    fn default() -> Self {
+        Self {
+            encrypted_bytes: 64 << 30,
+            records: 10_000_000,
+            chunk_bytes: MAX_CHUNK,
+        }
+    }
+}
+
+currents_types::choices!(ArchiveKindV1 {
+    Full,
+    Ingress,
+    Acknowledgment
+});
+currents_types::choices!(ArchiveCipherV1 { SqlCipher4 });
+currents_types::choices!(ArchiveProfileV1 { CipherProfileV1 });
+currents_types::choices!(ArchiveContentV1 { Records, Evidence });
+currents_types::dto!(ArchiveSetV1 {
+    count: Count,
+    digest: Digest
+});
+currents_types::dto!(ArchiveManifestV1 {
+    format_version: u32,
+    kind: ArchiveKindV1,
+    cipher: ArchiveCipherV1,
+    profile: ArchiveProfileV1,
+    key_id: ArchiveKeyIdV1,
+    dataset_id: Option<DatasetId>,
+    cutoff: CommitSeq,
+    coverage: Vec<ArchiveContentV1>,
+    records: ArchiveSetV1,
+    blobs: ArchiveSetV1,
+    chunks: Count,
+    evidence_bytes: Count,
+    definitions: ArchiveSetV1,
+    references: ArchiveSetV1,
+    journal_hash: Digest,
+    domain_hash: Digest,
+    posting_hash: Digest,
+    identity_map_hash: Digest,
+    native_head: NativeHead,
+    native_leaf_hash: Digest
+});
+
+/// The recovery key's nonsecret ID, as 32 lowercase hex digits.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ArchiveKeyIdV1(pub [u8; 16]);
+impl serde::Serialize for ArchiveKeyIdV1 {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        s.serialize_str(&format!("{:032x}", u128::from_be_bytes(self.0)))
+    }
+}
+impl<'de> serde::Deserialize<'de> for ArchiveKeyIdV1 {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let text = String::deserialize(d)?;
+        if text.len() != 32 || !text.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) {
+            return Err(serde::de::Error::custom("invalid key ID"));
+        }
+        u128::from_str_radix(&text, 16)
+            .map(|id| Self(id.to_be_bytes()))
+            .map_err(serde::de::Error::custom)
+    }
+}
+impl currents_types::schema::Schema for ArchiveKeyIdV1 {
+    fn schema() -> serde_json::Value {
+        serde_json::json!({"type":"string","pattern":"^[0-9a-f]{32}$"})
+    }
+}
+impl currents_types::walk::Walk for ArchiveKeyIdV1 {
+    fn walk(&self, _: &mut dyn currents_types::walk::Walker) {}
+}
+
+/// What `write_full` wrote. The archive digest is the SHA-256 of the finished
+/// file's bytes, which the file cannot hold.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ContainerReport {
+    pub encrypted_bytes: u64,
+    pub records: u64,
+    pub manifest: ArchiveManifestV1,
+    pub archive_digest: Digest,
+}
+
+/// A full archive opened read-only whose counts and digests match its manifest.
+pub struct ValidatedArchiveSource {
+    pool: CipherPool,
+    path: PathBuf,
+    manifest: ArchiveManifestV1,
+    next: u64,
+}
+impl ValidatedArchiveSource {
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+    pub fn manifest(&self) -> &ArchiveManifestV1 {
+        &self.manifest
+    }
+    /// The next record in commit order, checked against its stored digest.
+    pub async fn next_record(&mut self) -> Result<Option<DomainCommitV1>, EngineError> {
+        if self.next > self.manifest.cutoff.0 {
+            return Ok(None);
+        }
+        let mut connection = self
+            .pool
+            .pool()
+            .acquire()
+            .await
+            .map_err(schema::sql_failure)?;
+        let (_, bytes) = read_record(&mut connection, self.next).await?;
+        let commit: DomainCommitV1 =
+            serde_json::from_slice(&bytes).map_err(|_| schema::failure())?;
+        if canonical(&commit)? != bytes || commit.seq.0 != self.next {
+            return Err(schema::failure());
+        }
+        self.next = self.next.saturating_add(1);
+        Ok(Some(commit))
+    }
+    pub async fn close(self) {
+        self.pool.close().await;
+    }
+}
+
+pub struct ArchiveContainer;
+impl ArchiveContainer {
+    /// Writes the source's whole retained history to `<destination>.partial`
+    /// and leaves it unpublished; `publish` gives it its final name.
+    pub async fn write_full(
+        source: &HistoryReader,
+        destination: &Path,
+        key: &RecoveryKey,
+        limits: ArchiveLimits,
+    ) -> Result<ContainerReport, EngineError> {
+        if exists(destination)? {
+            return Err(EngineError::refused("destination"));
+        }
+        if !(1..=MAX_CHUNK).contains(&limits.chunk_bytes) {
+            return Err(EngineError::refused("chunk_bytes"));
+        }
+        let partial = sibling(destination, ".partial");
+        remove(&partial)?;
+        let report = source.audit_report().await?;
+        let mut stream = source.stream_prefix(report.through).await?;
+        preflight(stream.transaction(), report.through.0, limits).await?;
+        let mut export = Export {
+            stream: &mut stream,
+            report,
+            key_id: ArchiveKeyIdV1(key.id()),
+            limits,
+        };
+        let written = export.create(&partial, key).await;
+        if written.is_err() {
+            let _ = remove(&partial);
+        }
+        written
+    }
+    /// Renames `<destination>.partial` to `destination` without replacing an
+    /// existing file, then flushes the directory.
+    pub fn publish(destination: &Path) -> Result<(), EngineError> {
+        use rustix::fs::{CWD, RenameFlags, renameat_with};
+        let partial = sibling(destination, ".partial");
+        renameat_with(CWD, &partial, CWD, destination, RenameFlags::NOREPLACE).map_err(
+            |error| match error {
+                rustix::io::Errno::EXIST => EngineError::refused("destination"),
+                _ => EngineError::unavailable(),
+            },
+        )?;
+        std::fs::File::open(directory(destination))
+            .and_then(|directory| directory.sync_all())
+            .map_err(|_| EngineError::unavailable())
+    }
+    /// Opens an archive read-only and checks its manifest, counts and digests.
+    pub async fn open_full(
+        path: &Path,
+        key: &RecoveryKey,
+    ) -> Result<ValidatedArchiveSource, EngineError> {
+        let pool = currents_cipher::open_archive_pool_read_only(path, key, CipherProfileV1, 1)
+            .await
+            .map_err(schema::cipher_failure)?;
+        match verify(&pool, key).await {
+            Ok(manifest) => Ok(ValidatedArchiveSource {
+                pool,
+                path: path.to_owned(),
+                manifest,
+                next: 1,
+            }),
+            Err(error) => {
+                let error = schema::checked(pool.rejection(), error);
+                pool.close().await;
+                Err(error)
+            }
+        }
+    }
+}
+
+/// One export: the source stream and what the manifest records.
+struct Export<'a> {
+    stream: &'a mut HistoryStream,
+    report: ReplayReport,
+    key_id: ArchiveKeyIdV1,
+    limits: ArchiveLimits,
+}
+impl Export<'_> {
+    /// Writes the archive, closes it, checks that nothing beside it remains,
+    /// flushes it and reopens it.
+    async fn create(
+        &mut self,
+        partial: &Path,
+        key: &RecoveryKey,
+    ) -> Result<ContainerReport, EngineError> {
+        let pool = currents_cipher::open_archive_pool(partial, key, CipherProfileV1, 1)
+            .await
+            .map_err(schema::cipher_failure)?;
+        let filled = self.fill(&pool).await;
+        pool.close().await;
+        let manifest = filled?;
+        for suffix in ["-wal", "-shm", "-journal"] {
+            if exists(&sibling(partial, suffix))? {
+                return Err(schema::failure());
+            }
+        }
+        let mut file = std::fs::File::open(partial).map_err(|_| EngineError::unavailable())?;
+        file.sync_all().map_err(|_| EngineError::unavailable())?;
+        let reopened = ArchiveContainer::open_full(partial, key).await?;
+        let same = *reopened.manifest() == manifest;
+        reopened.close().await;
+        if !same {
+            return Err(schema::failure());
+        }
+        let mut hash = Sha256::new();
+        let mut buffer = vec![0; MAX_CHUNK as usize];
+        let mut encrypted_bytes = 0u64;
+        loop {
+            let read = file
+                .read(&mut buffer)
+                .map_err(|_| EngineError::unavailable())?;
+            if read == 0 {
+                break;
+            }
+            hash.update(&buffer[..read]);
+            encrypted_bytes = encrypted_bytes.saturating_add(read as u64);
+        }
+        Ok(ContainerReport {
+            encrypted_bytes,
+            records: manifest.records.count.0,
+            manifest,
+            archive_digest: Digest(hash.finalize().into()),
+        })
+    }
+    async fn fill(&mut self, pool: &CipherPool) -> Result<ArchiveManifestV1, EngineError> {
+        let mut archive = pool.pool().acquire().await.map_err(schema::sql_failure)?;
+        sqlx::raw_sql(SCHEMA)
+            .execute(&mut *archive)
+            .await
+            .map_err(schema::sql_failure)?;
+        let mut records = Set::new(b"records");
+        let mut definitions = Set::new(b"definitions");
+        let mut references = Set::new(b"references");
+        let mut journal_hash = Digest::default();
+        let mut tx = archive.begin().await.map_err(schema::sql_failure)?;
+        while let Some(commit) = self.stream.next().await? {
+            let bytes = canonical(&commit)?;
+            let digest = Sha256::digest(&bytes);
+            sqlx::query("INSERT INTO archive_records(seq,digest,canonical) VALUES(?,?,?)")
+                .bind(sql_seq(commit.seq.0)?)
+                .bind(digest.as_slice())
+                .bind(&bytes)
+                .execute(&mut *tx)
+                .await
+                .map_err(schema::sql_failure)?;
+            records.add(&digest);
+            if records.count > self.limits.records {
+                return Err(EngineError::refused("records"));
+            }
+            check_size(&mut tx, self.limits).await?;
+            let seq = sql_seq(commit.seq.0)?;
+            let index = self.stream.transaction();
+            for (row, sql) in [
+                (
+                    &mut definitions,
+                    "SELECT position,kind,id,version FROM currents_definitions WHERE seq=? ORDER BY position,kind,id,version",
+                ),
+                (
+                    &mut references,
+                    "SELECT position,target_kind,target_id,target_version FROM currents_references WHERE seq=? ORDER BY position,target_kind,target_id,target_version",
+                ),
+            ] {
+                let rows: Vec<(i64, String, String, i64)> = sqlx::query_as(sql)
+                    .bind(seq)
+                    .fetch_all(&mut *index)
+                    .await
+                    .map_err(schema::sql_failure)?;
+                for found in rows {
+                    row.add(&canonical(&(seq, found))?);
+                }
+            }
+            journal_hash = commit.digest;
+        }
+        tx.commit().await.map_err(schema::sql_failure)?;
+        let (blobs, chunks, evidence_bytes) = self.copy_evidence(&mut archive).await?;
+        let through = self.report.through;
+        let dataset: Option<String> = sqlx::query_scalar(
+            "SELECT id FROM currents_definitions WHERE kind='Dataset' AND seq<=?",
+        )
+        .bind(sql_seq(through.0)?)
+        .fetch_optional(&mut *self.stream.transaction())
+        .await
+        .map_err(schema::sql_failure)?;
+        let dataset_id = dataset
+            .map(|id| serde_json::from_value(serde_json::Value::String(id)))
+            .transpose()
+            .map_err(|_| schema::failure())?;
+        let manifest = ArchiveManifestV1 {
+            format_version: FORMAT_VERSION,
+            kind: ArchiveKindV1::Full,
+            cipher: ArchiveCipherV1::SqlCipher4,
+            profile: ArchiveProfileV1::CipherProfileV1,
+            key_id: self.key_id,
+            dataset_id,
+            cutoff: through,
+            coverage: vec![ArchiveContentV1::Records, ArchiveContentV1::Evidence],
+            records: records.finish(),
+            blobs,
+            chunks: Count(chunks),
+            evidence_bytes: Count(evidence_bytes),
+            definitions: definitions.finish(),
+            references: references.finish(),
+            journal_hash,
+            domain_hash: self.report.domain_hash,
+            posting_hash: self.report.posting_hash,
+            identity_map_hash: self.report.identity_map_hash,
+            native_head: self.report.native_head.clone(),
+            native_leaf_hash: self.report.native_leaf_hash,
+        };
+        sqlx::query("INSERT INTO archive_manifest(slot,canonical) VALUES(0,?)")
+            .bind(canonical(&manifest)?)
+            .execute(&mut *archive)
+            .await
+            .map_err(schema::sql_failure)?;
+        Ok(manifest)
+    }
+    /// Copies each retained evidence object in digest order, in chunks of at
+    /// most `chunk_bytes`, and checks its bytes against its digest. Returns
+    /// the blob set, the chunk count and the evidence bytes.
+    async fn copy_evidence(
+        &mut self,
+        archive: &mut SqliteConnection,
+    ) -> Result<(ArchiveSetV1, u64, u64), EngineError> {
+        let through = sql_seq(self.report.through.0)?;
+        let chunk_bytes = self.limits.chunk_bytes as usize;
+        let mut blobs = Set::new(b"blobs");
+        let (mut chunks, mut total) = (0u64, 0u64);
+        let mut after = Vec::new();
+        loop {
+            let blob: Option<(Vec<u8>, i64)> = sqlx::query_as("SELECT digest,byte_count FROM currents_blobs WHERE first_seq<=? AND digest>? ORDER BY digest LIMIT 1")
+                .bind(through)
+                .bind(&after)
+                .fetch_optional(&mut *self.stream.transaction())
+                .await
+                .map_err(schema::sql_failure)?;
+            let Some((digest, byte_count)) = blob else {
+                break;
+            };
+            sqlx::query("INSERT INTO archive_blobs(digest,byte_count) VALUES(?,?)")
+                .bind(&digest)
+                .bind(byte_count)
+                .execute(&mut *archive)
+                .await
+                .map_err(schema::sql_failure)?;
+            let mut hash = Sha256::new();
+            let mut pending = Vec::new();
+            let (mut source, mut written, mut read) = (0i64, 0i64, 0u64);
+            loop {
+                let bytes: Option<Vec<u8>> = sqlx::query_scalar(
+                    "SELECT bytes FROM currents_chunks WHERE digest=? AND position=?",
+                )
+                .bind(&digest)
+                .bind(source)
+                .fetch_optional(&mut *self.stream.transaction())
+                .await
+                .map_err(schema::sql_failure)?;
+                let done = bytes.is_none();
+                if let Some(bytes) = bytes {
+                    hash.update(&bytes);
+                    read = read.saturating_add(bytes.len() as u64);
+                    pending.extend(bytes);
+                    source = source.saturating_add(1);
+                }
+                while pending.len() >= chunk_bytes || (done && !pending.is_empty()) {
+                    let rest = pending.split_off(chunk_bytes.min(pending.len()));
+                    sqlx::query("INSERT INTO archive_chunks(digest,position,bytes) VALUES(?,?,?)")
+                        .bind(&digest)
+                        .bind(written)
+                        .bind(&pending)
+                        .execute(&mut *archive)
+                        .await
+                        .map_err(schema::sql_failure)?;
+                    pending = rest;
+                    written = written.saturating_add(1);
+                    chunks = chunks.saturating_add(1);
+                    check_size(&mut *archive, self.limits).await?;
+                }
+                if done {
+                    break;
+                }
+            }
+            if hash.finalize().as_slice() != digest || i64::try_from(read).ok() != Some(byte_count)
+            {
+                return Err(schema::failure());
+            }
+            blobs.add(&[digest.as_slice(), &read.to_be_bytes()].concat());
+            total = total.saturating_add(read);
+            after = digest;
+        }
+        Ok((blobs.finish(), chunks, total))
+    }
+}
+
+/// Refuses an export that passes a limit before any file exists. The estimate is in `docs/formats/archive-v1.md`.
+async fn preflight(
+    source: &mut SqliteConnection,
+    through: u64,
+    limits: ArchiveLimits,
+) -> Result<(), EngineError> {
+    let (record_bytes, blobs, evidence_bytes): (i64, i64, i64) = sqlx::query_as(
+        "SELECT (SELECT coalesce(sum(length(canonical)),0) FROM currents_commits WHERE seq<=?1),
+         (SELECT count(*) FROM currents_blobs WHERE first_seq<=?1),
+         (SELECT coalesce(sum(length(c.bytes)),0) FROM currents_chunks c JOIN currents_blobs b ON b.digest=c.digest WHERE b.first_seq<=?1)",
+    )
+    .bind(sql_seq(through)?)
+    .fetch_one(&mut *source)
+    .await
+    .map_err(schema::sql_failure)?;
+    let [record_bytes, blobs, evidence_bytes] =
+        [record_bytes, blobs, evidence_bytes].map(|n| u64::try_from(n).unwrap_or(u64::MAX));
+    let bytes = record_bytes.saturating_add(evidence_bytes);
+    let chunks = evidence_bytes
+        .checked_div(limits.chunk_bytes)
+        .unwrap_or(evidence_bytes)
+        .saturating_add(blobs);
+    let rows = through.saturating_add(blobs).saturating_add(chunks);
+    let estimate = bytes
+        .saturating_add(bytes / 32)
+        .saturating_add(rows.saturating_mul(ROW_ALLOWANCE))
+        .saturating_add(FIXED_ALLOWANCE);
+    if through > limits.records {
+        return Err(EngineError::refused("records"));
+    }
+    if estimate > limits.encrypted_bytes {
+        return Err(EngineError::refused("encrypted_bytes"));
+    }
+    Ok(())
+}
+/// Refuses an archive that has grown past `limits.encrypted_bytes`.
+async fn check_size(
+    archive: &mut SqliteConnection,
+    limits: ArchiveLimits,
+) -> Result<(), EngineError> {
+    let pages: i64 = sqlx::query_scalar("PRAGMA page_count")
+        .fetch_one(&mut *archive)
+        .await
+        .map_err(schema::sql_failure)?;
+    if u64::try_from(pages)
+        .unwrap_or(u64::MAX)
+        .saturating_mul(PAGE)
+        > limits.encrypted_bytes
+    {
+        return Err(EngineError::refused("encrypted_bytes"));
+    }
+    Ok(())
+}
+
+/// Checks the manifest, then recomputes every count and digest it records.
+async fn verify(pool: &CipherPool, key: &RecoveryKey) -> Result<ArchiveManifestV1, EngineError> {
+    let mut archive = pool.pool().acquire().await.map_err(schema::sql_failure)?;
+    let bytes: Vec<u8> = sqlx::query_scalar("SELECT canonical FROM archive_manifest WHERE slot=0")
+        .fetch_optional(&mut *archive)
+        .await
+        .map_err(schema::sql_failure)?
+        .ok_or_else(schema::failure)?;
+    let manifest: ArchiveManifestV1 =
+        serde_json::from_slice(&bytes).map_err(|_| schema::failure())?;
+    if manifest.format_version != FORMAT_VERSION {
+        return Err(EngineError::version());
+    }
+    if canonical(&manifest)? != bytes
+        || manifest.kind != ArchiveKindV1::Full
+        || manifest.key_id != ArchiveKeyIdV1(key.id())
+    {
+        return Err(schema::failure());
+    }
+    let mut records = Set::new(b"records");
+    for seq in 1..=manifest.cutoff.0 {
+        records.add(&read_record(&mut archive, seq).await?.0);
+    }
+    let stored: i64 = sqlx::query_scalar("SELECT count(*) FROM archive_records")
+        .fetch_one(&mut *archive)
+        .await
+        .map_err(schema::sql_failure)?;
+    let mut blobs = Set::new(b"blobs");
+    let (mut chunks, mut total) = (0u64, 0u64);
+    let mut after = Vec::new();
+    while let Some((digest, byte_count)) = sqlx::query_as::<_, (Vec<u8>, i64)>(
+        "SELECT digest,byte_count FROM archive_blobs WHERE digest>? ORDER BY digest LIMIT 1",
+    )
+    .bind(&after)
+    .fetch_optional(&mut *archive)
+    .await
+    .map_err(schema::sql_failure)?
+    {
+        let mut hash = Sha256::new();
+        let mut read = 0u64;
+        let mut position = 0i64;
+        while let Some(bytes) = sqlx::query_scalar::<_, Vec<u8>>(
+            "SELECT bytes FROM archive_chunks WHERE digest=? AND position=?",
+        )
+        .bind(&digest)
+        .bind(position)
+        .fetch_optional(&mut *archive)
+        .await
+        .map_err(schema::sql_failure)?
+        {
+            hash.update(&bytes);
+            read = read.saturating_add(bytes.len() as u64);
+            position = position.saturating_add(1);
+        }
+        if hash.finalize().as_slice() != digest || i64::try_from(read).ok() != Some(byte_count) {
+            return Err(schema::failure());
+        }
+        blobs.add(&[digest.as_slice(), &read.to_be_bytes()].concat());
+        chunks = chunks.saturating_add(position as u64);
+        total = total.saturating_add(read);
+        after = digest;
+    }
+    let stored_chunks: i64 = sqlx::query_scalar("SELECT count(*) FROM archive_chunks")
+        .fetch_one(&mut *archive)
+        .await
+        .map_err(schema::sql_failure)?;
+    if u64::try_from(stored).ok() != Some(manifest.cutoff.0)
+        || records.finish() != manifest.records
+        || blobs.finish() != manifest.blobs
+        || u64::try_from(stored_chunks).ok() != Some(chunks)
+        || Count(chunks) != manifest.chunks
+        || Count(total) != manifest.evidence_bytes
+    {
+        return Err(schema::failure());
+    }
+    Ok(manifest)
+}
+/// Record `seq` and its stored digest, which must be the SHA-256 of its bytes.
+async fn read_record(
+    archive: &mut SqliteConnection,
+    seq: u64,
+) -> Result<(Vec<u8>, Vec<u8>), EngineError> {
+    let (digest, bytes): (Vec<u8>, Vec<u8>) =
+        sqlx::query_as("SELECT digest,canonical FROM archive_records WHERE seq=?")
+            .bind(sql_seq(seq)?)
+            .fetch_optional(&mut *archive)
+            .await
+            .map_err(schema::sql_failure)?
+            .ok_or_else(schema::failure)?;
+    if Sha256::digest(&bytes).as_slice() != digest {
+        return Err(schema::failure());
+    }
+    Ok((digest, bytes))
+}
+
+/// A count and a SHA-256 over each member's length and bytes, in order.
+struct Set {
+    hash: Sha256,
+    count: u64,
+}
+impl Set {
+    fn new(name: &[u8]) -> Self {
+        let mut hash = Sha256::new();
+        hash.update(b"currents/archive/");
+        hash.update(name);
+        hash.update(b"/v1\0");
+        Self { hash, count: 0 }
+    }
+    fn add(&mut self, member: &[u8]) {
+        self.hash.update((member.len() as u64).to_be_bytes());
+        self.hash.update(member);
+        self.count = self.count.saturating_add(1);
+    }
+    fn finish(self) -> ArchiveSetV1 {
+        ArchiveSetV1 {
+            count: Count(self.count),
+            digest: Digest(self.hash.finalize().into()),
+        }
+    }
+}
+
+fn canonical<T: serde::Serialize>(value: &T) -> Result<Vec<u8>, EngineError> {
+    serde_json_canonicalizer::to_vec(value).map_err(|_| EngineError::invalid())
+}
+fn sql_seq(n: u64) -> Result<i64, EngineError> {
+    i64::try_from(n).map_err(|_| EngineError::invalid())
+}
+/// `path` with `suffix` added to its file name.
+fn sibling(path: &Path, suffix: &str) -> PathBuf {
+    let mut name = path.as_os_str().to_owned();
+    name.push(suffix);
+    name.into()
+}
+fn directory(path: &Path) -> &Path {
+    match path.parent() {
+        Some(parent) if !parent.as_os_str().is_empty() => parent,
+        _ => Path::new("."),
+    }
+}
+/// Whether anything, even a dangling link, has the name `path`.
+fn exists(path: &Path) -> Result<bool, EngineError> {
+    match std::fs::symlink_metadata(path) {
+        Ok(_) => Ok(true),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(_) => Err(EngineError::unavailable()),
+    }
+}
+/// Removes a stale partial archive and its rollback journal, which only an
+/// interrupted export leaves.
+fn remove(partial: &Path) -> Result<(), EngineError> {
+    for path in [partial.to_owned(), sibling(partial, "-journal")] {
+        match std::fs::remove_file(&path) {
+            Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
+                return Err(EngineError::unavailable());
+            }
+            _ => {}
+        }
+    }
+    Ok(())
+}
