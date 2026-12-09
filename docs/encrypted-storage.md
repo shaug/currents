@@ -135,3 +135,38 @@ memory/core dumps, swap, physical power-loss durability, iOS, Keychain access or
 signed deployment. Secret clearing is best effort and cannot erase caller or
 native-library copies retroactively. Synthetic success is not permission to
 activate real household data.
+
+## Generation registry
+
+`GenerationRegistry` manages a dataset's registry directory. It holds an empty
+`lock` file, a `CURRENT` marker naming the active generation, and
+`generations/`, with one directory per generation named by its `GenerationId`.
+Each generation directory holds `GENERATION`, a copy of its own marker, and
+`dataset.db` with its sidecars. Directories are 0700, and `lock`, `CURRENT` and
+each `GENERATION` file are 0600. `open` takes an exclusive, nonblocking `flock`
+on `lock` for the life of the handle, so a second open answers `Locked`.
+
+A marker, `GenerationMarkerV1 { format, dataset_id, generation, key_id,
+instance_id }`, is canonical JSON, and `format` is 1. `key_id` is the host's
+nonsecret name for the generation's `DatasetKey`; the registry never holds key
+bytes. `open` answers `UnsupportedVersion` with `Upgrade` for a marker whose
+`format` is not 1, so an older build refuses a newer registry. It answers
+`Unauthorized` for a marker of another dataset, and `IntegrityFailure` with
+`Recover` for one that does not decode. `open_active` answers
+`IntegrityFailure` when the marked generation's `dataset.db` is missing,
+because `EncryptedStore::open` would create an empty one. `retained` lists
+every generation's marker and whether `CURRENT` names it.
+
+`prepare` creates a generation directory and its `GENERATION` file and opens an
+empty store under the given key. After the caller fills and closes the store,
+`activate` flushes `dataset.db` and any `-wal` or `-shm` file, then the
+generation directory and `generations/`. It then writes `CURRENT.next`, flushes
+it, renames it over `CURRENT` and flushes the registry directory. Database
+files are never renamed. A crash or an I/O error before the rename leaves the
+old generation selected, and one after it leaves the new one; both stay on disk
+and open with their own keys. An I/O error answers `StorageFailure`, and the
+caller reopens the registry to learn which generation the marker names.
+
+`cargo test -p currents-storage --test generation_activation` kills the process
+and injects an I/O error at each step. The crash claim stops there: whether the
+platform's flushes survive power loss needs its own qualification.
