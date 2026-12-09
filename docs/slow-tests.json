@@ -84,7 +84,7 @@
     {
       "test": "currents-service/archives cur_029_1_every_variant",
       "limit_seconds": 90,
-      "reason": "Commits 69 commands to reach every record kind a route writes, then writes the archive and replays it twice: export_full's own check and verify_full. In PR #638's CI run 48296233103 it took 16.0 s (MSRV) and 15.9 s (macOS); the Linux core run passed 30 s and was stopped."
+      "reason": "Commits 69 commands to reach every record kind a route writes, then writes the archive and replays it twice: export_full's own check and verify_full. Took 36.8 s at most (MSRV) in PR #638's CI run 48301422144; Linux took 34.4 s and macOS 15.1 s."
     },
     {
       "test": "currents-acquisition/file_import cur_012_1",
