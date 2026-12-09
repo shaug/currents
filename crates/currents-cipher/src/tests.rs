@@ -60,7 +60,7 @@ fn failed_open_waits_for_locked_initializer() {
         runtime().block_on(async {
             let key = Arc::new(Mutex::new(Some(DatasetKey::new([19; 32]))));
             let mut conn = connection_options(&controller_path).connect().await.unwrap();
-            initialize(&mut conn, &key, CipherProfileV1, false).await.unwrap();
+            initialize(&mut conn, &key, CipherProfileV1, Mode::DATASET).await.unwrap();
             conn.execute("CREATE TABLE payload(value INTEGER); INSERT INTO payload VALUES(7); PRAGMA journal_mode=DELETE;")
                 .await.unwrap();
             let journal: String = sqlx::query_scalar("PRAGMA journal_mode")
@@ -317,4 +317,94 @@ fn driver_errors_sort_by_result_code() {
     for code in ["1", "11", "19", "1555", "26"] {
         assert_eq!(sort(code), CipherError::Rejected, "{code}");
     }
+}
+
+/// Reads one integer pragma, or the journal mode, from `connection`.
+async fn pragma<T>(connection: &mut SqliteConnection, name: &str) -> T
+where
+    T: for<'r> sqlx::Decode<'r, sqlx::Sqlite> + sqlx::Type<sqlx::Sqlite> + Send + Unpin,
+{
+    sqlx::query_scalar(AssertSqlSafe(format!("PRAGMA {name}")))
+        .fetch_one(connection)
+        .await
+        .unwrap()
+}
+
+/// An archive writes in rollback-journal mode, leaves no sidecar file and
+/// reopens read-only with SQLite's defensive settings. A dataset stays WAL.
+#[test]
+fn cur_029_5() {
+    let dir = scratch("archive-mode");
+    let archive = dir.join("archive.db");
+    let recovery = RecoveryKey::new([5; 16], [42; 32]);
+    assert_eq!(recovery.id(), [5; 16]);
+    runtime().block_on(async {
+        let writer = open_archive_pool(&archive, &recovery, CipherProfileV1, 1)
+            .await
+            .unwrap();
+        let mut connection = writer.pool().acquire().await.unwrap();
+        connection
+            .execute("CREATE TABLE payload(value INTEGER); INSERT INTO payload VALUES(7);")
+            .await
+            .unwrap();
+        assert_eq!(
+            pragma::<String>(&mut connection, "journal_mode").await,
+            "delete"
+        );
+        assert_eq!(pragma::<i64>(&mut connection, "trusted_schema").await, 0);
+        assert_eq!(pragma::<i64>(&mut connection, "cell_size_check").await, 1);
+        drop(connection);
+        writer.close().await;
+    });
+    for sidecar in ["archive.db-wal", "archive.db-shm"] {
+        assert!(!dir.join(sidecar).exists(), "{sidecar} left behind");
+    }
+    runtime().block_on(async {
+        // The same borrowed key opens the archive again.
+        let reader = open_archive_pool_read_only(&archive, &recovery, CipherProfileV1, 1)
+            .await
+            .unwrap();
+        let mut connection = reader.pool().acquire().await.unwrap();
+        assert_eq!(
+            pragma::<String>(&mut connection, "journal_mode").await,
+            "delete"
+        );
+        assert_eq!(pragma::<i64>(&mut connection, "trusted_schema").await, 0);
+        assert_eq!(pragma::<i64>(&mut connection, "cell_size_check").await, 1);
+        assert_eq!(pragma::<i64>(&mut connection, "query_only").await, 1);
+        let value: i64 = sqlx::query_scalar("SELECT value FROM payload")
+            .fetch_one(&mut *connection)
+            .await
+            .unwrap();
+        assert_eq!(value, 7);
+        match sqlx::query("SELECT load_extension('x')")
+            .execute(&mut *connection)
+            .await
+        {
+            Err(sqlx::Error::Database(error)) => assert_eq!(error.message(), "not authorized"),
+            other => panic!("load_extension was not refused: {other:?}"),
+        }
+        drop(connection);
+        reader.close().await;
+
+        let dataset = open_pool(&dir.join("dataset.db"), key(), CipherProfileV1, 1)
+            .await
+            .unwrap();
+        let mut connection = dataset.pool().acquire().await.unwrap();
+        assert_eq!(
+            pragma::<String>(&mut connection, "journal_mode").await,
+            "wal"
+        );
+        drop(connection);
+        // An archive reader refuses a WAL file even under the right secret.
+        let same_secret = RecoveryKey::new([5; 16], [19; 32]);
+        assert_eq!(
+            open_archive_pool_read_only(&dir.join("dataset.db"), &same_secret, CipherProfileV1, 1)
+                .await
+                .err(),
+            Some(CipherError::Rejected)
+        );
+        dataset.close().await;
+    });
+    std::fs::remove_dir_all(dir).unwrap();
 }
