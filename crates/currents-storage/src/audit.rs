@@ -151,7 +151,8 @@ impl crate::HistoryReader {
             problems: report.problems,
         })
     }
-    /// Authority remains mandatory; disposable native projection errors are labeled.
+    /// Authority remains mandatory. A forensic reader labels disposable native
+    /// projection errors; a store's own reader fails with them.
     pub async fn replay_evidence(&self) -> Result<ReplayEvidence, EngineError> {
         self.evidence_and_tip().await.map(|(evidence, _)| evidence)
     }
@@ -221,6 +222,11 @@ impl crate::HistoryReader {
         // The pass verified every commit through `tip`; the history must still
         // end there, so the native audit above saw the same prefix.
         self.still_ends_at(tip.as_ref()).await?;
+        if !self.forensic
+            && let Some(problem) = problems.first()
+        {
+            return Err(problem.clone());
+        }
         Ok((
             hashes.finish(through, native_head, native_leaf_hash, problems),
             tip,

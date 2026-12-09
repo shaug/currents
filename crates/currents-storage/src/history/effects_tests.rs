@@ -422,13 +422,15 @@ async fn rejects_rehashed_effects_in_read_and_reopen(role: Role) {
         }
         pool.close().await;
         store.close().await.unwrap();
-        match EncryptedStore::open(&path, DatasetKey::new([0x47; 32]), CipherProfileV1).await {
-            Ok(reopened) => {
-                failures.push(format!("{role:?} {case}: accepted reopen"));
-                reopened.close().await.unwrap();
-            }
+        // Open reads no history; full replay's audit of the source refuses it.
+        let reopened = EncryptedStore::open(&path, DatasetKey::new([0x47; 32]), CipherProfileV1)
+            .await
+            .unwrap();
+        match reopened.history().replay_evidence().await {
+            Ok(_) => failures.push(format!("{role:?} {case}: accepted history")),
             Err(error) => assert_eq!(error.class, ErrorClass::IntegrityFailure),
         }
+        reopened.close().await.unwrap();
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
@@ -565,11 +567,13 @@ async fn lookups_beyond_one_chunk_keep_every_check() {
     let error = store.history().read_prefix(CommitSeq(1)).await.unwrap_err();
     assert_eq!(error.class, ErrorClass::IntegrityFailure);
     store.close().await.unwrap();
-    let error = EncryptedStore::open(&path, DatasetKey::new([0x47; 32]), CipherProfileV1)
+    // Open reads no history; full replay's audit of the source refuses it.
+    let reopened = EncryptedStore::open(&path, DatasetKey::new([0x47; 32]), CipherProfileV1)
         .await
-        .err()
         .unwrap();
+    let error = reopened.history().replay_evidence().await.unwrap_err();
     assert_eq!(error.class, ErrorClass::IntegrityFailure);
+    reopened.close().await.unwrap();
 }
 
 /// A commit of `records` with one decision after them that adopts `adopted`.

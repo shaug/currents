@@ -168,10 +168,12 @@ async fn shared_content_is_verified_once_per_commit() {
     drop(content);
     store.close().await.unwrap();
     let reopened = open(&path).await;
+    assert_eq!(take_chunk_verifications(), 0, "open reads no history");
+    reopened.writer().audited_prefix().await.unwrap();
     assert_eq!(
         take_chunk_verifications(),
         10,
-        "startup audits both commits"
+        "a whole-history audit verifies both commits"
     );
     reopened.close().await.unwrap();
 }

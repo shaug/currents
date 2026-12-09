@@ -103,6 +103,7 @@ impl Writer {
         crate::HistoryReader {
             pool: self.pool.clone(),
             rejection: self.rejection.clone(),
+            forensic: false,
         }
     }
     /// Read-only retained history from this exact authority writer.
