@@ -939,6 +939,7 @@ pub(crate) const SUITES: &[Suite] = &[
             "cur_019_rule_tiers_order",
             "cur_019_equal_priority_conflict_is_explicit",
             "cur_019_bulk_preview_lists_exact_identities",
+            "cur_019_rule_preview_reaches_every_matched_leg",
             "cur_019_owner_preserve_skips_rule_value",
             "cur_019_3_internal_rule_adopts_with_attribution",
             "cur_019_3_external_caller_cannot_claim_rule_authority",

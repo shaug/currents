@@ -5,7 +5,10 @@ use crate::{
     accounting::{AccountingIndex, DateConversionPolicyV1, FrozenAccountingManifestV1},
     associations::{AssociationRevisionV1, RelationshipCaptureV1, RelationshipParseRevisionV1},
     errors::EngineError,
-    evidence::{AddressedParseProductV1, ImportReceiptV1, ObservationVersionV1, SourceIdentityV1},
+    evidence::{
+        AddressedParseProductV1, ImportReceiptV1, ObservationVersionV1, ReportedFieldV1,
+        SourceIdentityV1,
+    },
     fx::{FxExchangeV1, FxRatesV1},
     ids::{
         AccountAliasId, AccountId, AdoptionId, AssignmentId, AssociationId, AssumptionId,
@@ -38,6 +41,7 @@ use crate::{
     reconciliation::{ReconciliationClaimV1, ReconciliationDispositionV1, ReconciliationStatus},
     records::{AuthoritativeRecordV1, DecisionEnvelopeV1, ReviewRecordV1, RevisionV1},
     results::DomainCommitV1,
+    time::SourceValue,
 };
 use std::collections::{BTreeMap, BTreeSet, btree_map};
 use std::sync::OnceLock;
@@ -227,8 +231,9 @@ kinds!(
 /// of each record on the shared revision shape, the parse products of each
 /// observation version, the adoptions with an opening, the records that bind
 /// each facet, the observation versions with each source and original ID,
-/// the import receipts from each source, the legs on each account, the legs
-/// that allocate each observation, the recognitions that list each leg, the
+/// the observation versions that report each known field, the import
+/// receipts from each source, the legs on each account, the legs that
+/// allocate each observation, the recognitions that list each leg, the
 /// organization assignments that hold each leg, the adoptions and trades
 /// that post each recognition, and the occurrence matches on each leg and of
 /// each commitment. Every read keeps ID order, so the records of one kind
@@ -254,6 +259,9 @@ struct Index {
     openings: BTreeSet<RecordId>,
     bindings: BTreeMap<FacetId, BTreeSet<RecordId>>,
     aliased: BTreeMap<(SourceIdentityV1, String), BTreeSet<RecordId>>,
+    /// Each observation version, by the name and text of every field it
+    /// reports with a known value.
+    reporting: BTreeMap<(String, String), BTreeSet<RecordId>>,
     receipts: BTreeMap<SourceIdentityV1, BTreeSet<RecordId>>,
     legs: BTreeMap<AccountId, BTreeSet<RecordId>>,
     allocating: BTreeMap<RecordId, BTreeSet<RecordId>>,
@@ -343,6 +351,22 @@ fn alias_keys(record: &AuthoritativeRecordV1) -> Vec<(SourceIdentityV1, String)>
         _ => Vec::new(),
     }
 }
+/// The name and text of each field an observation version reports with a
+/// known value.
+fn known_fields(record: &AuthoritativeRecordV1) -> Vec<(String, String)> {
+    match record {
+        AuthoritativeRecordV1::ObservationVersion(o) => {
+            o.reported_fields.iter().filter_map(known_field).collect()
+        }
+        _ => Vec::new(),
+    }
+}
+fn known_field(field: &ReportedFieldV1) -> Option<(String, String)> {
+    match &field.value {
+        SourceValue::Known(text) => Some((field.name.clone(), text.clone())),
+        _ => None,
+    }
+}
 fn receipt_source(record: &AuthoritativeRecordV1) -> Option<&SourceIdentityV1> {
     match record {
         AuthoritativeRecordV1::ImportReceipt(r) => Some(&r.source),
@@ -424,6 +448,9 @@ impl Index {
         for key in alias_keys(record) {
             self.aliased.entry(key).or_default().insert(id);
         }
+        for key in known_fields(record) {
+            self.reporting.entry(key).or_default().insert(id);
+        }
         if let Some(source) = receipt_source(record) {
             self.receipts.entry(source.clone()).or_default().insert(id);
         }
@@ -474,6 +501,9 @@ impl Index {
         }
         for key in alias_keys(record) {
             drop_id(&mut self.aliased, key, id);
+        }
+        for key in known_fields(record) {
+            drop_id(&mut self.reporting, key, id);
         }
         if let Some(source) = receipt_source(record) {
             drop_id(&mut self.receipts, source.clone(), id);
@@ -650,6 +680,25 @@ impl Records {
         let key = (source.clone(), original_id.to_owned());
         self.listed(self.index().aliased.get(&key))
             .filter_map(|(_, record)| ObservationVersionV1::of(record))
+    }
+    /// Every observation version that reports each of `fields` exactly, in
+    /// ID order. A field without a known value matches no version, and no
+    /// fields match none.
+    pub fn reporting<'a>(
+        &'a self,
+        fields: &'a [ReportedFieldV1],
+    ) -> impl Iterator<Item = &'a ObservationVersionV1> + Clone {
+        let index = self.index();
+        // The versions that report the rarest field, each tested for the
+        // others.
+        let rarest = fields
+            .iter()
+            .map(|field| known_field(field).and_then(|key| index.reporting.get(&key)))
+            .min_by_key(|ids| ids.map_or(0, BTreeSet::len))
+            .flatten();
+        self.listed(rarest)
+            .filter_map(|(_, record)| ObservationVersionV1::of(record))
+            .filter(move |o| fields.iter().all(|f| o.reported_fields.contains(f)))
     }
     /// Every import receipt from `source`, in ID order.
     pub fn receipts_from(
