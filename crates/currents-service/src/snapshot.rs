@@ -1,11 +1,11 @@
 //! C06 replay snapshots: the service's verified projection and its audit
 //! trail as bytes the dataset's encrypted database can hold, and those bytes
 //! decoded back into the state and trail full replay builds.
-use crate::verified_prefix::Verified;
+use crate::{admission::error, verified_prefix::Verified};
 use currents_domain::audit_trail::AuditTrail;
 use currents_storage::Writer;
 use currents_types::{
-    errors::EngineError,
+    errors::{EngineError, ErrorClass},
     ids::{CommitSeq, DatasetId, Digest},
     state::DomainState,
     time::ReadBasis,
@@ -41,6 +41,53 @@ pub(crate) async fn store(writer: &Writer, dataset_id: DatasetId, verified: &Ver
         .and_then(|snapshot| Ok((snapshot.through, snapshot.encode()?)));
     if let Ok((through, bytes)) = encoded {
         let _ = writer.write_snapshot(through, &bytes).await;
+    }
+}
+
+/// Chooses the stored snapshot a launch may seed its projection from.
+pub(crate) struct SnapshotManager;
+impl SnapshotManager {
+    /// The verified projection and audit trail of dataset `dataset`'s stored
+    /// snapshot, for a history whose tip is `tip`. Returns `None`, so the
+    /// launch runs full replay, when the store holds no snapshot or holds
+    /// one of another dataset, schema or projector version, one whose
+    /// `prefix_digest` is not the digest of the stored commit at its
+    /// `through`, or one whose bytes do not match their hash or do not
+    /// decode. A snapshot past `tip` names history the store lacks, so it
+    /// fails with `IntegrityFailure`.
+    pub(crate) async fn select(
+        writer: &Writer,
+        dataset: DatasetId,
+        tip: CommitSeq,
+    ) -> Result<Option<Verified>, EngineError> {
+        let Some((through, bytes)) = writer.read_snapshot().await? else {
+            return Ok(None);
+        };
+        let Ok(snapshot) = SnapshotV1::decode(&bytes) else {
+            return Ok(None);
+        };
+        if snapshot.dataset_id != dataset
+            || snapshot.schema_version != SCHEMA_VERSION
+            || snapshot.projector_version != PROJECTOR_VERSION
+            || snapshot.through != through
+        {
+            return Ok(None);
+        }
+        if through.0 > tip.0 {
+            return Err(error(ErrorClass::IntegrityFailure));
+        }
+        if writer.retained_history().digest_at(through).await? != Some(snapshot.prefix_digest)
+            || Digest(Sha256::digest(&snapshot.replay_state).into()) != snapshot.state_hash
+        {
+            return Ok(None);
+        }
+        let Ok((state, trail)) = snapshot.restore() else {
+            return Ok(None);
+        };
+        if state.through() != through || state.domain_digest() != snapshot.prefix_digest {
+            return Ok(None);
+        }
+        Ok(Some(Verified { state, trail }))
     }
 }
 

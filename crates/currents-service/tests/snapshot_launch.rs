@@ -5,33 +5,44 @@
 //! to derived state that keeps `PROJECTOR_VERSION` fails. The service stores
 //! a snapshot after the commit that takes the committed record count to
 //! 10,000, and on a clean close when at least 1,000 records follow the last.
+use currents_accounting::AccountingAdapter;
 use currents_acquisition::{capture::BoundedEvidence, parse::FileParser};
+use currents_cipher::{CipherProfileV1, DatasetKey};
 use currents_domain::audit_trail::AuditTrail;
-use currents_protocol::OperationV1;
+use currents_protocol::{OperationV1, PositionQueryV1, QueryOutputV1, QueryV1};
 // The lifecycle support names the service crate this way.
 use currents_service::{
     self as service_api, ImportEvidence, PROJECTOR_VERSION, SCHEMA_VERSION, SnapshotV1,
 };
+use currents_storage::{CommitControl, PreparedCommit, UncheckedBasis};
 use currents_types::{
     associations::{
         AssociationRequestV1, AssociationRevisionV1, FacetAllocationModeV1,
         QuantifiedFacetAllocationV1,
     },
+    errors::{EngineError, ErrorClass, Health},
     evidence::{
         ImportContext, ImportFormat, ImportRowIds, ObservationKind, ParserProfile,
         RelationshipKind, SourceIdentityV1,
     },
-    ids::{CommitSeq, CorrectionRevisionId, DatasetId, Digest, RecognitionId},
+    ids::{CommandId, CommitSeq, CorrectionRevisionId, DatasetId, Digest, RecognitionId},
     ledger::{
         AccountClass, CorrectionChangeV1, CorrectionRequestV1, CorrectionV1, NormalSign,
         RecognitionCorrectionRevisionV1, ReinterpretationV1, UnitDefinition, UnitKind,
     },
+    organization::{OrganizationKindV1, OrganizationRecordV1},
+    queries::AccountScope,
     recognition::{AccountOriginV1, ActivityRequestV1, ControlRoleV1, InternalAccountV1},
-    records::RevisionV1,
-    results::CommandState,
+    records::{AuthoritativeRecordV1, RevisionV1},
+    results::{
+        AccountingIntent, CommandResultV1, CommandState, DecisionPlan, EffectsV1, NoEffectV1,
+    },
     state::DomainState,
+    time::ReadBasis,
 };
 use serde::{Deserialize, Serialize};
+use sha2::{Digest as _, Sha256};
+use std::sync::{Arc, atomic::Ordering::SeqCst};
 
 #[path = "../../currents-domain/tests/support/recognition.rs"]
 #[allow(dead_code)]
@@ -422,4 +433,319 @@ async fn close_snapshot_threshold() {
     f.service.close().await.unwrap();
     let (through, snapshot) = stored(&at).await.unwrap();
     assert_eq!((through, snapshot.through), (tip, tip));
+}
+
+/// The CSV row the snapshot tests adopt after their snapshot.
+const LATE: (u32, &str) = (240, "2026-11-04");
+
+/// The fixed synthetic history at `path` with a snapshot at its end, then
+/// one more CSV row imported and adopted after it, and the service closed.
+/// Returns the fixture, the snapshot's `through` and the adoption's result.
+async fn snapshot_partway(
+    path: &std::path::Path,
+) -> (support::Fixture, CommitSeq, CommandResultV1) {
+    let mut f = history(path).await;
+    let through = snapshot_now(&f).await;
+    let (n, day) = LATE;
+    publish_csv(&mut f, n, "1", day).await;
+    let adopted = submit(&mut f, 53_240, OperationV1::AdoptActivity(posted(n, day))).await;
+    assert_eq!(adopted.state, CommandState::Committed);
+    f.service.close().await.unwrap();
+    (f, through, adopted)
+}
+
+/// Stores a snapshot of the service's verified projection now and returns
+/// its `through`.
+async fn snapshot_now(f: &support::Fixture) -> CommitSeq {
+    f.service.store_snapshot().await.unwrap();
+    let through = f.state().through();
+    assert_eq!(f.service.snapshot_through().await.unwrap(), Some(through));
+    through
+}
+
+/// Closes the fixture's service and opens a new one on the same file by
+/// full replay. Returns the replayed state.
+async fn replay_in_full(f: &mut support::Fixture) -> DomainState {
+    f.service.close().await.unwrap();
+    f.service = f.reopen().await;
+    support::recover_service(&f.service).await;
+    f.state()
+}
+
+#[tokio::test]
+async fn snapshot_launch_equals_full_replay() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut f, through, _) = snapshot_partway(&dir.path().join("equal.db")).await;
+    let launched;
+    (f.service, launched) = f.launch().await.unwrap();
+    assert_eq!(launched, Some(through));
+    let (state, trail) = f.service.verified_projection_and_trail().unwrap();
+    assert!(state.through().0 > through.0);
+    let replayed = replay_in_full(&mut f).await;
+    let (_, replayed_trail) = f.service.verified_projection_and_trail().unwrap();
+    assert_same_state(&state, &replayed);
+    assert_eq!(trail, replayed_trail);
+    f.service.close().await.unwrap();
+}
+
+/// The service's processed head, a position query on the wages component
+/// and the result of the command with `id` and `digest`.
+async fn answers(
+    f: &support::Fixture,
+    adopted: &CommandResultV1,
+) -> (CommitSeq, QueryOutputV1, CommandResultV1) {
+    let head = f.state().through();
+    let query = QueryV1::QueryPosition(PositionQueryV1 {
+        basis: ReadBasis {
+            effective_scope: serde_json::from_value(serde_json::json!(
+                {"start": null, "end": "2026-11-15", "basis": "Effective"}
+            ))
+            .unwrap(),
+            ..f.basis(head)
+        },
+        scope: AccountScope {
+            accounts: vec![],
+            components: vec![fixture::id(WAGES + 1)],
+        },
+    });
+    let response = f.service.query(f.ctx(), query).await.unwrap();
+    assert!(matches!(response.output, QueryOutputV1::Position(_)));
+    let result = f
+        .service
+        .command_result(f.ctx(), adopted.command_id, adopted.digest)
+        .await
+        .unwrap();
+    (response.processed_head, response.output, result)
+}
+
+#[tokio::test]
+async fn snapshot_launch_answers_like_full_replay() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut f, through, adopted) = snapshot_partway(&dir.path().join("answers.db")).await;
+    f.host.every_record.store(true, SeqCst);
+    let launched;
+    (f.service, launched) = f.launch().await.unwrap();
+    assert_eq!(launched, Some(through));
+    assert_eq!(f.service.replay_health().unwrap(), Health::Healthy);
+    let from_snapshot = answers(&f, &adopted).await;
+    assert_eq!(from_snapshot.0, adopted.commit.unwrap());
+    assert_eq!(from_snapshot.2.state, CommandState::Committed);
+    replay_in_full(&mut f).await;
+    assert_eq!(answers(&f, &adopted).await, from_snapshot);
+    f.service.close().await.unwrap();
+}
+
+/// A small history at `path`: genesis, the monetary template and an
+/// imported CSV row, a snapshot there, and the row adopted after it, with
+/// the service closed. Returns the fixture, the snapshot's `through` and
+/// the state at the tip.
+async fn small(path: &std::path::Path) -> (support::Fixture, CommitSeq, DomainState) {
+    let (mut f, _) = bootstrap(path).await;
+    declare_template(&mut f, &fixture::monetary_state()).await;
+    let (n, day) = ROWS[0];
+    publish_csv(&mut f, n, "1", day).await;
+    let through = snapshot_now(&f).await;
+    submit(&mut f, 53_220, OperationV1::AdoptActivity(posted(n, day))).await;
+    let tip = f.state();
+    f.service.close().await.unwrap();
+    (f, through, tip)
+}
+
+/// The files of the closed store at `path`, by name suffix.
+fn files(path: &std::path::Path) -> Vec<(String, Vec<u8>)> {
+    ["", "-wal", "-shm"]
+        .into_iter()
+        .filter_map(|suffix| {
+            let bytes = std::fs::read(format!("{}{suffix}", path.display())).ok()?;
+            Some((suffix.to_owned(), bytes))
+        })
+        .collect()
+}
+
+/// Puts the closed store at `path` back to `saved`.
+fn restore(path: &std::path::Path, saved: &[(String, Vec<u8>)]) {
+    for suffix in ["", "-wal", "-shm"] {
+        let _ = std::fs::remove_file(format!("{}{suffix}", path.display()));
+    }
+    for (suffix, bytes) in saved {
+        std::fs::write(format!("{}{suffix}", path.display()), bytes).unwrap();
+    }
+}
+
+/// Replaces the stored snapshot of the closed store at `path` with the one
+/// `change` makes of it.
+async fn rewrite(path: &std::path::Path, change: impl FnOnce(&mut SnapshotV1)) {
+    let (_, mut snapshot) = stored(path).await.unwrap();
+    change(&mut snapshot);
+    let store = open(path).await;
+    store
+        .writer()
+        .write_snapshot(snapshot.through, &snapshot.encode().unwrap())
+        .await
+        .unwrap();
+    store.close().await.unwrap();
+}
+
+/// A change to a stored snapshot.
+type Change = Box<dyn FnOnce(&mut SnapshotV1)>;
+
+#[tokio::test]
+async fn discarded_snapshot_falls_back_to_full_replay() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("discarded.db");
+    let (mut f, _, tip) = small(&path).await;
+    let saved = files(&path);
+    let undecodable = b"not a replay state".to_vec();
+    let cases: [(&str, Change); 6] = [
+        ("dataset", Box::new(|s| s.dataset_id = support::id(1001))),
+        ("schema", Box::new(|s| s.schema_version += 1)),
+        ("projector", Box::new(|s| s.projector_version += 1)),
+        (
+            "prefix digest",
+            Box::new(|s| s.prefix_digest = Digest([7; 32])),
+        ),
+        (
+            "one byte",
+            Box::new(|s| *s.replay_state.last_mut().unwrap() ^= 1),
+        ),
+        (
+            "undecodable",
+            Box::new(move |s| {
+                s.state_hash = Digest(Sha256::digest(&undecodable).into());
+                s.replay_state = undecodable;
+            }),
+        ),
+    ];
+    for (case, change) in cases {
+        restore(&path, &saved);
+        rewrite(&path, change).await;
+        let launched;
+        (f.service, launched) = f.launch().await.unwrap();
+        assert_eq!(launched, None, "{case}");
+        assert_eq!(
+            f.service.replay_health().unwrap(),
+            Health::Healthy,
+            "{case}"
+        );
+        assert_same_state(&f.state(), &tip);
+        f.service.close().await.unwrap();
+    }
+}
+
+/// The error a launch of the fixture's store ends in.
+async fn launch_error(f: &support::Fixture) -> EngineError {
+    match f.launch().await {
+        Ok(_) => panic!("the launch succeeded"),
+        Err(e) => e,
+    }
+}
+
+#[tokio::test]
+async fn snapshot_past_tip_fails_launch() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("past-tip.db");
+    let (f, _, tip) = small(&path).await;
+    rewrite(&path, |s| s.through = CommitSeq(tip.through().0 + 1)).await;
+    let failed = launch_error(&f).await;
+    assert_eq!(failed.class, ErrorClass::IntegrityFailure);
+}
+
+/// A commit after `tip` that replay refuses: a note that targets no leg.
+fn targetless_note(tip: &DomainState) -> PreparedCommit {
+    let note = OrganizationRecordV1 {
+        id: fixture::id(56_005),
+        revision: RevisionV1::first(fixture::id(56_005)),
+        kind: OrganizationKindV1::Note { targets: vec![] },
+        text: "Synthetic note".into(),
+    };
+    let plan = DecisionPlan {
+        records: vec![AuthoritativeRecordV1::Organization(note.clone())],
+        invalidations: vec![],
+        accounting: AccountingIntent::NoEffect(NoEffectV1 {
+            reason: "Synthetic organization".into(),
+        }),
+    };
+    PreparedCommit {
+        evidence: vec![],
+        result: CommandResultV1 {
+            command_id: fixture::id::<CommandId>(56_006),
+            digest: Digest([72; 32]),
+            state: CommandState::Committed,
+            commit: None,
+            effects: EffectsV1 {
+                records: vec![note.id.into()],
+                accounts: vec![],
+                amounts: vec![],
+                invalidations: vec![],
+            },
+            health: vec![],
+            rule_runs: vec![],
+        },
+        frozen_batch: AccountingAdapter::freeze(&plan.accounting, tip).unwrap(),
+        decision_plan: plan,
+        prior_head: tip.through(),
+        decisions: vec![],
+        manifest_id: fixture::id(56_007),
+        control: Arc::new(CommitControl::default()),
+    }
+}
+
+/// Damages the link from the commit after `through` to the one before it
+/// in the closed store at `path`.
+async fn damage_link(path: &std::path::Path, after: CommitSeq) {
+    let pool = currents_cipher::open_pool(path, DatasetKey::new([0x10; 32]), CipherProfileV1, 1)
+        .await
+        .unwrap();
+    let triggers: Vec<(String, String)> = sqlx::query_as(
+        "SELECT name,sql FROM sqlite_schema WHERE type='trigger' AND tbl_name='currents_commits'",
+    )
+    .fetch_all(pool.pool())
+    .await
+    .unwrap();
+    for (name, _) in &triggers {
+        sqlx::raw_sql(sqlx::AssertSqlSafe(format!("DROP TRIGGER \"{name}\"")))
+            .execute(pool.pool())
+            .await
+            .unwrap();
+    }
+    let changed = sqlx::query("UPDATE currents_commits SET previous_digest=? WHERE seq=?")
+        .bind([7u8; 32].as_slice())
+        .bind(i64::try_from(after.0 + 1).unwrap())
+        .execute(pool.pool())
+        .await
+        .unwrap();
+    assert_eq!(changed.rows_affected(), 1);
+    for (_, sql) in triggers {
+        sqlx::raw_sql(sqlx::AssertSqlSafe(sql))
+            .execute(pool.pool())
+            .await
+            .unwrap();
+    }
+    pool.close().await;
+}
+
+#[tokio::test]
+async fn damaged_tail_fails_launch() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("damaged.db");
+    let (f, through, tip) = small(&path).await;
+    let saved = files(&path);
+
+    // A tail commit that fails replay's checks.
+    let store = open(&path).await;
+    store
+        .writer()
+        .commit(UncheckedBasis(&tip), targetless_note(&tip))
+        .await
+        .unwrap();
+    store.close().await.unwrap();
+    let failed = launch_error(&f).await;
+    assert_eq!(failed.class, ErrorClass::IntegrityFailure);
+
+    // A tail commit whose chain link is damaged. Opening the store audits
+    // the whole history, so the error may come from the open or the launch.
+    restore(&path, &saved);
+    damage_link(&path, through).await;
+    let failed = launch_error(&f).await;
+    assert_eq!(failed.class, ErrorClass::IntegrityFailure);
 }
