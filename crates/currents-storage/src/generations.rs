@@ -154,6 +154,11 @@ impl GenerationRegistry {
         })
     }
 
+    /// The dataset this registry holds.
+    pub fn dataset(&self) -> DatasetId {
+        self.dataset
+    }
+
     pub fn active(&self) -> Option<&GenerationMarkerV1> {
         self.active.as_ref()
     }

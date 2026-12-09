@@ -42,7 +42,8 @@ of it when the two differ. Damaged history fails the check as it fails
 recovery.
 
 This is not active-generation switching. Rebuilding another file does not make a
-damaged original writable. C13/CUR-032 owns subsequent file/key activation.
+damaged original writable. `GenerationCoordinator` owns activation of another
+file or key.
 
 [Replay and command cost](performance.md) records how long a full `recover_into`
 takes at household scale.

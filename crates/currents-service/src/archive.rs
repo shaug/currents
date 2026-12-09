@@ -256,7 +256,7 @@ fn integrity_failure() -> EngineError {
 /// Storage that cannot be reached and an unsupported format version keep
 /// their errors; every other failure means the archive's content failed a
 /// check.
-fn archive_failure(error: EngineError) -> EngineError {
+pub(crate) fn archive_failure(error: EngineError) -> EngineError {
     match error.class {
         ErrorClass::StorageFailure | ErrorClass::UnsupportedVersion => error,
         _ => integrity_failure(),

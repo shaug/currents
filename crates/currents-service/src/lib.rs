@@ -44,3 +44,6 @@ pub use snapshot::{PROJECTOR_VERSION, SCHEMA_VERSION, SnapshotV1};
 
 mod archive;
 pub use archive::{ArchiveCoordinator, ArchiveReport, VerifiedFullArchive};
+
+mod lifecycle;
+pub use lifecycle::{ActivationReport, GenerationCoordinator, StagedGeneration};
