@@ -1,9 +1,12 @@
 //! C13 full archive container. `docs/formats/archive-v1.md` defines the file.
 use crate::{HistoryReader, HistoryStream, ReplayReport, schema};
 use currents_cipher::{CipherPool, CipherProfileV1, RecoveryKey};
+#[cfg(feature = "synthetic-test-fixtures")]
+use currents_types::ids::RecordId;
 use currents_types::{
     errors::EngineError,
     ids::{CommitSeq, Count, DatasetId, Digest},
+    records::AuthoritativeRecordV1,
     results::{DomainCommitV1, NativeHead},
 };
 use sha2::{Digest as _, Sha256};
@@ -12,6 +15,8 @@ use std::{
     io::Read,
     path::{Path, PathBuf},
 };
+
+mod load;
 
 const SCHEMA: &str = include_str!("../../../schemas/archive/v1/archive.sql");
 const FORMAT_VERSION: u32 = 1;
@@ -162,6 +167,30 @@ impl ArchiveContainer {
         key: &RecoveryKey,
         limits: ArchiveLimits,
     ) -> Result<ContainerReport, EngineError> {
+        Self::write(source, destination, key, limits, Omission::default()).await
+    }
+    /// Test support: `write_full`, except that the archive leaves out
+    /// `omit` and its manifest's counts and digests cover what it holds, so
+    /// the archive passes `open_full`'s checks and a later check must find
+    /// the gap.
+    #[cfg(feature = "synthetic-test-fixtures")]
+    #[doc(hidden)]
+    pub async fn synthetic_write_full_omitting(
+        source: &HistoryReader,
+        destination: &Path,
+        key: &RecoveryKey,
+        limits: ArchiveLimits,
+        omit: ArchiveOmission,
+    ) -> Result<ContainerReport, EngineError> {
+        Self::write(source, destination, key, limits, Omission(Some(omit))).await
+    }
+    async fn write(
+        source: &HistoryReader,
+        destination: &Path,
+        key: &RecoveryKey,
+        limits: ArchiveLimits,
+        omit: Omission,
+    ) -> Result<ContainerReport, EngineError> {
         if exists(destination)? {
             return Err(EngineError::refused("destination"));
         }
@@ -178,12 +207,40 @@ impl ArchiveContainer {
             report,
             key_id: ArchiveKeyIdV1(key.id()),
             limits,
+            omit,
         };
         let written = export.create(&partial, key).await;
         if written.is_err() {
             let _ = remove(&partial);
         }
         written
+    }
+    /// The unpublished archive `write_full` writes for `destination`.
+    pub fn partial(destination: &Path) -> PathBuf {
+        sibling(destination, ".partial")
+    }
+    /// Removes the unpublished archive for `destination` and its rollback
+    /// journal, if they exist.
+    pub fn discard(destination: &Path) -> Result<(), EngineError> {
+        remove(&sibling(destination, ".partial"))
+    }
+    /// The byte count and SHA-256 of the file at `path`.
+    pub fn file_digest(path: &Path) -> Result<(u64, Digest), EngineError> {
+        let mut file = std::fs::File::open(path).map_err(|_| EngineError::unavailable())?;
+        let mut hash = Sha256::new();
+        let mut buffer = vec![0; MAX_CHUNK as usize];
+        let mut bytes = 0u64;
+        loop {
+            let read = file
+                .read(&mut buffer)
+                .map_err(|_| EngineError::unavailable())?;
+            if read == 0 {
+                break;
+            }
+            hash.update(&buffer[..read]);
+            bytes = bytes.saturating_add(read as u64);
+        }
+        Ok((bytes, Digest(hash.finalize().into())))
     }
     /// Renames `<destination>.partial` to `destination` without replacing an
     /// existing file, then flushes the directory.
@@ -230,6 +287,7 @@ struct Export<'a> {
     report: ReplayReport,
     key_id: ArchiveKeyIdV1,
     limits: ArchiveLimits,
+    omit: Omission,
 }
 impl Export<'_> {
     /// Writes the archive, closes it, checks that nothing beside it remains,
@@ -250,32 +308,20 @@ impl Export<'_> {
                 return Err(schema::failure());
             }
         }
-        let mut file = std::fs::File::open(partial).map_err(|_| EngineError::unavailable())?;
-        file.sync_all().map_err(|_| EngineError::unavailable())?;
+        (std::fs::File::open(partial).and_then(|file| file.sync_all()))
+            .map_err(|_| EngineError::unavailable())?;
         let reopened = ArchiveContainer::open_full(partial, key).await?;
         let same = *reopened.manifest() == manifest;
         reopened.close().await;
         if !same {
             return Err(schema::failure());
         }
-        let mut hash = Sha256::new();
-        let mut buffer = vec![0; MAX_CHUNK as usize];
-        let mut encrypted_bytes = 0u64;
-        loop {
-            let read = file
-                .read(&mut buffer)
-                .map_err(|_| EngineError::unavailable())?;
-            if read == 0 {
-                break;
-            }
-            hash.update(&buffer[..read]);
-            encrypted_bytes = encrypted_bytes.saturating_add(read as u64);
-        }
+        let (encrypted_bytes, archive_digest) = ArchiveContainer::file_digest(partial)?;
         Ok(ContainerReport {
             encrypted_bytes,
             records: manifest.records.count.0,
             manifest,
-            archive_digest: Digest(hash.finalize().into()),
+            archive_digest,
         })
     }
     async fn fill(&mut self, pool: &CipherPool) -> Result<ArchiveManifestV1, EngineError> {
@@ -289,7 +335,9 @@ impl Export<'_> {
         let mut references = Set::new(b"references");
         let mut journal_hash = Digest::default();
         let mut tx = archive.begin().await.map_err(schema::sql_failure)?;
-        while let Some(commit) = self.stream.next().await? {
+        while let Some(mut commit) = self.stream.next().await? {
+            let omit = self.omit;
+            commit.records.retain(|record| omit.keeps_record(record));
             let bytes = canonical(&commit)?;
             let digest = Sha256::digest(&bytes);
             sqlx::query("INSERT INTO archive_records(seq,digest,canonical) VALUES(?,?,?)")
@@ -392,6 +440,10 @@ impl Export<'_> {
             let Some((digest, byte_count)) = blob else {
                 break;
             };
+            if !self.omit.keeps_blob(&digest) {
+                after = digest;
+                continue;
+            }
             sqlx::query("INSERT INTO archive_blobs(digest,byte_count) VALUES(?,?)")
                 .bind(&digest)
                 .bind(byte_count)
@@ -444,6 +496,37 @@ impl Export<'_> {
             after = digest;
         }
         Ok((blobs.finish(), chunks, total))
+    }
+}
+
+/// Test support: one item `synthetic_write_full_omitting` leaves out of an
+/// archive, by ID or digest.
+#[cfg(feature = "synthetic-test-fixtures")]
+#[doc(hidden)]
+#[derive(Clone, Copy, Debug)]
+pub enum ArchiveOmission {
+    Blob(Digest),
+    Record(RecordId),
+}
+/// What an archive leaves out: nothing, outside synthetic tests.
+#[derive(Clone, Copy, Default)]
+struct Omission(#[cfg(feature = "synthetic-test-fixtures")] Option<ArchiveOmission>);
+impl Omission {
+    fn keeps_record(self, record: &AuthoritativeRecordV1) -> bool {
+        #[cfg(feature = "synthetic-test-fixtures")]
+        if let Some(ArchiveOmission::Record(id)) = self.0 {
+            return record.id() != id;
+        }
+        let _ = record;
+        true
+    }
+    fn keeps_blob(self, digest: &[u8]) -> bool {
+        #[cfg(feature = "synthetic-test-fixtures")]
+        if let Some(ArchiveOmission::Blob(omitted)) = self.0 {
+            return digest != omitted.0;
+        }
+        let _ = digest;
+        true
     }
 }
 
