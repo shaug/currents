@@ -31,7 +31,7 @@ impl ForensicStore {
         &self.failure
     }
     pub fn history(&self) -> crate::HistoryReader {
-        crate::HistoryReader::new(&self.pool)
+        crate::HistoryReader::forensic(&self.pool)
     }
     pub async fn close(self) {
         self.pool.close().await;
@@ -55,7 +55,7 @@ impl ReadOnlyStore {
         Ok(Self { pool })
     }
     pub fn history(&self) -> crate::HistoryReader {
-        crate::HistoryReader::new(&self.pool)
+        crate::HistoryReader::forensic(&self.pool)
     }
     /// Preserve a failed full-replay result on the same read-only source handle.
     /// This is a trust-failure label, never a grant of native mutation authority.

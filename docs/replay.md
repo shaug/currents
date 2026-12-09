@@ -12,7 +12,9 @@ planner, wall clock, network adapter, or UUID generator for new decisions.
 A trusted host opens the existing source and a fresh encrypted destination, then
 calls `ReplayCoordinator::rebuild(source.history(), destination)`. Destination
 ownership is consumed and closure is awaited on both success and failure. Source
-ownership remains with the caller, which must also await its close. A nonempty
+ownership remains with the caller, which must also await its close. Opening a
+store reads no history, so the rebuild audits the source's native ledger and
+every commit, and fails with `IntegrityFailure` when either is damaged. A nonempty
 destination is rejected. Failed destinations remain untrusted and are never
 activated. Each reconstructed commit must match the complete source commit,
 including its intermediate native head, before the next commit proceeds.
@@ -45,7 +47,8 @@ and leaf damage may be reconstructed from intact authoritative frozen instructio
 all recorded intermediate expected heads still have to match the reconstruction.
 An unavailable source leaf observation is explicit, not a fabricated equality.
 The rebuilt report contains the destination's real fully audited leaf hash and
-retains the source damage in `problems`.
+retains the source damage in `problems`. Only a forensic source rebuilds past
+native damage; a store's own source fails with it.
 
 A complete source rewrite together with all checkpoints cannot be detected without
 an independent saved checkpoint. These checks are corruption/correspondence
@@ -139,9 +142,10 @@ for it and then sees the new head. A busy store, such as a full connection
 pool or a held lock, fails no check: a rebuild it interrupts leaves replay
 health as it was, and the next preview, command or query repeats it, or
 returns the retryable `StorageFailure` while the store stays busy. Until then,
-`verified_projection` returns `IncompleteBasis`. A newly opened service has
-no verified projection until it builds one by the launch rule in the
-[technical design](technical-design.md), section 11. The trusted planner
+`verified_projection` returns `IncompleteBasis`. A newly opened service gets
+its verified projection from `Service::launch`, which loads the stored
+snapshot and checks the commits after it, or runs full replay, by the launch
+rule in the [technical design](technical-design.md), section 11. The trusted planner
 cannot bypass that check by returning only a matching head label. No new
 query/economic policy is introduced here.
 

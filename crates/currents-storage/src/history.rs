@@ -628,16 +628,25 @@ impl Writer {
 pub struct HistoryReader {
     pub(crate) pool: SqlitePool,
     pub(crate) rejection: Rejection,
+    /// A forensic reader's replay evidence reports native ledger damage in
+    /// `problems`, so replay can rebuild from intact authority. A store's
+    /// own reader fails with that damage instead.
+    pub(crate) forensic: bool,
 }
 impl HistoryReader {
     pub(crate) fn new(pool: &CipherPool) -> Self {
         Self {
             pool: pool.pool().clone(),
             rejection: pool.rejection().clone(),
+            forensic: false,
         }
     }
-    pub(crate) async fn audit(&self) -> Result<(), EngineError> {
-        self.audited_tip().await.map(|_| ())
+    /// The reader of a read-only source under evidence inspection.
+    pub(crate) fn forensic(pool: &CipherPool) -> Self {
+        Self {
+            forensic: true,
+            ..Self::new(pool)
+        }
     }
     pub(crate) async fn audited_tip(&self) -> Result<Option<DomainCommitV1>, EngineError> {
         let mut stream = self.stream_prefix(self.head().await?).await?;
