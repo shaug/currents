@@ -46,11 +46,11 @@ before it checks for an anchor, and it selects among a component's balances by
 comparing each with every other.
 
 On the benchmark history, the reads the six timed queries run stay far under
-the target at 630,002 records. Checking 0's query sums its legs, in 3.40 ms at
+the target at 630,002 records. Checking 0's query sums its legs, in 3.31 ms at
 the median. SCA's query reads every trade, every association head and every
-holdings snapshot, in 3.12 ms. Savings 0 and savings 1 each choose among about
+holdings snapshot, in 3.00 ms. Savings 0 and savings 1 each choose among about
 5,170 daily balances, and savings 0's query builds a Balance claim for its
-selected balance though it has no anchor; each takes under 19 ms at the
+selected balance though it has no anchor; each takes under 18 ms at the
 median. The timed queries never read the FX rates or the snapshot prices,
 because euro cash and SCA have no balance, anchor or opening and so no known
 amount to value. They never read the import receipts either, because the
@@ -163,7 +163,7 @@ target/release/examples/replay_benchmark measure --source DIR/source-50000.db --
 
 ## Figures
 
-The figures below come from one release build of the benchmark, run once on
+The figures below come from release builds of the benchmark, each run once on
 an Apple M5 Max (18 cores, 128 GiB) with macOS 26, with no other build, test
 or benchmark running. `recover_into` user CPU is the `replay` run's user CPU
 less the `open` run's, because `replay` opens the store first.
@@ -174,13 +174,13 @@ Median and 95th percentile of 40 rounds, in milliseconds:
 
 | Query | 5,058 records | 50,025 records | 630,002 records |
 | --- | ---: | ---: | ---: |
-| Checking 0 | 0.10 / 0.12 | 0.33 / 0.38 | 3.40 / 3.56 |
-| Checking 2 | 0.06 / 0.06 | 0.06 / 0.07 | 0.24 / 0.27 |
-| Euro cash | 0.06 / 0.06 | 0.09 / 0.10 | 0.85 / 0.90 |
-| SCA | 0.07 / 0.08 | 0.27 / 0.29 | 3.12 / 3.27 |
-| Savings 0 | 0.12 / 0.15 | 0.88 / 1.02 | 18.55 / 19.21 |
-| Savings 1 | 0.13 / 0.15 | 0.84 / 1.01 | 18.66 / 19.74 |
-| Checking 0 at the earlier commit | 2.96 / 3.28 | 31.25 / 33.34 | 430.64 / 471.49 |
+| Checking 0 | 0.10 / 0.12 | 0.33 / 0.38 | 3.31 / 3.49 |
+| Checking 2 | 0.06 / 0.06 | 0.06 / 0.07 | 0.21 / 0.26 |
+| Euro cash | 0.06 / 0.06 | 0.09 / 0.10 | 0.82 / 0.91 |
+| SCA | 0.07 / 0.08 | 0.27 / 0.29 | 3.00 / 3.16 |
+| Savings 0 | 0.12 / 0.15 | 0.88 / 1.02 | 17.22 / 17.66 |
+| Savings 1 | 0.13 / 0.15 | 0.84 / 1.01 | 17.56 / 18.29 |
+| Checking 0 at the earlier commit | 2.96 / 3.28 | 31.25 / 33.34 | 419.63 / 425.16 |
 
 Checking 2's query costs the same at 50,025 records as at 5,058, because no
 activity touches checking 2. The query at the earlier commit copies the
@@ -193,16 +193,16 @@ Median of 40 rounds, in milliseconds:
 
 | Call | 5,058 records | 50,025 records | 630,002 records |
 | --- | ---: | ---: | ---: |
-| Import preview | 0.13 | 0.15 | 0.16 |
-| Import submit | 4.36 | 4.60 | 5.22 |
-| Adoption preview | 0.35 | 0.41 | 0.41 |
-| Adoption submit | 5.60 | 5.89 | 6.17 |
-| Match preview | 0.64 | 0.74 | 0.84 |
-| Match submit | 2.27 | 2.35 | 2.51 |
-| Category preview | 0.09 | 0.10 | 0.10 |
-| Category submit | 2.19 | 2.26 | 2.44 |
-| Policy preview | 1.20 | 6.24 | 132.11 |
-| Policy submit | 2.58 | 3.41 | 11.58 |
+| Import preview | 0.13 | 0.15 | 0.14 |
+| Import submit | 4.36 | 4.60 | 4.54 |
+| Adoption preview | 0.35 | 0.41 | 0.38 |
+| Adoption submit | 5.60 | 5.89 | 5.97 |
+| Match preview | 0.64 | 0.74 | 0.81 |
+| Match submit | 2.27 | 2.35 | 2.38 |
+| Category preview | 0.09 | 0.10 | 0.09 |
+| Category submit | 2.19 | 2.26 | 2.31 |
+| Policy preview | 1.20 | 6.24 | 121.85 |
+| Policy submit | 2.58 | 3.41 | 11.05 |
 
 Storage takes nearly all of each submit. The policy preview answers each of
 the household's 55 components' positions twice, once under each policy, so it
