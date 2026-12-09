@@ -10,7 +10,7 @@ timed operation's preview and its submit cost at most 1.5 times as much at
 50,000 records as at 5,000, or less than 1 ms at both sizes, except five. The
 dataset policy preview, the split correction, the recognition correction and
 the segment replacement are the bound's listed exceptions. `AssociateLegs`
-costs 5.5 times as much in its submit, because each association revision
+costs 5.6 times as much in its submit, because each association revision
 makes the audit trail start over (#619). A position query runs no full
 recognition audit, and
 `crates/currents-service/tests/audit_fallbacks.rs` fails when a routed command
