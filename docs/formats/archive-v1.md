@@ -7,6 +7,9 @@ writes it, `ArchiveContainer::publish` gives it its final name, and
 [the contracts](../planning/contracts.md#c13)
 states the interfaces; this page states the file.
 
+The archive is the only export. Currents writes no plaintext copy of the
+dataset.
+
 ## Cipher and journal
 
 The file is a SQLCipher 4 database under `CipherProfileV1`: 4096-byte pages,
