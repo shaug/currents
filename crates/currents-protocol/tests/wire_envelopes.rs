@@ -3,9 +3,10 @@
 #[path = "../../currents-domain/tests/support/refusal.rs"]
 mod refusal;
 use currents_protocol::{
-    AuthorizationEnvelope, CanonicalLimits, EvidenceBytesV1, MAX_DEPTH, MAX_EVIDENCE_CHUNK_BYTES,
-    MAX_MESSAGE_BYTES, MaintenanceRequestV1, QueryV1, RequestV1, ResponseV1, canonical_bytes,
-    canonical_bytes_with_limits, decode, encode_answer_with_limits, encode_request,
+    ArchivePathV1, AuthorizationEnvelope, CanonicalLimits, EvidenceBytesV1, MAX_DEPTH,
+    MAX_EVIDENCE_CHUNK_BYTES, MAX_MESSAGE_BYTES, MaintenanceRequestV1, QueryV1, RequestV1,
+    ResponseV1, VerifyRequestV1, canonical_bytes, canonical_bytes_with_limits, decode,
+    encode_answer_with_limits, encode_request,
 };
 use currents_types::{
     errors::{ErrorClass, SafeNextAction},
@@ -256,4 +257,13 @@ fn an_answer_past_a_limit_is_too_large() {
         encode_answer_with_limits(&deep, roomy),
         ErrorClass::InvalidReference,
     );
+}
+
+/// Debug output of an archive path names the type and never the path.
+#[test]
+fn cur_029_8() {
+    let path = ArchivePathV1::new("/synthetic/private/archive".into()).unwrap();
+    assert_eq!(format!("{path:?}"), "ArchivePathV1(..)");
+    let request = MaintenanceRequestV1::Verify(VerifyRequestV1 { archive: path });
+    assert!(!format!("{request:?}").contains("synthetic"));
 }
