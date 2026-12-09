@@ -138,13 +138,35 @@ activate real household data.
 
 ## Generation registry
 
+A production dataset's registry lives only under `PrivateRoot`, the owner's
+Application Support directory. `PrivateRoot::new` resolves the path it is given
+and refuses one that is not a directory or whose last two components are not
+`Library` and `Application Support`. Temporary, cloud-synced and build
+directories fail that test, and so does a symlink into one.
+`registry(dataset)` returns `ROOT/Currents/DATASET_ID`, where `ROOT` is the
+private root, and creates `Currents` at 0700 when it is missing. It refuses a
+`Currents` or dataset directory that is a symlink or has a group or other
+permission bit. Each refusal is `InvalidReference` naming `dir`. Scratch stores
+under the system temporary directory are disposable copies under a key nothing
+keeps, so this rule does not cover them.
+
 `GenerationRegistry` manages a dataset's registry directory. It holds an empty
 `lock` file, a `CURRENT` marker naming the active generation, and
 `generations/`, with one directory per generation named by its `GenerationId`.
 Each generation directory holds `GENERATION`, a copy of its own marker, and
-`dataset.db` with its sidecars. Directories are 0700, and `lock`, `CURRENT` and
-each `GENERATION` file are 0600. `open` takes an exclusive, nonblocking `flock`
-on `lock` for the life of the handle, so a second open answers `Locked`.
+`dataset.db` with its sidecars. Directories are 0700, and `lock`, `CURRENT`,
+each `GENERATION` file and `dataset.db` are 0600. SQLite gives `-wal` and
+`-shm` the database file's mode, so they are 0600 too. `open` takes an
+exclusive, nonblocking `flock` on `lock` for the life of the handle, so a second
+open answers `Locked`.
+
+`create` and `open` refuse a registry directory that is a symlink, belongs to
+another user or has a group or other permission bit, and a `lock`, `CURRENT` or
+`generations` entry that is a symlink. `open_active` refuses a generation
+directory or `dataset.db` that is a symlink or has a group or other permission
+bit. Each refusal is `InvalidReference` naming `dir`. The registry checks only
+what lies inside its own directory, so a registry under a symlinked ancestor,
+such as the macOS temporary directory behind `/var`, still opens.
 
 A marker, `GenerationMarkerV1 { format, dataset_id, generation, key_id,
 instance_id }`, is canonical JSON, and `format` is 1. `key_id` is the host's
@@ -157,8 +179,8 @@ bytes. `open` answers `UnsupportedVersion` with `Upgrade` for a marker whose
 because `EncryptedStore::open` would create an empty one. `retained` lists
 every generation's marker and whether `CURRENT` names it.
 
-`prepare` creates a generation directory and its `GENERATION` file and opens an
-empty store under the given key. After the caller fills and closes the store,
+`prepare` creates a generation directory, its `GENERATION` file and an empty
+0600 `dataset.db`, then opens the store under the given key. After the caller fills and closes the store,
 `activate` flushes `dataset.db` and any `-wal` or `-shm` file, then the
 generation directory and `generations/`. It then writes `CURRENT.next`, flushes
 it, renames it over `CURRENT` and flushes the registry directory. Database

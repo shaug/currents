@@ -8,9 +8,9 @@ use currents_types::{
     ids::{DatasetId, InstanceId},
 };
 use std::{
-    fs::{DirBuilder, File, OpenOptions},
+    fs::{DirBuilder, File, Metadata, OpenOptions},
     io::{ErrorKind, Write},
-    os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt},
+    os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt},
     path::{Path, PathBuf},
 };
 
@@ -22,6 +22,46 @@ const NEXT: &str = "CURRENT.next";
 const GENERATIONS: &str = "generations";
 const MARKER: &str = "GENERATION";
 const DATABASE: &str = "dataset.db";
+/// The directory under the private root that holds every dataset's registry.
+const DATASETS: &str = "Currents";
+
+/// The owner's Application Support directory, the only place a production
+/// dataset's registry lives.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PrivateRoot(PathBuf);
+impl PrivateRoot {
+    /// Resolves `application_support` and refuses a path that is not a
+    /// directory or whose last two components are not `Library` and
+    /// `Application Support`. Temporary, cloud-synced and build directories
+    /// fail that test, and so does a symlink into one.
+    pub fn new(application_support: &Path) -> Result<Self, EngineError> {
+        let path = std::fs::canonicalize(application_support).map_err(|_| refused())?;
+        let library = path.parent().and_then(Path::file_name);
+        if !path.is_dir()
+            || path.file_name() != Some("Application Support".as_ref())
+            || library != Some("Library".as_ref())
+        {
+            return Err(refused());
+        }
+        Ok(Self(path))
+    }
+
+    /// `ROOT/Currents/DATASET_ID`, the directory of `dataset`'s registry.
+    /// Creates `Currents` at 0700 when it is missing. Refuses a `Currents`
+    /// or dataset directory that is a symlink or that others can use.
+    pub fn registry(&self, dataset: DatasetId) -> Result<PathBuf, EngineError> {
+        let datasets = self.0.join(DATASETS);
+        match unlinked(&datasets)? {
+            Some(found) => owner_only(&found)?,
+            None => private_dir(&datasets)?,
+        }
+        let dir = datasets.join(dataset.to_string());
+        if let Some(found) = unlinked(&dir)? {
+            owner_only(&found)?;
+        }
+        Ok(dir)
+    }
+}
 
 /// A generation's random ID, which also names its directory.
 #[derive(
@@ -103,18 +143,16 @@ pub struct GenerationRegistry {
 }
 impl GenerationRegistry {
     /// Makes the layout with no `CURRENT` and opens it. Refuses a directory
-    /// that exists and is not empty.
+    /// that exists and is not empty, and one `open` would refuse.
     pub fn create(dir: &Path, dataset: DatasetId) -> Result<Self, EngineError> {
-        match std::fs::read_dir(dir) {
-            Ok(mut entries) => {
-                if entries.next().is_some() {
-                    return Err(EngineError::refused("dir"));
-                }
-                std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))
-                    .map_err(|_| EngineError::unavailable())?;
+        if unlinked(dir)?.is_some() {
+            private_registry(dir)?;
+            let mut entries = std::fs::read_dir(dir).map_err(|_| EngineError::unavailable())?;
+            if entries.next().is_some() {
+                return Err(refused());
             }
-            Err(error) if error.kind() == ErrorKind::NotFound => private_dir(dir)?,
-            Err(_) => return Err(EngineError::unavailable()),
+        } else {
+            private_dir(dir)?;
         }
         private_dir(&dir.join(GENERATIONS))?;
         private_file(&dir.join(LOCK), &[])?;
@@ -123,9 +161,15 @@ impl GenerationRegistry {
     }
 
     /// Takes the registry's lock and reads `CURRENT`. A registry with no
-    /// `CURRENT` opens with no active generation.
+    /// `CURRENT` opens with no active generation. Refuses a registry
+    /// directory that is a symlink, belongs to another user or that others
+    /// can use, and a `lock`, `CURRENT` or `generations` that is a symlink.
     pub fn open(dir: &Path, dataset: DatasetId) -> Result<Self, EngineError> {
         use rustix::fs::{FlockOperation, flock};
+        private_registry(dir)?;
+        for entry in [LOCK, CURRENT, GENERATIONS] {
+            unlinked(&dir.join(entry))?;
+        }
         let lock = OpenOptions::new()
             .read(true)
             .write(true)
@@ -165,12 +209,15 @@ impl GenerationRegistry {
 
     /// Opens the active generation's store. Refuses a registry with no
     /// active generation, and a marked generation whose `dataset.db` is
-    /// missing, which `EncryptedStore::open` would otherwise create.
+    /// missing, which `EncryptedStore::open` would otherwise create. Refuses
+    /// a generation directory or `dataset.db` that is a symlink or that
+    /// others can use.
     pub async fn open_active(&self, key: DatasetKey) -> Result<EncryptedStore, EngineError> {
         let marker = self.active.as_ref().ok_or_else(EngineError::invalid)?;
-        let path = self.generation(marker.generation).join(DATABASE);
-        if !path.try_exists().map_err(|_| EngineError::unavailable())? {
-            return Err(schema::failure());
+        let dir = self.generation(marker.generation);
+        let path = dir.join(DATABASE);
+        for entry in [&dir, &path] {
+            owner_only(&unlinked(entry)?.ok_or_else(schema::failure)?)?;
         }
         EncryptedStore::open(&path, key, CipherProfileV1).await
     }
@@ -193,6 +240,8 @@ impl GenerationRegistry {
         let dir = self.generation(marker.generation);
         private_dir(&dir)?;
         private_file(&dir.join(MARKER), &canonical(&marker)?)?;
+        // SQLite gives `-wal` and `-shm` the database file's mode.
+        private_file(&dir.join(DATABASE), &[])?;
         let store = EncryptedStore::open(&dir.join(DATABASE), key, CipherProfileV1).await?;
         Ok((StagedGeneration { marker }, store))
     }
@@ -349,6 +398,36 @@ fn error_of(class: ErrorClass, next_action: SafeNextAction) -> EngineError {
         next_action,
         detail: None,
     }
+}
+/// The refusal of a registry path that is not private.
+fn refused() -> EngineError {
+    EngineError::refused("dir")
+}
+/// The metadata of `path` itself, or `None` when it is missing. Refuses a
+/// symlink.
+fn unlinked(path: &Path) -> Result<Option<Metadata>, EngineError> {
+    match std::fs::symlink_metadata(path) {
+        Ok(found) if found.file_type().is_symlink() => Err(refused()),
+        Ok(found) => Ok(Some(found)),
+        Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
+        Err(_) => Err(EngineError::unavailable()),
+    }
+}
+/// Refuses an entry with a group or other permission bit.
+fn owner_only(found: &Metadata) -> Result<(), EngineError> {
+    if found.permissions().mode() & 0o077 != 0 {
+        return Err(refused());
+    }
+    Ok(())
+}
+/// Refuses a registry directory that is missing, a symlink, not a
+/// directory, another user's, or open to others.
+fn private_registry(dir: &Path) -> Result<(), EngineError> {
+    let found = unlinked(dir)?.ok_or_else(refused)?;
+    if !found.is_dir() || found.uid() != rustix::process::geteuid().as_raw() {
+        return Err(refused());
+    }
+    owner_only(&found)
 }
 fn canonical(marker: &GenerationMarkerV1) -> Result<Vec<u8>, EngineError> {
     serde_json_canonicalizer::to_vec(marker).map_err(|_| EngineError::invalid())

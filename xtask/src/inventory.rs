@@ -392,6 +392,19 @@ pub(crate) const GATES: &[Gate] = &[
             "docs/encrypted-storage.md",
         ],
     ),
+    Gate::suites(
+        "CUR-032",
+        &[
+            "crates/currents-storage/src/generations.rs",
+            "crates/currents-storage/src/lib.rs",
+            "crates/currents-storage/tests/key_custody.rs",
+            "crates/currents-service/src/lock.rs",
+            "crates/currents-service/src/lib.rs",
+            "crates/currents-service/tests/lock_lifecycle.rs",
+            "docs/encrypted-storage.md",
+            "docs/technical-design.md",
+        ],
+    ),
     Gate::suites("CUR-044", &[]),
     Gate::suites(
         "CUR-047",
@@ -1539,6 +1552,30 @@ pub(crate) const SUITES: &[Suite] = &[
             "cur_031_3_restore",
             "cur_031_3_restore_over_running",
             "cur_031_4_retention",
+        ],
+    ),
+    Suite::exact(
+        "CUR-032",
+        "currents-storage",
+        "key_custody",
+        "",
+        &[
+            "cur_032_2_plaintext_substitute",
+            "cur_032_4_file_modes",
+            "cur_032_4_private_root",
+            "cur_032_4_symlinks",
+        ],
+    ),
+    Suite::exact(
+        "CUR-032",
+        "currents-service",
+        "lock_lifecycle",
+        "",
+        &[
+            "cur_032_1_locked_writes_nothing",
+            "cur_032_3_inactivity",
+            "cur_032_5_lock_cancels_check",
+            "cur_032_5_replay_check_schedule",
         ],
     ),
     Suite::exact(
