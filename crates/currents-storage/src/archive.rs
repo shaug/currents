@@ -725,14 +725,16 @@ async fn check_rows(
     .fetch_one(&mut *archive)
     .await
     .map_err(schema::sql_failure)?;
-    let cutoff = sql_seq(manifest.cutoff.0)?;
+    // A count no SQLite row count can reach is damage too.
+    let stored = |n: u64| i64::try_from(n).map_err(|_| schema::failure());
+    let cutoff = stored(manifest.cutoff.0)?;
     let expected = (
         cutoff,
         1,
         cutoff,
-        sql_seq(manifest.blobs.count.0)?,
-        sql_seq(manifest.chunks.0)?,
-        sql_seq(manifest.evidence_bytes.0)?,
+        stored(manifest.blobs.count.0)?,
+        stored(manifest.chunks.0)?,
+        stored(manifest.evidence_bytes.0)?,
     );
     if bounds != 0 || broken != 0 || counts != expected {
         return Err(schema::failure());

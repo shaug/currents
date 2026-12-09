@@ -394,6 +394,20 @@ async fn rejected(path: &Path, key: &RecoveryKey) {
     let error = refuses(opened, ErrorClass::IntegrityFailure);
     assert_eq!(error.next_action, SafeNextAction::Recover);
 }
+/// Replaces the stored manifest with `change` applied to it.
+async fn rewrite(pool: &CipherPool, change: impl FnOnce(&mut ArchiveManifestV1)) {
+    let bytes: Vec<u8> = sqlx::query_scalar("SELECT canonical FROM archive_manifest")
+        .fetch_one(pool.pool())
+        .await
+        .unwrap();
+    let mut manifest: ArchiveManifestV1 = serde_json::from_slice(&bytes).unwrap();
+    change(&mut manifest);
+    sqlx::query("UPDATE archive_manifest SET canonical=?")
+        .bind(serde_json_canonicalizer::to_vec(&manifest).unwrap())
+        .execute(pool.pool())
+        .await
+        .unwrap();
+}
 /// Restates the manifest's blob set, chunk count and evidence total from
 /// the rows, so the manifest agrees with an altered evidence table.
 async fn restate(pool: &CipherPool) {
@@ -413,22 +427,15 @@ async fn restate(pool: &CipherPool) {
         .fetch_one(pool.pool())
         .await
         .unwrap();
-    let bytes: Vec<u8> = sqlx::query_scalar("SELECT canonical FROM archive_manifest")
-        .fetch_one(pool.pool())
-        .await
-        .unwrap();
-    let mut manifest: ArchiveManifestV1 = serde_json::from_slice(&bytes).unwrap();
-    manifest.blobs = ArchiveSetV1 {
-        count: Count(rows.len() as u64),
-        digest: Digest(hash.finalize().into()),
-    };
-    manifest.chunks = Count(chunks as u64);
-    manifest.evidence_bytes = Count(rows.iter().map(|(_, n)| *n as u64).sum());
-    sqlx::query("UPDATE archive_manifest SET canonical=?")
-        .bind(serde_json_canonicalizer::to_vec(&manifest).unwrap())
-        .execute(pool.pool())
-        .await
-        .unwrap();
+    rewrite(pool, |manifest| {
+        manifest.blobs = ArchiveSetV1 {
+            count: Count(rows.len() as u64),
+            digest: Digest(hash.finalize().into()),
+        };
+        manifest.chunks = Count(chunks as u64);
+        manifest.evidence_bytes = Count(rows.iter().map(|(_, n)| *n as u64).sum());
+    })
+    .await;
 }
 
 #[tokio::test]
@@ -579,6 +586,11 @@ async fn cur_029_3_relations() {
     ] {
         rejected(&altered(&valid, name, sql).await, &key()).await;
     }
+    // A manifest chunk count past any row count SQLite can hold.
+    let (count, pool) = copy(&valid, "count.archive").await;
+    rewrite(&pool, |manifest| manifest.chunks = Count(1 << 63)).await;
+    pool.close().await;
+    rejected(&count, &key()).await;
     // A record names a blob the archive no longer holds; the manifest
     // agrees with what remains.
     let (absent, pool) = copy(&valid, "absent.archive").await;
