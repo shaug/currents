@@ -16,11 +16,11 @@ use currents_types::{
     accounting::FrozenNativeOperationV1,
     amount::Amount,
     associations::AssociationRequestV1,
-    errors::{EngineError, ErrorClass},
+    errors::{EngineError, ErrorClass, SafeNextAction},
     evidence::EvidenceAllocationV1,
     ids::{
-        AccountId, CommitSeq, DisposalBasisId, Fraction, LegId, LotTransferId, RecognitionId,
-        RecordId,
+        AccountId, CommitSeq, CorporateActionId, DisposalBasisId, Fraction, LegId, LotTransferId,
+        RecognitionId, RecordId,
     },
     investments::{
         BasisResultV1, CashInLieuRequestV1, CorporateActionRequestTermsV1,
@@ -3070,7 +3070,7 @@ fn cur_022_split_correction_refusals() {
             state.domain_digest(),
             state.records().clone(),
         );
-        refuses(correct_split(state, action, corrected), refusal);
+        let error = refuses(correct_split(state, action, corrected), refusal);
         assert_eq!(
             (
                 state.through(),
@@ -3079,6 +3079,7 @@ fn cur_022_split_correction_refusals() {
             ),
             before
         );
+        error
     };
     // A corrected day after the 2026-04-01 sale, or on it: the old split
     // preceded the sale's quantity.
@@ -3136,7 +3137,15 @@ fn cur_022_split_correction_refusals() {
     merger.id = id(8600);
     let plan = InvestmentEngine::act(&state, &merger).unwrap();
     let merged = admit(&state, &planned(&state, &plan)).unwrap();
-    refused(&merged, 8600, two_for_one("2026-03-20"), version.into());
+    let error = refused(&merged, 8600, two_for_one("2026-03-20"), "action".into());
+    assert_eq!(
+        error.affected_scope,
+        vec![RecordId::from(id::<CorporateActionId>(8600))]
+    );
+    assert_eq!(
+        (error.class, error.next_action),
+        (ErrorClass::InvalidReference, SafeNextAction::CorrectInput)
+    );
     // A second correction of the retired split; the replacement is the
     // live tip and may be corrected in turn.
     let (_, next, _) = split_corrected();

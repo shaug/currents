@@ -558,7 +558,7 @@ impl InvestmentEngine {
         };
         // Only the latest live split of the security is corrected here.
         let CorporateActionTermsV1::Split(old_split) = &old.terms else {
-            return Err(EngineError::version());
+            return Err(EngineError::refused("action").naming(request.action));
         };
         let old_day = day(&old.effective)?;
         let mut live = false;

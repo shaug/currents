@@ -101,9 +101,11 @@ with no field. A cancel of a command the service never saw answers the
 digest the request named. Clients write a request with
 `currents_protocol::encode_request(&RequestV1)->Result<Vec<u8>,EngineError>`.
 
-`Service::query` refuses a response that would pass the message limits, 1 MiB
-or 16,384 items in one array or object, with `ResponseTooLarge` and
-`CorrectInput`: the query is valid, and a narrower one can be answered.
+`Service::query` and `Service::preview` refuse an answer that would pass its
+limits with `ResponseTooLarge` and `CorrectInput`: the request is valid, and a
+narrower one can be answered. A query response and a `PreviewV1` keep the
+message limits, 1 MiB or 16,384 items in one array or object. The plan closure
+that a preview's `closure_digest` binds keeps 65 MiB or 65,536 items.
 
 A client stages an import file's bytes in chunks before it previews the import.
 `EvidenceChunkV1 { dataset_id, file:Digest, length:Count, offset:Count, bytes:EvidenceBytesV1 }`
@@ -141,9 +143,9 @@ Files: `crates/currents-accounting/src/{batch,numbers,catalog,dates,templates}.r
 
 <a id="c06"></a>
 
-## C06: Replay, owner CUR-011; snapshots CUR-030
+## C06: Replay, owner CUR-011; snapshots CUR-030 and #324
 
-Files: `crates/currents-domain/src/{replay,recognition_replay,audit_trail}.rs`, `crates/currents-service/src/{replay,verified_prefix}.rs`, `crates/currents-storage/src/{audit,rebuild,snapshot}.rs`.
+Files: `crates/currents-domain/src/{replay,recognition_replay,audit_trail}.rs`, `crates/currents-service/src/{replay,verified_prefix,snapshot}.rs`, `crates/currents-storage/src/{audit,rebuild}.rs`.
 
 `ReplayEngine::apply(state:&mut DomainState,commit:&DomainCommitV1)->Result<(),EngineError>` uses frozen decisions only; `async ReplayCoordinator::rebuild(source:HistoryReader,destination:EncryptedStore)->Result<ReplayReport,EngineError>` lives in currents-service; verifier composes it headlessly. Domain ReplayEngine only applies typed records with no storage dependency; `ReplayReport { through, domain_hash, posting_hash, native_head, native_leaf_hash, identity_map_hash, problems }`. Storage supplies the frozen side of each commit: `async HistoryReader::frozen(prior:&DomainState,commit:&DomainCommitV1)->Result<FrozenCommit,EngineError>` reads its retained instructions against the prior prefix, and `FrozenCommit::advance(state:&mut DomainState,commit:&DomainCommitV1)->Result<(),EngineError>` moves the accounting index over the commit and checks the batch's correspondence with it. `async HistoryReader::audit_report()->Result<ReplayReport,EngineError>` audits a whole history.
 
@@ -153,7 +155,7 @@ The traced plans and reads take `trail:Option<&AuditTrail>` (`&AuditTrail` for a
 
 Incremental replay keeps the service's verified projection and its audit trail current without a full replay or a full audit. Recovery installs the trail its replay built. The service's `CommitBasis` check moves the projection and trail in place over each of its own commits before COMMIT, with the same per-commit checks as `ReplayCoordinator::rebuild`: retained relationship and commitment content, `apply_traced`, `FrozenCommit::advance` and `AuditTrail::audit`. The service reads the content those checks need before the writer starts, from the commit's evidence or the history through the prior prefix. This step writes no destination and rebuilds no second native ledger. When a check fails, the commit rolls back with `IntegrityFailure`, replay health stays `Healthy`, and the service drops the projection; the next preview, command or query rebuilds it with `HistoryReader::stream_after` from the history's start. [Complete frozen replay](../replay.md) describes the trail and the service's step in full.
 
-`SnapshotV1 { dataset_id, through, prefix_digest, schema_version, projector_version, replay_state, state_hash, basis }`; `SnapshotManager::select(prefix:&HistoryReader,candidate:SnapshotV1)->Result<Option<DomainState>,EngineError>` discards incompatible caches but never masks corrupt authority. A normal launch seeds the service's projection from the selected snapshot and verifies only the commits after it; the doubleentry ledger loads from its saved tables without replay. A missing, mismatched or corrupt snapshot falls back to full replay; missing or corrupt history still fails. Create at 10,000 records/clean close 1,000 tail. Full replay through `ReplayCoordinator::rebuild` runs for restore, key rotation, generation switch and migration, recovery after an integrity failure, an unknown commit outcome or a diverged projection, upgrades that change derivation, export verification, the headless verifier, and the monthly unlocked comparison with snapshot-plus-tail state.
+`SnapshotV1 { dataset_id, through, prefix_digest, schema_version, projector_version, replay_state, state_hash, basis }` lives in currents-service. `prefix_digest` is the domain digest at `through`; `replay_state` holds the snapshot-only encodings of the `DomainState` and its `AuditTrail`, which appear in no wire schema or history record; `state_hash` is the SHA-256 of `replay_state`; `schema_version` is the snapshot encoding's version; and `basis` names the read basis of each source-dependent view a snapshot holds, of which it holds none. A fixture test fails when the derived state of a fixed history changes and `PROJECTOR_VERSION` does not. The dataset's encrypted database holds at most one snapshot as opaque bytes beside its `through`, in one table that storage never decodes: `Writer::write_snapshot` replaces the row and `Writer::read_snapshot` returns it. `SnapshotManager::select(prefix:&HistoryReader,candidate:SnapshotV1)->Result<Option<DomainState>,EngineError>` discards incompatible caches but never masks corrupt authority. A normal launch seeds the service's projection from the selected snapshot and verifies only the commits after it; the doubleentry ledger loads from its saved tables without replay. A missing, mismatched or corrupt snapshot falls back to full replay; missing or corrupt history still fails. Create at 10,000 records/clean close 1,000 tail. Full replay through `ReplayCoordinator::rebuild` runs for restore, key rotation, generation switch and migration, recovery after an integrity failure, an unknown commit outcome or a diverged projection, upgrades that change derivation, export verification, the headless verifier, and the monthly unlocked comparison with snapshot-plus-tail state.
 
 A commit that records a reconciliation claim, confirmation or dispute holds
 exactly that one record and its frozen manifest, one `Reconciliation`
@@ -3619,13 +3621,13 @@ the loan, and interest and fees reach their expense accounts. The plan
 invalidates the original recognition, its legs and the claims the change
 reaches. The old payment, event, legs and recognition stay byte-identical.
 
-The planner refuses a payment with no `unresolved` entry (`UnsupportedVersion`),
-a resolved payment, a reversed recognition, any `remapping`, organization
-records or owner values on a retired leg, and every dependent family the leg
-correction refuses. Replay derives the whole commit again from the prior
-prefix, so it refuses a commit whose amounts do not sum exactly or whose
-revision names another record. The chain audit follows each resolution as one
-edge from the retired payment to the new one.
+The planner refuses a payment with no `unresolved` entry, a resolved payment, a
+reversed recognition, any `remapping`, organization records or owner values on a
+retired leg, and every dependent family the leg correction refuses. Replay
+derives the whole commit again from the prior prefix, so it refuses a commit
+whose amounts do not sum exactly or whose revision names another record. The
+chain audit follows each resolution as one edge from the retired payment to the
+new one.
 
 ### CUR-024 command routes
 

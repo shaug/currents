@@ -3,11 +3,15 @@
 #[path = "../../currents-domain/tests/support/refusal.rs"]
 mod refusal;
 use currents_protocol::{
-    ArchivePathV1, AuthorizationEnvelope, EvidenceBytesV1, MAX_EVIDENCE_CHUNK_BYTES,
-    MAX_MESSAGE_BYTES, MaintenanceRequestV1, QueryV1, RequestV1, ResponseV1, VerifyRequestV1,
-    canonical_bytes, decode, encode_request,
+    ArchivePathV1, AuthorizationEnvelope, CanonicalLimits, EvidenceBytesV1, MAX_DEPTH,
+    MAX_EVIDENCE_CHUNK_BYTES, MAX_MESSAGE_BYTES, MaintenanceRequestV1, QueryV1, RequestV1,
+    ResponseV1, VerifyRequestV1, canonical_bytes, canonical_bytes_with_limits, decode,
+    encode_answer_with_limits, encode_request,
 };
-use currents_types::{errors::ErrorClass, schema::Schema};
+use currents_types::{
+    errors::{ErrorClass, SafeNextAction},
+    schema::Schema,
+};
 use refusal::refuses;
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
@@ -214,6 +218,45 @@ fn maintenance_requests_name_absolute_paths() {
     ] {
         assert!(!decodes::<MaintenanceRequestV1>(&verify(&refused)));
     }
+}
+
+#[test]
+fn an_answer_past_a_limit_is_too_large() {
+    let limits = CanonicalLimits {
+        max_bytes: 64,
+        max_collection_items: 4,
+    };
+    let fits = json!(["a", "b", "c", "d"]);
+    assert_eq!(
+        encode_answer_with_limits(&fits, limits).unwrap(),
+        canonical_bytes(&fits).unwrap()
+    );
+    // A 66-byte string, and a fifth item.
+    for value in [json!("x".repeat(64)), json!(["a", "b", "c", "d", "e"])] {
+        let error = refuses(
+            encode_answer_with_limits(&value, limits),
+            ErrorClass::ResponseTooLarge,
+        );
+        assert_eq!(error.next_action, SafeNextAction::CorrectInput);
+        // A value that may hold caller input is refused as a whole.
+        refuses(
+            canonical_bytes_with_limits(&value, limits),
+            ErrorClass::InvalidReference,
+        );
+    }
+    // An answer nested past the depth limit fits its size limits.
+    let mut deep = json!(0);
+    for _ in 0..=MAX_DEPTH {
+        deep = json!([deep]);
+    }
+    let roomy = CanonicalLimits {
+        max_bytes: MAX_MESSAGE_BYTES,
+        ..limits
+    };
+    refuses(
+        encode_answer_with_limits(&deep, roomy),
+        ErrorClass::InvalidReference,
+    );
 }
 
 /// Debug output of an archive path names the type and never the path.

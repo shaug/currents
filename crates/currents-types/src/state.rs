@@ -1,5 +1,6 @@
 //! The in-memory projection of an accepted prefix. It deliberately has no
-//! wire or history serialization.
+//! wire or history serialization. Its only encoding is the snapshot-only one
+//! in `snapshot`, which the service's replay snapshots use.
 use crate::{
     accounting::{AccountingIndex, DateConversionPolicyV1, FrozenAccountingManifestV1},
     associations::{AssociationRevisionV1, RelationshipCaptureV1, RelationshipParseRevisionV1},
@@ -40,6 +41,8 @@ use crate::{
 };
 use std::collections::{BTreeMap, BTreeSet, btree_map};
 use std::sync::OnceLock;
+#[doc(hidden)]
+pub mod snapshot;
 
 /// One kind of [`AuthoritativeRecordV1`] and the identifier that names its
 /// records.

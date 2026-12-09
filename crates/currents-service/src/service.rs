@@ -10,7 +10,7 @@ use currents_planning::{calendar::CalendarEngine, forecast::ForecastEngine};
 use currents_protocol::{
     AuthorizationEnvelope, CanonicalLimits, CommandBodyV1, MAX_MESSAGE_BYTES, OperationV1,
     PreviewV1, ProtocolVersion, QueryOutputV1, QueryResponseV1, QueryV1, RequestContext,
-    TrustedClock, canonical_bytes, canonical_bytes_with_limits, command_digest,
+    TrustedClock, canonical_bytes, command_digest, encode_answer, encode_answer_with_limits,
 };
 use currents_storage::{CommitControl, CommitFailure, EncryptedStore, PreparedCommit, Writer};
 use currents_types::{
@@ -668,7 +668,7 @@ impl Service {
             })
             .await??;
         held(&plan, &prefix)?;
-        let bytes = canonical_bytes_with_limits(
+        let bytes = encode_answer_with_limits(
             &PlanClosure {
                 plan: &plan,
                 import: import.as_ref(),
@@ -690,7 +690,7 @@ impl Service {
             closure_digest: Digest(Sha256::digest(bytes).into()),
         };
         // The response itself still obeys C03's ordinary message limit.
-        canonical_bytes(&preview)?;
+        encode_answer(&preview)?;
         self.inner.host.authorize_effects(&ctx, &preview)?;
         let challenge = ApprovalChallenge {
             dataset_id: body.dataset_id,
@@ -823,9 +823,10 @@ impl Service {
                 .lock()
                 .map_err(|_| error(ErrorClass::IntegrityFailure))?;
             let key = (ctx.session, body.command_id);
+            // The service holds no preview, or dropped an expired one.
             let entry = previews
                 .get(&key)
-                .ok_or_else(|| error(ErrorClass::Unauthorized))?;
+                .ok_or_else(|| error(ErrorClass::StaleBasis))?;
             let c = &entry.challenge;
             let dropped = room(&admissions, entry.bytes.saturating_add(request_bytes))?;
             if c.preview.digest != digest
@@ -1420,8 +1421,7 @@ impl Service {
         // The response names the head it was answered at, so an earlier
         // basis marks the answer as historical.
         response.processed_head = prefix.through;
-        // A typed response fails to encode only past the message limits.
-        canonical_bytes(&response).map_err(|_| EngineError::too_large())?;
+        encode_answer(&response)?;
         Ok(response)
     }
     /// Await admitted operations, not just the lifetime of their callers.
@@ -1502,6 +1502,21 @@ impl Service {
             store.close().await?;
         }
         Ok(())
+    }
+    /// Synthetic tests only: the exact-current verified projection and its
+    /// audit trail, as a replay snapshot would hold them.
+    #[cfg(feature = "synthetic-test-fixtures")]
+    #[doc(hidden)]
+    pub fn verified_projection_and_trail(
+        &self,
+    ) -> Result<(DomainState, currents_domain::audit_trail::AuditTrail), EngineError> {
+        let projection = self
+            .inner
+            .projection
+            .try_read()
+            .map_err(|_| error(ErrorClass::IncompleteBasis))?;
+        let verified = self.current(&projection)?;
+        Ok((verified.state.clone(), verified.trail.clone()))
     }
     /// Synthetic tests only: while held, a running recovery waits at each
     /// checkpoint until stepped, released or canceled.

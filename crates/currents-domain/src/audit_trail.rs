@@ -11,6 +11,7 @@
 use crate::recognition::{
     Fact, Ownership, Pending, RecognitionEngine, audit_adoption, facet_of, fact,
 };
+use currents_types::state::snapshot;
 use currents_types::{
     associations::AssociationRevisionV1,
     errors::EngineError,
@@ -24,7 +25,11 @@ use currents_types::{
     results::DomainCommitV1,
     state::DomainState,
 };
-use std::collections::{BTreeMap, BTreeSet};
+use serde::{Deserialize, Serialize};
+use std::{
+    borrow::Cow,
+    collections::{BTreeMap, BTreeSet},
+};
 
 /// What the last full or incremental audit established about a verified
 /// projection.
@@ -563,5 +568,78 @@ impl AuditTrail {
             return crate::associations::IdentityEngine::audit(state).is_ok();
         }
         true
+    }
+}
+
+/// The version of a trail's snapshot-only encoding.
+const SNAPSHOT_VERSION: u32 = 1;
+
+/// A trail's fields, as its snapshot-only encoding holds them.
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct TrailV1<'a> {
+    at: Option<(CommitSeq, Digest)>,
+    fresh: Option<CommitSeq>,
+    corrected: bool,
+    earlier: bool,
+    associated: bool,
+    owned: Cow<'a, Ownership>,
+    consumed_at: Cow<'a, BTreeMap<AdoptionId, CommitSeq>>,
+    adopted_lineages: Cow<'a, BTreeSet<LineageId>>,
+    recognitions: Cow<'a, BTreeSet<RecognitionId>>,
+    legs: Cow<'a, BTreeSet<LegId>>,
+    lineages: Cow<'a, BTreeSet<LineageId>>,
+    postings: Cow<'a, BTreeSet<PostingId>>,
+    allocations: Cow<'a, BTreeSet<Fact>>,
+    allocation_failed: bool,
+}
+
+impl AuditTrail {
+    /// This trail's snapshot-only encoding, which no wire schema or history
+    /// record holds. One trail always gives the same bytes. Only the
+    /// service's replay snapshots call it.
+    #[doc(hidden)]
+    pub fn encode_snapshot(&self) -> Result<Vec<u8>, EngineError> {
+        snapshot::encode(
+            SNAPSHOT_VERSION,
+            &TrailV1 {
+                at: self.at,
+                fresh: self.fresh,
+                corrected: self.corrected,
+                earlier: self.earlier,
+                associated: self.associated,
+                owned: Cow::Borrowed(&self.owned),
+                consumed_at: Cow::Borrowed(&self.consumed_at),
+                adopted_lineages: Cow::Borrowed(&self.adopted_lineages),
+                recognitions: Cow::Borrowed(&self.recognitions),
+                legs: Cow::Borrowed(&self.legs),
+                lineages: Cow::Borrowed(&self.lineages),
+                postings: Cow::Borrowed(&self.postings),
+                allocations: Cow::Borrowed(&self.allocations),
+                allocation_failed: self.allocation_failed,
+            },
+        )
+    }
+
+    /// The trail `encode_snapshot` encoded.
+    #[doc(hidden)]
+    pub fn decode_snapshot(bytes: &[u8]) -> Result<Self, EngineError> {
+        let trail: TrailV1<'static> = snapshot::decode(SNAPSHOT_VERSION, bytes)?;
+        Ok(Self {
+            at: trail.at,
+            fresh: trail.fresh,
+            corrected: trail.corrected,
+            earlier: trail.earlier,
+            associated: trail.associated,
+            owned: trail.owned.into_owned(),
+            consumed_at: trail.consumed_at.into_owned(),
+            adopted_lineages: trail.adopted_lineages.into_owned(),
+            recognitions: trail.recognitions.into_owned(),
+            legs: trail.legs.into_owned(),
+            lineages: trail.lineages.into_owned(),
+            postings: trail.postings.into_owned(),
+            allocations: trail.allocations.into_owned(),
+            allocation_failed: trail.allocation_failed,
+        })
     }
 }
