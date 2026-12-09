@@ -2,7 +2,11 @@
 //! synthetic household history that one encrypted service commits: a
 //! retained balance and time-zone data, a commitment and its revision, and a
 //! dataset policy revision.
-use currents_protocol::{CommandBodyV1, OperationV1, decode};
+use currents_protocol::{
+    ArchivePathV1, ArchiveReportV1, ArchiveRequestV1, CommandBodyV1, MaintenanceRequestV1,
+    MaintenanceResponseV1, MigrateRequestV1, OperationV1, RebuildRequestV1, VerifyRequestV1,
+    decode,
+};
 // The lifecycle support names the service crate this way.
 use currents_service::{self as service_api, ArchiveCoordinator, ArchiveReport};
 use currents_storage::{
@@ -11,10 +15,10 @@ use currents_storage::{
 };
 use currents_types::{
     errors::{EngineError, ErrorClass, SafeNextAction},
-    ids::{DatasetId, Digest},
+    ids::{CommitSeq, DatasetId, Digest},
     policy::{PolicyChangeV1, SetDatasetPolicyV1},
     records::AuthoritativeRecordV1,
-    time::{DateBasis, DateScope, SourceValue},
+    time::{DateBasis, DateScope, ReadBasis, SourceValue},
 };
 use sha2::{Digest as _, Sha256};
 use std::path::{Path, PathBuf};
@@ -336,5 +340,74 @@ async fn cur_029_1_scratch() {
     );
     assert_eq!(error.next_action, SafeNextAction::Recover);
     assert_eq!(scratch(), before);
+    h.close().await;
+}
+
+/// The report in a maintenance answer, or the refusal.
+fn answered(response: MaintenanceResponseV1) -> Result<ArchiveReportV1, EngineError> {
+    match response {
+        MaintenanceResponseV1::Archive(report) => Ok(report),
+        MaintenanceResponseV1::Error(error) => Err(error),
+    }
+}
+
+#[tokio::test]
+async fn cur_029_7() {
+    let _serial = SERIAL.lock().await;
+    let h = Household::new().await;
+    let head = h.source.history().head().await.unwrap();
+    let maintain = async |request| answered(h.f.service.maintain(h.f.ctx(), request, &key()).await);
+    let path = |name: &str| ArchivePathV1::new(h.path(name).to_str().unwrap().into()).unwrap();
+    let export = |basis: ReadBasis, name: &str| {
+        MaintenanceRequestV1::Export(ArchiveRequestV1 {
+            basis,
+            destination: path(name),
+        })
+    };
+    let before = names(h.dir.path());
+    // A basis behind the head is stale, and another dataset's is not the
+    // host's to export. Neither writes a file.
+    let behind = generations::read_basis(CommitSeq(head.0 - 1));
+    refuses(
+        maintain(export(behind, "stale.archive")).await,
+        ErrorClass::StaleBasis,
+    );
+    let other = ReadBasis {
+        dataset_id: support::id(1001),
+        ..generations::read_basis(head)
+    };
+    refuses(
+        maintain(export(other, "other.archive")).await,
+        ErrorClass::Unauthorized,
+    );
+    assert_eq!(names(h.dir.path()), before);
+    // Backup, rebuild and migration have no owner yet.
+    let dataset_id = support::id::<DatasetId>(1000);
+    for request in [
+        MaintenanceRequestV1::Backup(ArchiveRequestV1 {
+            basis: generations::read_basis(head),
+            destination: path("backup.archive"),
+        }),
+        MaintenanceRequestV1::Rebuild(RebuildRequestV1 { dataset_id }),
+        MaintenanceRequestV1::Migrate(MigrateRequestV1 {
+            dataset_id,
+            target_version: 2,
+        }),
+    ] {
+        let error = refuses(maintain(request).await, ErrorClass::UnsupportedVersion);
+        assert_eq!(error.next_action, SafeNextAction::Upgrade);
+    }
+    assert_eq!(names(h.dir.path()), before);
+    let exported = maintain(export(generations::read_basis(head), "full.archive"))
+        .await
+        .unwrap();
+    assert_eq!(exported.kind, ArchiveKindV1::Full);
+    assert_eq!(exported.dataset_id, Some(dataset_id));
+    assert_eq!(exported.cutoff, head);
+    assert!(h.path("full.archive").exists());
+    let verify = MaintenanceRequestV1::Verify(VerifyRequestV1 {
+        archive: path("full.archive"),
+    });
+    assert_eq!(maintain(verify).await.unwrap(), exported);
     h.close().await;
 }

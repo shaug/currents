@@ -1,6 +1,6 @@
 //! One serialized writer; dropping a submit future never drops admitted work.
 use crate::{
-    ImportEvidence,
+    ArchiveCoordinator, ArchiveReport, ImportEvidence,
     admission::*,
     commands::*,
     verified_prefix::{Basis, Verified, refused},
@@ -8,11 +8,15 @@ use crate::{
 use currents_domain::{audit_trail::AuditTrail, rules::RuleEvaluator};
 use currents_planning::{calendar::CalendarEngine, forecast::ForecastEngine};
 use currents_protocol::{
-    AuthorizationEnvelope, CanonicalLimits, CommandBodyV1, MAX_MESSAGE_BYTES, OperationV1,
-    PreviewV1, ProtocolVersion, QueryOutputV1, QueryResponseV1, QueryV1, RequestContext,
-    TrustedClock, canonical_bytes, command_digest, encode_answer, encode_answer_with_limits,
+    AuthorizationEnvelope, CanonicalLimits, CommandBodyV1, MAX_MESSAGE_BYTES, MaintenanceRequestV1,
+    MaintenanceResponseV1, OperationV1, PreviewV1, ProtocolVersion, QueryOutputV1, QueryResponseV1,
+    QueryV1, RequestContext, TrustedClock, canonical_bytes, command_digest, encode_answer,
+    encode_answer_with_limits,
 };
-use currents_storage::{CommitControl, CommitFailure, EncryptedStore, PreparedCommit, Writer};
+use currents_storage::{
+    ArchiveLimits, CommitControl, CommitFailure, EncryptedStore, PreparedCommit, RecoveryKey,
+    Writer,
+};
 use currents_types::{
     accounting::AccountingPrefixV1,
     errors::{EngineError, ErrorClass, Health},
@@ -33,6 +37,7 @@ use sha2::{Digest as _, Sha256};
 use std::{
     collections::BTreeMap,
     ops::{Deref, DerefMut},
+    path::Path,
     sync::{Arc, Mutex},
 };
 use tokio::sync::{Mutex as AsyncMutex, RwLock, RwLockWriteGuard, oneshot};
@@ -1561,6 +1566,62 @@ impl Service {
         response.processed_head = prefix.through;
         encode_answer(&response)?;
         Ok(response)
+    }
+    /// Answers one C13 host maintenance request under the host's recovery
+    /// key. `Export` writes a full archive at the head its basis names, and
+    /// `Verify` replays an archive file. Backup, rebuild and migration answer
+    /// `UnsupportedVersion`. Any refusal answers `Error`.
+    pub async fn maintain(
+        &self,
+        ctx: RequestContext,
+        request: MaintenanceRequestV1,
+        key: &RecoveryKey,
+    ) -> MaintenanceResponseV1 {
+        match self.archive(&ctx, request, key).await {
+            Ok(report) => MaintenanceResponseV1::Archive(report.into()),
+            Err(error) => MaintenanceResponseV1::Error(error),
+        }
+    }
+    async fn archive(
+        &self,
+        ctx: &RequestContext,
+        request: MaintenanceRequestV1,
+        key: &RecoveryKey,
+    ) -> Result<ArchiveReport, EngineError> {
+        self.authenticate(ctx, None)?;
+        match request {
+            MaintenanceRequestV1::Export(export) => {
+                if export.basis.dataset_id != self.inner.dataset {
+                    return Err(error(ErrorClass::Unauthorized));
+                }
+                // The writer lock keeps the head where the basis names it.
+                let _writer = self.inner.serial.lock().await;
+                self.authenticate(ctx, None)?;
+                if export.basis.through_commit != self.prefix()?.through {
+                    return Err(error(ErrorClass::StaleBasis));
+                }
+                let store = self.inner.store.read().await;
+                let store = store.as_ref().ok_or_else(|| error(ErrorClass::Locked))?;
+                ArchiveCoordinator::export_full(
+                    &store.history(),
+                    Path::new(export.destination.as_str()),
+                    key,
+                    ArchiveLimits::default(),
+                )
+                .await
+            }
+            MaintenanceRequestV1::Verify(verify) => {
+                let verified =
+                    ArchiveCoordinator::verify_full(Path::new(verify.archive.as_str()), key)
+                        .await?;
+                let report = verified.report().clone();
+                verified.close().await;
+                Ok(report)
+            }
+            MaintenanceRequestV1::Backup(_)
+            | MaintenanceRequestV1::Rebuild(_)
+            | MaintenanceRequestV1::Migrate(_) => Err(EngineError::version()),
+        }
     }
     /// Await admitted operations, not just the lifetime of their callers.
     /// A finished task that failed leaves its command's outcome unknown.
