@@ -113,6 +113,17 @@ pub struct ContainerReport {
     pub archive_digest: Digest,
 }
 
+/// Test faults for `write_full_with_faults`.
+#[derive(Clone, Copy, Default)]
+pub struct ArchiveFaults {
+    /// After this many evidence chunks, calls the function and waits forever.
+    pub pause_after_chunk: Option<(u64, fn())>,
+    /// Caps the archive's pages, so a write past the cap fails with `SQLITE_FULL`.
+    pub max_page_count: Option<u64>,
+    /// The free bytes the preflight reads in place of the filesystem's.
+    pub free_bytes: Option<u64>,
+}
+
 /// A full archive opened read-only whose counts and digests match its manifest.
 pub struct ValidatedArchiveSource {
     pool: CipherPool,
@@ -162,6 +173,26 @@ impl ArchiveContainer {
         key: &RecoveryKey,
         limits: ArchiveLimits,
     ) -> Result<ContainerReport, EngineError> {
+        Self::write(source, destination, key, limits, ArchiveFaults::default()).await
+    }
+    /// Test support: `write_full` with `faults`.
+    #[cfg(feature = "synthetic-test-fixtures")]
+    pub async fn write_full_with_faults(
+        source: &HistoryReader,
+        destination: &Path,
+        key: &RecoveryKey,
+        limits: ArchiveLimits,
+        faults: ArchiveFaults,
+    ) -> Result<ContainerReport, EngineError> {
+        Self::write(source, destination, key, limits, faults).await
+    }
+    async fn write(
+        source: &HistoryReader,
+        destination: &Path,
+        key: &RecoveryKey,
+        limits: ArchiveLimits,
+        faults: ArchiveFaults,
+    ) -> Result<ContainerReport, EngineError> {
         if exists(destination)? {
             return Err(EngineError::refused("destination"));
         }
@@ -172,12 +203,17 @@ impl ArchiveContainer {
         remove(&partial)?;
         let report = source.audit_report().await?;
         let mut stream = source.stream_prefix(report.through).await?;
-        preflight(stream.transaction(), report.through.0, limits).await?;
+        let free = match faults.free_bytes {
+            Some(free) => free,
+            None => free_bytes(destination)?,
+        };
+        preflight(stream.transaction(), report.through.0, limits, free).await?;
         let mut export = Export {
             stream: &mut stream,
             report,
             key_id: ArchiveKeyIdV1(key.id()),
             limits,
+            faults,
         };
         let written = export.create(&partial, key).await;
         if written.is_err() {
@@ -230,6 +266,7 @@ struct Export<'a> {
     report: ReplayReport,
     key_id: ArchiveKeyIdV1,
     limits: ArchiveLimits,
+    faults: ArchiveFaults,
 }
 impl Export<'_> {
     /// Writes the archive, closes it, checks that nothing beside it remains,
@@ -280,6 +317,14 @@ impl Export<'_> {
     }
     async fn fill(&mut self, pool: &CipherPool) -> Result<ArchiveManifestV1, EngineError> {
         let mut archive = pool.pool().acquire().await.map_err(schema::sql_failure)?;
+        if let Some(pages) = self.faults.max_page_count {
+            sqlx::query(sqlx::AssertSqlSafe(format!(
+                "PRAGMA max_page_count={pages}"
+            )))
+            .execute(&mut *archive)
+            .await
+            .map_err(schema::sql_failure)?;
+        }
         sqlx::raw_sql(SCHEMA)
             .execute(&mut *archive)
             .await
@@ -430,6 +475,12 @@ impl Export<'_> {
                     written = written.saturating_add(1);
                     chunks = chunks.saturating_add(1);
                     check_size(&mut *archive, self.limits).await?;
+                    if let Some((after, signal)) = self.faults.pause_after_chunk
+                        && chunks == after
+                    {
+                        signal();
+                        std::future::pending::<()>().await;
+                    }
                 }
                 if done {
                     break;
@@ -447,11 +498,13 @@ impl Export<'_> {
     }
 }
 
-/// Refuses an export that passes a limit before any file exists. The estimate is in `docs/formats/archive-v1.md`.
+/// Refuses an export that passes a limit or the destination's free space,
+/// before any file exists. The estimate is in `docs/formats/archive-v1.md`.
 async fn preflight(
     source: &mut SqliteConnection,
     through: u64,
     limits: ArchiveLimits,
+    free: u64,
 ) -> Result<(), EngineError> {
     let (record_bytes, blobs, evidence_bytes): (i64, i64, i64) = sqlx::query_as(
         "SELECT (SELECT coalesce(sum(length(canonical)),0) FROM currents_commits WHERE seq<=?1),
@@ -479,6 +532,9 @@ async fn preflight(
     }
     if estimate > limits.encrypted_bytes {
         return Err(EngineError::refused("encrypted_bytes"));
+    }
+    if estimate > free {
+        return Err(EngineError::unavailable());
     }
     Ok(())
 }
@@ -660,4 +716,9 @@ fn remove(partial: &Path) -> Result<(), EngineError> {
         }
     }
     Ok(())
+}
+fn free_bytes(destination: &Path) -> Result<u64, EngineError> {
+    let space =
+        rustix::fs::statvfs(directory(destination)).map_err(|_| EngineError::unavailable())?;
+    Ok(space.f_bavail.saturating_mul(space.f_frsize))
 }
