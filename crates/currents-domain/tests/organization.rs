@@ -3473,8 +3473,7 @@ fn cur_019_rule_preview_reaches_every_matched_leg() {
     }
 
     // Version 1 of S sets Groceries on alpha's legs, and a grant covers its
-    // later legs on account K. Then purchase 1's observation reports alpha
-    // and purchase 6's reports beta, and purchases 12 and 13 arrive.
+    // later legs on account K. Then purchases 12 and 13 arrive.
     let s_v1 = rule(S, RuleScopeV1::Dataset, 1, Some("alpha"), GROCERIES);
     let preview = organized.apply(&s_v1);
     assert_eq!(preview.changed, swept_legs(&[0, 6, 9]));
@@ -3487,11 +3486,23 @@ fn cur_019_rule_preview_reaches_every_matched_leg() {
         conditions: vec![],
         operation_kinds: vec![OrganizationFieldV1::Category],
     });
-    redescribe(&mut organized, 1, "alpha");
-    redescribe(&mut organized, 6, "beta");
     for i in [12, 13] {
         arrive_swept(&mut organized, i);
     }
+    let s_v2 = RuleDefinitionV1 {
+        id: id(S_V2),
+        revision: next_revision(s_v1.id, &s_v1.revision),
+        adopted_value: id(HOUSEHOLD),
+        ..s_v1
+    };
+    let preview = RuleEvaluator::propose(&organized.state, &s_v2).unwrap();
+    assert_eq!(preview.changed, swept_legs(&[12]));
+
+    // Purchase 1's observation now reports alpha and purchase 6's beta. The
+    // preview above read the field index, and these commits keep it
+    // current.
+    redescribe(&mut organized, 1, "alpha");
+    redescribe(&mut organized, 6, "beta");
 
     // The adoption over every leg adopts on the legs that match now and
     // hold no value of S's, and skips the owner's.
@@ -3509,12 +3520,6 @@ fn cur_019_rule_preview_reaches_every_matched_leg() {
     // Version 2 sets the matching legs without a value of S's, skips the
     // owner's, and lists each value version 1 set as a conflict, though
     // purchase 6 no longer matches. Replay admits its plan.
-    let s_v2 = RuleDefinitionV1 {
-        id: id(S_V2),
-        revision: next_revision(s_v1.id, &s_v1.revision),
-        adopted_value: id(HOUSEHOLD),
-        ..s_v1
-    };
     let preview = organized.apply(&s_v2);
     assert_eq!(preview.changed, swept_legs(&[1, 12]));
     assert_eq!(preview.skipped, swept_held(&organized, &[3]));

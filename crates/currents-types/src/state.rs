@@ -260,8 +260,9 @@ struct Index {
     bindings: BTreeMap<FacetId, BTreeSet<RecordId>>,
     aliased: BTreeMap<(SourceIdentityV1, String), BTreeSet<RecordId>>,
     /// Each observation version, by the name and text of every field it
-    /// reports with a known value.
-    reporting: BTreeMap<(String, String), BTreeSet<RecordId>>,
+    /// reports with a known value. Only a rule preview reads it, so its first
+    /// read builds it, and other reads of a rebuilt index never pay for it.
+    reporting: OnceLock<BTreeMap<(String, String), BTreeSet<RecordId>>>,
     receipts: BTreeMap<SourceIdentityV1, BTreeSet<RecordId>>,
     legs: BTreeMap<AccountId, BTreeSet<RecordId>>,
     allocating: BTreeMap<RecordId, BTreeSet<RecordId>>,
@@ -448,8 +449,10 @@ impl Index {
         for key in alias_keys(record) {
             self.aliased.entry(key).or_default().insert(id);
         }
-        for key in known_fields(record) {
-            self.reporting.entry(key).or_default().insert(id);
+        if let Some(reporting) = self.reporting.get_mut() {
+            for key in known_fields(record) {
+                reporting.entry(key).or_default().insert(id);
+            }
         }
         if let Some(source) = receipt_source(record) {
             self.receipts.entry(source.clone()).or_default().insert(id);
@@ -502,8 +505,10 @@ impl Index {
         for key in alias_keys(record) {
             drop_id(&mut self.aliased, key, id);
         }
-        for key in known_fields(record) {
-            drop_id(&mut self.reporting, key, id);
+        if let Some(reporting) = self.reporting.get_mut() {
+            for key in known_fields(record) {
+                drop_id(reporting, key, id);
+            }
         }
         if let Some(source) = receipt_source(record) {
             drop_id(&mut self.receipts, source.clone(), id);
@@ -688,12 +693,21 @@ impl Records {
         &'a self,
         fields: &'a [ReportedFieldV1],
     ) -> impl Iterator<Item = &'a ObservationVersionV1> + Clone {
-        let index = self.index();
+        let reporting = self.index().reporting.get_or_init(|| {
+            let mut reporting: BTreeMap<_, BTreeSet<RecordId>> = BTreeMap::new();
+            let versions = self.listed(self.index().kinds.get(ObservationVersionV1::KIND));
+            for (id, record) in versions {
+                for key in known_fields(record) {
+                    reporting.entry(key).or_default().insert(id);
+                }
+            }
+            reporting
+        });
         // The versions that report the rarest field, each tested for the
         // others.
         let rarest = fields
             .iter()
-            .map(|field| known_field(field).and_then(|key| index.reporting.get(&key)))
+            .map(|field| known_field(field).and_then(|key| reporting.get(&key)))
             .min_by_key(|ids| ids.map_or(0, BTreeSet::len))
             .flatten();
         self.listed(rarest)
