@@ -301,11 +301,11 @@ and the ratio of the 50,060-record median to the 5,093-record one:
 | `CorrectRecognition` | 0.66 / 2.52 / 37.55 | 3.82 | 15.17 / 87.35 / 1306.39 | 5.76 |
 
 The `SetRule` rounds revise a rule of the benchmark's own, which matches no
-leg. A revision of the household's own rule, which matches most legs, fails
-at about 630,000 records with `ResponseTooLarge`, because its preview lists
-more skipped legs than one list may hold (#632). Storage takes most of each
-submit. Five operations exceed the
-bound:
+leg. In one run on the 630,037-record history, a revision of the household's
+own rule previewed in 110.9 ms and submitted in 111.4 ms. That rule matches
+32,052 legs and the owner holds the category on each, so the preview counts
+all 32,052 skipped legs and lists the first 1,000. Storage takes most of each
+submit. Five operations exceed the bound:
 
 - The dataset policy preview answers each component's position twice, once
   under each policy, so it grows with every account's legs and balances. The

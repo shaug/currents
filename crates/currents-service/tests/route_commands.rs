@@ -10,8 +10,9 @@ use currents_domain::audit_trail::AuditTrail;
 use currents_domain::investments::InvestmentEngine;
 use currents_domain::organization::{OrganizationEngine, OrganizationTierV1, ResolvedFieldV1};
 use currents_protocol::{
-    CommandBodyV1, OperationV1, PositionQueryV1, PreviewV1, ProtocolVersion, QueryOutputV1,
-    QueryV1, RequestContext, command_digest,
+    CommandBodyV1, MAX_COLLECTION_ITEMS, OperationV1, PREVIEW_SAMPLE_LEGS, PositionQueryV1,
+    PreviewV1, ProtocolVersion, QueryOutputV1, QueryV1, RequestContext, ResponseV1, command_digest,
+    encode_answer,
 };
 // The lifecycle support names the service crate this way.
 use currents_service::{self as service_api, CommandPlanner, DomainPlanner, ImportEvidence};
@@ -26,7 +27,7 @@ use currents_types::{
     },
     fx::FxStatusV1,
     ids::{
-        AccountId, CommandId, CommitSeq, DatasetId, Digest, Fraction, LegId, RecognitionId,
+        AccountId, CommandId, CommitSeq, Count, DatasetId, Digest, Fraction, LegId, RecognitionId,
         RecordId, RuleGrantId, RuleId, UnitId,
     },
     ledger::{AccountClass, AuthorityKind, DecisionKind, NormalSign, UnitDefinition, UnitKind},
@@ -1133,6 +1134,14 @@ async fn organize(
         [&preview.skipped, &preview.party_changes, &preview.conflicts].map(Vec::clone),
         lists.map(legs)
     );
+    assert_eq!(
+        [
+            preview.skipped_count,
+            preview.party_changes_count,
+            preview.conflicts_count
+        ],
+        lists.map(|purchases| Count(purchases.len() as u64))
+    );
     let result = f
         .service
         .submit(f.ctx(), body.clone(), f.approval(&body))
@@ -1349,6 +1358,123 @@ async fn cur_019_route_lists_rule_conflicts() {
     for purchase in [L1, L2] {
         assert_eq!(ruled(&state, purchase).len(), 1);
     }
+}
+
+/// The first of the purchases `Longer` adds. Purchase `i` is `LONG` plus
+/// ten times `i`, and its observation is seven more.
+const LONG: u32 = 1_000_000;
+
+/// The domain planner, except that it plans a `SetRule` over a copy of the
+/// service's state with `self.0` more purchases on C, each carrying the
+/// owner's category Groceries. It writes each purchase's observation, event
+/// and leg into the copy, and the organization engine sets the category:
+/// thousands of adoptions through the service would take minutes.
+struct Longer(u32);
+
+impl Longer {
+    /// The legs of the purchases `Longer` adds, in leg ID order.
+    fn legs(&self) -> Vec<LegId> {
+        (0..self.0).map(|i| leg(LONG + 10 * i)).collect()
+    }
+}
+
+impl CommandPlanner for Longer {
+    fn prepare(
+        &self,
+        body: &CommandBodyV1,
+        state: &DomainState,
+        trail: &AuditTrail,
+        import: Option<&ImportEvidence>,
+        calendar: Option<currents_planning::calendar::CalendarEngine>,
+    ) -> Result<service_api::CommandPlan, EngineError> {
+        if !matches!(body.operation, OperationV1::SetRule(_)) {
+            return DomainPlanner.prepare(body, state, trail, import, calendar);
+        }
+        let mut longer = state.clone();
+        let mut purchases = vec![];
+        for i in 0..self.0 {
+            let n = LONG + 10 * i;
+            let source = fixture::evidence(&mut longer, n + 7, -96, None);
+            let request = fixture::posted(source, n, E1);
+            let [adopted] = <[_; 1]>::try_from(request.legs).unwrap();
+            longer.records_mut().extend([
+                AuthoritativeRecordV1::FinancialEvent(request.event),
+                AuthoritativeRecordV1::FinancialLeg(adopted.leg),
+            ]);
+            purchases.push(n);
+        }
+        let held = OrganizationChangeV1 {
+            records: vec![],
+            values: vec![categorize(&purchases, GROCERIES, OverrideActionV1::Replace)],
+        };
+        let held = OrganizationEngine::set(&longer, &held, AuthorityKind::Owner, None)?;
+        longer.records_mut().extend(held.plan.records);
+        DomainPlanner.prepare(body, &longer, trail, import, calendar)
+    }
+
+    fn query(
+        &self,
+        query: &QueryV1,
+        state: &DomainState,
+        trail: &AuditTrail,
+    ) -> Result<currents_protocol::QueryResponseV1, EngineError> {
+        DomainPlanner.query(query, state, trail)
+    }
+}
+
+/// Previews and submits the golden rule on C over `extra` more purchases
+/// that carry the owner's category, after the categories are defined.
+/// Returns the preview. The rule sets Dining on L1 and L2.
+async fn rule_over(dir: &tempfile::TempDir, extra: u32) -> PreviewV1 {
+    let mut f = purchases_with(dir, Arc::new(Longer(extra))).await;
+    let definitions = records(vec![
+        category(DINING, "Synthetic dining"),
+        category(GROCERIES, "Synthetic groceries"),
+    ]);
+    organize(&mut f, 19_100, definitions, &[], NONE).await;
+    let body = body(&f, 19_101, golden("SetRule")).await;
+    let preview = f.service.preview(f.ctx(), body.clone()).await.unwrap();
+    let approval = f.approval(&body);
+    let result = f.service.submit(f.ctx(), body, approval).await.unwrap();
+    assert_eq!(result.state, CommandState::Committed);
+    assert_eq!(result.effects, preview.effects);
+    let state = f.state();
+    for purchase in [L1, L2] {
+        assert!(known(
+            OrganizationTierV1::AccountRule,
+            DINING,
+            &state,
+            purchase
+        ));
+    }
+    f.service.close().await.unwrap();
+    preview
+}
+
+#[tokio::test]
+async fn cur_019_route_rule_samples_skipped_legs() {
+    // The rule skips more legs than one list of an answer may hold.
+    let extra = u32::try_from(MAX_COLLECTION_ITEMS).unwrap() + 1;
+    let dir = tempfile::tempdir().unwrap();
+    let preview = rule_over(&dir, extra).await;
+    let legs = Longer(extra).legs();
+    assert_eq!(preview.skipped, legs[..PREVIEW_SAMPLE_LEGS]);
+    assert_eq!(preview.skipped_count, Count(u64::from(extra)));
+    assert!(preview.party_changes.is_empty() && preview.conflicts.is_empty());
+    assert_eq!(
+        (preview.party_changes_count, preview.conflicts_count),
+        (Count(0), Count(0))
+    );
+    assert!(encode_answer(&ResponseV1::Preview(preview)).is_ok());
+}
+
+#[tokio::test]
+async fn cur_019_route_rule_lists_every_skipped_leg_of_a_sample() {
+    let extra = u32::try_from(PREVIEW_SAMPLE_LEGS).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let preview = rule_over(&dir, extra).await;
+    assert_eq!(preview.skipped, Longer(extra).legs());
+    assert_eq!(preview.skipped_count, Count(u64::from(extra)));
 }
 
 #[tokio::test]

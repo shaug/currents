@@ -9,9 +9,9 @@ use currents_domain::{audit_trail::AuditTrail, rules::RuleEvaluator};
 use currents_planning::{calendar::CalendarEngine, forecast::ForecastEngine};
 use currents_protocol::{
     AuthorizationEnvelope, CanonicalLimits, CommandBodyV1, MAX_MESSAGE_BYTES, MaintenanceRequestV1,
-    MaintenanceResponseV1, OperationV1, PreviewV1, ProtocolVersion, QueryOutputV1, QueryResponseV1,
-    QueryV1, RequestContext, TrustedClock, canonical_bytes, command_digest, encode_answer,
-    encode_answer_with_limits,
+    MaintenanceResponseV1, OperationV1, PREVIEW_SAMPLE_LEGS, PreviewV1, ProtocolVersion,
+    QueryOutputV1, QueryResponseV1, QueryV1, RequestContext, TrustedClock, canonical_bytes,
+    command_digest, encode_answer, encode_answer_with_limits,
 };
 use currents_storage::{
     ArchiveLimits, CommitControl, CommitFailure, EncryptedStore, PreparedCommit, RecoveryKey,
@@ -22,8 +22,8 @@ use currents_types::{
     errors::{EngineError, ErrorClass, Health},
     evidence::EvidenceContent,
     ids::{
-        ClientId, CommandId, CommitSeq, DatasetId, Digest, ForecastRunId, GrantId, InstanceId,
-        LegId, RuleId, SessionId,
+        ClientId, CommandId, CommitSeq, Count, DatasetId, Digest, ForecastRunId, GrantId,
+        InstanceId, LegId, RuleId, SessionId,
     },
     ledger::AuthorityKind,
     organization::RuleAdoptionRequestV1,
@@ -150,6 +150,12 @@ fn held(plan: &CommandPlan, prefix: &AccountingPrefixV1) -> Result<(), EngineErr
         return Err(error(ErrorClass::IntegrityFailure));
     }
     Ok(())
+}
+/// The first `PREVIEW_SAMPLE_LEGS` of `legs`, which the plan holds in leg
+/// ID order, and how many legs it holds.
+fn sample(legs: &[LegId]) -> (Vec<LegId>, Count) {
+    let shown = &legs[..legs.len().min(PREVIEW_SAMPLE_LEGS)];
+    (shown.to_vec(), Count(legs.len() as u64))
 }
 /// `answer` from the state at `basis` and its trail. An earlier basis reads
 /// the state as it was at that commit, with the pending adoptions the trail
@@ -804,15 +810,21 @@ impl Service {
         let retained_bytes = bytes
             .len()
             .saturating_add(import.as_ref().map_or(0, |e| e.retained_bytes()));
+        let (skipped, skipped_count) = sample(&plan.skipped);
+        let (party_changes, party_changes_count) = sample(&plan.party_changes);
+        let (conflicts, conflicts_count) = sample(&plan.conflicts);
         let preview = PreviewV1 {
             digest,
             expected_head: body.expected_head,
             effects: plan.effects.clone(),
             warnings: plan.warnings.clone(),
             approval_scope: plan.approval_scope.clone(),
-            skipped: plan.skipped.clone(),
-            party_changes: plan.party_changes.clone(),
-            conflicts: plan.conflicts.clone(),
+            skipped,
+            skipped_count,
+            party_changes,
+            party_changes_count,
+            conflicts,
+            conflicts_count,
             closure_digest: Digest(Sha256::digest(bytes).into()),
         };
         // The response itself still obeys C03's ordinary message limit.

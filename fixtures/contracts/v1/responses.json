@@ -8,6 +8,7 @@
       },
       "closure_digest": "0000000000000000000000000000000000000000000000000000000000000000",
       "conflicts": [],
+      "conflicts_count": "1",
       "digest": "0000000000000000000000000000000000000000000000000000000000000000",
       "effects": {
         "accounts": [],
@@ -17,7 +18,9 @@
       },
       "expected_head": "1",
       "party_changes": [],
+      "party_changes_count": "1",
       "skipped": [],
+      "skipped_count": "1",
       "warnings": []
     }
   },
