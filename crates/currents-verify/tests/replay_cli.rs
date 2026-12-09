@@ -147,11 +147,25 @@ fn hex(digest: Digest) -> String {
 
 const READ: &str = "read: InvalidReference, next action CorrectInput";
 
+/// An archive of `Exported`'s history, exported once on macOS arm64 and
+/// committed, so every platform's CI verifies the same file. `cur_029_6`
+/// writes a fresh export to the path in `CURRENTS_CUR029_ARCHIVE_OUTPUT` when
+/// that variable is set.
+const FIXTURE: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../fixtures/archive/v1/synthetic-full.cur"
+);
+/// The success line the verifier printed for `FIXTURE` on macOS arm64.
+const FIXTURE_LINE: &str = "verified archive kind=Full records=1 cutoff=1 journal=c0aa835670e8af6e6d463365df93e9009000059a7a044fcc43eb041d5555fc8e domain=26596d2bbe9a7fe52bd8c6ff473be7bc3b9661a1412ad84a47846d3b4e68d176\n";
+
 #[tokio::test]
 async fn cur_029_6() {
     let exported = Exported::new().await;
     let archive = &exported.archive;
     let before = std::fs::read(archive).unwrap();
+    if let Ok(path) = std::env::var("CURRENTS_CUR029_ARCHIVE_OUTPUT") {
+        std::fs::write(path, &before).unwrap();
+    }
 
     let missing = exported.path("missing.cur");
     let destination = exported.path("missing.db");
@@ -278,4 +292,15 @@ async fn cur_029_6_paths() {
 
     unchanged(archive, &before);
     exported.close().await;
+}
+
+#[test]
+fn cur_029_6_fixture() {
+    let dir = tempfile::tempdir().unwrap();
+    let archive = dir.path().join("archive.cur");
+    std::fs::copy(FIXTURE, &archive).unwrap();
+    let output = verify(&archive, &dir.path().join("rebuilt.db"));
+    assert_eq!(String::from_utf8_lossy(&output.stderr), "");
+    assert!(output.status.success());
+    assert_eq!(String::from_utf8_lossy(&output.stdout), FIXTURE_LINE);
 }

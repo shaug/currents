@@ -108,6 +108,11 @@ verified archive kind=<kind> records=<records> cutoff=<cutoff> journal=<journal_
 The kind is its variant name, such as `Full`. The counts are decimal and the
 hashes are lowercase hex. The output holds no record content.
 
+`fixtures/archive/v1/synthetic-full.cur` is one such archive, exported on macOS
+arm64 from a synthetic history. Its test copies that one file and requires the
+success line macOS printed for it, so each platform's CI run compares the
+verifier's output for the same file.
+
 Replay moves one projection over each commit in place. It writes the commit's
 records into the projection and keeps the values they replace, so a check turns
 the projection back to the prior prefix, or forward again, without copying it.
