@@ -11,7 +11,7 @@ use currents_storage::{
 };
 use currents_types::{
     errors::{EngineError, ErrorClass, SafeNextAction},
-    ids::DatasetId,
+    ids::{DatasetId, Digest},
     policy::{PolicyChangeV1, SetDatasetPolicyV1},
     records::AuthoritativeRecordV1,
     time::{DateBasis, DateScope, SourceValue},
@@ -57,6 +57,15 @@ fn key() -> RecoveryKey {
 fn omitting(omit: ArchiveOmission) -> ArchiveFaults {
     ArchiveFaults {
         omit: Some(omit),
+        ..ArchiveFaults::default()
+    }
+}
+
+/// The faults that give the manifest a domain hash no replay matches, with
+/// the archive's content intact.
+fn wrong_domain_hash() -> ArchiveFaults {
+    ArchiveFaults {
+        domain_hash: Some(Digest([0x77; 32])),
         ..ArchiveFaults::default()
     }
 }
@@ -128,16 +137,16 @@ impl Household {
         };
         ArchiveOmission::Blob(balance.content_digest)
     }
-    /// Writes an unpublished archive for `destination` that leaves out
-    /// `omit`, and returns its path.
-    async fn omitting(&self, destination: &str, omit: ArchiveOmission) -> PathBuf {
+    /// Writes an unpublished archive for `destination` with `faults`, and
+    /// returns its path.
+    async fn faulty(&self, destination: &str, faults: ArchiveFaults) -> PathBuf {
         let destination = self.path(destination);
         ArchiveContainer::write_full_with_faults(
             &self.source.history(),
             &destination,
             &key(),
             ArchiveLimits::default(),
-            omitting(omit),
+            faults,
         )
         .await
         .unwrap();
@@ -251,9 +260,14 @@ async fn cur_029_1_omissions() {
         ArchiveOmission::Record(fixture::id(GYM)),
     ];
     for (n, omit) in omissions.into_iter().enumerate() {
-        let archive = h.omitting(&format!("omitted-{n}.archive"), omit).await;
+        let archive = h
+            .faulty(&format!("omitted-{n}.archive"), omitting(omit))
+            .await;
         refused(&archive).await;
     }
+    // An archive whose content is whole but whose manifest disagrees with
+    // the replay is refused once the replay ends.
+    refused(&h.faulty("mismatched.archive", wrong_domain_hash()).await).await;
     h.close().await;
 }
 
@@ -263,22 +277,24 @@ async fn cur_029_1_unpublished() {
     let h = Household::new().await;
     let before = names(h.dir.path());
     let destination = h.path("unpublished.archive");
-    let error = ArchiveCoordinator::export_full_with_faults(
-        &h.source.history(),
-        &destination,
-        &key(),
-        ArchiveLimits::default(),
-        omitting(h.balance_blob()),
-    )
-    .await
-    .unwrap_err();
-    assert_eq!(
-        (error.class, error.next_action),
-        (ErrorClass::IntegrityFailure, SafeNextAction::Recover)
-    );
-    assert!(!destination.exists());
-    assert!(!ArchiveContainer::partial(&destination).exists());
-    assert_eq!(names(h.dir.path()), before);
+    for faults in [omitting(h.balance_blob()), wrong_domain_hash()] {
+        let error = ArchiveCoordinator::export_full_with_faults(
+            &h.source.history(),
+            &destination,
+            &key(),
+            ArchiveLimits::default(),
+            faults,
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(
+            (error.class, error.next_action),
+            (ErrorClass::IntegrityFailure, SafeNextAction::Recover)
+        );
+        assert!(!destination.exists());
+        assert!(!ArchiveContainer::partial(&destination).exists());
+        assert_eq!(names(h.dir.path()), before);
+    }
     h.close().await;
 }
 
@@ -289,7 +305,9 @@ async fn cur_029_1_scratch() {
     let before = scratch();
     assert_eq!(before, Vec::<String>::new());
     let (archive, _) = h.export("full.archive").await;
-    let damaged = h.omitting("damaged.archive", h.balance_blob()).await;
+    let damaged = h
+        .faulty("damaged.archive", omitting(h.balance_blob()))
+        .await;
     let verified = ArchiveCoordinator::verify_full(&archive, &key()).await;
     verified.unwrap().close().await;
     refused(&damaged).await;

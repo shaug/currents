@@ -132,6 +132,10 @@ pub struct ArchiveFaults {
     /// check must find the gap.
     #[cfg(feature = "synthetic-test-fixtures")]
     pub omit: Option<ArchiveOmission>,
+    /// The domain hash the manifest records in place of the source's, so
+    /// only replay can find the archive wrong.
+    #[cfg(feature = "synthetic-test-fixtures")]
+    pub domain_hash: Option<Digest>,
 }
 /// Test support: one item an archive leaves out, by ID or digest.
 #[cfg(feature = "synthetic-test-fixtures")]
@@ -148,6 +152,13 @@ impl ArchiveFaults {
         }
         let _ = record;
         true
+    }
+    fn domain_hash(self, source: Digest) -> Digest {
+        #[cfg(feature = "synthetic-test-fixtures")]
+        if let Some(hash) = self.domain_hash {
+            return hash;
+        }
+        source
     }
     fn keeps_blob(self, digest: &[u8]) -> bool {
         #[cfg(feature = "synthetic-test-fixtures")]
@@ -454,7 +465,7 @@ impl Export<'_> {
             definitions: definitions.finish(),
             references: references.finish(),
             journal_hash,
-            domain_hash: self.report.domain_hash,
+            domain_hash: self.faults.domain_hash(self.report.domain_hash),
             posting_hash: self.report.posting_hash,
             identity_map_hash: self.report.identity_map_hash,
             native_head: self.report.native_head.clone(),
