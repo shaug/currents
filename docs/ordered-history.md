@@ -27,9 +27,10 @@ RFC8785 canonical DomainCommitV1 with its own `digest` set to 32 zero bytes. It
 includes previous_digest, native mapping and result. Item digests and raw content
 digests are independent SHA-256 values. SQL guards enforce contiguous sequence,
 previous digest, foreign keys, uniqueness, and immutable committed rows, including
-replacement attempts. Read/open verifies canonical bytes, item order/digests,
-reference index, content digests, commit chain and checkpoint encoding. It never
-skips a malformed record.
+replacement attempts. Each history read verifies canonical bytes, item
+order/digests, reference index, content digests, commit chain and checkpoint
+encoding, and never skips a malformed record. Opening a store reads no history;
+full replay (`recover_into` or `ReplayCoordinator::rebuild`) reads every commit.
 
 Readers pin an existing cutoff and one SQL snapshot. `HistoryStream::next` holds
 one bounded commit, rather than a whole archive. Structured items are limited to 1 MiB, commits to
@@ -40,7 +41,7 @@ commit. The reader retains only digest/verified-byte-count pairs bounded by that
 commit's serialized references, then discards them before the next commit. Every
 reference still checks its index membership, expected byte count and blob
 visibility in the same pinned snapshot. No verification is reused across commits,
-readers, content streams or reopen audits; payloads remain chunk-streamed.
+readers, content streams or whole-history audits; payloads remain chunk-streamed.
 
 ## Native checkpoint codec v1
 
