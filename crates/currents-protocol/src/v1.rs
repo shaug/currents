@@ -374,6 +374,24 @@ dto!(MigrateRequestV1 {
     target_version: u32
 });
 tagged!(MaintenanceRequestV1 { Export(ArchiveRequestV1), Backup(ArchiveRequestV1), Verify(VerifyRequestV1), Rebuild(RebuildRequestV1), Migrate(MigrateRequestV1) });
+pub use currents_types::archive::ArchiveKindV1;
+// What one export wrote or one verification proved about an archive file:
+// the wire form of C13's `ArchiveReport`. `encrypted_bytes` is the file's
+// size and `archive_digest` the SHA-256 of its bytes.
+dto!(ArchiveReportV1 {
+    kind: ArchiveKindV1,
+    dataset_id: Option<DatasetId>,
+    cutoff: CommitSeq,
+    records: Count,
+    encrypted_bytes: Count,
+    archive_digest: Digest,
+    journal_hash: Digest,
+    domain_hash: Digest
+});
+// The answer to one `MaintenanceRequestV1`, which only the host receives.
+// `Archive` answers an export or a verification, and `Error` any request the
+// owner refused.
+tagged!(MaintenanceResponseV1 { Archive(ArchiveReportV1), Error(EngineError) });
 /// Host-supplied context. There is intentionally no Deserialize implementation.
 pub struct RequestContext {
     pub authenticated_client: ClientId,

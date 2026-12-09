@@ -1,6 +1,7 @@
 //! Reproducible schema inventory: cargo run --locked -p currents-protocol --example contracts
 use currents_protocol::{
-    CommandBodyV1, MaintenanceRequestV1, PreviewV1, QueryResponseV1, QueryV1, RequestV1, ResponseV1,
+    ArchiveReportV1, CommandBodyV1, MaintenanceRequestV1, MaintenanceResponseV1, PreviewV1,
+    QueryResponseV1, QueryV1, RequestV1, ResponseV1,
 };
 use currents_types::{
     accounting::{AccountingBatchV1, DateConversionPolicyV1, FrozenAccountingManifestV1},
@@ -66,6 +67,8 @@ fn main() {
         ("RequestV1", RequestV1::schema()),
         ("ResponseV1", ResponseV1::schema()),
         ("MaintenanceRequestV1", MaintenanceRequestV1::schema()),
+        ("MaintenanceResponseV1", MaintenanceResponseV1::schema()),
+        ("ArchiveReportV1", ArchiveReportV1::schema()),
         ("Amount", Amount::schema()),
         ("TemporalValue", TemporalValue::schema()),
         ("AccountValuationV1", AccountValuationV1::schema()),

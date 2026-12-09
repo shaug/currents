@@ -4347,6 +4347,71 @@
       ],
       "type": "object"
     },
+    "ArchiveReportV1": {
+      "additionalProperties": false,
+      "properties": {
+        "archive_digest": {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        },
+        "cutoff": {
+          "maxLength": 20,
+          "pattern": "^(0|[1-9][0-9]{0,19})$",
+          "type": "string"
+        },
+        "dataset_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "not": {
+                "const": "00000000-0000-0000-0000-000000000000"
+              },
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "domain_hash": {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        },
+        "encrypted_bytes": {
+          "maxLength": 20,
+          "pattern": "^(0|[1-9][0-9]{0,19})$",
+          "type": "string"
+        },
+        "journal_hash": {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "Full",
+            "Ingress",
+            "Acknowledgment"
+          ],
+          "type": "string"
+        },
+        "records": {
+          "maxLength": 20,
+          "pattern": "^(0|[1-9][0-9]{0,19})$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "dataset_id",
+        "cutoff",
+        "records",
+        "encrypted_bytes",
+        "archive_digest",
+        "journal_hash",
+        "domain_hash"
+      ],
+      "type": "object"
+    },
     "AssociationRequestV1": {
       "additionalProperties": false,
       "properties": {
@@ -103220,6 +103285,288 @@
               "required": [
                 "dataset_id",
                 "target_version"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "kind",
+            "value"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "MaintenanceResponseV1": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "Archive"
+            },
+            "value": {
+              "additionalProperties": false,
+              "properties": {
+                "archive_digest": {
+                  "pattern": "^[0-9a-f]{64}$",
+                  "type": "string"
+                },
+                "cutoff": {
+                  "maxLength": 20,
+                  "pattern": "^(0|[1-9][0-9]{0,19})$",
+                  "type": "string"
+                },
+                "dataset_id": {
+                  "anyOf": [
+                    {
+                      "format": "uuid",
+                      "not": {
+                        "const": "00000000-0000-0000-0000-000000000000"
+                      },
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "domain_hash": {
+                  "pattern": "^[0-9a-f]{64}$",
+                  "type": "string"
+                },
+                "encrypted_bytes": {
+                  "maxLength": 20,
+                  "pattern": "^(0|[1-9][0-9]{0,19})$",
+                  "type": "string"
+                },
+                "journal_hash": {
+                  "pattern": "^[0-9a-f]{64}$",
+                  "type": "string"
+                },
+                "kind": {
+                  "enum": [
+                    "Full",
+                    "Ingress",
+                    "Acknowledgment"
+                  ],
+                  "type": "string"
+                },
+                "records": {
+                  "maxLength": 20,
+                  "pattern": "^(0|[1-9][0-9]{0,19})$",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kind",
+                "dataset_id",
+                "cutoff",
+                "records",
+                "encrypted_bytes",
+                "archive_digest",
+                "journal_hash",
+                "domain_hash"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "kind",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "Error"
+            },
+            "value": {
+              "additionalProperties": false,
+              "properties": {
+                "affected_scope": {
+                  "items": {
+                    "format": "uuid",
+                    "not": {
+                      "const": "00000000-0000-0000-0000-000000000000"
+                    },
+                    "type": "string"
+                  },
+                  "maxItems": 16384,
+                  "type": "array"
+                },
+                "class": {
+                  "enum": [
+                    "unauthorized",
+                    "locked",
+                    "unsupported_version",
+                    "stale_basis",
+                    "invalid_reference",
+                    "duplicate_recognition",
+                    "allocation_conflict",
+                    "unbalanced",
+                    "precision_or_overflow",
+                    "incomplete_basis",
+                    "integrity_failure",
+                    "storage_failure",
+                    "canceled",
+                    "result_unknown",
+                    "response_too_large"
+                  ],
+                  "type": "string"
+                },
+                "detail": {
+                  "anyOf": [
+                    {
+                      "oneOf": [
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "kind": {
+                              "const": "Residual"
+                            },
+                            "value": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "coefficient": {
+                                  "maxLength": 40,
+                                  "pattern": "^-?(0|[1-9][0-9]{0,38})$",
+                                  "type": "string"
+                                },
+                                "scale": {
+                                  "maximum": 18,
+                                  "minimum": 0,
+                                  "type": "integer"
+                                },
+                                "unit_id": {
+                                  "format": "uuid",
+                                  "not": {
+                                    "const": "00000000-0000-0000-0000-000000000000"
+                                  },
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "coefficient",
+                                "scale",
+                                "unit_id"
+                              ],
+                              "type": "object"
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "value"
+                          ],
+                          "type": "object"
+                        },
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "kind": {
+                              "const": "TooLarge"
+                            },
+                            "value": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "limit": {
+                                  "maxLength": 20,
+                                  "pattern": "^(0|[1-9][0-9]{0,19})$",
+                                  "type": "string"
+                                },
+                                "operations": {
+                                  "maxLength": 20,
+                                  "pattern": "^(0|[1-9][0-9]{0,19})$",
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "operations",
+                                "limit"
+                              ],
+                              "type": "object"
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "value"
+                          ],
+                          "type": "object"
+                        },
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "kind": {
+                              "const": "TooManyRecords"
+                            },
+                            "value": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "limit": {
+                                  "maxLength": 20,
+                                  "pattern": "^(0|[1-9][0-9]{0,19})$",
+                                  "type": "string"
+                                },
+                                "records": {
+                                  "maxLength": 20,
+                                  "pattern": "^(0|[1-9][0-9]{0,19})$",
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "records",
+                                "limit"
+                              ],
+                              "type": "object"
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "value"
+                          ],
+                          "type": "object"
+                        }
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "field": {
+                  "anyOf": [
+                    {
+                      "maxLength": 128,
+                      "pattern": "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)*$",
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "next_action": {
+                  "enum": [
+                    "authenticate",
+                    "unlock",
+                    "upgrade",
+                    "refresh_basis",
+                    "correct_input",
+                    "inspect_evidence",
+                    "retry_same_command",
+                    "recover"
+                  ],
+                  "type": "string"
+                }
+              },
+              "required": [
+                "class",
+                "affected_scope",
+                "field",
+                "next_action",
+                "detail"
               ],
               "type": "object"
             }

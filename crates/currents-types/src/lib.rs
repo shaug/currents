@@ -2,6 +2,7 @@
 extern crate self as currents_types;
 pub mod accounting;
 pub mod amount;
+pub mod archive;
 pub mod associations;
 pub mod errors;
 pub mod evidence;

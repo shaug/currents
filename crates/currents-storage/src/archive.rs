@@ -18,6 +18,7 @@ use std::{
 };
 
 mod load;
+pub use currents_types::archive::ArchiveKindV1;
 
 const SCHEMA: &str = include_str!("../../../schemas/archive/v1/archive.sql");
 const FORMAT_VERSION: u32 = 1;
@@ -52,11 +53,6 @@ impl Default for ArchiveLimits {
     }
 }
 
-currents_types::choices!(ArchiveKindV1 {
-    Full,
-    Ingress,
-    Acknowledgment
-});
 currents_types::choices!(ArchiveCipherV1 { SqlCipher4 });
 currents_types::choices!(ArchiveProfileV1 { CipherProfileV1 });
 currents_types::choices!(ArchiveContentV1 { Records, Evidence });
