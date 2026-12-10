@@ -445,6 +445,8 @@ pub(crate) const GATES: &[Gate] = &[
             "docs/planning/contracts.md",
             "include/currents.h",
             "xtask/Cargo.toml",
+            "xtask/src/checks.rs",
+            "xtask/src/quality.rs",
         ],
     ),
     Gate::suites("CUR-044", &[]),
