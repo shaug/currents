@@ -648,9 +648,24 @@ pub(super) fn evaluate_matrix(
 }
 
 fn capture(root: &Path, program: &str, args: &[&str]) -> Result<Value> {
+    capture_with(root, program, args, &[])
+}
+/// Builds the Rust staticlib into `<root>/target`, where `Package.swift`
+/// links it from, whatever target directory the caller's environment names.
+fn capture_rust_build(root: &Path, configuration: &str) -> Result<Value> {
+    let target = root.join("target");
+    capture_with(
+        root,
+        "cargo",
+        &rust_build_args(configuration),
+        &[("CARGO_TARGET_DIR", target.as_path())],
+    )
+}
+fn capture_with(root: &Path, program: &str, args: &[&str], env: &[(&str, &Path)]) -> Result<Value> {
     // All callers supply checked-in command templates, never artifact contents.
     let out = Command::new(program)
         .args(args)
+        .envs(env.iter().copied())
         .current_dir(root)
         .output()
         .map_err(|e| format!("BLOCKED: {program}: {e}"))?;
@@ -799,7 +814,7 @@ pub(super) fn emit(root: &Path, role: &str) -> Result<PathBuf> {
                 let mut run = json!({"configuration":configuration});
                 // The macOS tests link the Rust staticlib this build writes.
                 if !ios {
-                    run["rust_build"] = capture(root, "cargo", &rust_build_args(configuration))?;
+                    run["rust_build"] = capture_rust_build(root, configuration)?;
                 }
                 if ios || run["rust_build"]["exit"] == 0 {
                     run["build"] = capture(
