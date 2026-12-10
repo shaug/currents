@@ -161,8 +161,8 @@ exclusive, nonblocking `flock` on `lock` for the life of the handle, so a second
 open answers `Locked`.
 
 `create` and `open` refuse a registry directory that is a symlink, belongs to
-another user or has a group or other permission bit, and a `lock`, `CURRENT` or
-`generations` entry that is a symlink. `open_active` refuses a generation
+another user or has a group or other permission bit, and a `lock`, `CURRENT`,
+`generations` or `PROTECTION` entry that is a symlink. `open_active` refuses a generation
 directory or `dataset.db` that is a symlink or has a group or other permission
 bit. Each refusal is `InvalidReference` naming `dir`. The registry checks only
 what lies inside its own directory, so a registry under a symlinked ancestor,
@@ -188,6 +188,42 @@ files are never renamed. A crash or an I/O error before the rename leaves the
 old generation selected, and one after it leaves the new one; both stay on disk
 and open with their own keys. An I/O error answers `StorageFailure`, and the
 caller reopens the registry to learn which generation the marker names.
+
+The registry also holds `PROTECTION`, the dataset's backup record. It is
+canonical JSON, `ProtectionRecordV1 { format, dataset_id, destination, backups,
+last_failure, last_restore_check, rollback }`, with `format` 1, and it holds no
+key bytes and no financial fields. `destination` is the owner's backup
+directory. Each entry in `backups` is a verified backup archive,
+`BackupRecordV1 { generation, instance_id, cutoff, completed_at, archive,
+archive_digest, journal_hash, recovery_key_id }`. `last_failure` holds the time
+and error class of the latest failed backup, `last_restore_check` the time and
+archive digest of the latest restore check, and `rollback` the instance a
+restore made older than a recorded backup. `protection` reads the file, or an
+empty record when it is missing, and refuses it as `open` refuses `CURRENT`:
+another format answers `UnsupportedVersion`, another dataset `Unauthorized`,
+and bytes that do not decode `IntegrityFailure`. `update_protection` applies a
+change to the record, writes `PROTECTION.next` at 0600, flushes it, renames it
+over `PROTECTION` and flushes the registry directory, so a failure before the
+rename leaves the old record. `set_backup_destination` refuses a relative path,
+a path ending in `..`, a path that is missing, not a directory or a symlink,
+however it is spelled, and a path inside the registry directory, each with
+`InvalidReference` naming `destination`. It records the path without a trailing
+`/` or `/.`.
+
+`protection_state(head, recovery_key_stored)` adds the active generation and the
+destination's state: `Unset`, `Unavailable` when the path is missing or
+not a directory, `SameDevice` when it shares the registry directory's device,
+or `OtherDevice`. `BackupPolicy::evaluate(state, now)` then judges protection
+from that state and the host's wall-clock time. Only backups of the active
+instance count, so a restored dataset falls due at once. A backup is due when
+the active instance has none, or when its newest backup's cutoff differs from
+the head and that backup completed `BACKUP_INTERVAL` (24 hours) or more before
+`now`, or after `now`. An unchanged dataset stays protected however old its
+backup is. The action is `BackUp` when a backup is due and the destination is
+reachable, `AskForRecoveryKey` when the host also stores no recovery key, and
+`Wait` otherwise. Protection is degraded by a missing or unavailable
+destination, a destination on the registry's device, a due backup, a due backup
+with no stored recovery key, and a failure newer than the newest backup.
 
 `cargo test -p currents-storage --test generation_activation` kills the process
 and injects an I/O error at each step. The crash claim stops there: whether the

@@ -20,6 +20,8 @@ const LOCK: &str = "lock";
 const CURRENT: &str = "CURRENT";
 const NEXT: &str = "CURRENT.next";
 const GENERATIONS: &str = "generations";
+/// The backup record `backup.rs` reads and writes.
+pub(crate) const PROTECTION: &str = "PROTECTION";
 const MARKER: &str = "GENERATION";
 const DATABASE: &str = "dataset.db";
 /// The directory under the private root that holds every dataset's registry.
@@ -163,11 +165,12 @@ impl GenerationRegistry {
     /// Takes the registry's lock and reads `CURRENT`. A registry with no
     /// `CURRENT` opens with no active generation. Refuses a registry
     /// directory that is a symlink, belongs to another user or that others
-    /// can use, and a `lock`, `CURRENT` or `generations` that is a symlink.
+    /// can use, and a `lock`, `CURRENT`, `generations` or `PROTECTION` that
+    /// is a symlink.
     pub fn open(dir: &Path, dataset: DatasetId) -> Result<Self, EngineError> {
         use rustix::fs::{FlockOperation, flock};
         private_registry(dir)?;
-        for entry in [LOCK, CURRENT, GENERATIONS] {
+        for entry in [LOCK, CURRENT, GENERATIONS, PROTECTION] {
             unlinked(&dir.join(entry))?;
         }
         let lock = OpenOptions::new()
@@ -186,7 +189,7 @@ impl GenerationRegistry {
             }
         })?;
         let active = match std::fs::read(dir.join(CURRENT)) {
-            Ok(bytes) => Some(decode(&bytes, dataset)?),
+            Ok(bytes) => Some(decode(&bytes, FORMAT, dataset, marker_dataset)?),
             Err(error) if error.kind() == ErrorKind::NotFound => None,
             Err(_) => return Err(EngineError::unavailable()),
         };
@@ -205,6 +208,11 @@ impl GenerationRegistry {
 
     pub fn active(&self) -> Option<&GenerationMarkerV1> {
         self.active.as_ref()
+    }
+
+    /// The registry directory.
+    pub(crate) fn dir(&self) -> &Path {
+        &self.dir
     }
 
     /// Opens the active generation's store. Refuses a registry with no
@@ -320,7 +328,7 @@ impl GenerationRegistry {
                 Err(error) if error.kind() == ErrorKind::NotFound => continue,
                 Err(_) => return Err(EngineError::unavailable()),
             };
-            let marker = decode(&bytes, self.dataset)?;
+            let marker = decode(&bytes, FORMAT, self.dataset, marker_dataset)?;
             found.push(RetainedGeneration {
                 active: active == Some(marker.generation),
                 marker,
@@ -369,26 +377,34 @@ impl GenerationFaults {
     }
 }
 
-/// Reads a marker. A format this build does not read answers
-/// `UnsupportedVersion` before the rest of the marker is decoded.
-fn decode(bytes: &[u8], dataset: DatasetId) -> Result<GenerationMarkerV1, EngineError> {
+/// Reads a registry file that names its format and dataset. A format other
+/// than `expected` answers `UnsupportedVersion` before the rest of the file
+/// is decoded, and another dataset's file answers `Unauthorized`.
+pub(crate) fn decode<T: serde::de::DeserializeOwned>(
+    bytes: &[u8],
+    expected: u32,
+    dataset: DatasetId,
+    dataset_of: fn(&T) -> DatasetId,
+) -> Result<T, EngineError> {
     #[derive(serde::Deserialize)]
     struct Format {
         format: u32,
     }
     let Format { format } = serde_json::from_slice(bytes).map_err(|_| schema::failure())?;
-    if format != FORMAT {
+    if format != expected {
         return Err(EngineError::version());
     }
-    let marker: GenerationMarkerV1 =
-        serde_json::from_slice(bytes).map_err(|_| schema::failure())?;
-    if marker.dataset_id != dataset {
+    let decoded: T = serde_json::from_slice(bytes).map_err(|_| schema::failure())?;
+    if dataset_of(&decoded) != dataset {
         return Err(error_of(
             ErrorClass::Unauthorized,
             SafeNextAction::Authenticate,
         ));
     }
-    Ok(marker)
+    Ok(decoded)
+}
+fn marker_dataset(marker: &GenerationMarkerV1) -> DatasetId {
+    marker.dataset_id
 }
 fn error_of(class: ErrorClass, next_action: SafeNextAction) -> EngineError {
     EngineError {
@@ -429,8 +445,8 @@ fn private_registry(dir: &Path) -> Result<(), EngineError> {
     }
     owner_only(&found)
 }
-fn canonical(marker: &GenerationMarkerV1) -> Result<Vec<u8>, EngineError> {
-    serde_json_canonicalizer::to_vec(marker).map_err(|_| EngineError::invalid())
+pub(crate) fn canonical<T: serde::Serialize>(value: &T) -> Result<Vec<u8>, EngineError> {
+    serde_json_canonicalizer::to_vec(value).map_err(|_| EngineError::invalid())
 }
 fn private_dir(path: &Path) -> Result<(), EngineError> {
     DirBuilder::new()
@@ -452,7 +468,7 @@ fn private_file(path: &Path, bytes: &[u8]) -> Result<(), EngineError> {
         .map_err(|_| EngineError::unavailable())
 }
 /// Flushes a file or directory to storage.
-fn flush(path: &Path) -> Result<(), EngineError> {
+pub(crate) fn flush(path: &Path) -> Result<(), EngineError> {
     File::open(path)
         .and_then(|file| file.sync_all())
         .map_err(|_| EngineError::unavailable())
