@@ -44,7 +44,13 @@ pub use currents_cipher::{DatasetKey, RecoveryKey};
 mod scratch;
 pub use scratch::ScratchDirectory;
 
+mod backup;
 mod generations;
+pub use backup::{
+    BACKUP_INTERVAL, BackupAction, BackupFailureV1, BackupPolicy, BackupRecordV1, Degraded,
+    DestinationState, ProtectionRecordV1, ProtectionReport, ProtectionState, RestoreCheckV1,
+    RollbackV1,
+};
 #[cfg(feature = "synthetic-test-fixtures")]
 #[doc(hidden)]
 pub use generations::{GenerationFault, GenerationFaults, GenerationStep};

@@ -405,6 +405,17 @@ pub(crate) const GATES: &[Gate] = &[
             "docs/technical-design.md",
         ],
     ),
+    Gate::suites(
+        "CUR-033",
+        &[
+            "crates/currents-storage/src/backup.rs",
+            "crates/currents-storage/src/generations.rs",
+            "crates/currents-storage/src/lib.rs",
+            "crates/currents-storage/tests/backup_retention.rs",
+            "docs/encrypted-storage.md",
+            "docs/planning/contracts.md",
+        ],
+    ),
     Gate::suites("CUR-044", &[]),
     Gate::suites(
         "CUR-049",
@@ -1584,6 +1595,18 @@ pub(crate) const SUITES: &[Suite] = &[
             "cur_032_3_inactivity",
             "cur_032_5_lock_cancels_check",
             "cur_032_5_replay_check_schedule",
+        ],
+    ),
+    Suite::exact(
+        "CUR-033",
+        "currents-storage",
+        "backup_retention",
+        "",
+        &[
+            "cur_033_1_degraded",
+            "cur_033_1_destination",
+            "cur_033_1_due",
+            "cur_033_1_record",
         ],
     ),
     Suite::exact(
