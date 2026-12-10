@@ -83,6 +83,8 @@ struct Inner {
     /// `Service::write_projection`; take it before `meta`.
     projection: RwLock<Option<Verified>>,
     previews: Mutex<BTreeMap<(SessionId, CommandId), PreviewEntry>>,
+    /// The import files clients stage, which C03 staging owns.
+    staged: AsyncMutex<crate::staging::Files>,
     admissions: AsyncMutex<BTreeMap<CommandId, Admission>>,
     /// The task of every admitted command not yet awaited. `submit` adds
     /// one with no await after admitting its command.
@@ -253,6 +255,7 @@ impl Service {
                 }),
                 projection: RwLock::new(None),
                 previews: Mutex::new(BTreeMap::new()),
+                staged: AsyncMutex::default(),
                 admissions: AsyncMutex::new(BTreeMap::new()),
                 tasks: Mutex::new(vec![]),
                 recovery: crate::replay::RecoveryControl::default(),
@@ -288,7 +291,7 @@ impl Service {
             _ => e,
         })
     }
-    fn authenticate(
+    pub(crate) fn authenticate(
         &self,
         ctx: &RequestContext,
         capability: Option<&str>,
@@ -314,6 +317,13 @@ impl Service {
     /// The dataset this service holds.
     pub(crate) fn dataset(&self) -> DatasetId {
         self.inner.dataset
+    }
+    pub(crate) fn staged_files(&self) -> &AsyncMutex<crate::staging::Files> {
+        &self.inner.staged
+    }
+    /// The open store, or none once the service closes.
+    pub(crate) async fn store(&self) -> tokio::sync::RwLockReadGuard<'_, Option<EncryptedStore>> {
+        self.inner.store.read().await
     }
     pub fn replay_health(&self) -> Result<Health, EngineError> {
         self.inner
@@ -628,7 +638,7 @@ impl Service {
     }
     /// Runs `read` on the exact-current verified projection and its trail,
     /// without copying them, after any commit or step in progress.
-    async fn with_verified_projection<T>(
+    pub(crate) async fn with_verified_projection<T>(
         &self,
         read: impl FnOnce(&Verified) -> T,
     ) -> Result<T, EngineError> {
@@ -772,6 +782,13 @@ impl Service {
         if body.expected_head != prefix.through {
             return Err(error(ErrorClass::StaleBasis));
         }
+        let import = match (&body.operation, import) {
+            (OperationV1::PublishImport(request), None) => match &request.staged {
+                Some(staged) => Some(self.staged_evidence(request, staged, now).await?),
+                None => None,
+            },
+            (_, import) => import,
+        };
         let calendar = match &body.operation {
             OperationV1::SetCommitment(commitment) => {
                 Some(self.retained_calendar(&commitment.calendar_data).await?)
@@ -1795,6 +1812,9 @@ impl Service {
             .lock()
             .map_err(|_| error(ErrorClass::IntegrityFailure))?
             .clear();
+        // A partial file goes with the service; the next open sweeps the
+        // completed one.
+        *self.inner.staged.lock().await = Default::default();
         self.drain().await?;
         let _writer = self.inner.serial.lock().await;
         if let Some(store) = self.inner.store.write().await.take() {

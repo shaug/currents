@@ -46,7 +46,9 @@ impl Service {
                 self.holds(dataset_id)?;
                 ResponseV1::Result(self.cancel(ctx, command_id, digest).await?)
             }
-            RequestV1::StageEvidence(_) => return Err(EngineError::version()),
+            RequestV1::StageEvidence(chunk) => {
+                ResponseV1::Staged(self.stage_evidence(ctx, chunk).await?)
+            }
         })
     }
 

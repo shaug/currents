@@ -225,19 +225,16 @@ async fn a_cancel_for_an_unknown_command_answers_its_digest() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn staging_evidence_answers_unsupported_version() {
+async fn staging_another_datasets_evidence_is_unauthorized() {
     let f = Fixture::new().await;
     let chunk = RequestV1::StageEvidence(EvidenceChunkV1 {
-        dataset_id: dataset(),
+        dataset_id: id(1001),
         file: Digest([1; 32]),
         length: Count(1),
         offset: Count(0),
         bytes: EvidenceBytesV1::new(vec![0]).unwrap(),
     });
     let error = refusal(send_request(&f, &chunk).await);
-    assert_eq!(
-        (error.class, error.next_action),
-        (ErrorClass::UnsupportedVersion, SafeNextAction::Upgrade)
-    );
+    assert_eq!(error.class, ErrorClass::Unauthorized);
     f.service.close().await.unwrap();
 }
