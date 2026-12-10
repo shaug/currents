@@ -428,6 +428,16 @@ pub(crate) const GATES: &[Gate] = &[
             "docs/technical-design.md",
         ],
     ),
+    Gate::suites(
+        "CUR-034",
+        &[
+            "crates/currents-service/src/lib.rs",
+            "crates/currents-service/src/owner.rs",
+            "crates/currents-service/tests/owner_open.rs",
+            "docs/encrypted-storage.md",
+            "docs/planning/contracts.md",
+        ],
+    ),
     Gate::suites("CUR-044", &[]),
     Gate::suites(
         "CUR-049",
@@ -1651,6 +1661,19 @@ pub(crate) const SUITES: &[Suite] = &[
             "cur_033_4_delete_plan",
             "cur_033_6_other_instance",
             "cur_033_6_retirement_guard",
+        ],
+    ),
+    Suite::exact(
+        "CUR-034",
+        "currents-service",
+        "owner_open",
+        "",
+        &[
+            "cur_034_owner_create_then_open",
+            "cur_034_owner_open_refusals",
+            "cur_034_owner_open_wrong_key",
+            "cur_034_owner_request_has_no_key",
+            "cur_034_owner_single_writer",
         ],
     ),
     Suite::exact(
