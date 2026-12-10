@@ -1,13 +1,14 @@
 //! CUR-033 backup protection: the registry's `PROTECTION` record of a
 //! dataset's destination and verified backups, and the policy that judges
-//! from it whether a backup is due and why protection is degraded.
+//! from it whether a backup is due and why protection is degraded, and the
+//! generation directories a crash inside `prepare` leaves behind.
 #[path = "../../currents-domain/tests/support/refusal.rs"]
 mod refusal;
 use currents_cipher::DatasetKey;
 use currents_storage::{
     BackupAction, BackupFailureV1, BackupPolicy, BackupRecordV1, Degraded, DestinationState,
-    GenerationMarkerV1, GenerationRegistry, KeyId, ProtectionRecordV1, ProtectionReport,
-    ProtectionState, RestoreCheckV1, RollbackV1,
+    GenerationId, GenerationMarkerV1, GenerationRegistry, KeyId, ProtectionRecordV1,
+    ProtectionReport, ProtectionState, RestoreCheckV1, RollbackV1,
 };
 use currents_types::{
     errors::ErrorClass,
@@ -70,6 +71,7 @@ fn empty_record() -> ProtectionRecordV1 {
         last_failure: None,
         last_restore_check: None,
         rollback: None,
+        removed: vec![],
     }
 }
 /// The active instance's newest backup, at cutoff 40 completed at T, with
@@ -339,4 +341,47 @@ async fn cur_033_1_destination() {
         .unwrap();
     let state = registry.protection_state(CommitSeq(7), true).unwrap();
     assert_eq!(state.destination, DestinationState::Unset);
+}
+
+#[tokio::test]
+async fn cur_033_6_orphans() {
+    let root = tempfile::tempdir().unwrap();
+    let dir = root.path().join("registry");
+    let mut registry = GenerationRegistry::create(&dir, dataset()).unwrap();
+    let g1 = activate(&mut registry).await.generation;
+    let generation = |n: u128| -> GenerationId {
+        serde_json::from_value(serde_json::json!(uuid::Uuid::from_u128(n))).unwrap()
+    };
+    let path = |id: GenerationId| dir.join("generations").join(id.to_string());
+    // A holds an empty `GENERATION` file and B holds none.
+    let (a, b) = (generation(0x0330_0010), generation(0x0330_0011));
+    for id in [b, a] {
+        std::fs::create_dir(path(id)).unwrap();
+    }
+    std::fs::write(path(a).join("GENERATION"), b"").unwrap();
+    let retained = registry.retained().unwrap();
+    let listed: Vec<_> = retained.iter().map(|r| r.marker.generation).collect();
+    assert_eq!(listed, [g1]);
+    assert_eq!(registry.orphans().unwrap(), [a, b]);
+
+    registry.remove_orphan(a).unwrap();
+    assert!(!path(a).exists());
+    assert_eq!(registry.orphans().unwrap(), [b]);
+
+    let (staged, store) = registry
+        .prepare(DatasetKey::new([0xa2; 32]), KeyId([0xa2; 16]), instance())
+        .await
+        .unwrap();
+    store.close().await.unwrap();
+    let prepared = staged.marker().generation;
+    for refused in [g1, prepared, a] {
+        let error = refuses(registry.remove_orphan(refused), "generation");
+        assert_eq!(error.class, ErrorClass::InvalidReference);
+    }
+    assert!(path(g1).exists() && path(prepared).exists());
+
+    let broken = generation(0x0330_0012);
+    std::fs::create_dir(path(broken)).unwrap();
+    std::fs::write(path(broken).join("GENERATION"), b"{").unwrap();
+    refuses(registry.retained(), ErrorClass::IntegrityFailure);
 }

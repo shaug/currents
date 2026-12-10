@@ -357,6 +357,7 @@ async fn cur_033_2_loss_restore() {
         last_failure: None,
         last_restore_check: None,
         rollback: None,
+        removed: vec![],
     };
     assert_eq!(registry.protection().unwrap(), empty);
     let degraded = [Degraded::NoDestination, Degraded::Overdue];
