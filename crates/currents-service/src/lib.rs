@@ -54,6 +54,14 @@ pub use backup::BackupCoordinator;
 
 mod owner;
 pub use owner::{OpenMode, OwnerDataset, OwnerOpenV1, SystemClock};
+// The owner host's FFI may depend only on this crate and the protocol, so
+// it names the key it opens with and the types `HostGrants` takes here.
+pub use currents_storage::DatasetKey;
+pub use currents_types::{
+    errors::{EngineError, ErrorClass, SafeNextAction},
+    ids::{DatasetId, InstanceId},
+    time::OffsetDateTime,
+};
 
 mod lock;
 pub use lock::{

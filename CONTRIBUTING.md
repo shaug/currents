@@ -24,7 +24,10 @@ all-target warnings-as-errors. The production-only run builds without
 dev-dependencies, so test-only APIs behind the `synthetic-test-fixtures` features,
 such as `DomainState::records_mut`, do not exist there and a production call to one
 fails the gate. Unsafe is forbidden by inherited workspace policy,
-including types/domain/planning. Do not weaken these settings to pass a check.
+including types/domain/planning. `currents-ffi` alone denies it instead, so
+that its exported C functions can read caller memory; each function that uses
+it has an `#[expect(unsafe_code)]` with a reviewed entry in
+docs/lint-allowlist.json. Do not weaken these settings to pass a check.
 Build-only xtask uses exact-pinned syn 3.0.10 to parse Rust attributes rather than
 splitting source text; conditional/macro-generated exceptions are rejected.
 Function-scoped exceptions require an explicit reason and matching reviewed entry
@@ -32,9 +35,10 @@ in docs/lint-allowlist.json; `expect` also fails when no longer needed.
 Release overflow checks are enabled and panic unwinds.
 
 Schema drift compares the generator output byte-for-byte. Exact opened-schema
-attestation verifies the authority migration. A file under `include/` or
-`migrations/` fails the quality gate with `BLOCKED` until its ticket registers a
-drift check.
+attestation verifies the authority migration. `include/currents.h` must match
+the header `cargo xtask generate header` writes with cbindgen, byte for byte.
+Any other file under `include/` or `migrations/` fails the quality gate with
+`BLOCKED` until its ticket registers a drift check.
 
 Name each integration test file after the behavior it covers, such as
 `segment_replacement.rs` or `lot_basis.rs`, not after the ticket that added it.
