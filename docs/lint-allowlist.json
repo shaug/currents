@@ -28,5 +28,17 @@
     "function": "main",
     "attribute": "#[expect(clippy::print_stdout, clippy::print_stderr, reason = \"the verifier reports its result and refusal on stdout and stderr\")]",
     "justification": "The verifier binary prints one result line on stdout or one refusal line on stderr. Both hold only the archive kind, counts, hashes, the failed step, the error class and the next action."
+  },
+  {
+    "path": "crates/currents-ffi/src/lib.rs",
+    "function": "currents_owner_open_v1",
+    "attribute": "#[expect(unsafe_code, reason = \"C14: the exported open reads the caller's request and key and writes its handle\")]",
+    "justification": "The C caller passes the request, the key and the output as raw pointers. The function refuses a null or misaligned pointer, a key length other than 32 and a request length outside 1 to 65,536 before it reads two slices of those lengths and writes one u64. Its body runs inside the panic guard."
+  },
+  {
+    "path": "crates/currents-ffi/src/lib.rs",
+    "function": "currents_close_v1",
+    "attribute": "#[expect(unsafe_code, reason = \"C14: the exported close is a C symbol; its body is safe Rust\")]",
+    "justification": "Only the unmangled C symbol needs unsafe. The function takes a handle by value, dereferences no pointer, and runs inside the panic guard."
   }
 ]

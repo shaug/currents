@@ -588,6 +588,15 @@ pub(crate) fn option(args: &[String], name: &str) -> Result<Option<PathBuf>> {
         .map(Some)
         .ok_or_else(|| format!("missing {name} value"))
 }
+/// Writes the C14 header that cbindgen generates from currents-ffi.
+fn generate_header() -> Result<Value> {
+    let header = crate::quality::header()?;
+    let path = root().join(crate::quality::HEADER);
+    fs::create_dir_all(path.parent().ok_or("header has no directory")?)
+        .map_err(|e| e.to_string())?;
+    fs::write(&path, &header).map_err(|e| e.to_string())?;
+    Ok(json!({"header":crate::quality::HEADER,"sha256":sha(&header)}))
+}
 pub fn run(args: Vec<String>) -> Result<()> {
     if args == ["household-readiness"] {
         return crate::readiness::inspect_stdin();
@@ -606,6 +615,7 @@ pub fn run(args: Vec<String>) -> Result<()> {
         ("ticket",name)=>ticket(name),
         ("check","quality")=>quality(), ("check","quality-ci")=>quality_ci(), ("check","core")=>core(false, None), ("check","msrv")=>core(true, None),
         ("check","docs")=>crate::quality::docs(None),
+        ("generate","header")=>generate_header(),
         ("check","privacy")=>crate::quality::privacy(&root()),
         ("qualify", "format"|"compile"|"lints"|"allowlist"|"nested-cargo"|"outbound"|"bare-refusals"|"schema-drift"|"workflow-security"|"privacy"|"docs"|"generated-drift"|"doc-links"|"dependencies")=>crate::quality::qualify(gate, &args),
         ("qualify","workspace")=>workspace(),
