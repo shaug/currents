@@ -258,6 +258,11 @@ impl HostGrants for Host {
             QueryV1::RunForecast(_) => (vec![], &[]),
             QueryV1::CompareForecast(compare) => (vec![compare.run.into()], &[]),
             QueryV1::QueryClaim(read) => (vec![read.claim.into()], &[]),
+            QueryV1::QueryValuation(q) | QueryV1::QueryAllocation(q) => (vec![], &q.accounts),
+            QueryV1::QueryAccountHistory(q) => (vec![], &q.accounts),
+            QueryV1::QueryPositionHistory(q) => (vec![q.position.into()], &[]),
+            QueryV1::QueryLots(q) => (vec![q.position.into()], &[]),
+            QueryV1::QueryUnrealized(q) => (vec![q.position.into()], &[]),
         };
         if self.unrelated.load(Ordering::SeqCst)
             || (!self.every_account.load(Ordering::SeqCst) && !accounts.is_empty())

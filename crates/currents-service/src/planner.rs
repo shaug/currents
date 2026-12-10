@@ -6,7 +6,7 @@ use currents_domain::audit_trail::AuditTrail;
 use currents_domain::catalog::CatalogEngine;
 use currents_domain::correction::CorrectionEngine;
 use currents_domain::history::HistoryEngine;
-use currents_domain::investments::{BasisEngine, InvestmentEngine};
+use currents_domain::investments::{BasisEngine, InvestmentEngine, ValuationEngine};
 use currents_domain::matches::MatchEngine;
 use currents_domain::organization::OrganizationEngine;
 use currents_domain::policy::PolicyEngine;
@@ -136,6 +136,17 @@ impl CommandPlanner for DomainPlanner {
                 InvestmentEngine::recognize(state, request)?,
                 Recognition,
                 Some(request.governing_policy.clone()),
+            ),
+            // The dividend's adoption names the policy it governs under.
+            OperationV1::RecordReinvestment(request) => (
+                InvestmentEngine::reinvest_traced(state, request, Some(trail))?,
+                Recognition,
+                Some(request.dividend.governing_policy.clone()),
+            ),
+            OperationV1::ReviseSecurity(security) => (
+                InvestmentEngine::revise_security(state, security)?,
+                Catalog,
+                None,
             ),
             OperationV1::AdoptDisposalBasis(request) => {
                 (BasisEngine::adopt(state, request)?, Recognition, None)
@@ -453,9 +464,10 @@ impl CommandPlanner for DomainPlanner {
     }
 
     /// Position queries, explanations and history queries answer from
-    /// `state` and its trail, and review, claim, report and suggestion
-    /// queries from `state`. The engines refuse a basis other than its
-    /// commit.
+    /// `state` and its trail, and review, claim, report, suggestion and
+    /// investment queries from `state`. The engines refuse a basis other
+    /// than its commit; the investment engines read no basis, so the
+    /// planner refuses one here.
     fn query(
         &self,
         query: &QueryV1,
@@ -500,6 +512,32 @@ impl CommandPlanner for DomainPlanner {
                     variable_rates,
                 })
             }
+            QueryV1::QueryValuation(q) => QueryOutputV1::Valuation(ValuationEngine::value(
+                at(state, &q.basis)?,
+                &q.accounts,
+                q.currency,
+                q.on.0,
+            )?),
+            QueryV1::QueryAllocation(q) => {
+                let valuation =
+                    ValuationEngine::value(at(state, &q.basis)?, &q.accounts, q.currency, q.on.0)?;
+                QueryOutputV1::Allocation(ValuationEngine::allocation(&valuation)?)
+            }
+            QueryV1::QueryAccountHistory(q) => QueryOutputV1::ReportedValues(
+                ValuationEngine::account_history(at(state, &q.basis)?, &q.accounts)?,
+            ),
+            QueryV1::QueryPositionHistory(q) => QueryOutputV1::ReportedValues(
+                ValuationEngine::position_history(at(state, &q.basis)?, q.position)?,
+            ),
+            QueryV1::QueryLots(q) => {
+                QueryOutputV1::Lots(BasisEngine::lots(at(state, &q.basis)?, q.position, q.on.0)?)
+            }
+            QueryV1::QueryUnrealized(q) => QueryOutputV1::Unrealized(BasisEngine::unrealized(
+                at(state, &q.basis)?,
+                q.position,
+                q.currency,
+                q.on.0,
+            )?),
             _ => return Err(EngineError::version()),
         };
         Ok(QueryResponseV1 {
@@ -527,6 +565,14 @@ impl CommandPlanner for DomainPlanner {
             output: QueryOutputV1::Forecast(ForecastEngine::run(request, &inputs)?),
         })
     }
+}
+
+/// `state`, when `basis` names its commit; any other basis is stale.
+fn at<'a>(state: &'a DomainState, basis: &ReadBasis) -> Result<&'a DomainState, EngineError> {
+    if basis.through_commit != state.through() {
+        return Err(crate::admission::error(ErrorClass::StaleBasis));
+    }
+    Ok(state)
 }
 
 /// A record ID derived from the command's, so a retried command plans the
