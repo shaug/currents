@@ -127,9 +127,9 @@ pub unsafe extern "C" fn currents_owner_open_v1(
 }
 
 /// Closes the service `service` names: revokes its sessions, frees its
-/// buffers, and returns after the dataset's close finishes and its runtime
-/// stops. Its handle, and every session and buffer handle of it, name
-/// nothing after.
+/// buffers, and returns after the dataset's close finishes, every call
+/// still running on the service returns, and its runtime stops. Its
+/// handle, and every session and buffer handle of it, name nothing after.
 #[expect(
     unsafe_code,
     reason = "C14: the exported close is a C symbol; its body is safe Rust"
@@ -446,12 +446,21 @@ fn close(service: u64) -> Status {
     shut(open)
 }
 
-/// Closes `open`'s service, which revokes its sessions, then drops the
-/// dataset, which releases the registry's lock, and stops the runtime. A
-/// call still running on another thread drops them when it returns.
-fn shut(open: Arc<OpenService>) -> Status {
+/// Closes `open`'s service, which revokes its sessions, waits until no call
+/// on another thread still holds the service, then drops the dataset, which
+/// releases the registry's lock, and stops the runtime.
+fn shut(mut open: Arc<OpenService>) -> Status {
     let closed = open.runtime.block_on(open.dataset.service().close());
-    drop(open);
+    // A call that cloned the service before close removed it finishes
+    // against the closed service and drops its clone.
+    let only = loop {
+        match Arc::try_unwrap(open) {
+            Ok(only) => break only,
+            Err(shared) => open = shared,
+        }
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    };
+    drop(only);
     match closed {
         Ok(()) => Status::Ok,
         Err(_) => Status::ServiceFailed,

@@ -81,9 +81,9 @@ CurrentsStatus currents_owner_open_v1(const uint8_t *request,
 
 /**
  * Closes the service `service` names: revokes its sessions, frees its
- * buffers, and returns after the dataset's close finishes and its runtime
- * stops. Its handle, and every session and buffer handle of it, name
- * nothing after.
+ * buffers, and returns after the dataset's close finishes, every call
+ * still running on the service returns, and its runtime stops. Its
+ * handle, and every session and buffer handle of it, name nothing after.
  */
 CurrentsStatus currents_close_v1(uint64_t service);
 
