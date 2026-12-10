@@ -234,8 +234,8 @@ impl GenerationRegistry {
 
     /// Applies `change` to the record and replaces `PROTECTION` with the
     /// result: writes `PROTECTION.next` at 0600, flushes it, renames it over
-    /// `PROTECTION` and flushes the registry directory. A failure leaves the
-    /// old record.
+    /// `PROTECTION` and flushes the registry directory. A failure before the
+    /// rename leaves the old record.
     pub fn update_protection(
         &mut self,
         change: impl FnOnce(&mut ProtectionRecordV1),
@@ -259,22 +259,28 @@ impl GenerationRegistry {
         Ok(record)
     }
 
-    /// Records `dir` as the backup destination. Refuses a relative path, a
-    /// path that is missing, not a directory or a symlink, and a path inside
-    /// the registry directory, each with `InvalidReference` naming
-    /// `destination`.
+    /// Records `dir` as the backup destination, without a trailing `/` or
+    /// `/.`. Refuses a relative path, a path ending in `..`, a path that is
+    /// missing, not a directory or a symlink, and a path inside the registry
+    /// directory, each with `InvalidReference` naming `destination`.
     pub fn set_backup_destination(&mut self, dir: &Path) -> Result<(), EngineError> {
         let refused = || EngineError::refused("destination");
-        let found = std::fs::symlink_metadata(dir).map_err(|_| refused())?;
-        if !dir.is_absolute() || !found.is_dir() {
+        // `lstat` follows a final symlink named with a trailing `/` or `/.`,
+        // so the check reads the entry by its parent and its own name.
+        let dir = match (dir.parent(), dir.file_name()) {
+            (Some(parent), Some(name)) if dir.is_absolute() => parent.join(name),
+            _ => return Err(refused()),
+        };
+        let found = std::fs::symlink_metadata(&dir).map_err(|_| refused())?;
+        if !found.is_dir() {
             return Err(refused());
         }
-        let resolved = std::fs::canonicalize(dir).map_err(|_| refused())?;
+        let resolved = std::fs::canonicalize(&dir).map_err(|_| refused())?;
         let registry = std::fs::canonicalize(self.dir()).map_err(|_| EngineError::unavailable())?;
         if resolved.starts_with(registry) {
             return Err(refused());
         }
-        self.update_protection(|record| record.destination = Some(dir.to_owned()))?;
+        self.update_protection(|record| record.destination = Some(dir))?;
         Ok(())
     }
 

@@ -299,11 +299,15 @@ async fn cur_033_1_destination() {
     symlink(&destination, &link).unwrap();
     let inside = dir.join("backups");
     std::fs::create_dir(&inside).unwrap();
+    let link_slash = PathBuf::from(format!("{}/", link.display()));
     for refused in [
         Path::new("relative/backups"),
         &root.path().join("missing"),
         &file,
         &link,
+        &link_slash,
+        &link.join("."),
+        &destination.join(".."),
         &inside,
         &dir,
     ] {
@@ -314,6 +318,11 @@ async fn cur_033_1_destination() {
             "{refused:?}"
         );
     }
+    registry
+        .set_backup_destination(&destination.join("."))
+        .unwrap();
+    let recorded = registry.protection().unwrap().destination;
+    assert_eq!(recorded, Some(destination.clone()));
 
     let marker = activate(&mut registry).await;
     let state = registry.protection_state(CommitSeq(7), false).unwrap();

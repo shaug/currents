@@ -203,10 +203,12 @@ empty record when it is missing, and refuses it as `open` refuses `CURRENT`:
 another format answers `UnsupportedVersion`, another dataset `Unauthorized`,
 and bytes that do not decode `IntegrityFailure`. `update_protection` applies a
 change to the record, writes `PROTECTION.next` at 0600, flushes it, renames it
-over `PROTECTION` and flushes the registry directory, so a failure leaves the
-old record. `set_backup_destination` refuses a relative path, a path that is
-missing, not a directory or a symlink, and a path inside the registry
-directory, each with `InvalidReference` naming `destination`.
+over `PROTECTION` and flushes the registry directory, so a failure before the
+rename leaves the old record. `set_backup_destination` refuses a relative path,
+a path ending in `..`, a path that is missing, not a directory or a symlink,
+however it is spelled, and a path inside the registry directory, each with
+`InvalidReference` naming `destination`. It records the path without a trailing
+`/` or `/.`.
 
 `protection_state(head, recovery_key_stored)` adds the active generation and the
 destination's state: `Unset`, `Unavailable` when the path is missing or
