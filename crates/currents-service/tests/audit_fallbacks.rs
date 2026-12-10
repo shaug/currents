@@ -8,8 +8,9 @@ use currents_domain::{
 };
 use currents_planning::calendar::CalendarEngine;
 use currents_protocol::{
-    CommandBodyV1, ExplainQueryV1, HistoryQueryV1, OperationV1, PositionQueryV1, QueryOutputV1,
-    QueryV1, ReportQueryV1, ReviewQueryV1, SuggestionQueryV1, decode,
+    AccountHistoryQueryV1, CommandBodyV1, ExplainQueryV1, HistoryQueryV1, LotsQueryV1, OperationV1,
+    PositionHistoryQueryV1, PositionQueryV1, QueryOutputV1, QueryV1, ReportQueryV1, ReviewQueryV1,
+    SuggestionQueryV1, UnrealizedQueryV1, ValuationQueryV1, decode,
 };
 // The lifecycle support names the service crate this way.
 use currents_service::{self as service_api, CommandPlanner, DomainPlanner, ImportEvidence};
@@ -20,10 +21,11 @@ use currents_types::{
     },
     errors::ErrorClass,
     evidence::{
-        ImportContext, ImportFormat, ImportRowIds, ObservationKind, ParserProfile,
-        RelationshipKind, SourceIdentityV1,
+        HoldingsProfile, HoldingsSecurity, ImportContext, ImportFormat, ImportRowIds,
+        ObservationKind, ParserProfile, RelationshipKind, SourceIdentityV1,
     },
     ids::{AccountId, CommitSeq, DatasetId, Fraction, RecordId, Seconds},
+    investments::SecuritySourceIdV1,
     ledger::{
         AccountClass, CorrectionChangeV1, CorrectionRequestV1, CorrectionV1, NormalSign,
         UnitDefinition, UnitKind,
@@ -34,8 +36,8 @@ use currents_types::{
         ValueChangeV1,
     },
     planning::{
-        CommitmentVersionV1, ForecastAssumptionV1, ForecastComparisonRequestV1, ForecastMonthsV1,
-        ForecastRequestV1, PlanningAmountsV1, ScenarioV1, StartingInclusionV1,
+        CivilDateV1, CommitmentVersionV1, ForecastAssumptionV1, ForecastComparisonRequestV1,
+        ForecastMonthsV1, ForecastRequestV1, PlanningAmountsV1, ScenarioV1, StartingInclusionV1,
     },
     policy::{
         FreshnessSourceV1, FreshnessThresholdV1, OwnershipV1, PolicyChangeV1, SetDatasetPolicyV1,
@@ -141,12 +143,21 @@ const Q2: u32 = 6180;
 const K2: u32 = 6190;
 const T: u32 = 6280;
 const P2: u32 = 6210;
+/// Position P, the golden trade's, and income account N, where the golden
+/// reinvestment's dividend posts.
+const P: u32 = 6200;
+const N: u32 = 6170;
 /// The receipts of the cash, quantity and transfer rows the golden trade
 /// and lot transfer bind, and the base of the transfer family.
 const CASH_ROWS: u32 = 8000;
 const QUANTITY_ROWS: u32 = 8100;
 const TRANSFER_ROWS: u32 = 7700;
 const FAMILY: u32 = 7800;
+/// The receipts of the golden reinvestment's cash rows and quantity row.
+const REINVEST_CASH: u32 = 8300;
+const REINVEST_QUANTITY: u32 = 8350;
+/// The receipt of the SECA price the investment reads value P with.
+const PRICE: u32 = 9300;
 /// The CSV rows of -96 USD on C: two posted duplicates, one pending row and
 /// one more row a sample adopts.
 const ROWS: [(u32, &str); 4] = [
@@ -258,7 +269,7 @@ fn account(n: u32) -> AccountId {
 /// its unit, class and control role (`None` for an external account), and
 /// the denominator of its owned share. The loan and exchange accounts come
 /// first, then the investment accounts.
-const ACCOUNTS: [(u32, u32, AccountClass, Option<ControlRoleV1>, i64); 16] = {
+const ACCOUNTS: [(u32, u32, AccountClass, Option<ControlRoleV1>, i64); 17] = {
     use AccountClass::*;
     use ControlRoleV1::*;
     [
@@ -278,6 +289,7 @@ const ACCOUNTS: [(u32, u32, AccountClass, Option<ControlRoleV1>, i64); 16] = {
         (DC, 1, Equity, Some(DisposalClearing), 1),
         (G, 1, Income, Some(RealizedGain), 1),
         (T, SECA_UNIT, Asset, Some(Clearing), 1),
+        (N, 1, Income, Some(IncomeFlow), 1),
     ]
 };
 
@@ -331,7 +343,44 @@ fn currency(n: u32, code: &str) -> UnitDefinition {
 /// observation, product and facet the next three IDs.
 fn rows(receipt: u32, csv: &str, unit: UnitDefinition) -> ImportEvidence {
     let rows = u32::try_from(csv.lines().count() - 1).unwrap();
-    let context = ImportContext {
+    let input = BoundedEvidence::new(
+        "synthetic.csv",
+        csv.as_bytes().to_vec(),
+        context(receipt, rows),
+    );
+    let profile = ParserProfile {
+        format: ImportFormat::SyntheticCsv,
+        parser_version: "1".into(),
+        unit,
+    };
+    ImportEvidence::new(FileParser::parse(input.unwrap(), profile).unwrap()).unwrap()
+}
+
+/// The SECA price of 55.50 on basis 2 on 2026-11-21, as the import of
+/// receipt `receipt`, whose snapshot record is the receipt plus 90.
+fn price(receipt: u32, unit: UnitDefinition) -> ImportEvidence {
+    let file = include_bytes!("../../../fixtures/investments/quantity/prices-2026-11-21.json");
+    let profile = HoldingsProfile {
+        parser_version: "1".into(),
+        currency: currency(1, "USD"),
+        securities: vec![HoldingsSecurity {
+            identifier: SecuritySourceIdV1 {
+                source: "synthetic-broker".into(),
+                identifier: "SYN-0001".into(),
+            },
+            security: fixture::id(6000),
+            unit,
+        }],
+        snapshot: fixture::id(receipt + 90),
+    };
+    let input = BoundedEvidence::new("prices.json", file.to_vec(), context(receipt, 1)).unwrap();
+    ImportEvidence::new(FileParser::parse_holdings(input, profile).unwrap()).unwrap()
+}
+
+/// The import context of receipt `receipt` with `rows` rows, each row's
+/// observation, product and facet the next three IDs.
+fn context(receipt: u32, rows: u32) -> ImportContext {
+    ImportContext {
         receipt_id: fixture::id(receipt),
         source: SourceIdentityV1 {
             source: "synthetic".into(),
@@ -348,14 +397,7 @@ fn rows(receipt: u32, csv: &str, unit: UnitDefinition) -> ImportEvidence {
                 facet: fixture::id(receipt + 3 + 3 * i),
             })
             .collect(),
-    };
-    let input = BoundedEvidence::new("synthetic.csv", csv.as_bytes().to_vec(), context).unwrap();
-    let profile = ParserProfile {
-        format: ImportFormat::SyntheticCsv,
-        parser_version: "1".into(),
-        unit,
-    };
-    ImportEvidence::new(FileParser::parse(input, profile).unwrap()).unwrap()
+    }
 }
 
 /// The posted adoption of CSV row `n` on `day`, against the expense account.
@@ -729,6 +771,8 @@ async fn only_named_cases_run_the_full_audit() {
         OperationV1::DeclareSecurity(security.clone()),
     )
     .await;
+    w.sample("ReviseSecurity@head", golden("ReviseSecurity"))
+        .await;
     for declaration in declarations(&ACCOUNTS[8..]) {
         w.commit(declaration).await;
     }
@@ -750,8 +794,21 @@ async fn only_named_cases_run_the_full_audit() {
     w.import(rows(CASH_ROWS, cash, currency(1, "USD"))).await;
     let quantity = "original_id,amount,unit,effective,description\n\
         buy,3,SCA,2026-02-02,synthetic buy of 3 SECA\n";
-    w.import(rows(QUANTITY_ROWS, quantity, security.unit)).await;
+    w.import(rows(QUANTITY_ROWS, quantity, security.unit.clone()))
+        .await;
     w.sample_commit("RecordTrade@head", golden("RecordTrade"))
+        .await;
+    // A dividend on C that buys one more share, previewed before the split.
+    let cash = "original_id,amount,unit,effective,description\n\
+        dividend,15.00,USD,2026-03-02,synthetic SECA dividend\n\
+        reinvest,-15.00,USD,2026-03-02,synthetic reinvested dividend\n";
+    w.import(rows(REINVEST_CASH, cash, currency(1, "USD")))
+        .await;
+    let quantity = "original_id,amount,unit,effective,description\n\
+        reinvest,1,SCA,2026-03-02,synthetic reinvested dividend\n";
+    w.import(rows(REINVEST_QUANTITY, quantity, security.unit))
+        .await;
+    w.sample("RecordReinvestment@head", golden("RecordReinvestment"))
         .await;
     let transfer = security_transfers::movement_rows(&[
         ("send-x", "2026-03-02", "-1", "SCA"),
@@ -991,6 +1048,57 @@ async fn only_named_cases_run_the_full_audit() {
         account: account(C),
     });
     w.query("QuerySuggestions@head", suggestions).await;
+    // The investment reads of Q and of P, once a price values P.
+    let OperationV1::DeclareSecurity(security) = golden("DeclareSecurity") else {
+        panic!("a security")
+    };
+    w.import(price(PRICE, security.unit)).await;
+    let priced = w.f.state().through();
+    let on: CivilDateV1 = serde_json::from_value(serde_json::json!("2026-11-30")).unwrap();
+    let valuation = ValuationQueryV1 {
+        basis: read_basis(priced),
+        accounts: vec![account(Q)],
+        currency: fixture::id(1),
+        on,
+    };
+    let position = fixture::id(P);
+    for (key, query) in [
+        ("QueryValuation", QueryV1::QueryValuation(valuation.clone())),
+        ("QueryAllocation", QueryV1::QueryAllocation(valuation)),
+        (
+            "QueryAccountHistory",
+            QueryV1::QueryAccountHistory(AccountHistoryQueryV1 {
+                basis: read_basis(priced),
+                accounts: vec![account(Q)],
+            }),
+        ),
+        (
+            "QueryPositionHistory",
+            QueryV1::QueryPositionHistory(PositionHistoryQueryV1 {
+                basis: read_basis(priced),
+                position,
+            }),
+        ),
+        (
+            "QueryLots",
+            QueryV1::QueryLots(LotsQueryV1 {
+                basis: read_basis(priced),
+                position,
+                on,
+            }),
+        ),
+        (
+            "QueryUnrealized",
+            QueryV1::QueryUnrealized(UnrealizedQueryV1 {
+                basis: read_basis(priced),
+                position,
+                currency: fixture::id(1),
+                on,
+            }),
+        ),
+    ] {
+        w.query(&format!("{key}@head"), query).await;
+    }
 
     // A forecast of the commitment, through a scenario that names it.
     let OperationV1::SetScenario(mut named) = scenario(head) else {

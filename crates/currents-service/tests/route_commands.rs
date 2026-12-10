@@ -986,8 +986,11 @@ async fn cur_022_wire_investment_commands() {
     replays_identically(f, &path).await;
 }
 
-/// Income account N, where SECA's dividends post.
+/// Income account N, where SECA's dividends post, and the receipts of the
+/// reinvestment's cash rows on C and its quantity row on Q.
 const N: u32 = 6170;
+const REINVEST_CASH: u32 = 8300;
+const REINVEST_QUANTITY: u32 = 8350;
 /// SECA's second revision.
 const SECA_REVISION: u32 = 6003;
 
@@ -1024,10 +1027,10 @@ async fn reinvesting(path: &Path) -> support::Fixture {
     let cash = "original_id,amount,unit,effective,description\n\
         dividend,15.00,USD,2026-03-02,synthetic SECA dividend\n\
         reinvest,-15.00,USD,2026-03-02,synthetic reinvested dividend\n";
-    import_rows(&mut f, 21_030, CASH_ROWS, cash, unit(1, "USD")).await;
+    import_rows(&mut f, 21_030, REINVEST_CASH, cash, unit(1, "USD")).await;
     let quantity = "original_id,amount,unit,effective,description\n\
         reinvest,1,SCA,2026-03-02,synthetic reinvested dividend\n";
-    import_rows(&mut f, 21_031, QUANTITY_ROWS, quantity, seca).await;
+    import_rows(&mut f, 21_031, REINVEST_QUANTITY, quantity, seca).await;
     f
 }
 

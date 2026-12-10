@@ -127,7 +127,7 @@ const CUR_022: [Vector; 10] = [
     (
         "specified-commands.json",
         "RecordReinvestment",
-        "4d15089be02a145a3b96ddde6ee429cbe9373eed81a6e6b3fc7fdc6f249aff6b",
+        "bba680badd2a61fe403449c1443de3284228d663cdd982455351dcf6ff584af0",
     ),
     (
         "specified-commands.json",
