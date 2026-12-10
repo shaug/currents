@@ -4,10 +4,24 @@ version.workspace = true
 edition.workspace = true
 publish.workspace = true
 
-[lints]
-workspace = true
+# The workspace lints, except that `unsafe` is denied rather than forbidden:
+# each function that needs it carries a function-scoped
+# `#[expect(unsafe_code)]` listed in docs/lint-allowlist.json.
+[lints.rust]
+unsafe_code = "deny"
+
+[lints.clippy]
+all = "warn"
 
 [dependencies]
+currents-service.workspace = true
+currents-protocol.workspace = true
+tokio.workspace = true
+zeroize.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+tempfile.workspace = true
 
 [lib]
 crate-type = ["rlib", "staticlib"]
