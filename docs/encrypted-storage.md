@@ -225,6 +225,18 @@ reachable, `AskForRecoveryKey` when the host also stores no recovery key, and
 destination, a destination on the registry's device, a due backup, a due backup
 with no stored recovery key, and a failure newer than the newest backup.
 
+`BackupCoordinator::back_up` writes each backup to a new file in the
+destination, `currents-DATASET_ID-CUTOFF-RANDOM.cur`, where `CUTOFF` is the
+basis's commit and `RANDOM` is 16 random hex digits, so each backup keeps its
+own file. It exports through `maintain(Export)`, which publishes the file only
+after full replay verifies it, and a backup counts only after `Export`
+publishes it: the registry records it then, and records a refusal as a failure.
+`check_restore` replays a recorded backup with `verify_full` under the recovery
+key the owner enters, and records the check when the archive's digest matches
+the record. Before `GenerationCoordinator::activate` switches the marker to a
+restored generation, it sets `rollback` when a recorded backup's cutoff passes
+the restored head, and clears it otherwise.
+
 `cargo test -p currents-storage --test generation_activation` kills the process
 and injects an I/O error at each step. The crash claim stops there: whether the
 platform's flushes survive power loss needs its own qualification.

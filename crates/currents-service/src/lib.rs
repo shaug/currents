@@ -48,6 +48,9 @@ pub use archive::{ArchiveCoordinator, ArchiveReport, VerifiedFullArchive};
 mod lifecycle;
 pub use lifecycle::{ActivationReport, GenerationCoordinator, StagedGeneration};
 
+mod backup;
+pub use backup::BackupCoordinator;
+
 mod lock;
 pub use lock::{
     HostAction, HostSchedule, INACTIVITY_LOCK, REPLAY_CHECK_IDLE, REPLAY_CHECK_INTERVAL,

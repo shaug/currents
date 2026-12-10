@@ -464,21 +464,14 @@ async fn cur_029_7() {
         ErrorClass::Unauthorized,
     );
     assert_eq!(names(h.dir.path()), before);
-    // Backup and migration have no owner yet.
+    // Migration has no owner yet.
     let dataset_id = support::id::<DatasetId>(1000);
-    for request in [
-        MaintenanceRequestV1::Backup(ArchiveRequestV1 {
-            basis: generations::read_basis(head),
-            destination: path("backup.archive"),
-        }),
-        MaintenanceRequestV1::Migrate(MigrateRequestV1 {
-            dataset_id,
-            target_version: 2,
-        }),
-    ] {
-        let error = refuses(maintain(request).await, ErrorClass::UnsupportedVersion);
-        assert_eq!(error.next_action, SafeNextAction::Upgrade);
-    }
+    let migrate = MaintenanceRequestV1::Migrate(MigrateRequestV1 {
+        dataset_id,
+        target_version: 2,
+    });
+    let error = refuses(maintain(migrate).await, ErrorClass::UnsupportedVersion);
+    assert_eq!(error.next_action, SafeNextAction::Upgrade);
     assert_eq!(names(h.dir.path()), before);
     let exported = maintain(export(generations::read_basis(head), "full.archive"))
         .await
