@@ -184,6 +184,12 @@ pub unsafe extern "C" fn currents_bind_session_v1(
         }
         let id = host.session;
         match SESSIONS.insert(Session { service, host }) {
+            // Close removes the service before its sessions, so checking the
+            // service after the insert leaves no session behind a close.
+            Ok(session) if SERVICES.with(service, |_| ()).is_none() => {
+                SESSIONS.remove(session);
+                Status::InvalidHandle
+            }
             Ok(session) => {
                 // SAFETY: the pointer is not null and is aligned, and the
                 // caller guarantees it is writable for the call.
@@ -254,7 +260,7 @@ pub unsafe extern "C" fn currents_dispatch_v1(
         let bytes = open
             .runtime
             .block_on(open.dataset.service().dispatch(ctx, request));
-        match store(session, bytes) {
+        match store(bound.service, session, bytes) {
             Ok(buffer) => {
                 // SAFETY: the pointer is not null and is aligned, and the
                 // caller guarantees it is writable for the call.
@@ -370,18 +376,24 @@ fn checked(request: *const u8, request_len: usize, out: *mut u64) -> bool {
         && (1..=MAX_MESSAGE_BYTES).contains(&request_len)
 }
 
-/// Stores `bytes` in a new buffer of `session` and returns its handle. A
-/// failed store, and a session revoked while the service worked, answer
-/// `ResultUnknown`.
-fn store(session: u64, bytes: Vec<u8>) -> Result<u64, Status> {
-    let service = service_of(session).ok_or(Status::ResultUnknown)?;
-    BUFFERS
+/// Stores `bytes` in a new buffer of `session` on `service` and returns its
+/// handle. A failed store, and a session revoked while the service worked,
+/// answer `ResultUnknown`. Revoke and close remove a session before they
+/// free its buffers, so checking the session after the insert leaves no
+/// buffer behind either of them.
+fn store(service: u64, session: u64, bytes: Vec<u8>) -> Result<u64, Status> {
+    let buffer = BUFFERS
         .insert(Buffer {
             service,
             session,
             bytes,
         })
-        .map_err(|_| Status::ResultUnknown)
+        .map_err(|_| Status::ResultUnknown)?;
+    if service_of(session).is_none() {
+        BUFFERS.remove(buffer);
+        return Err(Status::ResultUnknown);
+    }
+    Ok(buffer)
 }
 
 /// The service a session runs on, if `session` names one.
