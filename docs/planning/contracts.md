@@ -88,7 +88,8 @@ the `RequestV1` in `request` with the canonical bytes of a `ResponseV1`:
 - `GetCommandResult` and `Cancel` call `command_result` and `cancel` and
   answer `Result`. A `dataset_id` other than the service's dataset answers
   `Unauthorized`.
-- `StageEvidence` answers `UnsupportedVersion`.
+- `StageEvidence` calls `stage_evidence` and answers `Staged`. A
+  `dataset_id` other than the service's dataset answers `Unauthorized`.
 
 Every refusal answers `Error` with the service's `EngineError`, and an answer
 that would pass the message limits answers `Error` with `ResponseTooLarge`.
@@ -119,13 +120,46 @@ chunk that passes `length`, and a complete file whose digest is not `file`.
 owner holds, counted from its start; the file is complete when `received`
 equals `length`.
 
+`async Service::stage_evidence(ctx,chunk:EvidenceChunkV1)->Result<StagedEvidenceV1,EngineError>`
+stages one chunk. It authenticates the context as `preview` does, and every
+other refusal is `InvalidReference` naming one field:
+
+- The owner holds at most one partly received file, in memory. A chunk at
+  offset 0 of another file drops the partial file and starts the new one.
+- A chunk must start where the received bytes end; otherwise the owner refuses
+  it naming `offset`. A chunk that ends at or before the received bytes is a
+  repeat, and the owner answers the current `received` and ignores its bytes.
+- The owner refuses a `length` over 104,857,600 bytes or one that differs from
+  the partial file's naming `length`, and a chunk that passes `length` naming
+  `offset`.
+- When the last chunk takes `received` to `length`, the owner compares the
+  SHA-256 of the bytes with `file`. A mismatch drops the bytes and refuses the
+  chunk naming `file`. A match stages the whole file with
+  `EncryptedStore::stage` and frees the buffer.
+- The owner keeps one completed file. Once a new file is staged, the owner
+  discards the earlier one. A chunk of the completed file answers `received`
+  equal to `length`.
+- Closing the service drops a partial file, and the next open's staging sweep
+  removes the completed one.
+
+`PublishImportV1 { staged_batch_digest, receipt, checkpoint, staged:Option<StagedImportV1> }`
+publishes one capture. `staged` is required and nullable. When the trusted
+host supplies the capture to `preview_import`, `staged` is null. Otherwise
+`staged_batch_digest` is the `file` digest of a completed staged file and
+`staged` names how the owner parses it (C07). `Service::preview` of such an
+import finds the completed file or refuses naming `staged_batch_digest`,
+parses it, and previews the capture as `preview_import` does. The capture's
+identity is the file digest. A preview keeps the parsed capture, so its submit
+commits after its staged file is discarded. A `PublishImport` with `staged`
+null and no host capture is refused naming `staged_batch_digest`.
+
 <a id="c04"></a>
 
 ## C04: Private transactional storage, owners CUR-005–008
 
 Files: `crates/currents-cipher/src/lib.rs`, `crates/currents-storage/src/{cipher,writer,schema,history,staging}.rs`, `crates/currents-storage/migrations/*.sql`, `vendor/doubleentry/`, `patches/doubleentry/{manifest.json,*.patch}`.
 
-`DatasetKey` is a non-Debug, zeroizing secret newtype acquired by the host. `CipherProfileV1` fixes SQLCipher 4/page4096/HMAC-SHA512/encrypted-header/raw256 and crypto-provider identity. `async EncryptedStore::open(path:&Path,key:DatasetKey,profile:CipherProfileV1)->Result<EncryptedStore,EngineError>` is private host/storage API; before all pool schema access it sets profile/key and proves cipher identity. `async EncryptedStore::close(self)->Result<(),EngineError>` awaits every connection. `EncryptedStore::history()->HistoryReader` reads the store's history and `EncryptedStore::writer()->&Writer` is its one writer. `async EncryptedStore::stage(bytes:&[u8])->Result<StagedBatchHandle,EngineError>` stores up to 100 MiB of content in the same encrypted database; `StagedBatchHandle` is an opaque private token whose only accessor is `digest()`. `Writer::commit` stages a commit's content itself from `PreparedCommit.evidence`, so its callers pass content bytes, never handles; C07 defines the validated evidence batch that supplies those bytes. `async HistoryReader::stream_prefix(through:CommitSeq)->Result<HistoryStream,EngineError>` and `async HistoryReader::stream_after(after:CommitSeq,previous:Digest,through:CommitSeq)->Result<HistoryStream,EngineError>` read history from one fixed database snapshot, and `async HistoryStream::next()->Result<Option<DomainCommitV1>,EngineError>` verifies each commit's chain link and holds one bounded commit at a time.
+`DatasetKey` is a non-Debug, zeroizing secret newtype acquired by the host. `CipherProfileV1` fixes SQLCipher 4/page4096/HMAC-SHA512/encrypted-header/raw256 and crypto-provider identity. `async EncryptedStore::open(path:&Path,key:DatasetKey,profile:CipherProfileV1)->Result<EncryptedStore,EngineError>` is private host/storage API; before all pool schema access it sets profile/key and proves cipher identity. `async EncryptedStore::close(self)->Result<(),EngineError>` awaits every connection. `EncryptedStore::history()->HistoryReader` reads the store's history and `EncryptedStore::writer()->&Writer` is its one writer. `async EncryptedStore::stage(bytes:&[u8])->Result<StagedBatchHandle,EngineError>` stores up to 100 MiB of content in the same encrypted database; `StagedBatchHandle` is an opaque private token whose only accessor is `digest()`. `async EncryptedStore::read_staged(staged:&StagedBatchHandle)->Result<Vec<u8>,EngineError>` checks the staged chunks as a commit does and returns the bytes, and `async EncryptedStore::discard_staged(staged:StagedBatchHandle)->Result<(),EngineError>` deletes them. `Writer::commit` stages a commit's content itself from `PreparedCommit.evidence`, so its callers pass content bytes, never handles; C07 defines the validated evidence batch that supplies those bytes. `async HistoryReader::stream_prefix(through:CommitSeq)->Result<HistoryStream,EngineError>` and `async HistoryReader::stream_after(after:CommitSeq,previous:Digest,through:CommitSeq)->Result<HistoryStream,EngineError>` read history from one fixed database snapshot, and `async HistoryStream::next()->Result<Option<DomainCommitV1>,EngineError>` verifies each commit's chain link and holds one bounded commit at a time.
 
 CUR-006 implementation details and qualification limits are in [encrypted storage](../encrypted-storage.md). `DatasetKey` and the immutable `CipherProfileV1` live in private currents-cipher; its `CipherPool` is trusted adapter plumbing with consuming awaited close. Storage owns `EncryptedStore` and schema attestation; accounting alone constructs the native store from the initialized pool. These private adapters may import the workspace's exact SQLx dependency for C04, but only cipher imports sys or initializes keys/profiles. No raw native handle, SQL or callback is exported to clients.
 
@@ -172,6 +206,23 @@ rejects a confirmation whose claim no longer applies at the prior history.
 Files: `crates/currents-acquisition/src/{adapter,capture,parse,identity,refresh}.rs`, `crates/currents-domain/src/{evidence,relationship_evidence,relationship_parse,associations,association_admission,association_duplicates,expiry}.rs`.
 
 `AdapterCapabilitiesV1` defines endpoint allowlist, credential scopes, IDs/revision order, deletion/lifecycle, history, units/components/balance semantics, paging and freshness; unknown is explicit. `CaptureBatch { format:CaptureFormat, unit, connection_id, source_identity, parser_version, coverage, cursor, observations, sanitized_contract, original_capture_time, receipt, products, contents }` is one parsed batch: `format` is `SyntheticCsv`, `SyntheticManual`, `InertText`, `SyntheticHoldings(Box<HoldingsSnapshotV1>)` or `SyntheticRates(Box<FxRatesV1>)`, `receipt` is its `ImportReceiptV1`, `products` holds one `AddressedParseProductV1` for each observation, and `contents` holds the retained bytes in order: the source file, its capture metadata, then each observation's sanitized representation. `ValidatedEvidenceBatchV1` in currents-domain wraps one `CaptureBatch`. `ValidatedEvidenceBatchV1::new(batch:CaptureBatch)->Result<ValidatedEvidenceBatchV1,EngineError>` checks the batch against its receipt, products and contents, and `ValidatedEvidenceBatchV1::contents()->&[EvidenceContent]` returns the batch's retained bytes. The service passes C04 the retained bytes named by the plan's records, as `PreparedCommit.evidence`. `ParseProductV1 { source_version_id, parser_id, parser_version, facets:Vec<MovementFacetV1> }`; `MovementFacetV1 { lineage_key, kind, amount, temporal }`. Facet lineage survives parse/provider revisions; payroll has separate net/gross/withholding/contribution facets.
+
+A client names a staged file's parser profile and import context on the wire
+with `StagedImportV1 { profile:ImportProfileV1, context:ImportContextV1 }`
+(C03). `ImportProfileV1` is `SyntheticCsv`, `SyntheticManual` or `InertText`
+holding `RowProfileV1 { parser_version, unit:UnitId }`,
+`SyntheticHoldings(HoldingsProfileV1 { currency:UnitId, securities:Vec<HoldingsSecurityV1> })`
+with `HoldingsSecurityV1 { identifier:SecuritySourceIdV1, security:SecurityId }`,
+or `SyntheticRates(RatesProfileV1 { currencies:Vec<UnitId> })`. Holdings and
+rates use parser version 1. `ImportContextV1 { source:SourceIdentityV1, captured_at:RecordedInstant, coverage:Vec<CoverageV1>, rows:Count }`
+gives the number of rows the parser reads; a `rows` over 10,000 is refused
+naming `rows`. The owner resolves each unit in the
+dataset's unit catalog and each security to its declared unit, or refuses
+naming `profile`. It sets the receipt ID from the request's `receipt` and the
+receipt time from the trusted clock, and allocates each row's observation,
+product and facet IDs and the snapshot or rates ID. It parses the file with
+`FileParser::parse`, `parse_holdings` or `parse_rates` under the file digest's
+lowercase hexadecimal name, and a parser refusal answers as the parser gives it.
 
 CUR012 adds the authoritative `AddressedParseProductV1 { id:ParseProductId, product:ParseProductV1, balance_kinds:Vec<BalanceFacetKindV1> }` under the `AddressedParseProduct` record kind. IDs are frozen trusted acceptance input and distinct from source/facet IDs. This is a new explicit decision/evidence reference role with same/prior-prefix closure. The bounded in-process profile/context/batch types and rejection policy are documented in [synthetic import profiles](../formats/import-profiles.md). No provider precedence policy is introduced.
 

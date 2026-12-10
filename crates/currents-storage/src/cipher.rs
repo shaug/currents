@@ -92,6 +92,20 @@ impl EncryptedStore {
     pub async fn stage(&self, bytes: &[u8]) -> Result<crate::StagedBatchHandle, EngineError> {
         crate::staging::stage(self.pool.pool(), self.pool.rejection(), bytes).await
     }
+    /// The bytes `staged` holds, after the checks a commit makes.
+    pub async fn read_staged(
+        &self,
+        staged: &crate::StagedBatchHandle,
+    ) -> Result<Vec<u8>, EngineError> {
+        crate::staging::read(self.pool.pool(), self.pool.rejection(), staged).await
+    }
+    /// Deletes the bytes `staged` holds.
+    pub async fn discard_staged(
+        &self,
+        staged: crate::StagedBatchHandle,
+    ) -> Result<(), EngineError> {
+        crate::staging::discard(self.pool.pool(), self.pool.rejection(), &[staged.token]).await
+    }
     pub fn writer(&self) -> &Writer {
         &self.writer
     }

@@ -166,6 +166,7 @@ fn allowed_internal(name: &str) -> &'static [&'static str] {
             "currents-domain",
             "currents-planning",
             "currents-storage",
+            "currents-acquisition",
         ],
         "currents-ffi" | "currents-cli" | "currents-mcp" => {
             &["currents-service", "currents-protocol"]

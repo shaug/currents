@@ -205,6 +205,34 @@ async fn a_changed_staged_chunk_is_damage() {
     store.close().await.unwrap();
 }
 
+#[tokio::test]
+async fn read_staged_returns_the_staged_bytes() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = open(&dir.path().join("read.db")).await;
+    // Three chunks, the last one short.
+    let bytes: Vec<u8> = (0..2 * super::CHUNK + 37)
+        .map(|i| (i % 251) as u8)
+        .collect();
+    let staged = store.stage(&bytes).await.unwrap();
+    assert!(store.read_staged(&staged).await.unwrap() == bytes);
+    store.close().await.unwrap();
+}
+
+#[tokio::test]
+async fn discard_staged_removes_them() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = open(&dir.path().join("discard.db")).await;
+    let kept = store.stage(b"synthetic kept").await.unwrap();
+    let discarded = store.stage(b"synthetic discarded").await.unwrap();
+    store.discard_staged(discarded).await.unwrap();
+    assert_eq!(staging_rows(&store).await, (1, 1));
+    assert_eq!(
+        store.read_staged(&kept).await.unwrap(),
+        b"synthetic kept".to_vec()
+    );
+    store.close().await.unwrap();
+}
+
 /// `prior` advanced by commit `seq`, as replay verifies it.
 async fn advance(store: &EncryptedStore, mut prior: DomainState, seq: CommitSeq) -> DomainState {
     let commit = store
