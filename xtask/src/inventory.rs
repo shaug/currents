@@ -1206,6 +1206,13 @@ pub(crate) const SUITES: &[Suite] = &[
         &["cur_021_wire_vectors_round_trip"],
     ),
     Suite::exact(
+        "CUR-021",
+        "currents-service",
+        "route_commands",
+        "cur_021",
+        &["cur_021_wire_reinvest_and_revise_security"],
+    ),
+    Suite::exact(
         "CUR-022",
         "currents-domain",
         "lot_basis",
@@ -1262,6 +1269,16 @@ pub(crate) const SUITES: &[Suite] = &[
         "route_commands",
         "cur_022",
         &["cur_022_wire_investment_commands"],
+    ),
+    Suite::exact(
+        "CUR-022",
+        "currents-service",
+        "investment_queries",
+        "",
+        &[
+            "cur_022_investment_queries",
+            "cur_022_investment_query_refusals",
+        ],
     ),
     Suite::exact(
         "CUR-022",

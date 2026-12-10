@@ -1918,5 +1918,99 @@
       }
     },
     "protocol_version": 1
+  },
+  {
+    "command_id": "00000000-0000-0000-0000-000000000001",
+    "dataset_id": "00000000-0000-0000-0000-000000000001",
+    "expected_head": "1",
+    "operation": {
+      "kind": "RecordReinvestment",
+      "value": {
+        "dividend": {
+          "adoption_id": "00000000-0000-0000-0000-000000000001",
+          "event": {
+            "id": "00000000-0000-0000-0000-000000000001",
+            "legs": []
+          },
+          "governing_policy": {
+            "identity": "00000000-0000-0000-0000-000000000001",
+            "version": 1
+          },
+          "interpretation": {
+            "authority": "Owner",
+            "evidence": [],
+            "kind": "Interpretation",
+            "reason": "synthetic"
+          },
+          "legs": [],
+          "status": {
+            "kind": "Pending"
+          }
+        },
+        "id": "00000000-0000-0000-0000-000000000001",
+        "purchase": {
+          "cash": null,
+          "event": {
+            "id": "00000000-0000-0000-0000-000000000001",
+            "legs": []
+          },
+          "fee": {
+            "coefficient": "1",
+            "scale": 1,
+            "unit_id": "00000000-0000-0000-0000-000000000001"
+          },
+          "governing_policy": {
+            "identity": "00000000-0000-0000-0000-000000000001",
+            "version": 1
+          },
+          "id": "00000000-0000-0000-0000-000000000001",
+          "interpretation": {
+            "authority": "Owner",
+            "evidence": [],
+            "kind": "Interpretation",
+            "reason": "synthetic"
+          },
+          "position": "00000000-0000-0000-0000-000000000001",
+          "quantity": null,
+          "side": "Buy",
+          "terms": {
+            "bookkeeping_date": {
+              "civil": "2026-11-09",
+              "kind": "Date",
+              "original_text": "synthetic"
+            },
+            "date_policy": {
+              "identity": "00000000-0000-0000-0000-000000000001",
+              "version": 1
+            },
+            "lineage": "00000000-0000-0000-0000-000000000001",
+            "postings": [],
+            "recognition_id": "00000000-0000-0000-0000-000000000001"
+          }
+        }
+      }
+    },
+    "protocol_version": 1
+  },
+  {
+    "command_id": "00000000-0000-0000-0000-000000000001",
+    "dataset_id": "00000000-0000-0000-0000-000000000001",
+    "expected_head": "1",
+    "operation": {
+      "kind": "ReviseSecurity",
+      "value": {
+        "display_symbol": null,
+        "id": "00000000-0000-0000-0000-000000000001",
+        "local_mappings": [],
+        "revision": {
+          "identity": "00000000-0000-0000-0000-000000000001",
+          "prior": null,
+          "version": 1
+        },
+        "source_identifiers": [],
+        "unit_id": "00000000-0000-0000-0000-000000000001"
+      }
+    },
+    "protocol_version": 1
   }
 ]

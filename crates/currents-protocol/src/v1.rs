@@ -6,20 +6,21 @@ use currents_types::{
     fx::FxRequestV1,
     ids::{
         AccountId, ClientId, CommandId, CommitSeq, ComponentId, Count, DatasetId, Digest, GrantId,
-        InstanceId, LegId, SessionId,
+        InstanceId, LegId, PositionId, SessionId, UnitId,
     },
     investments::{
-        CorporateActionRequestV1, DisposalBasisRequestV1, LotTransferRequestV1, PositionV1,
-        SecurityDeclarationV1, SplitCorrectionRequestV1, TradeRequestV1,
+        AccountValuationV1, AllocationV1, CorporateActionRequestV1, DisposalBasisRequestV1,
+        LotTransferRequestV1, LotV1, PositionV1, ReinvestmentRequestV1, ReportedValueV1,
+        SecurityDeclarationV1, SecurityV1, SplitCorrectionRequestV1, TradeRequestV1, UnrealizedV1,
     },
     ledger::{CorrectionRequestV1, DecisionKind},
     loans::LoanPaymentV1,
     manual::ManualPositionV1,
     organization::{OrganizationChangeV1, RuleAdoptionRequestV1, RuleDefinitionV1, RuleGrantV1},
     planning::{
-        CommitmentV1, ForecastAssumptionV1, ForecastComparisonRequestV1, ForecastComparisonV1,
-        ForecastRequestV1, ForecastRunV1, OccurrenceMatchV1, RecurrenceProposalV1, ScenarioV1,
-        VariableAssumptionV1,
+        CivilDateV1, CommitmentV1, ForecastAssumptionV1, ForecastComparisonRequestV1,
+        ForecastComparisonV1, ForecastRequestV1, ForecastRunV1, OccurrenceMatchV1,
+        RecurrenceProposalV1, ScenarioV1, VariableAssumptionV1,
     },
     policy::SetDatasetPolicyV1,
     queries::{
@@ -64,7 +65,7 @@ impl Walk for ProtocolVersion {
     fn walk(&self, _: &mut dyn Walker) {}
 }
 tagged!(OperationV1 {
- SetDatasetPolicy(SetDatasetPolicyV1), PublishImport(PublishImportV1), AdoptInterpretation(AdoptInterpretationV1), SetReviewDisposition(ReviewDispositionV1), EvaluateReconciliation(ReconciliationRequestV1), ConfirmReconciliation(ConfirmReconciliationV1), DisputeReconciliation(DisputeReconciliationV1), SetCommitment(CommitmentV1), SetScenario(ScenarioV1), SetForecastAssumption(ForecastAssumptionV1), SetOccurrenceMatch(OccurrenceMatchV1), SaveForecast(ForecastRunV1), SetAccountCatalog(CatalogRequestV1), AdoptActivity(ActivityRequestV1), ExpirePending(PendingExpiryV1), AssociateLegs(AssociationRequestV1), RecordManualPosition(ManualPositionV1), RecordLoanPayment(LoanPaymentV1), RecordFxExchange(FxRequestV1), DeclareSecurity(SecurityDeclarationV1), DeclarePosition(PositionV1), RecordTrade(TradeRequestV1), AdoptDisposalBasis(DisposalBasisRequestV1), TransferLots(LotTransferRequestV1), RecordCorporateAction(CorporateActionRequestV1), CorrectSplit(SplitCorrectionRequestV1), SetOrganization(OrganizationChangeV1), SetRule(RuleDefinitionV1), SetRuleGrant(RuleGrantV1), AdoptRuleValues(RuleAdoptionRequestV1), CorrectRecognition(CorrectionRequestV1), ReplaceAccountingSegment(SegmentReplacementV1)
+ SetDatasetPolicy(SetDatasetPolicyV1), PublishImport(PublishImportV1), AdoptInterpretation(AdoptInterpretationV1), SetReviewDisposition(ReviewDispositionV1), EvaluateReconciliation(ReconciliationRequestV1), ConfirmReconciliation(ConfirmReconciliationV1), DisputeReconciliation(DisputeReconciliationV1), SetCommitment(CommitmentV1), SetScenario(ScenarioV1), SetForecastAssumption(ForecastAssumptionV1), SetOccurrenceMatch(OccurrenceMatchV1), SaveForecast(ForecastRunV1), SetAccountCatalog(CatalogRequestV1), AdoptActivity(ActivityRequestV1), ExpirePending(PendingExpiryV1), AssociateLegs(AssociationRequestV1), RecordManualPosition(ManualPositionV1), RecordLoanPayment(LoanPaymentV1), RecordFxExchange(FxRequestV1), DeclareSecurity(SecurityDeclarationV1), DeclarePosition(PositionV1), RecordTrade(TradeRequestV1), AdoptDisposalBasis(DisposalBasisRequestV1), TransferLots(LotTransferRequestV1), RecordCorporateAction(CorporateActionRequestV1), CorrectSplit(SplitCorrectionRequestV1), SetOrganization(OrganizationChangeV1), SetRule(RuleDefinitionV1), SetRuleGrant(RuleGrantV1), AdoptRuleValues(RuleAdoptionRequestV1), CorrectRecognition(CorrectionRequestV1), ReplaceAccountingSegment(SegmentReplacementV1), RecordReinvestment(Box<ReinvestmentRequestV1>), ReviseSecurity(SecurityV1)
 });
 dto!(CommandBodyV1 {
     protocol_version: ProtocolVersion,
@@ -207,7 +208,33 @@ dto!(SuggestionQueryV1 {
     basis: ReadBasis,
     account: AccountId
 });
-tagged!(QueryV1 { QueryPosition(PositionQueryV1), QueryHistory(HistoryQueryV1), Explain(ExplainQueryV1), QueryReview(ReviewQueryV1), RunForecast(ForecastRequestV1), CompareForecast(ForecastComparisonRequestV1), QueryClaim(ClaimQueryV1), QueryReport(ReportQueryV1), QuerySuggestions(SuggestionQueryV1) });
+// The investment reads hold their engine's arguments under its names (C11).
+dto!(ValuationQueryV1 {
+    basis: ReadBasis,
+    accounts: Vec<AccountId>,
+    currency: UnitId,
+    on: CivilDateV1
+});
+dto!(AccountHistoryQueryV1 {
+    basis: ReadBasis,
+    accounts: Vec<AccountId>
+});
+dto!(PositionHistoryQueryV1 {
+    basis: ReadBasis,
+    position: PositionId
+});
+dto!(LotsQueryV1 {
+    basis: ReadBasis,
+    position: PositionId,
+    on: CivilDateV1
+});
+dto!(UnrealizedQueryV1 {
+    basis: ReadBasis,
+    position: PositionId,
+    currency: UnitId,
+    on: CivilDateV1
+});
+tagged!(QueryV1 { QueryPosition(PositionQueryV1), QueryHistory(HistoryQueryV1), Explain(ExplainQueryV1), QueryReview(ReviewQueryV1), RunForecast(ForecastRequestV1), CompareForecast(ForecastComparisonRequestV1), QueryClaim(ClaimQueryV1), QueryReport(ReportQueryV1), QuerySuggestions(SuggestionQueryV1), QueryValuation(ValuationQueryV1), QueryAllocation(ValuationQueryV1), QueryAccountHistory(AccountHistoryQueryV1), QueryPositionHistory(PositionHistoryQueryV1), QueryLots(LotsQueryV1), QueryUnrealized(UnrealizedQueryV1) });
 impl QueryV1 {
     /// The basis the query reads at.
     pub fn basis(&self) -> &ReadBasis {
@@ -221,6 +248,11 @@ impl QueryV1 {
             Self::QueryClaim(query) => &query.basis,
             Self::QueryReport(query) => &query.basis,
             Self::QuerySuggestions(query) => &query.basis,
+            Self::QueryValuation(query) | Self::QueryAllocation(query) => &query.basis,
+            Self::QueryAccountHistory(query) => &query.basis,
+            Self::QueryPositionHistory(query) => &query.basis,
+            Self::QueryLots(query) => &query.basis,
+            Self::QueryUnrealized(query) => &query.basis,
         }
     }
 }
@@ -238,7 +270,7 @@ pub const PREVIEW_SAMPLE_LEGS: usize = 1000;
 // One account's recurrence proposals and its variable-rate estimate for
 // each known category, which the query stores nowhere.
 dto!(SuggestionsV1 { recurrence:Vec<RecurrenceProposalV1>, variable_rates:Vec<VariableAssumptionV1> });
-tagged!(QueryOutputV1 { Position(PositionResponseV1), History(HistoryResponseV1), Explanation(ExplanationV1), Review(ReviewResponseV1), Forecast(ForecastRunV1), ForecastComparison(ForecastComparisonV1), Claim(ClaimReadV1), Report(ReportResponseV1), Suggestions(SuggestionsV1) });
+tagged!(QueryOutputV1 { Position(PositionResponseV1), History(HistoryResponseV1), Explanation(ExplanationV1), Review(ReviewResponseV1), Forecast(ForecastRunV1), ForecastComparison(ForecastComparisonV1), Claim(ClaimReadV1), Report(ReportResponseV1), Suggestions(SuggestionsV1), Valuation(AccountValuationV1), Allocation(AllocationV1), ReportedValues(Vec<ReportedValueV1>), Lots(Vec<LotV1>), Unrealized(UnrealizedV1) });
 dto!(QueryResponseV1 { processed_head:CommitSeq, basis:ReadBasis, health:Vec<Health>, output:QueryOutputV1 });
 // The answer to one `RequestV1`: `Preview` answers a preview, `Result` a
 // submit, result lookup or cancel, `Query` a query and `Staged` an evidence

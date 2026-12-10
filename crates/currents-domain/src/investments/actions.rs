@@ -213,7 +213,7 @@ impl InvestmentEngine {
     /// `reinvest`, planning the dividend's adoption against a prefix that
     /// `trail`, when given, describes, as `RecognitionEngine::adopt_traced`
     /// does.
-    pub(crate) fn reinvest_traced(
+    pub fn reinvest_traced(
         state: &DomainState,
         request: &ReinvestmentRequestV1,
         trail: Option<&crate::audit_trail::AuditTrail>,
