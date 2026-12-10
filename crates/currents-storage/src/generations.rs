@@ -19,10 +19,10 @@ const FORMAT: u32 = 1;
 const LOCK: &str = "lock";
 const CURRENT: &str = "CURRENT";
 const NEXT: &str = "CURRENT.next";
-const GENERATIONS: &str = "generations";
+pub(crate) const GENERATIONS: &str = "generations";
 /// The backup record `backup.rs` reads and writes.
 pub(crate) const PROTECTION: &str = "PROTECTION";
-const MARKER: &str = "GENERATION";
+pub(crate) const MARKER: &str = "GENERATION";
 const DATABASE: &str = "dataset.db";
 /// The directory under the private root that holds every dataset's registry.
 const DATASETS: &str = "Currents";
@@ -70,7 +70,7 @@ impl PrivateRoot {
     Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize,
 )]
 #[serde(transparent)]
-pub struct GenerationId(uuid::Uuid);
+pub struct GenerationId(pub(crate) uuid::Uuid);
 impl std::fmt::Display for GenerationId {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         self.0.fmt(f)
@@ -314,20 +314,13 @@ impl GenerationRegistry {
     }
 
     /// Every generation directory's marker, ordered by generation ID. A
-    /// directory without a `GENERATION` file, which a crash inside `prepare`
-    /// can leave, holds no generation.
+    /// directory whose `GENERATION` file is missing or empty, which a crash
+    /// inside `prepare` can leave, holds no generation; `orphans` lists it.
     pub fn retained(&self) -> Result<Vec<RetainedGeneration>, EngineError> {
         let active = self.active.as_ref().map(|marker| marker.generation);
         let mut found = vec![];
-        let entries = std::fs::read_dir(self.dir.join(GENERATIONS))
-            .map_err(|_| EngineError::unavailable())?;
-        for entry in entries {
-            let entry = entry.map_err(|_| EngineError::unavailable())?;
-            let bytes = match std::fs::read(entry.path().join(MARKER)) {
-                Ok(bytes) => bytes,
-                Err(error) if error.kind() == ErrorKind::NotFound => continue,
-                Err(_) => return Err(EngineError::unavailable()),
-            };
+        for (_, bytes) in self.generation_dirs()? {
+            let Some(bytes) = bytes else { continue };
             let marker = decode(&bytes, FORMAT, self.dataset, marker_dataset)?;
             found.push(RetainedGeneration {
                 active: active == Some(marker.generation),
@@ -338,8 +331,36 @@ impl GenerationRegistry {
         Ok(found)
     }
 
-    fn generation(&self, id: GenerationId) -> PathBuf {
+    /// Each directory in `generations/`, with its `GENERATION` bytes.
+    pub(crate) fn generation_dirs(&self) -> Result<Vec<GenerationDir>, EngineError> {
+        let entries = std::fs::read_dir(self.dir.join(GENERATIONS))
+            .map_err(|_| EngineError::unavailable())?;
+        let mut found = vec![];
+        for entry in entries {
+            let dir = entry.map_err(|_| EngineError::unavailable())?.path();
+            let bytes = read_marker(&dir)?;
+            found.push((dir, bytes));
+        }
+        Ok(found)
+    }
+
+    pub(crate) fn generation(&self, id: GenerationId) -> PathBuf {
         self.dir.join(GENERATIONS).join(id.to_string())
+    }
+}
+
+/// A directory in `generations/`, and its `GENERATION` bytes, or `None` when
+/// that file is missing or empty.
+pub(crate) type GenerationDir = (PathBuf, Option<Vec<u8>>);
+
+/// A generation directory's `GENERATION` bytes, or `None` when the file is
+/// missing or empty.
+pub(crate) fn read_marker(dir: &Path) -> Result<Option<Vec<u8>>, EngineError> {
+    match std::fs::read(dir.join(MARKER)) {
+        Ok(bytes) if bytes.is_empty() => Ok(None),
+        Ok(bytes) => Ok(Some(bytes)),
+        Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
+        Err(_) => Err(EngineError::unavailable()),
     }
 }
 
@@ -421,7 +442,7 @@ fn refused() -> EngineError {
 }
 /// The metadata of `path` itself, or `None` when it is missing. Refuses a
 /// symlink.
-fn unlinked(path: &Path) -> Result<Option<Metadata>, EngineError> {
+pub(crate) fn unlinked(path: &Path) -> Result<Option<Metadata>, EngineError> {
     match std::fs::symlink_metadata(path) {
         Ok(found) if found.file_type().is_symlink() => Err(refused()),
         Ok(found) => Ok(Some(found)),

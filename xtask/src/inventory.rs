@@ -411,6 +411,7 @@ pub(crate) const GATES: &[Gate] = &[
             "crates/currents-storage/src/backup.rs",
             "crates/currents-storage/src/generations.rs",
             "crates/currents-storage/src/lib.rs",
+            "crates/currents-storage/src/retention.rs",
             "crates/currents-storage/tests/backup_retention.rs",
             "crates/currents-protocol/src/v1.rs",
             "crates/currents-service/src/backup.rs",
@@ -418,6 +419,7 @@ pub(crate) const GATES: &[Gate] = &[
             "crates/currents-service/src/lifecycle.rs",
             "crates/currents-service/src/service.rs",
             "crates/currents-service/tests/backup_protection.rs",
+            "crates/currents-service/tests/retention.rs",
             "crates/currents-service/tests/support/generations.rs",
             "fixtures/contracts/v1/maintenance.json",
             "schemas/v1/contracts.json",
@@ -1622,6 +1624,7 @@ pub(crate) const SUITES: &[Suite] = &[
             "cur_033_1_destination",
             "cur_033_1_due",
             "cur_033_1_record",
+            "cur_033_6_orphans",
         ],
     ),
     Suite::exact(
@@ -1637,6 +1640,13 @@ pub(crate) const SUITES: &[Suite] = &[
             "cur_033_3_no_pruning",
             "cur_033_5_rollback_label",
         ],
+    ),
+    Suite::exact(
+        "CUR-033",
+        "currents-service",
+        "retention",
+        "",
+        &["cur_033_6_other_instance", "cur_033_6_retirement_guard"],
     ),
     Suite::exact(
         "CUR-044",

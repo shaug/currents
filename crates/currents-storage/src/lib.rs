@@ -48,9 +48,10 @@ mod backup;
 mod generations;
 pub use backup::{
     BACKUP_INTERVAL, BackupAction, BackupFailureV1, BackupPolicy, BackupRecordV1, Degraded,
-    DestinationState, ProtectionRecordV1, ProtectionReport, ProtectionState, RestoreCheckV1,
-    RollbackV1,
+    DestinationState, ProtectionRecordV1, ProtectionReport, ProtectionState, RemovedGenerationV1,
+    RestoreCheckV1, RollbackV1,
 };
+mod retention;
 #[cfg(feature = "synthetic-test-fixtures")]
 #[doc(hidden)]
 pub use generations::{GenerationFault, GenerationFaults, GenerationStep};
@@ -58,3 +59,4 @@ pub use generations::{
     GenerationId, GenerationMarkerV1, GenerationRegistry, KeyId, PrivateRoot, RetainedGeneration,
     StagedGeneration,
 };
+pub use retention::Removal;

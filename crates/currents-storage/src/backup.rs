@@ -67,6 +67,32 @@ pub struct RollbackV1 {
     pub newer: BackupRecordV1,
 }
 
+/// A generation `remove` took out of the registry, and when the host
+/// retired its key.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RemovedGenerationV1 {
+    pub generation: GenerationId,
+    pub key_id: KeyId,
+    #[serde(with = "instant")]
+    pub removed_at: OffsetDateTime,
+    #[serde(with = "optional_instant")]
+    pub key_retired_at: Option<OffsetDateTime>,
+}
+/// `instant`'s encoding of an optional time.
+mod optional_instant {
+    use currents_types::time::{OffsetDateTime, RecordedInstant};
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+    pub fn serialize<S: Serializer>(v: &Option<OffsetDateTime>, s: S) -> Result<S::Ok, S::Error> {
+        v.map(RecordedInstant).serialize(s)
+    }
+    pub fn deserialize<'de, D: Deserializer<'de>>(
+        d: D,
+    ) -> Result<Option<OffsetDateTime>, D::Error> {
+        Option::<RecordedInstant>::deserialize(d).map(|v| v.map(|v| v.0))
+    }
+}
+
 /// The registry's `PROTECTION` file. It holds no key bytes and no financial
 /// fields.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -79,6 +105,7 @@ pub struct ProtectionRecordV1 {
     pub last_failure: Option<BackupFailureV1>,
     pub last_restore_check: Option<RestoreCheckV1>,
     pub rollback: Option<RollbackV1>,
+    pub removed: Vec<RemovedGenerationV1>,
 }
 
 /// Where the recorded backup destination is.
@@ -227,6 +254,7 @@ impl GenerationRegistry {
                 last_failure: None,
                 last_restore_check: None,
                 rollback: None,
+                removed: vec![],
             }),
             Err(_) => Err(EngineError::unavailable()),
         }

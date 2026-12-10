@@ -179,6 +179,13 @@ bytes. `open` answers `UnsupportedVersion` with `Upgrade` for a marker whose
 because `EncryptedStore::open` would create an empty one. `retained` lists
 every generation's marker and whether `CURRENT` names it.
 
+A crash inside `prepare` can leave an orphan: a generation directory whose
+`GENERATION` file is missing or empty. `retained` skips orphans, and `orphans`
+lists them by ID. A non-empty `GENERATION` file that does not decode still makes
+`retained` answer `IntegrityFailure`. `remove_orphan` deletes an orphan's
+directory and refuses any other directory with `InvalidReference` naming
+`generation`.
+
 `prepare` creates a generation directory, its `GENERATION` file and an empty
 0600 `dataset.db`, then opens the store under the given key. After the caller fills and closes the store,
 `activate` flushes `dataset.db` and any `-wal` or `-shm` file, then the
@@ -191,8 +198,8 @@ caller reopens the registry to learn which generation the marker names.
 
 The registry also holds `PROTECTION`, the dataset's backup record. It is
 canonical JSON, `ProtectionRecordV1 { format, dataset_id, destination, backups,
-last_failure, last_restore_check, rollback }`, with `format` 1, and it holds no
-key bytes and no financial fields. `destination` is the owner's backup
+last_failure, last_restore_check, rollback, removed }`, with `format` 1, and it
+holds no key bytes and no financial fields. `destination` is the owner's backup
 directory. Each entry in `backups` is a verified backup archive,
 `BackupRecordV1 { generation, instance_id, cutoff, completed_at, archive,
 archive_digest, journal_hash, recovery_key_id }`. `last_failure` holds the time
@@ -236,6 +243,21 @@ key the owner enters, and records the check when the archive's digest matches
 the record. Before `GenerationCoordinator::activate` switches the marker to a
 restored generation, it sets `rollback` when a recorded backup's cutoff passes
 the restored head, and clears it otherwise.
+
+`remove(generation, now)` takes out a generation the dataset no longer uses.
+It refuses, in this order, a generation `retained` does not list, the active
+generation and a generation of another instance, each with `InvalidReference`
+naming `generation`, then answers `IncompleteBasis` naming `backup` when
+`PROTECTION` records no backup taken from the active generation. Only a launched
+service writes a backup, so that record shows the active generation reopened
+and has a verified backup. A generation of an instance a restore replaced may
+hold commits no backup holds, so it stays until whole-dataset deletion. `remove`
+adds `RemovedGenerationV1 { generation, key_id, removed_at, key_retired_at }` to
+`removed`, deletes the `GENERATION` file, so a crash leaves an orphan, and then
+removes the directory. Its `Removal { key_id, retire_key }` sets `retire_key`
+only when no retained generation still uses the key. The host retires the key
+and calls `record_key_retired(key_id, now)`, which sets `key_retired_at` on each
+removal with that key ID.
 
 `cargo test -p currents-storage --test generation_activation` kills the process
 and injects an I/O error at each step. The crash claim stops there: whether the
