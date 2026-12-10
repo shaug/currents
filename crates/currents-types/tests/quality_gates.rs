@@ -95,6 +95,20 @@ fn cur_003_1() {
             marker,
         );
     }
+    fs::write(
+        d.path().join("src/lib.rs"),
+        "pub fn bad() { println!(\"out\"); eprintln!(\"err\"); dbg!(1); }\n",
+    )
+    .unwrap();
+    let lints = run(&[
+        "qualify",
+        "lints",
+        "--manifest-path",
+        manifest.to_str().unwrap(),
+    ]);
+    for marker in ["print_stdout", "print_stderr", "dbg_macro"] {
+        fail(lints.clone(), marker);
+    }
     for source in [
         "#[allow(clippy::unwrap_used, reason = \"tracked in #12\")]\npub fn bad(v: Option<u8>) -> u8 { v.unwrap() }\n",
         "#![allow(clippy::unwrap_used, reason = \"tracked in #12\")]\npub fn bad(v: Option<u8>) -> u8 { v.unwrap() }\n",

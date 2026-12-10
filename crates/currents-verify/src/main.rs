@@ -137,6 +137,11 @@ fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
+#[expect(
+    clippy::print_stdout,
+    clippy::print_stderr,
+    reason = "the verifier reports its result and refusal on stdout and stderr"
+)]
 #[tokio::main]
 async fn main() {
     match run().await {
