@@ -265,6 +265,60 @@ fn account(n: u32) -> AccountId {
     fixture::id(n)
 }
 
+/// Answers each investment read of Q and of P, once a SECA price values P.
+async fn investment_reads(w: &mut World) {
+    let OperationV1::DeclareSecurity(security) = golden("DeclareSecurity") else {
+        panic!("a security")
+    };
+    w.import(price(PRICE, security.unit)).await;
+    let priced = w.f.state().through();
+    let on: CivilDateV1 = serde_json::from_value(serde_json::json!("2026-11-30")).unwrap();
+    let valuation = ValuationQueryV1 {
+        basis: read_basis(priced),
+        accounts: vec![account(Q)],
+        currency: fixture::id(1),
+        on,
+    };
+    let position = fixture::id(P);
+    for (key, query) in [
+        ("QueryValuation", QueryV1::QueryValuation(valuation.clone())),
+        ("QueryAllocation", QueryV1::QueryAllocation(valuation)),
+        (
+            "QueryAccountHistory",
+            QueryV1::QueryAccountHistory(AccountHistoryQueryV1 {
+                basis: read_basis(priced),
+                accounts: vec![account(Q)],
+            }),
+        ),
+        (
+            "QueryPositionHistory",
+            QueryV1::QueryPositionHistory(PositionHistoryQueryV1 {
+                basis: read_basis(priced),
+                position,
+            }),
+        ),
+        (
+            "QueryLots",
+            QueryV1::QueryLots(LotsQueryV1 {
+                basis: read_basis(priced),
+                position,
+                on,
+            }),
+        ),
+        (
+            "QueryUnrealized",
+            QueryV1::QueryUnrealized(UnrealizedQueryV1 {
+                basis: read_basis(priced),
+                position,
+                currency: fixture::id(1),
+                on,
+            }),
+        ),
+    ] {
+        w.query(&format!("{key}@head"), query).await;
+    }
+}
+
 /// The accounts the samples post to besides the fixture's: each account,
 /// its unit, class and control role (`None` for an external account), and
 /// the denominator of its owned share. The loan and exchange accounts come
@@ -1048,57 +1102,9 @@ async fn only_named_cases_run_the_full_audit() {
         account: account(C),
     });
     w.query("QuerySuggestions@head", suggestions).await;
-    // The investment reads of Q and of P, once a price values P.
-    let OperationV1::DeclareSecurity(security) = golden("DeclareSecurity") else {
-        panic!("a security")
-    };
-    w.import(price(PRICE, security.unit)).await;
-    let priced = w.f.state().through();
-    let on: CivilDateV1 = serde_json::from_value(serde_json::json!("2026-11-30")).unwrap();
-    let valuation = ValuationQueryV1 {
-        basis: read_basis(priced),
-        accounts: vec![account(Q)],
-        currency: fixture::id(1),
-        on,
-    };
-    let position = fixture::id(P);
-    for (key, query) in [
-        ("QueryValuation", QueryV1::QueryValuation(valuation.clone())),
-        ("QueryAllocation", QueryV1::QueryAllocation(valuation)),
-        (
-            "QueryAccountHistory",
-            QueryV1::QueryAccountHistory(AccountHistoryQueryV1 {
-                basis: read_basis(priced),
-                accounts: vec![account(Q)],
-            }),
-        ),
-        (
-            "QueryPositionHistory",
-            QueryV1::QueryPositionHistory(PositionHistoryQueryV1 {
-                basis: read_basis(priced),
-                position,
-            }),
-        ),
-        (
-            "QueryLots",
-            QueryV1::QueryLots(LotsQueryV1 {
-                basis: read_basis(priced),
-                position,
-                on,
-            }),
-        ),
-        (
-            "QueryUnrealized",
-            QueryV1::QueryUnrealized(UnrealizedQueryV1 {
-                basis: read_basis(priced),
-                position,
-                currency: fixture::id(1),
-                on,
-            }),
-        ),
-    ] {
-        w.query(&format!("{key}@head"), query).await;
-    }
+    // The test's future is already near the MSRV test thread's stack, so
+    // the investment reads run in their own boxed future.
+    Box::pin(investment_reads(&mut w)).await;
 
     // A forecast of the commitment, through a scenario that names it.
     let OperationV1::SetScenario(mut named) = scenario(head) else {
