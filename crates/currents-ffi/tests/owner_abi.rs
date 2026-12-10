@@ -148,33 +148,57 @@ fn cur_034_abi_argument_checks() {
 
     let len = request.len();
     let mut service = UNWRITTEN;
-    let cases: [(&str, Option<&[u8]>, usize, Option<&[u8]>, usize, bool); 9] = [
-        ("null request", None, len, Some(&KEY), 32, true),
-        ("null key", Some(&request), len, None, 32, true),
-        ("null output", Some(&request), len, Some(&KEY), 32, false),
-        ("empty key", Some(&request), len, Some(&KEY), 0, true),
-        ("short key", Some(&request), len, Some(&KEY), 31, true),
-        ("long key", Some(&request), len, Some(&long_key), 33, true),
-        ("empty request", Some(&request), 0, Some(&KEY), 32, true),
-        ("long request", Some(&long), 65_537, Some(&KEY), 32, true),
-        (
-            "key in request",
-            Some(&named),
-            named.len(),
-            Some(&KEY),
-            32,
-            true,
-        ),
-    ];
-    for (case, request, request_len, key, key_len, output) in cases {
-        let out = output.then_some(&mut service);
-        assert_eq!(
-            open(request, request_len, key, key_len, out),
-            Status::InvalidArgument,
-            "{case}"
-        );
-        assert_eq!(service, UNWRITTEN, "{case}");
-        assert_eq!(paths(&home.support), Vec::<PathBuf>::new(), "{case}");
+    for case in [
+        Case::new("null request", None, len, Some(&KEY), 32),
+        Case::new("null key", Some(&request), len, None, 32),
+        Case::new("null output", Some(&request), len, Some(&KEY), 32).without_output(),
+        Case::new("empty key", Some(&request), len, Some(&KEY), 0),
+        Case::new("short key", Some(&request), len, Some(&KEY), 31),
+        Case::new("long key", Some(&request), len, Some(&long_key), 33),
+        Case::new("empty request", Some(&request), 0, Some(&KEY), 32),
+        Case::new("long request", Some(&long), 65_537, Some(&KEY), 32),
+        Case::new("key in request", Some(&named), named.len(), Some(&KEY), 32),
+    ] {
+        let out = case.output.then_some(&mut service);
+        let status = open(case.request, case.request_len, case.key, case.key_len, out);
+        assert_eq!(status, Status::InvalidArgument, "{}", case.name);
+        assert_eq!(service, UNWRITTEN, "{}", case.name);
+        assert_eq!(paths(&home.support), Vec::<PathBuf>::new(), "{}", case.name);
+    }
+}
+
+/// One open call that the argument checks refuse.
+struct Case<'a> {
+    name: &'static str,
+    request: Option<&'a [u8]>,
+    request_len: usize,
+    key: Option<&'a [u8]>,
+    key_len: usize,
+    /// Whether the call passes an output pointer.
+    output: bool,
+}
+impl<'a> Case<'a> {
+    fn new(
+        name: &'static str,
+        request: Option<&'a [u8]>,
+        request_len: usize,
+        key: Option<&'a [u8]>,
+        key_len: usize,
+    ) -> Self {
+        Self {
+            name,
+            request,
+            request_len,
+            key,
+            key_len,
+            output: true,
+        }
+    }
+    fn without_output(self) -> Self {
+        Self {
+            output: false,
+            ..self
+        }
     }
 }
 
