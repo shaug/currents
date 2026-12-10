@@ -2530,6 +2530,8 @@ fn field(operation: &OperationV1) -> Option<&'static str> {
         O::TransferLots(_) => Some("transfer_lots"),
         O::RecordCorporateAction(_) => Some("record_corporate_action"),
         O::CorrectSplit(_) => Some("correct_split"),
+        O::RecordReinvestment(_) => Some("record_reinvestment"),
+        O::ReviseSecurity(_) => Some("revise_security"),
         O::SetCommitment(_) => Some("set_commitment"),
         O::SetScenario(_) => Some("set_scenario"),
         O::SetForecastAssumption(_) => Some("set_forecast_assumption"),

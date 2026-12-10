@@ -128,5 +128,109 @@
       "denominator": "1",
       "numerator": "1"
     }
-  }
+  },
+  "investments": [
+    {
+      "kind": "Valuation",
+      "value": {
+        "cash": [],
+        "currency": "00000000-0000-0000-0000-000000000001",
+        "known": {
+          "coefficient": "1",
+          "scale": 1,
+          "unit_id": "00000000-0000-0000-0000-000000000001"
+        },
+        "on": "2026-11-09",
+        "positions": [],
+        "source_total": null,
+        "unconverted": [],
+        "unknown": []
+      }
+    },
+    {
+      "kind": "Allocation",
+      "value": {
+        "shares": [],
+        "unknown": []
+      }
+    },
+    {
+      "kind": "ReportedValues",
+      "value": [
+        {
+          "as_of": "2026-11-09",
+          "snapshot": "00000000-0000-0000-0000-000000000001",
+          "value": {
+            "coefficient": "1",
+            "scale": 1,
+            "unit_id": "00000000-0000-0000-0000-000000000001"
+          }
+        }
+      ]
+    },
+    {
+      "kind": "Lots",
+      "value": [
+        {
+          "acquired": {
+            "state": "Missing"
+          },
+          "cost": {
+            "state": "Missing"
+          },
+          "quantity": {
+            "coefficient": "1",
+            "scale": 1,
+            "unit_id": "00000000-0000-0000-0000-000000000001"
+          },
+          "recognition": "00000000-0000-0000-0000-000000000001",
+          "remaining": {
+            "coefficient": "1",
+            "scale": 1,
+            "unit_id": "00000000-0000-0000-0000-000000000001"
+          },
+          "remaining_cost": {
+            "state": "Missing"
+          }
+        }
+      ]
+    },
+    {
+      "kind": "Unrealized",
+      "value": {
+        "kind": "Known",
+        "value": {
+          "difference": {
+            "coefficient": "1",
+            "scale": 1,
+            "unit_id": "00000000-0000-0000-0000-000000000001"
+          },
+          "remaining_cost": {
+            "coefficient": "1",
+            "scale": 1,
+            "unit_id": "00000000-0000-0000-0000-000000000001"
+          },
+          "value": {
+            "coefficient": "1",
+            "scale": 1,
+            "unit_id": "00000000-0000-0000-0000-000000000001"
+          }
+        }
+      }
+    },
+    {
+      "kind": "Unrealized",
+      "value": {
+        "kind": "Unavailable",
+        "value": {
+          "reason": {
+            "kind": "NoValue",
+            "value": {
+              "kind": "NoPrice"
+            }
+          }
+        }
+      }
+    }
+  ]
 }

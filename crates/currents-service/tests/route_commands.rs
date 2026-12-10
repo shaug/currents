@@ -1,6 +1,7 @@
 //! The owner command routes through the encrypted service, from their golden
 //! wire commands: CUR-021 and CUR-022 security, position, trade, basis, lot
-//! transfer, split and split correction commands, CUR-023 currency
+//! transfer, split, split correction, reinvestment and security revision
+//! commands, CUR-023 currency
 //! exchanges, with the rates and holdings imports beside them, and CUR-024
 //! manual observations and loan payments (ruling G2 on #33), and CUR-019
 //! organization changes, rules and rule grants.
@@ -983,6 +984,156 @@ async fn cur_022_wire_investment_commands() {
         assert_eq!(held.carrying.amount(), expected);
     }
     replays_identically(f, &path).await;
+}
+
+/// Income account N, where SECA's dividends post, and the receipts of the
+/// reinvestment's cash rows on C and its quantity row on Q.
+const N: u32 = 6170;
+const REINVEST_CASH: u32 = 8300;
+const REINVEST_QUANTITY: u32 = 8350;
+/// SECA's second revision.
+const SECA_REVISION: u32 = 6003;
+
+/// The world for the CUR-021 reinvestment: C, SECA, position P on Q and K,
+/// quantity control QC and income account N, with a 15.00 dividend on C on
+/// 2026-03-02 and the buy of one share it pays for.
+async fn reinvesting(path: &Path) -> support::Fixture {
+    use AccountClass::*;
+    let (mut f, _) = bootstrap_genesis(path, &[], |_, _, _| {}, Arc::new(DomainPlanner), &[]).await;
+    let external = AccountOriginV1::External;
+    let checking = declaration(C, Asset, external.clone(), 1, "Synthetic checking");
+    submit(&mut f, 21_000, OperationV1::SetAccountCatalog(checking)).await;
+    let security = golden("DeclareSecurity");
+    let OperationV1::DeclareSecurity(declared) = &security else {
+        panic!("a security declaration")
+    };
+    let seca = declared.unit.clone();
+    submit(&mut f, 21_001, security).await;
+    let accounts = [
+        investment_account(Q, SECA_UNIT, Asset, external),
+        investment_account(K, 1, Asset, control(ControlRoleV1::InvestmentCarrying)),
+        investment_account(
+            QC,
+            SECA_UNIT,
+            Equity,
+            control(ControlRoleV1::QuantityControl),
+        ),
+        investment_account(N, 1, Income, control(ControlRoleV1::IncomeFlow)),
+    ];
+    for (n, request) in (21_010..).zip(accounts) {
+        submit(&mut f, n, OperationV1::SetAccountCatalog(request)).await;
+    }
+    submit(&mut f, 21_020, golden("DeclarePosition")).await;
+    let cash = "original_id,amount,unit,effective,description\n\
+        dividend,15.00,USD,2026-03-02,synthetic SECA dividend\n\
+        reinvest,-15.00,USD,2026-03-02,synthetic reinvested dividend\n";
+    import_rows(&mut f, 21_030, REINVEST_CASH, cash, unit(1, "USD")).await;
+    let quantity = "original_id,amount,unit,effective,description\n\
+        reinvest,1,SCA,2026-03-02,synthetic reinvested dividend\n";
+    import_rows(&mut f, 21_031, REINVEST_QUANTITY, quantity, seca).await;
+    f
+}
+
+/// The reinvestment's link, the dividend's adoption, leg, event and
+/// recognition, and the buy's trade, event, legs and recognition.
+const REINVESTMENT: [u32; 10] = [8400, 8410, 8411, 8412, 8413, 8420, 8421, 8422, 8423, 8424];
+
+/// The sum of the native postings to account `n`.
+fn posted_to(state: &DomainState, n: u32) -> Amount {
+    let entries = state.accounting().unwrap().recognitions.values();
+    let postings = entries.flat_map(|entry| &entry.postings);
+    let on = postings.filter(|p| p.original.account_id == account(n));
+    on.fold(Amount::new(0, 0, fixture::id(1)).unwrap(), |sum, p| {
+        sum.checked_add(&p.original.amount, "amount").unwrap()
+    })
+}
+
+/// C's position through the service at the head, on 2026-03-31.
+async fn c_position(f: &support::Fixture) -> QueryOutputV1 {
+    let mut basis = f.basis(f.prefix().await.through);
+    let TemporalValue::Date { civil, .. } = fixture::date("2026-03-31") else {
+        panic!("a civil date")
+    };
+    basis.effective_scope.end = Some(civil);
+    let query = QueryV1::QueryPosition(PositionQueryV1 {
+        basis,
+        scope: AccountScope {
+            accounts: vec![account(C)],
+            components: vec![],
+        },
+    });
+    f.service.query(f.ctx(), query).await.unwrap().output
+}
+
+/// CUR-021, from the golden commands: the 15.00 dividend on C buys one SECA
+/// share for P in one reinvestment, and SECA's second revision adds a source
+/// identifier. A revision that changes SECA's unit has no preview. After a
+/// reopen, the service replays both commits and answers C's position as
+/// before.
+#[tokio::test]
+async fn cur_021_wire_reinvest_and_revise_security() {
+    use DecisionKind::{Catalog, Recognition};
+    let dir = tempfile::tempdir().unwrap();
+    let mut f = reinvesting(&dir.path().join("cur021.db")).await;
+    // Both clients read every result under the owner's one grant, and the
+    // position query names C.
+    f.host.shared_grant.store(true, SeqCst);
+    f.host.every_account.store(true, SeqCst);
+
+    let cash = posted_to(&f.state(), C);
+    let OperationV1::RecordReinvestment(request) = golden("RecordReinvestment") else {
+        panic!("a reinvestment")
+    };
+    let policy = Some(request.dividend.governing_policy);
+    let accounts = [C, Q, K, QC, N];
+    golden_step(
+        &mut f,
+        21_040,
+        "RecordReinvestment",
+        &accounts,
+        (Recognition, policy),
+        &REINVESTMENT,
+    )
+    .await;
+    // The dividend pays for the share, so C's balance does not change.
+    assert_eq!(posted_to(&f.state(), C), cash);
+    assert_eq!(
+        posted_to(&f.state(), N),
+        Amount::new(-15, 0, fixture::id(1)).unwrap()
+    );
+
+    let OperationV1::ReviseSecurity(revised) = golden_step(
+        &mut f,
+        21_050,
+        "ReviseSecurity",
+        &[],
+        (Catalog, None),
+        &[SECA_REVISION],
+    )
+    .await
+    else {
+        panic!("a security revision")
+    };
+    let OperationV1::DeclareSecurity(declared) = golden("DeclareSecurity") else {
+        panic!("a security declaration")
+    };
+    let state = f.state();
+    let revisions: Vec<_> = state.records().revisions(declared.security.id).collect();
+    assert_eq!(revisions, [&declared.security, &revised]);
+
+    // The third revision changes the unit, which `revise_security` refuses.
+    let mut changed = revised.clone();
+    changed.id = fixture::id(SECA_REVISION + 1);
+    changed.revision = revised.revision.after(revised.id).unwrap();
+    changed.unit_id = fixture::id(1);
+    let changed = body(&f, 21_051, OperationV1::ReviseSecurity(changed)).await;
+    refuses(f.service.preview(f.ctx(), changed).await, "unit_id");
+
+    let position = c_position(&f).await;
+    f.service.close().await.unwrap();
+    f.service = f.reopen().await;
+    support::recover_service(&f.service).await;
+    assert_eq!(c_position(&f).await, position);
 }
 
 /// CUR-019: checking account C holds purchases L1 and L2, adopted from
