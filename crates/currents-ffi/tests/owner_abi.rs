@@ -235,6 +235,8 @@ fn cur_034_abi_status_values() {
         (Status::InvalidHandle, "InvalidHandle"),
         (Status::Refused, "Refused"),
         (Status::ServiceFailed, "ServiceFailed"),
+        (Status::BufferTooSmall, "BufferTooSmall"),
+        (Status::ResultUnknown, "ResultUnknown"),
     ];
     let header = std::fs::read_to_string(
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../include/currents.h"),

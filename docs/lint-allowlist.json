@@ -40,5 +40,41 @@
     "function": "currents_close_v1",
     "attribute": "#[expect(unsafe_code, reason = \"C14: the exported close is a C symbol; its body is safe Rust\")]",
     "justification": "Only the unmangled C symbol needs unsafe. The function takes a handle by value, dereferences no pointer, and runs inside the panic guard."
+  },
+  {
+    "path": "crates/currents-ffi/src/lib.rs",
+    "function": "currents_bind_session_v1",
+    "attribute": "#[expect(unsafe_code, reason = \"C14: the exported bind reads the caller's context and writes the session handle\")]",
+    "justification": "The C caller passes the session context and the output as raw pointers. The function refuses a null pointer, a misaligned output and a context length outside 1 to 65,536 before it reads one slice of that length and writes one u64. Its body runs inside the panic guard."
+  },
+  {
+    "path": "crates/currents-ffi/src/lib.rs",
+    "function": "currents_revoke_session_v1",
+    "attribute": "#[expect(unsafe_code, reason = \"C14: the exported revoke is a C symbol; its body is safe Rust\")]",
+    "justification": "Only the unmangled C symbol needs unsafe. The function takes two handles by value, dereferences no pointer, and runs inside the panic guard."
+  },
+  {
+    "path": "crates/currents-ffi/src/lib.rs",
+    "function": "currents_dispatch_v1",
+    "attribute": "#[expect(unsafe_code, reason = \"C14: the exported dispatch reads the caller's request and writes the buffer handle\")]",
+    "justification": "The C caller passes the request and the output as raw pointers. The function refuses a null pointer, a misaligned output and a request length outside 1 to MAX_MESSAGE_BYTES before it reads one slice of that length and writes one u64. Its body runs inside the panic guard."
+  },
+  {
+    "path": "crates/currents-ffi/src/lib.rs",
+    "function": "currents_copy_v1",
+    "attribute": "#[expect(unsafe_code, reason = \"C14: the exported copy writes the buffer and its length to the caller's memory\")]",
+    "justification": "The C caller passes the destination and the written length as raw pointers. The function refuses a null or misaligned length pointer and a null destination with a nonzero capacity, copies only when the buffer fits the capacity, and writes one usize. Its body runs inside the panic guard."
+  },
+  {
+    "path": "crates/currents-ffi/src/lib.rs",
+    "function": "currents_release_v1",
+    "attribute": "#[expect(unsafe_code, reason = \"C14: the exported release is a C symbol; its body is safe Rust\")]",
+    "justification": "Only the unmangled C symbol needs unsafe. The function takes two handles by value, dereferences no pointer, and runs inside the panic guard."
+  },
+  {
+    "path": "crates/currents-ffi/src/lib.rs",
+    "function": "currents_live_buffers_v1",
+    "attribute": "#[expect(unsafe_code, reason = \"C14: the exported count writes the caller's count\")]",
+    "justification": "The C caller passes the count as a raw pointer. The function refuses a null or misaligned pointer before it writes one usize. Its body runs inside the panic guard."
   }
 ]
