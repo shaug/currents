@@ -61,6 +61,8 @@ use currents_types::{
 };
 use std::{
     collections::BTreeSet,
+    future::Future,
+    pin::Pin,
     sync::{Arc, atomic::Ordering::SeqCst},
 };
 
@@ -265,58 +267,83 @@ fn account(n: u32) -> AccountId {
     fixture::id(n)
 }
 
+// The two helpers below build their futures in their own frames and box
+// them. Under the MSRV compiler the test's own frame holds a slot for each
+// future it awaits, and it is already near the test thread's 2 MiB stack.
+
+/// Previews SECA's golden revision, then imports a dividend on C that buys
+/// one more share and previews the golden reinvestment, before the split.
+fn security_samples(w: &mut World, seca: UnitDefinition) -> Pin<Box<dyn Future<Output = ()> + '_>> {
+    Box::pin(async move {
+        w.sample("ReviseSecurity@head", golden("ReviseSecurity"))
+            .await;
+        let cash = "original_id,amount,unit,effective,description\n\
+            dividend,15.00,USD,2026-03-02,synthetic SECA dividend\n\
+            reinvest,-15.00,USD,2026-03-02,synthetic reinvested dividend\n";
+        w.import(rows(REINVEST_CASH, cash, currency(1, "USD")))
+            .await;
+        let quantity = "original_id,amount,unit,effective,description\n\
+            reinvest,1,SCA,2026-03-02,synthetic reinvested dividend\n";
+        w.import(rows(REINVEST_QUANTITY, quantity, seca)).await;
+        w.sample("RecordReinvestment@head", golden("RecordReinvestment"))
+            .await;
+    })
+}
+
 /// Answers each investment read of Q and of P, once a SECA price values P.
-async fn investment_reads(w: &mut World) {
-    let OperationV1::DeclareSecurity(security) = golden("DeclareSecurity") else {
-        panic!("a security")
-    };
-    w.import(price(PRICE, security.unit)).await;
-    let priced = w.f.state().through();
-    let on: CivilDateV1 = serde_json::from_value(serde_json::json!("2026-11-30")).unwrap();
-    let valuation = ValuationQueryV1 {
-        basis: read_basis(priced),
-        accounts: vec![account(Q)],
-        currency: fixture::id(1),
-        on,
-    };
-    let position = fixture::id(P);
-    for (key, query) in [
-        ("QueryValuation", QueryV1::QueryValuation(valuation.clone())),
-        ("QueryAllocation", QueryV1::QueryAllocation(valuation)),
-        (
-            "QueryAccountHistory",
-            QueryV1::QueryAccountHistory(AccountHistoryQueryV1 {
-                basis: read_basis(priced),
-                accounts: vec![account(Q)],
-            }),
-        ),
-        (
-            "QueryPositionHistory",
-            QueryV1::QueryPositionHistory(PositionHistoryQueryV1 {
-                basis: read_basis(priced),
-                position,
-            }),
-        ),
-        (
-            "QueryLots",
-            QueryV1::QueryLots(LotsQueryV1 {
-                basis: read_basis(priced),
-                position,
-                on,
-            }),
-        ),
-        (
-            "QueryUnrealized",
-            QueryV1::QueryUnrealized(UnrealizedQueryV1 {
-                basis: read_basis(priced),
-                position,
-                currency: fixture::id(1),
-                on,
-            }),
-        ),
-    ] {
-        w.query(&format!("{key}@head"), query).await;
-    }
+fn investment_reads(w: &mut World) -> Pin<Box<dyn Future<Output = ()> + '_>> {
+    Box::pin(async move {
+        let OperationV1::DeclareSecurity(security) = golden("DeclareSecurity") else {
+            panic!("a security")
+        };
+        w.import(price(PRICE, security.unit)).await;
+        let priced = w.f.state().through();
+        let on: CivilDateV1 = serde_json::from_value(serde_json::json!("2026-11-30")).unwrap();
+        let valuation = ValuationQueryV1 {
+            basis: read_basis(priced),
+            accounts: vec![account(Q)],
+            currency: fixture::id(1),
+            on,
+        };
+        let position = fixture::id(P);
+        for (key, query) in [
+            ("QueryValuation", QueryV1::QueryValuation(valuation.clone())),
+            ("QueryAllocation", QueryV1::QueryAllocation(valuation)),
+            (
+                "QueryAccountHistory",
+                QueryV1::QueryAccountHistory(AccountHistoryQueryV1 {
+                    basis: read_basis(priced),
+                    accounts: vec![account(Q)],
+                }),
+            ),
+            (
+                "QueryPositionHistory",
+                QueryV1::QueryPositionHistory(PositionHistoryQueryV1 {
+                    basis: read_basis(priced),
+                    position,
+                }),
+            ),
+            (
+                "QueryLots",
+                QueryV1::QueryLots(LotsQueryV1 {
+                    basis: read_basis(priced),
+                    position,
+                    on,
+                }),
+            ),
+            (
+                "QueryUnrealized",
+                QueryV1::QueryUnrealized(UnrealizedQueryV1 {
+                    basis: read_basis(priced),
+                    position,
+                    currency: fixture::id(1),
+                    on,
+                }),
+            ),
+        ] {
+            w.query(&format!("{key}@head"), query).await;
+        }
+    })
 }
 
 /// The accounts the samples post to besides the fixture's: each account,
@@ -764,13 +791,6 @@ async fn world() -> (World, Vec<ActivityRequestV1>, ActivityRequestV1) {
 
 #[tokio::test]
 async fn only_named_cases_run_the_full_audit() {
-    // The cases' future is larger than the test thread's stack under the
-    // MSRV compiler, so it lives on the heap.
-    Box::pin(full_audit_cases()).await;
-}
-
-/// The samples and checks of `only_named_cases_run_the_full_audit`.
-async fn full_audit_cases() {
     let (mut w, duplicates, pending) = world().await;
     holds_adoptions(&w.f.state());
 
@@ -832,8 +852,6 @@ async fn full_audit_cases() {
         OperationV1::DeclareSecurity(security.clone()),
     )
     .await;
-    w.sample("ReviseSecurity@head", golden("ReviseSecurity"))
-        .await;
     for declaration in declarations(&ACCOUNTS[8..]) {
         w.commit(declaration).await;
     }
@@ -859,18 +877,7 @@ async fn full_audit_cases() {
         .await;
     w.sample_commit("RecordTrade@head", golden("RecordTrade"))
         .await;
-    // A dividend on C that buys one more share, previewed before the split.
-    let cash = "original_id,amount,unit,effective,description\n\
-        dividend,15.00,USD,2026-03-02,synthetic SECA dividend\n\
-        reinvest,-15.00,USD,2026-03-02,synthetic reinvested dividend\n";
-    w.import(rows(REINVEST_CASH, cash, currency(1, "USD")))
-        .await;
-    let quantity = "original_id,amount,unit,effective,description\n\
-        reinvest,1,SCA,2026-03-02,synthetic reinvested dividend\n";
-    w.import(rows(REINVEST_QUANTITY, quantity, security.unit))
-        .await;
-    w.sample("RecordReinvestment@head", golden("RecordReinvestment"))
-        .await;
+    security_samples(&mut w, security.unit).await;
     let transfer = security_transfers::movement_rows(&[
         ("send-x", "2026-03-02", "-1", "SCA"),
         ("receipt-y", "2026-03-03", "1", "SCA"),
