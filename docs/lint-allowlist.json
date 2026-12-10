@@ -22,5 +22,11 @@
     "function": "product",
     "attribute": "#[expect(clippy::arithmetic_side_effects, reason = \"Bounded BigInt product of two i128 coefficients; C05 exact rational arithmetic\")]",
     "justification": "One product of two i128 coefficients at a scale of at most 36; divides by ten only while divisible, and narrowing to i128 and scale 18 is checked."
+  },
+  {
+    "path": "crates/currents-verify/src/main.rs",
+    "function": "main",
+    "attribute": "#[expect(clippy::print_stdout, clippy::print_stderr, reason = \"the verifier reports its result and refusal on stdout and stderr\")]",
+    "justification": "The verifier binary prints one result line on stdout or one refusal line on stderr. Both hold only the archive kind, counts, hashes, the failed step, the error class and the next action."
   }
 ]

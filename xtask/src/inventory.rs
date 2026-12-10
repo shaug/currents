@@ -422,7 +422,12 @@ pub(crate) const GATES: &[Gate] = &[
         &[
             "crates/currents-service/tests/privacy_and_hostile_input.rs",
             "crates/currents-service/Cargo.toml",
+            "crates/currents-types/tests/quality_gates.rs",
+            "crates/currents-verify/src/main.rs",
+            "docs/lint-allowlist.json",
+            "xtask/src/checks.rs",
             "xtask/src/inventory.rs",
+            "xtask/src/quality.rs",
         ],
     ),
     Gate::suites(
@@ -1638,6 +1643,17 @@ pub(crate) const SUITES: &[Suite] = &[
             "cur_049_2_archive_bytes",
             "cur_049_2_import_bytes",
             "cur_049_2_request_bytes",
+        ],
+    ),
+    // The outbound check and the network dependency rule, among the xtask
+    // binary's other unit tests.
+    Suite::subset(
+        "CUR-049",
+        "xtask",
+        "xtask",
+        &[
+            "checks::network_direction_tests::cur_049_3_network_dependencies",
+            "quality::tests::cur_049_3_outbound_sources",
         ],
     ),
 ];
