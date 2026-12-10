@@ -1,0 +1,265 @@
+//! CUR-034: the owner host binds sessions and sends requests on them through
+//! the C ABI, and copies and releases each response buffer once. Each test
+//! runs under a temporary `Library/Application Support` directory and ends
+//! with no live buffer. All data is synthetic.
+use currents_ffi::Status;
+use currents_protocol::{RequestV1, encode_request};
+use serde_json::{Value, json};
+use std::sync::{Mutex, MutexGuard, PoisonError};
+
+/// Scratch directories carry only the process ID, so tests that launch a
+/// service take turns.
+static SERIAL: Mutex<()> = Mutex::new(());
+fn serial() -> MutexGuard<'static, ()> {
+    SERIAL.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+const DATASET: &str = "00000000-0000-0000-0000-000003400004";
+
+/// The synthetic ID that ends in `n`.
+fn id(n: u64) -> String {
+    format!("00000000-0000-0000-0000-{n:012}")
+}
+
+/// Safe wrappers that call the exported functions with live memory.
+#[expect(
+    unsafe_code,
+    reason = "the test calls the exported C functions with live slices"
+)]
+mod c {
+    use currents_ffi::*;
+
+    pub fn open(request: &[u8]) -> (Status, u64) {
+        let key = [0x10; 32];
+        let mut service = 0;
+        // SAFETY: each pointer points to its length in live memory.
+        let status = unsafe {
+            currents_owner_open_v1(
+                request.as_ptr(),
+                request.len(),
+                key.as_ptr(),
+                key.len(),
+                &mut service,
+            )
+        };
+        (status, service)
+    }
+    pub fn bind(service: u64, context: &[u8]) -> (Status, u64) {
+        let mut session = 0;
+        // SAFETY: as above.
+        let status = unsafe {
+            currents_bind_session_v1(service, context.as_ptr(), context.len(), &mut session)
+        };
+        (status, session)
+    }
+    pub fn dispatch(session: u64, request: &[u8]) -> (Status, u64) {
+        let mut buffer = 0;
+        // SAFETY: as above.
+        let status =
+            unsafe { currents_dispatch_v1(session, request.as_ptr(), request.len(), &mut buffer) };
+        (status, buffer)
+    }
+    pub fn copy(session: u64, buffer: u64, destination: &mut [u8]) -> (Status, usize) {
+        let mut written = 0;
+        // SAFETY: as above.
+        let status = unsafe {
+            currents_copy_v1(
+                session,
+                buffer,
+                destination.as_mut_ptr(),
+                destination.len(),
+                &mut written,
+            )
+        };
+        (status, written)
+    }
+    pub fn live(service: u64) -> usize {
+        let mut count = usize::MAX;
+        // SAFETY: as above.
+        assert_eq!(
+            unsafe { currents_live_buffers_v1(service, &mut count) },
+            Status::Ok
+        );
+        count
+    }
+}
+use currents_ffi::{
+    currents_close_v1 as close, currents_release_v1 as release,
+    currents_revoke_session_v1 as revoke,
+};
+
+/// A temporary home whose `Library/Application Support` is the private root.
+struct Home(tempfile::TempDir);
+impl Home {
+    fn new() -> Self {
+        let home = Self(tempfile::tempdir().unwrap());
+        std::fs::create_dir_all(home.support()).unwrap();
+        home
+    }
+    fn support(&self) -> std::path::PathBuf {
+        self.0.path().join("Library/Application Support")
+    }
+    /// Opens this home's dataset in `mode`.
+    fn open(&self, mode: &str) -> u64 {
+        let request = json!({
+            "application_support": self.support().to_str().unwrap(),
+            "dataset_id": DATASET,
+            "key_id": "10".repeat(16),
+            "mode": mode,
+        });
+        let (status, service) = c::open(&serde_json::to_vec(&request).unwrap());
+        assert_eq!(status, Status::Ok);
+        service
+    }
+}
+
+/// The context of session `n`, whose client and grant every session shares.
+fn context(n: u64) -> Value {
+    json!({"authenticated_client": id(800), "session": id(n), "grant_id": id(900)})
+}
+
+/// Binds session `n` on `service`.
+fn bind(service: u64, n: u64) -> u64 {
+    let (status, session) = c::bind(service, &serde_json::to_vec(&context(n)).unwrap());
+    assert_eq!(status, Status::Ok);
+    session
+}
+
+/// Copies `buffer` whole and releases it.
+fn take(session: u64, buffer: u64) -> Value {
+    let mut bytes = vec![0; 1 << 20];
+    let (status, written) = c::copy(session, buffer, &mut bytes);
+    assert_eq!(status, Status::Ok);
+    assert_eq!(release(session, buffer), Status::Ok);
+    serde_json::from_slice(&bytes[..written]).unwrap()
+}
+
+/// Sends the `RequestV1` in `request` on `session` and returns the response.
+fn send(session: u64, request: Value) -> Value {
+    let request: RequestV1 = serde_json::from_value(request).unwrap();
+    send_bytes(session, &encode_request(&request).unwrap())
+}
+fn send_bytes(session: u64, request: &[u8]) -> Value {
+    let (status, buffer) = c::dispatch(session, request);
+    assert_eq!(status, Status::Ok);
+    take(session, buffer)
+}
+
+/// The class of the error `response` holds.
+fn refusal(response: &Value) -> &str {
+    assert_eq!(response["kind"], "Error", "{response}");
+    response["value"]["class"].as_str().unwrap()
+}
+
+/// A command `n` at commit `head` that adds category `n`. The domain
+/// refuses a dataset policy until a record exists to name.
+fn body(n: u64, head: u64) -> Value {
+    let category = json!({
+        "id": id(n), "kind": {"kind": "Category", "value": {"parent": null}},
+        "revision": {"identity": id(n), "prior": null, "version": 1},
+        "text": "Synthetic category",
+    });
+    json!({
+        "command_id": id(n), "dataset_id": DATASET, "expected_head": head.to_string(),
+        "protocol_version": 1,
+        "operation": {"kind": "SetOrganization", "value": {"records": [category], "values": []}},
+    })
+}
+
+/// Previews command `n` at `head` on `session`, which must answer.
+fn preview(session: u64, n: u64, head: u64) {
+    let response = send(session, json!({"kind": "Preview", "value": body(n, head)}));
+    assert_eq!(response["kind"], "Preview", "{response}");
+}
+
+/// The encoded `Submit` of command `n` at `head`, authorized as session `on`.
+fn submit(n: u64, head: u64, on: u64) -> Vec<u8> {
+    let authorization = json!({"session": id(on), "capability": "", "approval": "synthetic"});
+    let request =
+        json!({"kind": "Submit", "value": {"body": body(n, head), "authorization": authorization}});
+    encode_request(&serde_json::from_value(request).unwrap()).unwrap()
+}
+
+/// Checks that `service` holds no live buffer, then closes it.
+fn finish(service: u64) {
+    assert_eq!(c::live(service), 0);
+    assert_eq!(close(service), Status::Ok);
+}
+
+#[test]
+fn cur_034_session_binding() {
+    let _serial = serial();
+    let home = Home::new();
+    let service = home.open("Create");
+    let (session, other) = (bind(service, 1), bind(service, 2));
+    preview(session, 10, 0);
+
+    let foreign = send_bytes(session, &submit(10, 0, 2));
+    assert_eq!(refusal(&foreign), "unauthorized");
+    let request: Value = serde_json::from_slice(&submit(10, 0, 1)).unwrap();
+    for field in ["actor", "client", "grant_id"] {
+        let mut added = request.clone();
+        added["value"][field] = json!(id(800));
+        let refused = send_bytes(session, &serde_json::to_vec(&added).unwrap());
+        assert_eq!(refusal(&refused), "invalid_reference", "{field}");
+    }
+    // The head is still 0, so a preview at 0 answers.
+    preview(other, 11, 0);
+
+    assert_eq!(revoke(service, session), Status::Ok);
+    assert_eq!(
+        c::dispatch(session, &submit(10, 0, 1)).0,
+        Status::InvalidHandle
+    );
+    let mut unknown = context(3);
+    unknown["actor"] = json!(id(800));
+    let (status, _) = c::bind(service, &serde_json::to_vec(&unknown).unwrap());
+    assert_eq!(status, Status::InvalidArgument);
+    finish(service);
+}
+
+#[test]
+fn cur_034_buffer_ownership() {
+    let _serial = serial();
+    let home = Home::new();
+    let service = home.open("Create");
+    let (session, other) = (bind(service, 1), bind(service, 2));
+    let (status, buffer) = c::dispatch(session, &submit(10, 0, 1));
+    assert_eq!(status, Status::Ok);
+
+    let mut exact = vec![0; 1];
+    let (status, needed) = c::copy(session, buffer, &mut exact);
+    assert_eq!((status, c::live(service)), (Status::BufferTooSmall, 1));
+    exact.resize(needed, 0);
+    assert_eq!(c::copy(session, buffer, &mut exact), (Status::Ok, needed));
+    let mut wide = vec![0; needed + 8];
+    assert_eq!(c::copy(session, buffer, &mut wide), (Status::Ok, needed));
+    assert_eq!(wide[..needed], exact[..]);
+    assert_eq!(c::copy(other, buffer, &mut wide).0, Status::InvalidHandle);
+
+    assert_eq!(release(other, buffer), Status::InvalidHandle);
+    assert_eq!(release(session, buffer), Status::Ok);
+    assert_eq!(release(session, buffer), Status::InvalidHandle);
+    finish(service);
+}
+
+#[test]
+fn cur_034_close_revokes_sessions() {
+    let _serial = serial();
+    let home = Home::new();
+    let service = home.open("Create");
+    let session = bind(service, 1);
+    let request = submit(10, 0, 1);
+    let (status, buffer) = c::dispatch(session, &request);
+    assert_eq!((status, c::live(service)), (Status::Ok, 1));
+
+    assert_eq!(close(service), Status::Ok);
+    assert_eq!(c::live(service), 0);
+    assert_eq!(c::dispatch(session, &request).0, Status::InvalidHandle);
+    assert_eq!(
+        c::copy(session, buffer, &mut [0; 64]).0,
+        Status::InvalidHandle
+    );
+    assert_eq!(release(session, buffer), Status::InvalidHandle);
+    assert_eq!(revoke(service, session), Status::InvalidHandle);
+}
