@@ -48,12 +48,15 @@ body=json.loads((f/'command.json').read_text())
 preimage=json.dumps(body,ensure_ascii=False,sort_keys=True,separators=(',',':')).encode()
 save('command-digest.json',{'canonical_utf8':preimage.decode(),'sha256':hashlib.sha256(preimage).hexdigest()})
 
-save('query-outputs.json',{'aggregate':[example(v) for v in s['AggregateV1']['oneOf']], 'history':example(s['HistoryResponseV1']),'explanation':example(s['ExplanationV1']),**curated['query_outputs']})
-
 # One value of each valuation and basis read result, and of each variant of
 # the enums those results hold.
 def variants(v):return [example(x) for x in v['oneOf']] if 'oneOf' in v else [example(v)]
 def held(v,kind):return next(x for x in v['oneOf'] if x['properties']['kind']['const']==kind)['properties']['value']
+# Each investment query's output, holding one value of its read's result.
+def output(kind,name,many=False):v=example(s[name]);return {'kind':kind,'value':[v] if many else v}
+investments=[output('Valuation','AccountValuationV1'),output('Allocation','AllocationV1'),output('ReportedValues','ReportedValueV1',True),output('Lots','LotV1',True)]+[{'kind':'Unrealized','value':v} for v in variants(s['UnrealizedV1'])]
+save('query-outputs.json',{'aggregate':[example(v) for v in s['AggregateV1']['oneOf']], 'history':example(s['HistoryResponseV1']),'explanation':example(s['ExplanationV1']),**curated['query_outputs'],'investments':investments})
+
 gap=held(s['UnrealizedV1'],'Unavailable')['properties']['reason']
 reads=['AccountValuationV1','AllocationV1','ReportedValueV1','LotV1','BasisResultV1','UnrealizedV1']
 save('investment-results.json',{**{n:variants(s[n]) for n in reads},

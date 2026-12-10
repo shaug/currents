@@ -11,7 +11,7 @@ use crate::{
         Fraction, GrantId, InstanceId, LineageId, Ordinal, PairingId, PlannedLegId, PostingId,
         RecordId, Seconds, SessionId, UnitId,
     },
-    investments::{DisposalV1, LotSelectionV1, UnknownValueV1},
+    investments::{DisposalV1, LotSelectionV1, UnknownValueV1, UnrealizedGapV1, UnrealizedV1},
     ledger::{CorrectionChangeV1, RecognitionCorrectionRemapV1, UnitDefinition},
     loans::LoanAmountV1,
     organization::{OrganizationKindV1, OrganizationSourceV1, RuleScopeV1, ValueChangeV1},
@@ -331,6 +331,30 @@ impl Walk for UnknownValueV1 {
         match self {
             Self::NoPrice => {}
             Self::BasisMismatch { price, .. } | Self::MissingRate { price } => price.walk(walker),
+        }
+    }
+}
+impl Walk for UnrealizedGapV1 {
+    fn walk(&self, walker: &mut dyn Walker) {
+        match self {
+            Self::NoValue(why) => why.walk(walker),
+            Self::UntracedQuantity | Self::UnknownCost => {}
+        }
+    }
+}
+impl Walk for UnrealizedV1 {
+    fn walk(&self, walker: &mut dyn Walker) {
+        match self {
+            Self::Known {
+                value,
+                remaining_cost,
+                difference,
+            } => {
+                value.walk(walker);
+                remaining_cost.walk(walker);
+                difference.walk(walker);
+            }
+            Self::Unavailable { reason } => reason.walk(walker),
         }
     }
 }

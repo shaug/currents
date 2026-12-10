@@ -66,7 +66,13 @@ fn each_query_kind_carries_its_own_payload() {
             "CompareForecast",
             "QueryClaim",
             "QueryReport",
-            "QuerySuggestions"
+            "QuerySuggestions",
+            "QueryValuation",
+            "QueryAllocation",
+            "QueryAccountHistory",
+            "QueryPositionHistory",
+            "QueryLots",
+            "QueryUnrealized"
         ]
     );
     let queries = fixture("queries.json");
@@ -80,6 +86,12 @@ fn each_query_kind_carries_its_own_payload() {
         claim,
         report,
         suggestions,
+        valuation,
+        _,
+        account_history,
+        position_history,
+        lots,
+        unrealized,
     ] = queries.as_array().unwrap().as_slice()
     else {
         panic!("one vector per query kind")
@@ -87,7 +99,9 @@ fn each_query_kind_carries_its_own_payload() {
     // A history query reads a history filter, a review query a review
     // filter, a forecast a forecast request, a comparison a saved run ID, a
     // claim query a claim ID, a report query a report request and a
-    // suggestion query an account; another kind's payload is refused.
+    // suggestion query an account; another kind's payload is refused. An
+    // allocation reads a valuation's arguments, each history its scope, and
+    // a lot or unrealized read a position on a day.
     for (kind, payload) in [
         ("QueryHistory", &position["value"]),
         ("QueryReview", &history["value"]),
@@ -101,6 +115,12 @@ fn each_query_kind_carries_its_own_payload() {
         ("QueryReport", &history["value"]),
         ("QuerySuggestions", &report["value"]),
         ("QueryClaim", &suggestions["value"]),
+        ("QueryValuation", &account_history["value"]),
+        ("QueryAccountHistory", &valuation["value"]),
+        ("QueryPositionHistory", &lots["value"]),
+        ("QueryLots", &position_history["value"]),
+        ("QueryLots", &unrealized["value"]),
+        ("QueryUnrealized", &lots["value"]),
     ] {
         assert!(!decodes::<QueryV1>(
             &json!({"kind": kind, "value": payload})

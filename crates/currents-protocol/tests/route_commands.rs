@@ -1,12 +1,15 @@
 //! Wire vectors for the owner command routes: CUR-017 reconciliation claims,
 //! confirmations and disputes, CUR-021 and CUR-022 security, position, trade,
-//! disposal basis, lot transfer, corporate action and split correction
-//! commands, CUR-023 currency exchanges, CUR-024 manual observations and loan
+//! disposal basis, lot transfer, corporate action, split correction,
+//! reinvestment and security revision commands and the investment queries,
+//! CUR-023 currency exchanges, CUR-024 manual observations and loan
 //! payments, CUR-019 organization changes, rules and rule grants, and CUR-016
 //! recognition corrections and segment replacements.
 #[path = "../../currents-domain/tests/support/refusal.rs"]
 mod refusal;
-use currents_protocol::{CommandBodyV1, canonical_bytes, command_digest, decode};
+use currents_protocol::{
+    CommandBodyV1, QueryOutputV1, QueryV1, canonical_bytes, command_digest, decode,
+};
 use currents_types::errors::ErrorClass;
 use refusal::refuses;
 use serde_json::Value;
@@ -90,7 +93,7 @@ const CUR_021: [Vector; 8] = [
     ),
 ];
 
-const CUR_022: [Vector; 6] = [
+const CUR_022: [Vector; 10] = [
     (
         "specified-commands.json",
         "AdoptDisposalBasis",
@@ -120,6 +123,26 @@ const CUR_022: [Vector; 6] = [
         "operations.json",
         "CorrectSplit",
         "aa8bb2b92ee2c7cc7649053fef1fa62cd0cf67d47e2bf311d3bb4e7f5813a0aa",
+    ),
+    (
+        "specified-commands.json",
+        "RecordReinvestment",
+        "4d15089be02a145a3b96ddde6ee429cbe9373eed81a6e6b3fc7fdc6f249aff6b",
+    ),
+    (
+        "specified-commands.json",
+        "ReviseSecurity",
+        "b35c21cc14658740605cb08a0f502e0efb01f3b12c803929cd87f70a779255ed",
+    ),
+    (
+        "operations.json",
+        "RecordReinvestment",
+        "c5b367df30b4d5d492ed837f330b1c15a3267e75ce6d23fae46a17bf365fcd22",
+    ),
+    (
+        "operations.json",
+        "ReviseSecurity",
+        "bb5319f63d7d12c22236e129111ae9ce731b80a5d582e99dc676e24146acf049",
     ),
 ];
 
@@ -244,7 +267,45 @@ fn cur_021_wire_vectors_round_trip() {
 #[test]
 fn cur_022_wire_vectors_round_trip() {
     round_trip(&CUR_022);
+    // Each investment query and each of their outputs decodes, re-encodes
+    // to its canonical bytes and satisfies the schema.
+    let schema: Value =
+        serde_json::from_slice(include_bytes!("../../../schemas/v1/contracts.json")).unwrap();
+    let queries = fixture("queries.json");
+    let outputs = fixture("query-outputs.json");
+    let reads = (queries.as_array().unwrap().iter())
+        .filter(|q| INVESTMENT_QUERIES.contains(&q["kind"].as_str().unwrap()));
+    for query in reads.clone() {
+        let decoded: QueryV1 = decode(&serde_json::to_vec(query).unwrap()).unwrap();
+        assert_eq!(
+            canonical_bytes(&decoded).unwrap(),
+            canonical_bytes(query).unwrap()
+        );
+        assert!(accepts(&schema["$defs"]["QueryV1"], query));
+    }
+    assert_eq!(reads.count(), INVESTMENT_QUERIES.len());
+    for output in outputs["investments"].as_array().unwrap() {
+        let decoded: QueryOutputV1 = decode(&serde_json::to_vec(output).unwrap()).unwrap();
+        assert_eq!(
+            canonical_bytes(&decoded).unwrap(),
+            canonical_bytes(output).unwrap()
+        );
+        assert!(accepts(
+            &schema["$defs"]["QueryResponseV1"]["properties"]["output"],
+            output
+        ));
+    }
 }
+
+/// The C11 investment reads' query kinds.
+const INVESTMENT_QUERIES: [&str; 6] = [
+    "QueryValuation",
+    "QueryAllocation",
+    "QueryAccountHistory",
+    "QueryPositionHistory",
+    "QueryLots",
+    "QueryUnrealized",
+];
 
 #[test]
 fn cur_023_wire_vectors_round_trip() {
