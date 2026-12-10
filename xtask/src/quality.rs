@@ -475,7 +475,15 @@ impl NamedPaths {
         if ident != "self" {
             path.push(ident.to_string());
         }
-        self.aliases.insert(alias.to_string(), path.clone());
+        // `use std::process::{self}` brings in `process`.
+        let name = if alias == "self" {
+            path.last().cloned()
+        } else {
+            Some(alias.to_string())
+        };
+        if let Some(name) = name {
+            self.aliases.insert(name, path.clone());
+        }
         self.paths.push(path);
     }
     /// The first named path that `OUTBOUND` forbids, with a leading `use`
@@ -1515,6 +1523,10 @@ mod tests {
             // A `use` alias expands before the check.
             (
                 "use std::process as p;\nfn f() { p::Command::new(\"sh\"); }",
+                "std::process::Command::new",
+            ),
+            (
+                "use std::process::{self, exit};\nfn f() { process::Command::new(\"sh\"); }",
                 "std::process::Command::new",
             ),
             (
