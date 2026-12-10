@@ -8,9 +8,9 @@ use currents_storage::{
 };
 use currents_types::{
     errors::{EngineError, ErrorClass},
-    ids::{CommitSeq, InstanceId},
+    ids::{CommitSeq, Digest, InstanceId},
 };
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// A generation that full replay filled and verified, and the head it
 /// replayed through. Dropping it without `activate` leaves the registry's
@@ -36,6 +36,16 @@ pub struct ActivationReport {
     pub instance_id: InstanceId,
     pub prior: Option<GenerationId>,
     pub through: CommitSeq,
+}
+
+/// What `delete_dataset` deleted, the archives it could not reach or
+/// remove, and the keys the host should retire.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DeletionReport {
+    pub deleted: Vec<PathBuf>,
+    pub not_deleted: Vec<PathBuf>,
+    pub dataset_keys: Vec<KeyId>,
+    pub recovery_keys: Vec<KeyId>,
 }
 
 /// Rotation and restore close the running service and stage a generation.
@@ -141,6 +151,39 @@ impl GenerationCoordinator {
             instance_id: marker.instance_id,
             prior,
             through: staged.through,
+        })
+    }
+
+    /// Deletes the whole dataset when `confirmation` matches a fresh
+    /// `deletion_plan`, and otherwise answers `StaleBasis` and changes
+    /// nothing. Closes `running` when given, deletes each reachable archive
+    /// the plan lists and removes the registry directory.
+    pub async fn delete_dataset(
+        registry: GenerationRegistry,
+        running: Option<&Service>,
+        confirmation: Digest,
+    ) -> Result<DeletionReport, EngineError> {
+        let plan = registry.deletion_plan()?;
+        if plan.confirmation != confirmation {
+            return Err(error(ErrorClass::StaleBasis));
+        }
+        if let Some(running) = running {
+            running.close().await?;
+        }
+        let (mut deleted, mut not_deleted) = (vec![], vec![]);
+        for archive in plan.archives {
+            if archive.reachable && std::fs::remove_file(&archive.path).is_ok() {
+                deleted.push(archive.path);
+            } else {
+                not_deleted.push(archive.path);
+            }
+        }
+        registry.delete_registry()?;
+        Ok(DeletionReport {
+            deleted,
+            not_deleted,
+            dataset_keys: plan.dataset_keys,
+            recovery_keys: plan.recovery_keys,
         })
     }
 }
