@@ -6,6 +6,7 @@
       "paths": [
         "native/**",
         "include/**",
+        "crates/currents-ffi/**",
         "tools/native-supplemental.py",
         "tools/test_native_supplemental.py",
         ".github/workflows/native-supplemental.yml",

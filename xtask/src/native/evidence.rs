@@ -35,6 +35,23 @@ fn clt_test() -> Result<(&'static str, Vec<&'static str>)> {
     Ok((test, args))
 }
 
+/// The `cargo build` that writes the Rust staticlib a macOS `configuration`
+/// links into `CurrentsEngine`.
+pub(super) fn rust_build_args(configuration: &str) -> Vec<&'static str> {
+    let mut args = vec![
+        "build",
+        "--locked",
+        "-p",
+        "currents-ffi",
+        "--target",
+        "aarch64-apple-darwin",
+    ];
+    if configuration == "Release" {
+        args.push("--release");
+    }
+    args
+}
+
 pub(super) fn linux_build_args(target: &str) -> Vec<&str> {
     let mut args = BUILD_ARGS.to_vec();
     args.extend(["--target", target]);
@@ -281,6 +298,7 @@ pub(super) fn native_names(report: &Value, ios: bool) -> Result<BTreeSet<String>
         .collect();
     if !ios {
         expected.insert("cur_004_1()".into());
+        expected.insert("cur_034_engine_opens_and_closes()".into());
     }
     require(
         names == expected,
@@ -559,6 +577,14 @@ fn evaluate_entry(entry: &Value, candidate: &str, tree: &str, lock: &Value) -> R
             run["configuration"] == configuration,
             "missing or duplicate native configuration",
         )?;
+        if ios {
+            require(
+                run.get("rust_build").is_none(),
+                "the iOS role builds no Rust",
+            )?;
+        } else {
+            receipt(&run["rust_build"], "cargo", &rust_build_args(configuration))?;
+        }
         let bundle = format!("{directory}/{configuration}.xcresult");
         let derived = format!("{directory}/DerivedData");
         receipt(
@@ -770,12 +796,18 @@ pub(super) fn emit(root: &Path, role: &str) -> Result<PathBuf> {
             for configuration in ["Debug", "Release"] {
                 let bundle = format!("{directory}/{configuration}.xcresult");
                 let derived = format!("{directory}/DerivedData");
-                let build = capture(
-                    root,
-                    "/usr/bin/xcodebuild",
-                    &apple_args(scheme, plan, &dest, configuration, &derived, &bundle),
-                )?;
-                let mut run = json!({"configuration":configuration,"build":build});
+                let mut run = json!({"configuration":configuration});
+                // The macOS tests link the Rust staticlib this build writes.
+                if !ios {
+                    run["rust_build"] = capture(root, "cargo", &rust_build_args(configuration))?;
+                }
+                if ios || run["rust_build"]["exit"] == 0 {
+                    run["build"] = capture(
+                        root,
+                        "/usr/bin/xcodebuild",
+                        &apple_args(scheme, plan, &dest, configuration, &derived, &bundle),
+                    )?;
+                }
                 let succeeded = run["build"]["exit"] == 0;
                 if succeeded {
                     for section in ["tests", "summary"] {
@@ -784,7 +816,7 @@ pub(super) fn emit(root: &Path, role: &str) -> Result<PathBuf> {
                     }
                 }
                 entry["runs"].as_array_mut().unwrap().push(run);
-                require(succeeded, "native test command failed")?;
+                require(succeeded, "native build or test command failed")?;
             }
         }
         entry["after"] = snapshot(root, role == "linux")?;

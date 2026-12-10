@@ -12,9 +12,14 @@ installations, OS/architecture, Swift and SDK versions. A CLT-only selection
 fails with the full-Xcode prerequisite even if Xcode exists elsewhere. It never
 changes developer settings or accepts agreements.
 
-On an arm64 host with selected full Xcode it runs Debug and Release:
+On an arm64 host with selected full Xcode it runs Debug and Release. Before
+each macOS configuration's tests, it builds the Rust staticlib that
+`CurrentsEngine` links, and records the build as that run's `rust_build`
+receipt:
 
 ```sh
+cargo build --locked -p currents-ffi --target aarch64-apple-darwin            # Debug
+cargo build --locked -p currents-ffi --target aarch64-apple-darwin --release  # Release
 xcodebuild test -project native/Currents.xcodeproj \
   -scheme CurrentsPlatformTests -testPlan CurrentsSynthetic \
   -destination 'platform=macOS,arch=arm64'
@@ -23,7 +28,11 @@ xcodebuild test -project native/Currents.xcodeproj \
 The runner supplies configuration, isolated result-bundle paths, owned derived
 data and `CODE_SIGNING_ALLOWED=NO`. It reads actual `xcresulttool get test-results
 tests` JSON, rejects missing/skipped/failed or duplicate test cases, and requires
-`cur_004_1()`, `cur_004_4()` and `cur_004_actor_c_roundtrip()`. Legacy XCTest's zero-test summary is not evidence
+`cur_004_1()`, `cur_004_4()`, `cur_004_actor_c_roundtrip()` and
+`cur_034_engine_opens_and_closes()`. A macOS run without a `rust_build`
+receipt that has exactly those arguments and exit 0 fails evaluation. The iOS
+role builds no Rust and requires only `cur_004_4()` and
+`cur_004_actor_c_roundtrip()`. Legacy XCTest's zero-test summary is not evidence
 for the separately executed Swift Testing suite. Raw command output is retained
 in each fresh `evidence.json`; result bundles and before/after candidate-bound
 observations live under `target/qualification/native-*`.
@@ -37,7 +46,18 @@ CurrentsPlatformTests schemes. Minimal app/owner fixtures are synthetic `.app`
 bundles whose executables exercise the Swift actor and private C-header
 roundtrip. They do not install/register an owner or implement C14 financial ABI.
 The Swift package uses Swift 6 with strict concurrency, macOS 15.0 and iOS 18.0
-minimums. CurrentsCapture uses the separate capture synthetic plan; no signed
+minimums.
+
+The package's macOS-only `CurrentsEngine` library calls the Rust engine. Its C
+target `CurrentsFFI` holds an empty `shim.c` and a module map that names the
+repository's `include/currents.h`. `CurrentsEngine` links `currents_ffi` from
+`target/aarch64-apple-darwin/debug` in Debug and `.../release` in Release,
+plus the system libraries the staticlib needs. Its `EngineActor` opens and
+closes one dataset, and runs each blocking C call on its own serial dispatch
+queue. Only `CurrentsPlatformTests` links `CurrentsEngine`, and
+`cur_034_engine_opens_and_closes()` creates, closes, reopens and closes a
+synthetic dataset through it. `CurrentsPlatform`, the app fixtures and the iOS
+targets link no Rust. CurrentsCapture uses the separate capture synthetic plan; no signed
 production or financial acquisition operation is invoked.
 
 `CurrentsProductionQualification` is a distinct plan with an explicit failing
