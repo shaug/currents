@@ -9,14 +9,13 @@ use crate::{
 use currents_types::{
     errors::{EngineError, ErrorClass},
     ids::{CommitSeq, DatasetId, Digest, InstanceId},
-    time::{OffsetDateTime, instant},
+    time::{Duration, OffsetDateTime, instant},
 };
 use std::{
     fs::OpenOptions,
     io::{ErrorKind, Write},
     os::unix::fs::{MetadataExt, OpenOptionsExt},
     path::{Path, PathBuf},
-    time::Duration,
 };
 
 /// The record format this build reads and writes.
@@ -24,7 +23,7 @@ const FORMAT: u32 = 1;
 const NEXT: &str = "PROTECTION.next";
 
 /// How long after its last verified backup a changed dataset falls due.
-pub const BACKUP_INTERVAL: Duration = Duration::from_secs(24 * 60 * 60);
+pub const BACKUP_INTERVAL: Duration = Duration::hours(24);
 
 /// One verified backup archive of a generation.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -158,8 +157,9 @@ impl BackupPolicy {
             .max_by_key(|backup| backup.completed_at)
             .cloned();
         let due = current.as_ref().is_none_or(|backup| {
-            let elapsed = now - backup.completed_at;
-            backup.cutoff != state.head && (elapsed.is_negative() || elapsed >= BACKUP_INTERVAL)
+            let interval_end = backup.completed_at.checked_add(BACKUP_INTERVAL);
+            backup.cutoff != state.head
+                && (backup.completed_at > now || interval_end.is_none_or(|end| end <= now))
         });
         let failed = record.last_failure.as_ref().is_some_and(|failure| {
             current
