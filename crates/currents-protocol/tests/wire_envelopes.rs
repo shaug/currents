@@ -3,8 +3,8 @@
 #[path = "../../currents-domain/tests/support/refusal.rs"]
 mod refusal;
 use currents_protocol::{
-    ArchivePathV1, ArchiveReportV1, AuthorizationEnvelope, CanonicalLimits, EvidenceBytesV1,
-    MAX_DEPTH, MAX_EVIDENCE_CHUNK_BYTES, MAX_MESSAGE_BYTES, MaintenanceRequestV1,
+    ArchivePathV1, ArchiveReportV1, AuthorizationEnvelope, CanonicalLimits, CommandBodyV1,
+    EvidenceBytesV1, MAX_DEPTH, MAX_EVIDENCE_CHUNK_BYTES, MAX_MESSAGE_BYTES, MaintenanceRequestV1,
     MaintenanceResponseV1, QueryV1, RebuildReportV1, RequestV1, ResponseV1, VerifyRequestV1,
     canonical_bytes, canonical_bytes_with_limits, decode, encode_answer_with_limits,
     encode_request,
@@ -302,4 +302,26 @@ fn cur_029_8() {
     assert_eq!(format!("{path:?}"), "ArchivePathV1(..)");
     let request = MaintenanceRequestV1::Verify(VerifyRequestV1 { archive: path });
     assert!(!format!("{request:?}").contains("synthetic"));
+}
+
+#[test]
+fn an_import_without_staged_is_refused() {
+    let operations = fixture("operations.json");
+    let mut import = operations
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["operation"]["kind"] == "PublishImport")
+        .unwrap()
+        .clone();
+    import["operation"]["value"]["staged"] = Value::Null;
+    assert!(decodes::<CommandBodyV1>(&import));
+    import["operation"]["value"]
+        .as_object_mut()
+        .unwrap()
+        .remove("staged");
+    refuses(
+        decode::<CommandBodyV1>(&serde_json::to_vec(&import).unwrap()).map(drop),
+        ErrorClass::InvalidReference,
+    );
 }
