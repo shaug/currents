@@ -131,6 +131,21 @@ CurrentsStatus currents_dispatch_v1(uint64_t session,
                                     uint64_t *out_buffer);
 
 /**
+ * Runs the `MaintenanceRequestV1` in `request` on `session` without a
+ * recovery key, and writes the handle of a new buffer that holds the
+ * `MaintenanceResponseV1` to `out_buffer`. A request that does not decode
+ * answers `InvalidArgument`.
+ *
+ * # Safety
+ *
+ * As for [`currents_dispatch_v1`].
+ */
+CurrentsStatus currents_maintain_v1(uint64_t session,
+                                    const uint8_t *request,
+                                    size_t request_len,
+                                    uint64_t *out_buffer);
+
+/**
  * Copies the whole buffer `buffer` of `session` to `destination` and
  * writes its length to `out_written`. A `capacity` shorter than the buffer
  * answers `BufferTooSmall`, writes the length the copy needs and keeps the

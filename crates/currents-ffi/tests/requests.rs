@@ -2,7 +2,7 @@
 //! the C ABI, and copies and releases each response buffer once. Each test
 //! runs under a temporary `Library/Application Support` directory and ends
 //! with no live buffer. All data is synthetic.
-use currents_ffi::Status;
+use currents_ffi::{Fault, Status, arm_fault};
 use currents_protocol::{RequestV1, encode_request};
 use serde_json::{Value, json};
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -57,6 +57,13 @@ mod c {
         // SAFETY: as above.
         let status =
             unsafe { currents_dispatch_v1(session, request.as_ptr(), request.len(), &mut buffer) };
+        (status, buffer)
+    }
+    pub fn maintain(session: u64, request: &[u8]) -> (Status, u64) {
+        let mut buffer = 0;
+        // SAFETY: as above.
+        let status =
+            unsafe { currents_maintain_v1(session, request.as_ptr(), request.len(), &mut buffer) };
         (status, buffer)
     }
     pub fn copy(session: u64, buffer: u64, destination: &mut [u8]) -> (Status, usize) {
@@ -166,10 +173,12 @@ fn body(n: u64, head: u64) -> Value {
     })
 }
 
-/// Previews command `n` at `head` on `session`, which must answer.
-fn preview(session: u64, n: u64, head: u64) {
+/// Previews command `n` at `head` on `session`, which must answer, and
+/// returns the command's digest.
+fn preview(session: u64, n: u64, head: u64) -> Value {
     let response = send(session, json!({"kind": "Preview", "value": body(n, head)}));
     assert_eq!(response["kind"], "Preview", "{response}");
+    response["value"]["digest"].clone()
 }
 
 /// The encoded `Submit` of command `n` at `head`, authorized as session `on`.
@@ -178,6 +187,24 @@ fn submit(n: u64, head: u64, on: u64) -> Vec<u8> {
     let request =
         json!({"kind": "Submit", "value": {"body": body(n, head), "authorization": authorization}});
     encode_request(&serde_json::from_value(request).unwrap()).unwrap()
+}
+
+/// Asks `session` for command `n`'s result.
+fn result(session: u64, n: u64, digest: &Value) -> Value {
+    let lookup = json!({"command_id": id(n), "dataset_id": DATASET, "digest": digest});
+    send(
+        session,
+        json!({"kind": "GetCommandResult", "value": lookup}),
+    )
+}
+
+/// Checks that `response` reports command `n` committed as commit `seq`.
+fn committed(response: &Value, n: u64, seq: u64) {
+    assert_eq!(response["kind"], "Result", "{response}");
+    let result = &response["value"];
+    assert_eq!(result["command_id"], id(n));
+    assert_eq!(result["state"], "Committed");
+    assert_eq!(result["commit"], seq.to_string());
 }
 
 /// Checks that `service` holds no live buffer, then closes it.
@@ -262,4 +289,82 @@ fn cur_034_close_revokes_sessions() {
     );
     assert_eq!(release(session, buffer), Status::InvalidHandle);
     assert_eq!(revoke(service, session), Status::InvalidHandle);
+}
+
+#[test]
+fn cur_034_rust_postdispatch_faults() {
+    let _serial = serial();
+    let home = Home::new();
+    let service = home.open("Create");
+    let faults = [Fault::Allocation, Fault::Copy, Fault::Release];
+    for (head, fault) in (0..).zip(faults) {
+        let (n, on) = (20 + head, 30 + head);
+        let session = bind(service, on);
+        let digest = preview(session, n, head);
+        assert_eq!(arm_fault(service, fault), Status::Ok);
+        let (status, buffer) = c::dispatch(session, &submit(n, head, on));
+        let status = match fault {
+            Fault::Allocation => status,
+            Fault::Copy => c::copy(session, buffer, &mut [0; 1 << 16]).0,
+            _ => {
+                assert_eq!(c::copy(session, buffer, &mut [0; 1 << 16]).0, Status::Ok);
+                release(session, buffer)
+            }
+        };
+        assert_eq!(status, Status::ResultUnknown);
+        assert_eq!(c::live(service), 0);
+
+        committed(&result(bind(service, 40 + head), n, &digest), n, head + 1);
+        committed(&send_bytes(session, &submit(n, head, on)), n, head + 1);
+    }
+    finish(service);
+
+    let reopened = home.open("Open");
+    preview(bind(reopened, 50), 60, 3);
+    finish(reopened);
+}
+
+#[test]
+fn cur_034_panic_boundary() {
+    let _serial = serial();
+    let home = Home::new();
+    let service = home.open("Create");
+    let session = bind(service, 1);
+    let digest = preview(session, 10, 0);
+    committed(&send_bytes(session, &submit(10, 0, 1)), 10, 1);
+
+    assert_eq!(arm_fault(service, Fault::Authenticate), Status::Ok);
+    let retry = submit(10, 0, 1);
+    assert_eq!(c::dispatch(session, &retry).0, Status::ServiceFailed);
+    assert_eq!(c::dispatch(session, &retry).0, Status::InvalidHandle);
+    assert_eq!(c::live(service), 0);
+    assert_eq!(close(service), Status::InvalidHandle);
+
+    let reopened = home.open("Open");
+    committed(&result(bind(reopened, 2), 10, &digest), 10, 1);
+    finish(reopened);
+}
+
+#[test]
+fn cur_034_maintain_rebuild() {
+    let _serial = serial();
+    let home = Home::new();
+    let service = home.open("Create");
+    let session = bind(service, 1);
+    let maintain = |request: Value| {
+        let (status, buffer) = c::maintain(session, &serde_json::to_vec(&request).unwrap());
+        assert_eq!(status, Status::Ok);
+        take(session, buffer)
+    };
+    let rebuilt = maintain(json!({"kind": "Rebuild", "value": {"dataset_id": DATASET}}));
+    assert_eq!(rebuilt["kind"], "Rebuilt", "{rebuilt}");
+    let export = maintain(json!({"kind": "Export", "value": {
+        "basis": {"dataset_id": DATASET,
+            "effective_scope": {"basis": "Effective", "end": null, "start": null},
+            "evaluation_instant": "2026-11-09T12:00:00Z", "query_semantics_version": 1,
+            "selection_policy_version": 1, "through_commit": "0", "unit_catalog_version": 1},
+        "destination": home.0.path().join("archive").to_str().unwrap(),
+    }}));
+    assert_eq!(refusal(&export), "locked");
+    finish(service);
 }

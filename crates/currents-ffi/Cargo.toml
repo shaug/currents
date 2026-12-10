@@ -20,8 +20,14 @@ tokio.workspace = true
 zeroize.workspace = true
 
 [dev-dependencies]
+currents-ffi = { path = ".", features = ["synthetic-test-fixtures"] }
 serde_json.workspace = true
 tempfile.workspace = true
+
+[features]
+# Test-only: the synthetic approver and fault switches; enabled only by
+# dev-dependencies.
+synthetic-test-fixtures = ["currents-service/synthetic-test-fixtures"]
 
 [lib]
 crate-type = ["rlib", "staticlib"]
