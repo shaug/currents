@@ -764,6 +764,13 @@ async fn world() -> (World, Vec<ActivityRequestV1>, ActivityRequestV1) {
 
 #[tokio::test]
 async fn only_named_cases_run_the_full_audit() {
+    // The cases' future is larger than the test thread's stack under the
+    // MSRV compiler, so it lives on the heap.
+    Box::pin(full_audit_cases()).await;
+}
+
+/// The samples and checks of `only_named_cases_run_the_full_audit`.
+async fn full_audit_cases() {
     let (mut w, duplicates, pending) = world().await;
     holds_adoptions(&w.f.state());
 
@@ -1102,9 +1109,7 @@ async fn only_named_cases_run_the_full_audit() {
         account: account(C),
     });
     w.query("QuerySuggestions@head", suggestions).await;
-    // The test's future is already near the MSRV test thread's stack, so
-    // the investment reads run in their own boxed future.
-    Box::pin(investment_reads(&mut w)).await;
+    investment_reads(&mut w).await;
 
     // A forecast of the commitment, through a scenario that names it.
     let OperationV1::SetScenario(mut named) = scenario(head) else {
