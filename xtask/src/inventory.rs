@@ -1706,10 +1706,11 @@ pub(crate) const SUITES: &[Suite] = &[
         &["tests::cur_034_abi_panic_guard"],
     ),
     // The header drift check, among the xtask binary's other unit tests.
-    Suite::subset(
+    Suite::exact(
         "CUR-034",
         "xtask",
         "xtask",
+        "cur_034_",
         &["quality::tests::cur_034_header_drift"],
     ),
     Suite::exact(
