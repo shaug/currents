@@ -196,6 +196,20 @@ old generation selected, and one after it leaves the new one; both stay on disk
 and open with their own keys. An I/O error answers `StorageFailure`, and the
 caller reopens the registry to learn which generation the marker names.
 
+The owner host opens a dataset with `OwnerDataset::open(request, key, host)`.
+`request` is `OwnerOpenV1 { application_support, dataset_id, key_id, mode }`; it
+holds no key bytes and refuses unknown fields. The call resolves
+`application_support` with `PrivateRoot::new` and names the registry with
+`registry(dataset_id)`. `Create` calls `create`, then `prepare` with the key,
+`key_id` and a new random instance ID, then `activate`; the service runs on the
+store `prepare` opened, because the key cannot be copied. `Open` calls `open`
+and `open_active`. The service then launches from its snapshot or by full
+replay into a store in a new `ScratchDirectory`, which is removed before the
+call returns. A failed launch closes the service and returns the launch's
+error. `OwnerDataset` holds the registry, and so its lock, until `close`
+returns, so a second open of the dataset answers `Locked`. `marker` returns the
+active generation's marker, whose instance ID each request context must give.
+
 The registry also holds `PROTECTION`, the dataset's backup record. It is
 canonical JSON, `ProtectionRecordV1 { format, dataset_id, destination, backups,
 last_failure, last_restore_check, rollback, removed }`, with `format` 1, and it

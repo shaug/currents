@@ -51,6 +51,9 @@ pub use lifecycle::{ActivationReport, DeletionReport, GenerationCoordinator, Sta
 mod backup;
 pub use backup::BackupCoordinator;
 
+mod owner;
+pub use owner::{OpenMode, OwnerDataset, OwnerOpenV1, SystemClock};
+
 mod lock;
 pub use lock::{
     HostAction, HostSchedule, INACTIVITY_LOCK, REPLAY_CHECK_IDLE, REPLAY_CHECK_INTERVAL,
