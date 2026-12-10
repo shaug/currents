@@ -377,7 +377,7 @@ dto!(MigrateRequestV1 {
     dataset_id: DatasetId,
     target_version: u32
 });
-tagged!(MaintenanceRequestV1 { Export(ArchiveRequestV1), Backup(ArchiveRequestV1), Verify(VerifyRequestV1), Rebuild(RebuildRequestV1), Migrate(MigrateRequestV1) });
+tagged!(MaintenanceRequestV1 { Export(ArchiveRequestV1), Verify(VerifyRequestV1), Rebuild(RebuildRequestV1), Migrate(MigrateRequestV1) });
 pub use currents_types::archive::ArchiveKindV1;
 // What one export wrote or one verification proved about an archive file:
 // the wire form of C13's `ArchiveReport`. `encrypted_bytes` is the file's

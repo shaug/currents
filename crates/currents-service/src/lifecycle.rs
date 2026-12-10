@@ -4,7 +4,7 @@
 use crate::{ArchiveCoordinator, ReplayCoordinator, Service, admission::error, archive};
 use currents_storage::{
     ArchiveContainer, DatasetKey, EncryptedStore, GenerationId, GenerationMarkerV1,
-    GenerationRegistry, KeyId, RecoveryKey,
+    GenerationRegistry, KeyId, RecoveryKey, RollbackV1,
 };
 use currents_types::{
     errors::{EngineError, ErrorClass},
@@ -19,6 +19,8 @@ use std::path::Path;
 pub struct StagedGeneration {
     staged: currents_storage::StagedGeneration,
     through: CommitSeq,
+    /// Whether `restore` made it.
+    restored: bool,
 }
 impl StagedGeneration {
     pub fn marker(&self) -> &GenerationMarkerV1 {
@@ -64,6 +66,7 @@ impl GenerationCoordinator {
             Ok(StagedGeneration {
                 staged,
                 through: report.through,
+                restored: false,
             })
         }
         .await;
@@ -99,14 +102,37 @@ impl GenerationCoordinator {
         let verified = ArchiveCoordinator::verify_into(archive, recovery_key, destination).await?;
         let through = verified.report().cutoff;
         verified.close().await;
-        Ok(StagedGeneration { staged, through })
+        Ok(StagedGeneration {
+            staged,
+            through,
+            restored: true,
+        })
     }
 
-    /// Switches the registry's marker to `staged`.
+    /// Switches the registry's marker to `staged`. Before it switches to a
+    /// restored generation, it records in `PROTECTION` that the restored
+    /// instance rolled back when a recorded backup's cutoff passes the
+    /// restored `through`, naming the backup with the highest cutoff, and
+    /// the latest `completed_at` among equals. Otherwise it clears the
+    /// rollback. Activating a rotation leaves the rollback alone.
     pub fn activate(
         registry: &mut GenerationRegistry,
         staged: StagedGeneration,
     ) -> Result<ActivationReport, EngineError> {
+        if staged.restored {
+            let instance_id = staged.marker().instance_id;
+            let through = staged.through;
+            registry.update_protection(|record| {
+                record.rollback = (record.backups.iter())
+                    .filter(|backup| backup.cutoff > through)
+                    .max_by_key(|backup| (backup.cutoff, backup.completed_at))
+                    .map(|newer| RollbackV1 {
+                        instance_id,
+                        through,
+                        newer: newer.clone(),
+                    });
+            })?;
+        }
         let prior = registry.active().map(|marker| marker.generation);
         let marker = registry.activate(staged.staged)?;
         Ok(ActivationReport {

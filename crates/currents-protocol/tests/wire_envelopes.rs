@@ -203,10 +203,6 @@ fn maintenance_requests_name_absolute_paths() {
         schema("MaintenanceRequestV1"),
         MaintenanceRequestV1::schema()
     );
-    assert_eq!(
-        round_trip::<MaintenanceRequestV1>("maintenance.json"),
-        ["Export", "Backup", "Verify", "Rebuild", "Migrate"]
-    );
     let verify = |path: &str| json!({"kind": "Verify", "value": {"archive": path}});
     assert!(decodes::<MaintenanceRequestV1>(&verify(
         "/synthetic/archive"
@@ -221,10 +217,18 @@ fn maintenance_requests_name_absolute_paths() {
     }
 }
 
-/// Maintenance answers round-trip their vectors, and neither they nor
-/// client answers can carry an archive path.
+/// Maintenance requests and answers round-trip their vectors, and neither
+/// maintenance nor client answers can carry an archive path.
 #[test]
 fn cur_029_7_vectors() {
+    assert_eq!(
+        round_trip::<MaintenanceRequestV1>("maintenance.json"),
+        ["Export", "Verify", "Rebuild", "Migrate"]
+    );
+    let export = &fixture("maintenance.json")[0]["value"];
+    assert!(!decodes::<MaintenanceRequestV1>(
+        &json!({"kind": "Backup", "value": export})
+    ));
     assert_eq!(
         schema("MaintenanceResponseV1"),
         MaintenanceResponseV1::schema()

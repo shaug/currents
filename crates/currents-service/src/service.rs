@@ -1600,8 +1600,8 @@ impl Service {
     /// archive at the head its basis names, and `Verify` replays an archive
     /// file; both need the host's recovery key and answer `Locked` without
     /// one. `Rebuild` compares the projection with full replay and never
-    /// reads the key. Backup and migration answer `UnsupportedVersion`. Any
-    /// refusal answers `Error`.
+    /// reads the key. Migration answers `UnsupportedVersion`. Any refusal
+    /// answers `Error`.
     pub async fn maintain(
         &self,
         ctx: RequestContext,
@@ -1616,9 +1616,7 @@ impl Service {
                 .rebuild(rebuild.dataset_id)
                 .await
                 .map(MaintenanceResponseV1::Rebuilt),
-            (MaintenanceRequestV1::Backup(_) | MaintenanceRequestV1::Migrate(_), _) => {
-                Err(EngineError::version())
-            }
+            (MaintenanceRequestV1::Migrate(_), _) => Err(EngineError::version()),
             (request, Some(key)) => self
                 .archive(&ctx, request, key)
                 .await

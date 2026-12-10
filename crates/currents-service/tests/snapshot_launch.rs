@@ -1124,11 +1124,11 @@ async fn cur_030_3_refusals() {
     assert_eq!(files(), before);
 
     // Every request checks the caller first, even one no key could answer.
-    let backup = MaintenanceRequestV1::Backup(ArchiveRequestV1 {
+    let export = MaintenanceRequestV1::Export(ArchiveRequestV1 {
         basis: f.basis(tip.through()),
         destination: archive().unwrap(),
     });
-    for request in [backup, rebuild()] {
+    for request in [export, rebuild()] {
         let stranger = RequestContext {
             instance_id: support::id(998),
             ..f.ctx()
