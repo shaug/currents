@@ -432,10 +432,12 @@ pub(crate) const GATES: &[Gate] = &[
         "CUR-034",
         &[
             "crates/currents-ffi/Cargo.toml",
+            "crates/currents-ffi/src/buffers.rs",
             "crates/currents-ffi/src/grants.rs",
             "crates/currents-ffi/src/handles.rs",
             "crates/currents-ffi/src/lib.rs",
             "crates/currents-ffi/tests/owner_abi.rs",
+            "crates/currents-ffi/tests/requests.rs",
             "crates/currents-service/src/lib.rs",
             "crates/currents-service/src/owner.rs",
             "crates/currents-service/tests/owner_open.rs",
@@ -443,6 +445,7 @@ pub(crate) const GATES: &[Gate] = &[
             "docs/encrypted-storage.md",
             "docs/lint-allowlist.json",
             "docs/planning/contracts.md",
+            "docs/technical-design.md",
             "include/currents.h",
             "xtask/Cargo.toml",
             "xtask/src/checks.rs",
@@ -1703,9 +1706,23 @@ pub(crate) const SUITES: &[Suite] = &[
     Suite::exact(
         "CUR-034",
         "currents-ffi",
+        "requests",
+        "",
+        &[
+            "cur_034_buffer_ownership",
+            "cur_034_close_revokes_sessions",
+            "cur_034_session_binding",
+        ],
+    ),
+    Suite::exact(
+        "CUR-034",
+        "currents-ffi",
         "currents_ffi",
         "",
-        &["tests::cur_034_abi_panic_guard"],
+        &[
+            "grants::tests::cur_034_production_refuses_approval",
+            "tests::cur_034_abi_panic_guard",
+        ],
     ),
     // The header drift check, among the xtask binary's other unit tests.
     Suite::exact(

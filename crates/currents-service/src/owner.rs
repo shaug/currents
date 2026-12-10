@@ -2,13 +2,13 @@
 //! private root with the dataset key held in memory, and gets back the
 //! running service with the registry's lock held until close.
 use crate::{DomainPlanner, HostGrants, Service, ServiceProfile};
-use currents_protocol::TrustedClock;
+use currents_protocol::{RequestContext, TrustedClock};
 use currents_storage::{
     DatasetKey, GenerationMarkerV1, GenerationRegistry, KeyId, PrivateRoot, ScratchDirectory,
 };
 use currents_types::{
     errors::EngineError,
-    ids::{DatasetId, InstanceId},
+    ids::{ClientId, DatasetId, GrantId, InstanceId, SessionId},
     time::OffsetDateTime,
 };
 use std::{path::Path, sync::Arc};
@@ -35,6 +35,17 @@ pub enum OpenMode {
     Create,
     /// Opens the registry's active generation.
     Open,
+}
+
+/// The session the owner host binds from a client identity it has
+/// verified. A request names none of these fields: the host supplies them,
+/// and a context that adds a field fails to decode.
+#[derive(Clone, Debug, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct HostSessionV1 {
+    pub authenticated_client: ClientId,
+    pub session: SessionId,
+    pub grant_id: GrantId,
 }
 
 /// A launched service and the registry whose exclusive lock it runs under.
@@ -113,6 +124,17 @@ impl OwnerDataset {
     /// request context must carry.
     pub fn marker(&self) -> &GenerationMarkerV1 {
         &self.marker
+    }
+
+    /// The context of a request on `session`, which names this dataset's
+    /// active instance.
+    pub fn context(&self, session: &HostSessionV1) -> RequestContext {
+        RequestContext {
+            authenticated_client: session.authenticated_client,
+            session: session.session,
+            grant_id: session.grant_id,
+            instance_id: self.marker.instance_id,
+        }
     }
 
     /// Closes the service, then releases the registry's lock.

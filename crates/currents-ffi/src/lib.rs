@@ -1,11 +1,13 @@
 //! The C ABI the owner host links. Every exported function returns a
 //! [`Status`], checks its pointers, lengths and handles before it uses them,
 //! and stops any panic before it reaches the caller.
+mod buffers;
 mod grants;
 mod handles;
 
-use currents_protocol::decode;
-use currents_service::{DatasetKey, OwnerDataset, OwnerOpenV1};
+use buffers::{BUFFERS, Buffer};
+use currents_protocol::{MAX_MESSAGE_BYTES, decode};
+use currents_service::{DatasetKey, HostSessionV1, OwnerDataset, OwnerOpenV1};
 use grants::SessionGrants;
 use handles::Handles;
 use std::{
@@ -26,28 +28,49 @@ pub enum Status {
     /// A pointer was null or misaligned, a length was out of range, or the
     /// request did not decode.
     InvalidArgument = 1,
-    /// The handle names no open service.
+    /// The handle names no open service, bound session or unreleased buffer
+    /// of the session the call names.
     InvalidHandle = 2,
     /// The service refused the request.
     Refused = 3,
     /// The service failed or panicked. A panic also closes the service the
     /// call named.
     ServiceFailed = 4,
+    /// The destination is shorter than the buffer. The call wrote the
+    /// buffer's length and kept the buffer.
+    BufferTooSmall = 5,
+    /// The service answered, but the call could not hand the answer over,
+    /// and it freed any buffer it held. A command the request submitted may
+    /// have committed: a `GetCommandResult` request tells.
+    ResultUnknown = 6,
 }
 
 /// The dataset key's length in bytes.
 const KEY_BYTES: usize = 32;
-/// The longest open request, in bytes.
+/// The longest open request or session context, in bytes.
 const MAX_REQUEST_BYTES: usize = 65_536;
 
-/// An open dataset and the runtime its service runs on.
+/// An open dataset, the runtime its service runs on and its sessions'
+/// grants.
 struct OpenService {
     dataset: OwnerDataset,
     runtime: Runtime,
+    grants: Arc<SessionGrants>,
 }
 
-/// The open services, by handle.
-static SERVICES: Handles<OpenService> = Handles::new();
+/// A bound session: the service it runs on and the identity the host
+/// verified.
+#[derive(Clone)]
+struct Session {
+    service: u64,
+    host: HostSessionV1,
+}
+
+/// The open services, by handle. A call clones its service out of the
+/// table, so no call holds the table's lock while the service works.
+static SERVICES: Handles<Arc<OpenService>> = Handles::new();
+/// The bound sessions, by handle.
+static SESSIONS: Handles<Session> = Handles::new();
 
 /// Creates or opens the dataset the JSON `OwnerOpenV1` in `request` names,
 /// with the 32-byte dataset key in `key`, and writes the new service's
@@ -103,18 +126,274 @@ pub unsafe extern "C" fn currents_owner_open_v1(
     })
 }
 
-/// Closes the service `service` names, and returns after the dataset's
-/// close finishes and its runtime stops. The handle names nothing after.
+/// Closes the service `service` names: revokes its sessions, frees its
+/// buffers, and returns after the dataset's close finishes and its runtime
+/// stops. Its handle, and every session and buffer handle of it, name
+/// nothing after.
 #[expect(
     unsafe_code,
     reason = "C14: the exported close is a C symbol; its body is safe Rust"
 )]
 #[unsafe(no_mangle)]
 pub extern "C" fn currents_close_v1(service: u64) -> Status {
-    guard(Some(service), || match SERVICES.remove(service) {
-        Some(open) => shut(open),
-        None => Status::InvalidHandle,
+    guard(Some(service), || close(service))
+}
+
+/// Binds a session on `service` from the JSON `HostSessionV1` in `context`,
+/// a client identity the host has verified, and writes the session's handle
+/// to `out_session`. A context that adds a field, or names a session ID
+/// bound before, answers `InvalidArgument`. Every request on the session
+/// runs with this identity; no request can choose its own.
+///
+/// # Safety
+///
+/// `context` must point to `context_len` readable bytes and `out_session`
+/// to a writable `u64`, each for the whole call. The function checks that
+/// no pointer is null and that the length is in range, but it cannot check
+/// that the memory is valid.
+#[expect(
+    unsafe_code,
+    reason = "C14: the exported bind reads the caller's context and writes the session handle"
+)]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn currents_bind_session_v1(
+    service: u64,
+    context: *const u8,
+    context_len: usize,
+    out_session: *mut u64,
+) -> Status {
+    guard(Some(service), || {
+        if context.is_null()
+            || out_session.is_null()
+            || !out_session.is_aligned()
+            || !(1..=MAX_REQUEST_BYTES).contains(&context_len)
+        {
+            return Status::InvalidArgument;
+        }
+        // SAFETY: the pointer is not null, and the caller guarantees it
+        // points to `context_len` readable bytes for the call.
+        let context = unsafe { slice::from_raw_parts(context, context_len) };
+        let Ok(host) = decode::<HostSessionV1>(context) else {
+            return Status::InvalidArgument;
+        };
+        let Some(open) = SERVICES.with(service, Arc::clone) else {
+            return Status::InvalidHandle;
+        };
+        if !open.grants.bind(host.clone()) {
+            return Status::InvalidArgument;
+        }
+        let id = host.session;
+        match SESSIONS.insert(Session { service, host }) {
+            Ok(session) => {
+                // SAFETY: the pointer is not null and is aligned, and the
+                // caller guarantees it is writable for the call.
+                unsafe { out_session.write(session) };
+                Status::Ok
+            }
+            Err(_) => {
+                open.grants.revoke(id);
+                Status::ServiceFailed
+            }
+        }
     })
+}
+
+/// Revokes the session `session` names on `service` and frees its buffers.
+#[expect(
+    unsafe_code,
+    reason = "C14: the exported revoke is a C symbol; its body is safe Rust"
+)]
+#[unsafe(no_mangle)]
+pub extern "C" fn currents_revoke_session_v1(service: u64, session: u64) -> Status {
+    guard(Some(service), || {
+        let Some(revoked) = SESSIONS.remove_if(session, |bound| bound.service == service) else {
+            return Status::InvalidHandle;
+        };
+        if let Some(open) = SERVICES.with(service, Arc::clone) {
+            open.grants.revoke(revoked.host.session);
+        }
+        buffers::forget_session(session);
+        Status::Ok
+    })
+}
+
+/// Runs the `RequestV1` in `request` to completion on `session` and writes
+/// the handle of a new buffer that holds the `ResponseV1` to `out_buffer`.
+/// Every refusal the service makes is an `Error` response, so this answers
+/// `Ok`. A `GetCommandResult` request looks up a command's status, and a
+/// `Cancel` request cancels it.
+///
+/// # Safety
+///
+/// `request` must point to `request_len` readable bytes and `out_buffer` to
+/// a writable `u64`, each for the whole call. The function checks that no
+/// pointer is null and that the length is in range, but it cannot check
+/// that the memory is valid.
+#[expect(
+    unsafe_code,
+    reason = "C14: the exported dispatch reads the caller's request and writes the buffer handle"
+)]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn currents_dispatch_v1(
+    session: u64,
+    request: *const u8,
+    request_len: usize,
+    out_buffer: *mut u64,
+) -> Status {
+    guard(service_of(session), || {
+        if !checked(request, request_len, out_buffer) {
+            return Status::InvalidArgument;
+        }
+        // SAFETY: the pointer is not null, and the caller guarantees it
+        // points to `request_len` readable bytes for the call.
+        let request = unsafe { slice::from_raw_parts(request, request_len) };
+        let Some((bound, open)) = bound(session) else {
+            return Status::InvalidHandle;
+        };
+        let ctx = open.dataset.context(&bound.host);
+        let bytes = open
+            .runtime
+            .block_on(open.dataset.service().dispatch(ctx, request));
+        match store(session, bytes) {
+            Ok(buffer) => {
+                // SAFETY: the pointer is not null and is aligned, and the
+                // caller guarantees it is writable for the call.
+                unsafe { out_buffer.write(buffer) };
+                Status::Ok
+            }
+            Err(status) => status,
+        }
+    })
+}
+
+/// Copies the whole buffer `buffer` of `session` to `destination` and
+/// writes its length to `out_written`. A `capacity` shorter than the buffer
+/// answers `BufferTooSmall`, writes the length the copy needs and keeps the
+/// buffer. `destination` may be null only when `capacity` is 0.
+///
+/// # Safety
+///
+/// `destination` must point to `capacity` writable bytes and `out_written`
+/// to a writable `usize`, each for the whole call. The function checks that
+/// no pointer is null, but it cannot check that the memory is valid.
+#[expect(
+    unsafe_code,
+    reason = "C14: the exported copy writes the buffer and its length to the caller's memory"
+)]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn currents_copy_v1(
+    session: u64,
+    buffer: u64,
+    destination: *mut u8,
+    capacity: usize,
+    out_written: *mut usize,
+) -> Status {
+    guard(service_of(session), || {
+        if (destination.is_null() && capacity != 0)
+            || out_written.is_null()
+            || !out_written.is_aligned()
+        {
+            return Status::InvalidArgument;
+        }
+        let answer = BUFFERS.with(buffer, |held| {
+            let len = held.bytes.len();
+            if held.session != session {
+                return Status::InvalidHandle;
+            }
+            let status = if len > capacity {
+                Status::BufferTooSmall
+            } else {
+                if len > 0 {
+                    // SAFETY: the destination is not null, and the caller
+                    // guarantees `capacity` writable bytes, at least `len`.
+                    unsafe {
+                        std::ptr::copy_nonoverlapping(held.bytes.as_ptr(), destination, len);
+                    }
+                }
+                Status::Ok
+            };
+            // SAFETY: the pointer is not null and is aligned, and the caller
+            // guarantees it is writable for the call.
+            unsafe { out_written.write(len) };
+            status
+        });
+        answer.unwrap_or(Status::InvalidHandle)
+    })
+}
+
+/// Frees the buffer `buffer` of `session`. A second release, or a release
+/// through another session, answers `InvalidHandle`.
+#[expect(
+    unsafe_code,
+    reason = "C14: the exported release is a C symbol; its body is safe Rust"
+)]
+#[unsafe(no_mangle)]
+pub extern "C" fn currents_release_v1(session: u64, buffer: u64) -> Status {
+    guard(service_of(session), || {
+        match BUFFERS.remove_if(buffer, |held| held.session == session) {
+            Some(_) => Status::Ok,
+            None => Status::InvalidHandle,
+        }
+    })
+}
+
+/// Writes the number of `service`'s unreleased buffers to `out_count`. A
+/// closed or unknown service holds none.
+///
+/// # Safety
+///
+/// `out_count` must point to a writable `usize` for the whole call.
+#[expect(
+    unsafe_code,
+    reason = "C14: the exported count writes the caller's count"
+)]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn currents_live_buffers_v1(service: u64, out_count: *mut usize) -> Status {
+    guard(None, || {
+        if out_count.is_null() || !out_count.is_aligned() {
+            return Status::InvalidArgument;
+        }
+        let count = BUFFERS.count(|held| held.service == service);
+        // SAFETY: the pointer is not null and is aligned, and the caller
+        // guarantees it is writable for the call.
+        unsafe { out_count.write(count) };
+        Status::Ok
+    })
+}
+
+/// Whether the request pointer and the output pointer are not null, the
+/// output is aligned, and the length is 1 to `MAX_MESSAGE_BYTES`.
+fn checked(request: *const u8, request_len: usize, out: *mut u64) -> bool {
+    !request.is_null()
+        && !out.is_null()
+        && out.is_aligned()
+        && (1..=MAX_MESSAGE_BYTES).contains(&request_len)
+}
+
+/// Stores `bytes` in a new buffer of `session` and returns its handle. A
+/// failed store, and a session revoked while the service worked, answer
+/// `ResultUnknown`.
+fn store(session: u64, bytes: Vec<u8>) -> Result<u64, Status> {
+    let service = service_of(session).ok_or(Status::ResultUnknown)?;
+    BUFFERS
+        .insert(Buffer {
+            service,
+            session,
+            bytes,
+        })
+        .map_err(|_| Status::ResultUnknown)
+}
+
+/// The service a session runs on, if `session` names one.
+fn service_of(session: u64) -> Option<u64> {
+    SESSIONS.with(session, |bound| bound.service)
+}
+
+/// The session `session` names and its open service.
+fn bound(session: u64) -> Option<(Session, Arc<OpenService>)> {
+    let bound = SESSIONS.with(session, Session::clone)?;
+    let open = SERVICES.with(bound.service, Arc::clone)?;
+    Some((bound, open))
 }
 
 /// Opens the dataset `request` names with `key` on a new runtime and
@@ -128,22 +407,39 @@ fn open(request: &[u8], key: &[u8]) -> Result<u64, Status> {
         .enable_all()
         .build()
         .map_err(|_| Status::ServiceFailed)?;
+    let grants = Arc::new(SessionGrants::new(request.dataset_id));
     let dataset = runtime
-        .block_on(OwnerDataset::open(&request, key, Arc::new(SessionGrants)))
+        .block_on(OwnerDataset::open(&request, key, grants.clone()))
         .map_err(|_| Status::Refused)?;
     SERVICES
-        .insert(OpenService { dataset, runtime })
+        .insert(Arc::new(OpenService {
+            dataset,
+            runtime,
+            grants,
+        }))
         .map_err(|open| {
             shut(open);
             Status::ServiceFailed
         })
 }
 
-/// Closes `open`'s dataset on its runtime, then stops the runtime.
-fn shut(open: OpenService) -> Status {
-    let OpenService { dataset, runtime } = open;
-    let closed = runtime.block_on(dataset.close());
-    drop(runtime);
+/// Removes the service `service` names with its sessions and buffers, then
+/// closes it.
+fn close(service: u64) -> Status {
+    let Some(open) = SERVICES.remove(service) else {
+        return Status::InvalidHandle;
+    };
+    SESSIONS.forget(|bound| bound.service == service);
+    buffers::forget_service(service);
+    shut(open)
+}
+
+/// Closes `open`'s service, which revokes its sessions, then drops the
+/// dataset, which releases the registry's lock, and stops the runtime. A
+/// call still running on another thread drops them when it returns.
+fn shut(open: Arc<OpenService>) -> Status {
+    let closed = open.runtime.block_on(open.dataset.service().close());
+    drop(open);
     match closed {
         Ok(()) => Status::Ok,
         Err(_) => Status::ServiceFailed,
@@ -154,9 +450,9 @@ fn shut(open: OpenService) -> Status {
 /// the service `service` names is removed and closed.
 fn guard(service: Option<u64>, body: impl FnOnce() -> Status) -> Status {
     catch_unwind(AssertUnwindSafe(body)).unwrap_or_else(|_| {
-        if let Some(open) = service.and_then(|service| SERVICES.remove(service)) {
+        if let Some(service) = service {
             // A panic while it closes leaves nothing more to close.
-            let _ = catch_unwind(AssertUnwindSafe(|| shut(open)));
+            let _ = catch_unwind(AssertUnwindSafe(|| close(service)));
         }
         Status::ServiceFailed
     })
