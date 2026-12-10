@@ -28,7 +28,8 @@ enum CurrentsStatus
    */
   CurrentsStatus_InvalidArgument = 1,
   /**
-   * The handle names no open service.
+   * The handle names no open service, bound session or unreleased buffer
+   * of the session the call names.
    */
   CurrentsStatus_InvalidHandle = 2,
   /**
@@ -40,6 +41,17 @@ enum CurrentsStatus
    * call named.
    */
   CurrentsStatus_ServiceFailed = 4,
+  /**
+   * The destination is shorter than the buffer. The call wrote the
+   * buffer's length and kept the buffer.
+   */
+  CurrentsStatus_BufferTooSmall = 5,
+  /**
+   * The service answered, but the call could not hand the answer over,
+   * and it freed any buffer it held. A command the request submitted may
+   * have committed: a `GetCommandResult` request tells.
+   */
+  CurrentsStatus_ResultUnknown = 6,
 };
 #if __STDC_VERSION__ >= 202311L
 typedef enum CurrentsStatus CurrentsStatus;
@@ -68,9 +80,88 @@ CurrentsStatus currents_owner_open_v1(const uint8_t *request,
                                       uint64_t *out_service);
 
 /**
- * Closes the service `service` names, and returns after the dataset's
- * close finishes and its runtime stops. The handle names nothing after.
+ * Closes the service `service` names: revokes its sessions, frees its
+ * buffers, and returns after the dataset's close finishes, every call
+ * still running on the service returns, and its runtime stops. Its
+ * handle, and every session and buffer handle of it, name nothing after.
  */
 CurrentsStatus currents_close_v1(uint64_t service);
+
+/**
+ * Binds a session on `service` from the JSON `HostSessionV1` in `context`,
+ * a client identity the host has verified, and writes the session's handle
+ * to `out_session`. A context that adds a field, or names a session ID
+ * bound before, answers `InvalidArgument`. Every request on the session
+ * runs with this identity; no request can choose its own.
+ *
+ * # Safety
+ *
+ * `context` must point to `context_len` readable bytes and `out_session`
+ * to a writable `u64`, each for the whole call. The function checks that
+ * no pointer is null and that the length is in range, but it cannot check
+ * that the memory is valid.
+ */
+CurrentsStatus currents_bind_session_v1(uint64_t service,
+                                        const uint8_t *context,
+                                        size_t context_len,
+                                        uint64_t *out_session);
+
+/**
+ * Revokes the session `session` names on `service` and frees its buffers.
+ */
+CurrentsStatus currents_revoke_session_v1(uint64_t service, uint64_t session);
+
+/**
+ * Runs the `RequestV1` in `request` to completion on `session` and writes
+ * the handle of a new buffer that holds the `ResponseV1` to `out_buffer`.
+ * Every refusal the service makes is an `Error` response, so this answers
+ * `Ok`. A `GetCommandResult` request looks up a command's status, and a
+ * `Cancel` request cancels it.
+ *
+ * # Safety
+ *
+ * `request` must point to `request_len` readable bytes and `out_buffer` to
+ * a writable `u64`, each for the whole call. The function checks that no
+ * pointer is null and that the length is in range, but it cannot check
+ * that the memory is valid.
+ */
+CurrentsStatus currents_dispatch_v1(uint64_t session,
+                                    const uint8_t *request,
+                                    size_t request_len,
+                                    uint64_t *out_buffer);
+
+/**
+ * Copies the whole buffer `buffer` of `session` to `destination` and
+ * writes its length to `out_written`. A `capacity` shorter than the buffer
+ * answers `BufferTooSmall`, writes the length the copy needs and keeps the
+ * buffer. `destination` may be null only when `capacity` is 0.
+ *
+ * # Safety
+ *
+ * `destination` must point to `capacity` writable bytes and `out_written`
+ * to a writable `usize`, each for the whole call. The function checks that
+ * no pointer is null, but it cannot check that the memory is valid.
+ */
+CurrentsStatus currents_copy_v1(uint64_t session,
+                                uint64_t buffer,
+                                uint8_t *destination,
+                                size_t capacity,
+                                size_t *out_written);
+
+/**
+ * Frees the buffer `buffer` of `session`. A second release, or a release
+ * through another session, answers `InvalidHandle`.
+ */
+CurrentsStatus currents_release_v1(uint64_t session, uint64_t buffer);
+
+/**
+ * Writes the number of `service`'s unreleased buffers to `out_count`. A
+ * closed or unknown service holds none.
+ *
+ * # Safety
+ *
+ * `out_count` must point to a writable `usize` for the whole call.
+ */
+CurrentsStatus currents_live_buffers_v1(uint64_t service, size_t *out_count);
 
 #endif  /* CURRENTS_H */

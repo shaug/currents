@@ -40,6 +40,35 @@ impl<T> Handles<T> {
         self.entries().remove(&handle)
     }
 
+    /// Removes and returns the entry `handle` names, if it names one that
+    /// `owned` accepts.
+    pub(crate) fn remove_if(&self, handle: u64, owned: impl FnOnce(&T) -> bool) -> Option<T> {
+        let mut entries = self.entries();
+        if entries.get(&handle).is_some_and(owned) {
+            entries.remove(&handle)
+        } else {
+            None
+        }
+    }
+
+    /// Runs `read` on the entry `handle` names, if it names one.
+    pub(crate) fn with<R>(&self, handle: u64, read: impl FnOnce(&T) -> R) -> Option<R> {
+        self.entries().get(&handle).map(read)
+    }
+
+    /// Removes every entry `forget` accepts.
+    pub(crate) fn forget(&self, mut forget: impl FnMut(&T) -> bool) {
+        self.entries().retain(|_, entry| !forget(entry));
+    }
+
+    /// The number of entries `counted` accepts.
+    pub(crate) fn count(&self, counted: impl Fn(&T) -> bool) -> usize {
+        self.entries()
+            .values()
+            .filter(|entry| counted(entry))
+            .count()
+    }
+
     /// No code panics while it holds the lock, so a poisoned lock still
     /// guards a whole map.
     fn entries(&self) -> MutexGuard<'_, BTreeMap<u64, T>> {
