@@ -30,6 +30,7 @@ pub enum Fault {
     /// The next release fails.
     Release,
     /// The next `authenticate` panics.
+    #[cfg(feature = "synthetic-test-fixtures")]
     Authenticate,
 }
 
@@ -134,6 +135,7 @@ impl HostGrants for SessionGrants {
         _: Option<&str>,
         _: OffsetDateTime,
     ) -> Result<(), EngineError> {
+        #[cfg(feature = "synthetic-test-fixtures")]
         if self.tripped(Fault::Authenticate) {
             panic!("synthetic panic in authenticate");
         }
