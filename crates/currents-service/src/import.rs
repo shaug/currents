@@ -11,7 +11,7 @@ use currents_types::{
     evidence::{CaptureBatch, EvidenceContent},
     ids::{Count, Digest, ReceiptId},
     records::AuthoritativeRecordV1,
-    requests::PublishImportV1,
+    requests::{PublishImportV1, StagedImportV1},
     results::DecisionPlan,
     state::DomainState,
     time::SourceValue,
@@ -57,6 +57,9 @@ pub struct ImportEvidence {
     capture: Arc<Capture>,
     #[serde(skip)]
     retained_bytes: usize,
+    /// How the owner parsed a staged file, or none for host evidence.
+    #[serde(skip)]
+    staged: Option<StagedImportV1>,
 }
 impl ImportEvidence {
     pub fn new(capture: CaptureBatch) -> Result<Self, EngineError> {
@@ -77,6 +80,18 @@ impl ImportEvidence {
         let (receipt, checkpoint) = (capture.receipt.id, capture.cursor.clone());
         let capture = Capture::Ordinary(ValidatedEvidenceBatchV1::new(capture)?);
         Ok(bound.evidence(receipt, checkpoint, capture))
+    }
+    /// The capture the owner parsed from the staged file `file` as `staged`
+    /// names. Its identity is the file's digest.
+    pub(crate) fn staged(
+        capture: CaptureBatch,
+        file: Digest,
+        staged: StagedImportV1,
+    ) -> Result<Self, EngineError> {
+        let mut evidence = Self::new(capture)?;
+        evidence.identity = file;
+        evidence.staged = Some(staged);
+        Ok(evidence)
     }
     /// Explicit synthetic relationship profile; retains the established staged
     /// evidence path without placing source bytes in command or preview DTOs.
@@ -126,6 +141,9 @@ impl ImportEvidence {
         if request.checkpoint != expected.checkpoint {
             return Err(EngineError::refused("checkpoint"));
         }
+        if request.staged != expected.staged {
+            return Err(EngineError::refused("staged"));
+        }
         Ok(())
     }
     pub fn request(&self) -> PublishImportV1 {
@@ -133,6 +151,7 @@ impl ImportEvidence {
             staged_batch_digest: self.identity,
             receipt: self.receipt,
             checkpoint: self.checkpoint.clone(),
+            staged: self.staged.clone(),
         }
     }
     /// The capture's publication after `state`, from its evidence engine.
@@ -216,6 +235,7 @@ impl Bound {
             checkpoint,
             capture: Arc::new(capture),
             retained_bytes: self.retained_bytes,
+            staged: None,
         }
     }
 }

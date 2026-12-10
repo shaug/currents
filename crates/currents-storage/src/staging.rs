@@ -53,6 +53,28 @@ pub(crate) async fn verify(
     rejection: &Rejection,
     staged: &StagedBatchHandle,
 ) -> Result<(), EngineError> {
+    checked(pool, rejection, staged, |_| {}).await
+}
+/// The staged bytes, after `verify`'s checks.
+pub(crate) async fn read(
+    pool: &SqlitePool,
+    rejection: &Rejection,
+    staged: &StagedBatchHandle,
+) -> Result<Vec<u8>, EngineError> {
+    let mut out = Vec::with_capacity(staged.size);
+    checked(pool, rejection, staged, |bytes| {
+        out.extend_from_slice(bytes)
+    })
+    .await?;
+    Ok(out)
+}
+/// Checks each chunk of `staged` and hands it to `keep` in order.
+async fn checked(
+    pool: &SqlitePool,
+    rejection: &Rejection,
+    staged: &StagedBatchHandle,
+    mut keep: impl FnMut(&[u8]),
+) -> Result<(), EngineError> {
     let failure = |error| crate::schema::pool_failure(rejection, error);
     let mut hash = Sha256::new();
     let mut length = 0usize;
@@ -78,6 +100,7 @@ pub(crate) async fn verify(
             return Err(crate::schema::failure());
         }
         hash.update(&bytes);
+        keep(&bytes);
         length = length.saturating_add(bytes.len());
         index = index.saturating_add(1);
     }

@@ -28214,6 +28214,342 @@
                       },
                       "type": "string"
                     },
+                    "staged": {
+                      "anyOf": [
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "context": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "captured_at": {
+                                  "format": "date-time",
+                                  "type": "string"
+                                },
+                                "coverage": {
+                                  "items": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "scope": {
+                                        "additionalProperties": false,
+                                        "properties": {
+                                          "basis": {
+                                            "enum": [
+                                              "Effective",
+                                              "Posting"
+                                            ],
+                                            "type": "string"
+                                          },
+                                          "end": {
+                                            "format": "date",
+                                            "type": [
+                                              "string",
+                                              "null"
+                                            ]
+                                          },
+                                          "start": {
+                                            "format": "date",
+                                            "type": [
+                                              "string",
+                                              "null"
+                                            ]
+                                          }
+                                        },
+                                        "required": [
+                                          "start",
+                                          "end",
+                                          "basis"
+                                        ],
+                                        "type": "object"
+                                      },
+                                      "status": {
+                                        "enum": [
+                                          "Complete",
+                                          "Partial",
+                                          "Unknown"
+                                        ],
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "scope",
+                                      "status"
+                                    ],
+                                    "type": "object"
+                                  },
+                                  "maxItems": 16384,
+                                  "type": "array"
+                                },
+                                "rows": {
+                                  "maxLength": 20,
+                                  "pattern": "^(0|[1-9][0-9]{0,19})$",
+                                  "type": "string"
+                                },
+                                "source": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "connection_id": {
+                                      "format": "uuid",
+                                      "not": {
+                                        "const": "00000000-0000-0000-0000-000000000000"
+                                      },
+                                      "type": "string"
+                                    },
+                                    "device_id": {
+                                      "anyOf": [
+                                        {
+                                          "format": "uuid",
+                                          "not": {
+                                            "const": "00000000-0000-0000-0000-000000000000"
+                                          },
+                                          "type": "string"
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    "source": {
+                                      "maxLength": 1048576,
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "source",
+                                    "connection_id",
+                                    "device_id"
+                                  ],
+                                  "type": "object"
+                                }
+                              },
+                              "required": [
+                                "source",
+                                "captured_at",
+                                "coverage",
+                                "rows"
+                              ],
+                              "type": "object"
+                            },
+                            "profile": {
+                              "oneOf": [
+                                {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "kind": {
+                                      "const": "SyntheticCsv"
+                                    },
+                                    "value": {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "parser_version": {
+                                          "maxLength": 1048576,
+                                          "type": "string"
+                                        },
+                                        "unit": {
+                                          "format": "uuid",
+                                          "not": {
+                                            "const": "00000000-0000-0000-0000-000000000000"
+                                          },
+                                          "type": "string"
+                                        }
+                                      },
+                                      "required": [
+                                        "parser_version",
+                                        "unit"
+                                      ],
+                                      "type": "object"
+                                    }
+                                  },
+                                  "required": [
+                                    "kind",
+                                    "value"
+                                  ],
+                                  "type": "object"
+                                },
+                                {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "kind": {
+                                      "const": "SyntheticManual"
+                                    },
+                                    "value": {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "parser_version": {
+                                          "maxLength": 1048576,
+                                          "type": "string"
+                                        },
+                                        "unit": {
+                                          "format": "uuid",
+                                          "not": {
+                                            "const": "00000000-0000-0000-0000-000000000000"
+                                          },
+                                          "type": "string"
+                                        }
+                                      },
+                                      "required": [
+                                        "parser_version",
+                                        "unit"
+                                      ],
+                                      "type": "object"
+                                    }
+                                  },
+                                  "required": [
+                                    "kind",
+                                    "value"
+                                  ],
+                                  "type": "object"
+                                },
+                                {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "kind": {
+                                      "const": "InertText"
+                                    },
+                                    "value": {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "parser_version": {
+                                          "maxLength": 1048576,
+                                          "type": "string"
+                                        },
+                                        "unit": {
+                                          "format": "uuid",
+                                          "not": {
+                                            "const": "00000000-0000-0000-0000-000000000000"
+                                          },
+                                          "type": "string"
+                                        }
+                                      },
+                                      "required": [
+                                        "parser_version",
+                                        "unit"
+                                      ],
+                                      "type": "object"
+                                    }
+                                  },
+                                  "required": [
+                                    "kind",
+                                    "value"
+                                  ],
+                                  "type": "object"
+                                },
+                                {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "kind": {
+                                      "const": "SyntheticHoldings"
+                                    },
+                                    "value": {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "currency": {
+                                          "format": "uuid",
+                                          "not": {
+                                            "const": "00000000-0000-0000-0000-000000000000"
+                                          },
+                                          "type": "string"
+                                        },
+                                        "securities": {
+                                          "items": {
+                                            "additionalProperties": false,
+                                            "properties": {
+                                              "identifier": {
+                                                "additionalProperties": false,
+                                                "properties": {
+                                                  "identifier": {
+                                                    "maxLength": 1048576,
+                                                    "type": "string"
+                                                  },
+                                                  "source": {
+                                                    "maxLength": 1048576,
+                                                    "type": "string"
+                                                  }
+                                                },
+                                                "required": [
+                                                  "source",
+                                                  "identifier"
+                                                ],
+                                                "type": "object"
+                                              },
+                                              "security": {
+                                                "format": "uuid",
+                                                "not": {
+                                                  "const": "00000000-0000-0000-0000-000000000000"
+                                                },
+                                                "type": "string"
+                                              }
+                                            },
+                                            "required": [
+                                              "identifier",
+                                              "security"
+                                            ],
+                                            "type": "object"
+                                          },
+                                          "maxItems": 16384,
+                                          "type": "array"
+                                        }
+                                      },
+                                      "required": [
+                                        "currency",
+                                        "securities"
+                                      ],
+                                      "type": "object"
+                                    }
+                                  },
+                                  "required": [
+                                    "kind",
+                                    "value"
+                                  ],
+                                  "type": "object"
+                                },
+                                {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "kind": {
+                                      "const": "SyntheticRates"
+                                    },
+                                    "value": {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "currencies": {
+                                          "items": {
+                                            "format": "uuid",
+                                            "not": {
+                                              "const": "00000000-0000-0000-0000-000000000000"
+                                            },
+                                            "type": "string"
+                                          },
+                                          "maxItems": 16384,
+                                          "type": "array"
+                                        }
+                                      },
+                                      "required": [
+                                        "currencies"
+                                      ],
+                                      "type": "object"
+                                    }
+                                  },
+                                  "required": [
+                                    "kind",
+                                    "value"
+                                  ],
+                                  "type": "object"
+                                }
+                              ]
+                            }
+                          },
+                          "required": [
+                            "profile",
+                            "context"
+                          ],
+                          "type": "object"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
                     "staged_batch_digest": {
                       "pattern": "^[0-9a-f]{64}$",
                       "type": "string"
@@ -28222,7 +28558,8 @@
                   "required": [
                     "staged_batch_digest",
                     "receipt",
-                    "checkpoint"
+                    "checkpoint",
+                    "staged"
                   ],
                   "type": "object"
                 }
@@ -119848,6 +120185,342 @@
                               },
                               "type": "string"
                             },
+                            "staged": {
+                              "anyOf": [
+                                {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "context": {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "captured_at": {
+                                          "format": "date-time",
+                                          "type": "string"
+                                        },
+                                        "coverage": {
+                                          "items": {
+                                            "additionalProperties": false,
+                                            "properties": {
+                                              "scope": {
+                                                "additionalProperties": false,
+                                                "properties": {
+                                                  "basis": {
+                                                    "enum": [
+                                                      "Effective",
+                                                      "Posting"
+                                                    ],
+                                                    "type": "string"
+                                                  },
+                                                  "end": {
+                                                    "format": "date",
+                                                    "type": [
+                                                      "string",
+                                                      "null"
+                                                    ]
+                                                  },
+                                                  "start": {
+                                                    "format": "date",
+                                                    "type": [
+                                                      "string",
+                                                      "null"
+                                                    ]
+                                                  }
+                                                },
+                                                "required": [
+                                                  "start",
+                                                  "end",
+                                                  "basis"
+                                                ],
+                                                "type": "object"
+                                              },
+                                              "status": {
+                                                "enum": [
+                                                  "Complete",
+                                                  "Partial",
+                                                  "Unknown"
+                                                ],
+                                                "type": "string"
+                                              }
+                                            },
+                                            "required": [
+                                              "scope",
+                                              "status"
+                                            ],
+                                            "type": "object"
+                                          },
+                                          "maxItems": 16384,
+                                          "type": "array"
+                                        },
+                                        "rows": {
+                                          "maxLength": 20,
+                                          "pattern": "^(0|[1-9][0-9]{0,19})$",
+                                          "type": "string"
+                                        },
+                                        "source": {
+                                          "additionalProperties": false,
+                                          "properties": {
+                                            "connection_id": {
+                                              "format": "uuid",
+                                              "not": {
+                                                "const": "00000000-0000-0000-0000-000000000000"
+                                              },
+                                              "type": "string"
+                                            },
+                                            "device_id": {
+                                              "anyOf": [
+                                                {
+                                                  "format": "uuid",
+                                                  "not": {
+                                                    "const": "00000000-0000-0000-0000-000000000000"
+                                                  },
+                                                  "type": "string"
+                                                },
+                                                {
+                                                  "type": "null"
+                                                }
+                                              ]
+                                            },
+                                            "source": {
+                                              "maxLength": 1048576,
+                                              "type": "string"
+                                            }
+                                          },
+                                          "required": [
+                                            "source",
+                                            "connection_id",
+                                            "device_id"
+                                          ],
+                                          "type": "object"
+                                        }
+                                      },
+                                      "required": [
+                                        "source",
+                                        "captured_at",
+                                        "coverage",
+                                        "rows"
+                                      ],
+                                      "type": "object"
+                                    },
+                                    "profile": {
+                                      "oneOf": [
+                                        {
+                                          "additionalProperties": false,
+                                          "properties": {
+                                            "kind": {
+                                              "const": "SyntheticCsv"
+                                            },
+                                            "value": {
+                                              "additionalProperties": false,
+                                              "properties": {
+                                                "parser_version": {
+                                                  "maxLength": 1048576,
+                                                  "type": "string"
+                                                },
+                                                "unit": {
+                                                  "format": "uuid",
+                                                  "not": {
+                                                    "const": "00000000-0000-0000-0000-000000000000"
+                                                  },
+                                                  "type": "string"
+                                                }
+                                              },
+                                              "required": [
+                                                "parser_version",
+                                                "unit"
+                                              ],
+                                              "type": "object"
+                                            }
+                                          },
+                                          "required": [
+                                            "kind",
+                                            "value"
+                                          ],
+                                          "type": "object"
+                                        },
+                                        {
+                                          "additionalProperties": false,
+                                          "properties": {
+                                            "kind": {
+                                              "const": "SyntheticManual"
+                                            },
+                                            "value": {
+                                              "additionalProperties": false,
+                                              "properties": {
+                                                "parser_version": {
+                                                  "maxLength": 1048576,
+                                                  "type": "string"
+                                                },
+                                                "unit": {
+                                                  "format": "uuid",
+                                                  "not": {
+                                                    "const": "00000000-0000-0000-0000-000000000000"
+                                                  },
+                                                  "type": "string"
+                                                }
+                                              },
+                                              "required": [
+                                                "parser_version",
+                                                "unit"
+                                              ],
+                                              "type": "object"
+                                            }
+                                          },
+                                          "required": [
+                                            "kind",
+                                            "value"
+                                          ],
+                                          "type": "object"
+                                        },
+                                        {
+                                          "additionalProperties": false,
+                                          "properties": {
+                                            "kind": {
+                                              "const": "InertText"
+                                            },
+                                            "value": {
+                                              "additionalProperties": false,
+                                              "properties": {
+                                                "parser_version": {
+                                                  "maxLength": 1048576,
+                                                  "type": "string"
+                                                },
+                                                "unit": {
+                                                  "format": "uuid",
+                                                  "not": {
+                                                    "const": "00000000-0000-0000-0000-000000000000"
+                                                  },
+                                                  "type": "string"
+                                                }
+                                              },
+                                              "required": [
+                                                "parser_version",
+                                                "unit"
+                                              ],
+                                              "type": "object"
+                                            }
+                                          },
+                                          "required": [
+                                            "kind",
+                                            "value"
+                                          ],
+                                          "type": "object"
+                                        },
+                                        {
+                                          "additionalProperties": false,
+                                          "properties": {
+                                            "kind": {
+                                              "const": "SyntheticHoldings"
+                                            },
+                                            "value": {
+                                              "additionalProperties": false,
+                                              "properties": {
+                                                "currency": {
+                                                  "format": "uuid",
+                                                  "not": {
+                                                    "const": "00000000-0000-0000-0000-000000000000"
+                                                  },
+                                                  "type": "string"
+                                                },
+                                                "securities": {
+                                                  "items": {
+                                                    "additionalProperties": false,
+                                                    "properties": {
+                                                      "identifier": {
+                                                        "additionalProperties": false,
+                                                        "properties": {
+                                                          "identifier": {
+                                                            "maxLength": 1048576,
+                                                            "type": "string"
+                                                          },
+                                                          "source": {
+                                                            "maxLength": 1048576,
+                                                            "type": "string"
+                                                          }
+                                                        },
+                                                        "required": [
+                                                          "source",
+                                                          "identifier"
+                                                        ],
+                                                        "type": "object"
+                                                      },
+                                                      "security": {
+                                                        "format": "uuid",
+                                                        "not": {
+                                                          "const": "00000000-0000-0000-0000-000000000000"
+                                                        },
+                                                        "type": "string"
+                                                      }
+                                                    },
+                                                    "required": [
+                                                      "identifier",
+                                                      "security"
+                                                    ],
+                                                    "type": "object"
+                                                  },
+                                                  "maxItems": 16384,
+                                                  "type": "array"
+                                                }
+                                              },
+                                              "required": [
+                                                "currency",
+                                                "securities"
+                                              ],
+                                              "type": "object"
+                                            }
+                                          },
+                                          "required": [
+                                            "kind",
+                                            "value"
+                                          ],
+                                          "type": "object"
+                                        },
+                                        {
+                                          "additionalProperties": false,
+                                          "properties": {
+                                            "kind": {
+                                              "const": "SyntheticRates"
+                                            },
+                                            "value": {
+                                              "additionalProperties": false,
+                                              "properties": {
+                                                "currencies": {
+                                                  "items": {
+                                                    "format": "uuid",
+                                                    "not": {
+                                                      "const": "00000000-0000-0000-0000-000000000000"
+                                                    },
+                                                    "type": "string"
+                                                  },
+                                                  "maxItems": 16384,
+                                                  "type": "array"
+                                                }
+                                              },
+                                              "required": [
+                                                "currencies"
+                                              ],
+                                              "type": "object"
+                                            }
+                                          },
+                                          "required": [
+                                            "kind",
+                                            "value"
+                                          ],
+                                          "type": "object"
+                                        }
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "profile",
+                                    "context"
+                                  ],
+                                  "type": "object"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
                             "staged_batch_digest": {
                               "pattern": "^[0-9a-f]{64}$",
                               "type": "string"
@@ -119856,7 +120529,8 @@
                           "required": [
                             "staged_batch_digest",
                             "receipt",
-                            "checkpoint"
+                            "checkpoint",
+                            "staged"
                           ],
                           "type": "object"
                         }
@@ -149319,6 +149993,342 @@
                                   },
                                   "type": "string"
                                 },
+                                "staged": {
+                                  "anyOf": [
+                                    {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "context": {
+                                          "additionalProperties": false,
+                                          "properties": {
+                                            "captured_at": {
+                                              "format": "date-time",
+                                              "type": "string"
+                                            },
+                                            "coverage": {
+                                              "items": {
+                                                "additionalProperties": false,
+                                                "properties": {
+                                                  "scope": {
+                                                    "additionalProperties": false,
+                                                    "properties": {
+                                                      "basis": {
+                                                        "enum": [
+                                                          "Effective",
+                                                          "Posting"
+                                                        ],
+                                                        "type": "string"
+                                                      },
+                                                      "end": {
+                                                        "format": "date",
+                                                        "type": [
+                                                          "string",
+                                                          "null"
+                                                        ]
+                                                      },
+                                                      "start": {
+                                                        "format": "date",
+                                                        "type": [
+                                                          "string",
+                                                          "null"
+                                                        ]
+                                                      }
+                                                    },
+                                                    "required": [
+                                                      "start",
+                                                      "end",
+                                                      "basis"
+                                                    ],
+                                                    "type": "object"
+                                                  },
+                                                  "status": {
+                                                    "enum": [
+                                                      "Complete",
+                                                      "Partial",
+                                                      "Unknown"
+                                                    ],
+                                                    "type": "string"
+                                                  }
+                                                },
+                                                "required": [
+                                                  "scope",
+                                                  "status"
+                                                ],
+                                                "type": "object"
+                                              },
+                                              "maxItems": 16384,
+                                              "type": "array"
+                                            },
+                                            "rows": {
+                                              "maxLength": 20,
+                                              "pattern": "^(0|[1-9][0-9]{0,19})$",
+                                              "type": "string"
+                                            },
+                                            "source": {
+                                              "additionalProperties": false,
+                                              "properties": {
+                                                "connection_id": {
+                                                  "format": "uuid",
+                                                  "not": {
+                                                    "const": "00000000-0000-0000-0000-000000000000"
+                                                  },
+                                                  "type": "string"
+                                                },
+                                                "device_id": {
+                                                  "anyOf": [
+                                                    {
+                                                      "format": "uuid",
+                                                      "not": {
+                                                        "const": "00000000-0000-0000-0000-000000000000"
+                                                      },
+                                                      "type": "string"
+                                                    },
+                                                    {
+                                                      "type": "null"
+                                                    }
+                                                  ]
+                                                },
+                                                "source": {
+                                                  "maxLength": 1048576,
+                                                  "type": "string"
+                                                }
+                                              },
+                                              "required": [
+                                                "source",
+                                                "connection_id",
+                                                "device_id"
+                                              ],
+                                              "type": "object"
+                                            }
+                                          },
+                                          "required": [
+                                            "source",
+                                            "captured_at",
+                                            "coverage",
+                                            "rows"
+                                          ],
+                                          "type": "object"
+                                        },
+                                        "profile": {
+                                          "oneOf": [
+                                            {
+                                              "additionalProperties": false,
+                                              "properties": {
+                                                "kind": {
+                                                  "const": "SyntheticCsv"
+                                                },
+                                                "value": {
+                                                  "additionalProperties": false,
+                                                  "properties": {
+                                                    "parser_version": {
+                                                      "maxLength": 1048576,
+                                                      "type": "string"
+                                                    },
+                                                    "unit": {
+                                                      "format": "uuid",
+                                                      "not": {
+                                                        "const": "00000000-0000-0000-0000-000000000000"
+                                                      },
+                                                      "type": "string"
+                                                    }
+                                                  },
+                                                  "required": [
+                                                    "parser_version",
+                                                    "unit"
+                                                  ],
+                                                  "type": "object"
+                                                }
+                                              },
+                                              "required": [
+                                                "kind",
+                                                "value"
+                                              ],
+                                              "type": "object"
+                                            },
+                                            {
+                                              "additionalProperties": false,
+                                              "properties": {
+                                                "kind": {
+                                                  "const": "SyntheticManual"
+                                                },
+                                                "value": {
+                                                  "additionalProperties": false,
+                                                  "properties": {
+                                                    "parser_version": {
+                                                      "maxLength": 1048576,
+                                                      "type": "string"
+                                                    },
+                                                    "unit": {
+                                                      "format": "uuid",
+                                                      "not": {
+                                                        "const": "00000000-0000-0000-0000-000000000000"
+                                                      },
+                                                      "type": "string"
+                                                    }
+                                                  },
+                                                  "required": [
+                                                    "parser_version",
+                                                    "unit"
+                                                  ],
+                                                  "type": "object"
+                                                }
+                                              },
+                                              "required": [
+                                                "kind",
+                                                "value"
+                                              ],
+                                              "type": "object"
+                                            },
+                                            {
+                                              "additionalProperties": false,
+                                              "properties": {
+                                                "kind": {
+                                                  "const": "InertText"
+                                                },
+                                                "value": {
+                                                  "additionalProperties": false,
+                                                  "properties": {
+                                                    "parser_version": {
+                                                      "maxLength": 1048576,
+                                                      "type": "string"
+                                                    },
+                                                    "unit": {
+                                                      "format": "uuid",
+                                                      "not": {
+                                                        "const": "00000000-0000-0000-0000-000000000000"
+                                                      },
+                                                      "type": "string"
+                                                    }
+                                                  },
+                                                  "required": [
+                                                    "parser_version",
+                                                    "unit"
+                                                  ],
+                                                  "type": "object"
+                                                }
+                                              },
+                                              "required": [
+                                                "kind",
+                                                "value"
+                                              ],
+                                              "type": "object"
+                                            },
+                                            {
+                                              "additionalProperties": false,
+                                              "properties": {
+                                                "kind": {
+                                                  "const": "SyntheticHoldings"
+                                                },
+                                                "value": {
+                                                  "additionalProperties": false,
+                                                  "properties": {
+                                                    "currency": {
+                                                      "format": "uuid",
+                                                      "not": {
+                                                        "const": "00000000-0000-0000-0000-000000000000"
+                                                      },
+                                                      "type": "string"
+                                                    },
+                                                    "securities": {
+                                                      "items": {
+                                                        "additionalProperties": false,
+                                                        "properties": {
+                                                          "identifier": {
+                                                            "additionalProperties": false,
+                                                            "properties": {
+                                                              "identifier": {
+                                                                "maxLength": 1048576,
+                                                                "type": "string"
+                                                              },
+                                                              "source": {
+                                                                "maxLength": 1048576,
+                                                                "type": "string"
+                                                              }
+                                                            },
+                                                            "required": [
+                                                              "source",
+                                                              "identifier"
+                                                            ],
+                                                            "type": "object"
+                                                          },
+                                                          "security": {
+                                                            "format": "uuid",
+                                                            "not": {
+                                                              "const": "00000000-0000-0000-0000-000000000000"
+                                                            },
+                                                            "type": "string"
+                                                          }
+                                                        },
+                                                        "required": [
+                                                          "identifier",
+                                                          "security"
+                                                        ],
+                                                        "type": "object"
+                                                      },
+                                                      "maxItems": 16384,
+                                                      "type": "array"
+                                                    }
+                                                  },
+                                                  "required": [
+                                                    "currency",
+                                                    "securities"
+                                                  ],
+                                                  "type": "object"
+                                                }
+                                              },
+                                              "required": [
+                                                "kind",
+                                                "value"
+                                              ],
+                                              "type": "object"
+                                            },
+                                            {
+                                              "additionalProperties": false,
+                                              "properties": {
+                                                "kind": {
+                                                  "const": "SyntheticRates"
+                                                },
+                                                "value": {
+                                                  "additionalProperties": false,
+                                                  "properties": {
+                                                    "currencies": {
+                                                      "items": {
+                                                        "format": "uuid",
+                                                        "not": {
+                                                          "const": "00000000-0000-0000-0000-000000000000"
+                                                        },
+                                                        "type": "string"
+                                                      },
+                                                      "maxItems": 16384,
+                                                      "type": "array"
+                                                    }
+                                                  },
+                                                  "required": [
+                                                    "currencies"
+                                                  ],
+                                                  "type": "object"
+                                                }
+                                              },
+                                              "required": [
+                                                "kind",
+                                                "value"
+                                              ],
+                                              "type": "object"
+                                            }
+                                          ]
+                                        }
+                                      },
+                                      "required": [
+                                        "profile",
+                                        "context"
+                                      ],
+                                      "type": "object"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
                                 "staged_batch_digest": {
                                   "pattern": "^[0-9a-f]{64}$",
                                   "type": "string"
@@ -149327,7 +150337,8 @@
                               "required": [
                                 "staged_batch_digest",
                                 "receipt",
-                                "checkpoint"
+                                "checkpoint",
+                                "staged"
                               ],
                               "type": "object"
                             }

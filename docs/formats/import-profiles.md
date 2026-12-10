@@ -36,6 +36,21 @@ Thousands separators, exponents, mixed decimal locales and precision beyond the
 selected unit are rejected, never rounded. Dates are strict Gregorian YYYY-MM-DD;
 unknown date states stay unknown. No date becomes a fabricated midnight.
 
+## Staged files
+
+A client that stages a file over the wire (C03) names its profile and context
+in `StagedImportV1`. `ImportProfileV1` names a format and its parser version
+and units by ID: `SyntheticCsv`, `SyntheticManual` and `InertText` name a
+parser version and one unit, `SyntheticHoldings` names the currency and each
+declared security by identifier and security ID, and `SyntheticRates` names
+the currencies. Holdings and rates use parser version `1`. `ImportContextV1`
+gives the source, the capture instant, the coverage and the row count the
+parser expects. The owner builds `ParserProfile`, `HoldingsProfile` or
+`RatesProfile` and `ImportContext` from them: it resolves each unit from the
+dataset's catalog and each security's unit from its declaration, sets the
+receipt time, and allocates the receipt's record IDs. The client never
+supplies a receipt time or a record ID for a staged import.
+
 ## Holdings snapshots
 
 A `SyntheticHoldings` file is one JSON object with exactly these fields:

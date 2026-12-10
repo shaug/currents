@@ -3,6 +3,7 @@ mod admission;
 mod commands;
 mod dispatch;
 mod service;
+mod staging;
 pub use commands::{ApprovalChallenge, CommandPlan, CommandPlanner, HostGrants, ResultAccess};
 pub use service::{Service, ServiceProfile};
 
