@@ -1,10 +1,13 @@
 //! CUR-033: the owner removes a generation the dataset no longer uses once a
-//! backup taken from the active generation is on record. Each dataset is the
+//! backup taken from the active generation is on record, and deletes the
+//! whole dataset with the confirmation of a fresh plan. Each dataset is the
 //! synthetic household that one encrypted service commits into a registry's
 //! active generation.
 use currents_cipher::{CipherProfileV1, DatasetKey};
 // The lifecycle support names the service crate this way.
-use currents_service::{self as service_api, BackupCoordinator, GenerationCoordinator};
+use currents_service::{
+    self as service_api, BackupCoordinator, DeletionReport, GenerationCoordinator,
+};
 use currents_storage::{
     BackupRecordV1, EncryptedStore, GenerationId, GenerationRegistry, KeyId, RecoveryKey, Removal,
     RemovedGenerationV1,
@@ -66,7 +69,7 @@ fn t() -> OffsetDateTime {
 /// A temporary directory holding a dataset registry and the backup
 /// destination `backups` beside it.
 struct Dataset {
-    _dir: tempfile::TempDir,
+    dir: tempfile::TempDir,
     root: PathBuf,
     backups: PathBuf,
 }
@@ -88,15 +91,7 @@ impl Dataset {
         let backups = dir.path().join("backups");
         std::fs::create_dir(&backups).unwrap();
         registry.set_backup_destination(&backups).unwrap();
-        (
-            Self {
-                _dir: dir,
-                root,
-                backups,
-            },
-            registry,
-            f,
-        )
+        (Self { dir, root, backups }, registry, f)
     }
     fn reopen(&self) -> GenerationRegistry {
         GenerationRegistry::open(&self.root, dataset()).unwrap()
@@ -162,6 +157,12 @@ async fn relaunch(
 fn refuses_generation<T: std::fmt::Debug>(result: Result<T, EngineError>) {
     let error = refuses(result, "generation");
     assert_eq!(error.class, ErrorClass::InvalidReference);
+}
+
+/// Sends the fixture's service a review query at commit `through`.
+async fn answers(f: &support::Fixture, through: CommitSeq) -> Result<(), EngineError> {
+    let query = f.review_query(through, vec![support::id(700)]);
+    f.service.query(f.ctx(), query).await.map(drop)
 }
 
 #[tokio::test]
@@ -261,4 +262,94 @@ async fn cur_033_6_other_instance() {
     assert_eq!(head(&d.root, g1, FIRST).await, h1);
     assert!(registry.protection().unwrap().removed.is_empty());
     f.service.close().await.unwrap();
+}
+
+/// A dataset with a second generation under key `FIRST`, two backups in
+/// destination D1 and one in D2, after D1 was renamed away. Returns the
+/// renamed D1.
+async fn three_backups() -> (Dataset, GenerationRegistry, support::Fixture, PathBuf) {
+    let (d, mut registry, f) = Dataset::new().await;
+    let (_, store) = registry
+        .prepare(key(FIRST), key_id(FIRST), source_instance())
+        .await
+        .unwrap();
+    store.close().await.unwrap();
+    back_up(&mut registry, &f, t()).await;
+    back_up(&mut registry, &f, t() + HOUR).await;
+    let d2 = d.dir.path().join("d2");
+    std::fs::create_dir(&d2).unwrap();
+    registry.set_backup_destination(&d2).unwrap();
+    back_up(&mut registry, &f, t() + 2 * HOUR).await;
+    let moved = d.dir.path().join("d1-moved");
+    std::fs::rename(&d.backups, &moved).unwrap();
+    (d, registry, f, moved)
+}
+
+#[tokio::test]
+async fn cur_033_4_delete_plan() {
+    let (_d, mut registry, f, _) = three_backups().await;
+    let backups = registry.protection().unwrap().backups;
+    let plan = registry.deletion_plan().unwrap();
+    let retained = registry.retained().unwrap();
+    assert_eq!(retained.len(), 2);
+    // D1's two archives are unreachable and D2's one is reachable.
+    let archives: Vec<_> = (backups.iter().map(|backup| &backup.archive))
+        .zip([false, false, true])
+        .collect();
+    let listed: Vec<_> = (plan.archives.iter())
+        .map(|archive| (&archive.path, archive.reachable))
+        .collect();
+    assert_eq!(
+        (&plan.generations, &plan.orphans, &listed),
+        (&retained, &vec![], &archives)
+    );
+    assert_eq!(
+        (&plan.dataset_keys[..], &plan.recovery_keys[..]),
+        (&[key_id(FIRST)][..], &[KeyId(recovery().id())][..])
+    );
+    assert_eq!(registry.deletion_plan().unwrap(), plan);
+
+    back_up(&mut registry, &f, t() + 3 * HOUR).await;
+    let after = registry.deletion_plan().unwrap();
+    assert_eq!(after.archives.len(), 4);
+    assert_ne!(after.confirmation, plan.confirmation);
+    f.service.close().await.unwrap();
+}
+
+#[tokio::test]
+async fn cur_033_4_delete() {
+    let (d, mut registry, f, moved) = three_backups().await;
+    let stale = registry.deletion_plan().unwrap().confirmation;
+    back_up(&mut registry, &f, t() + 3 * HOUR).await;
+    let plan = registry.deletion_plan().unwrap();
+    let head = f.state().through();
+    let d2 = d.dir.path().join("d2");
+    let (d2_files, d1_files) = (files(&d2), files(&moved));
+
+    let refused = GenerationCoordinator::delete_dataset(registry, Some(&f.service), stale).await;
+    refuses(refused, ErrorClass::StaleBasis);
+    registry = d.reopen();
+    assert_eq!(registry.deletion_plan().unwrap(), plan);
+    assert_eq!((files(&d2), files(&moved)), (d2_files, d1_files.clone()));
+    answers(&f, head).await.unwrap();
+
+    let report =
+        GenerationCoordinator::delete_dataset(registry, Some(&f.service), plan.confirmation)
+            .await
+            .unwrap();
+    let path = |n: usize| plan.archives[n].path.clone();
+    assert!(path(2).starts_with(&d2) && path(3).starts_with(&d2));
+    assert_eq!(
+        report,
+        DeletionReport {
+            deleted: vec![path(2), path(3)],
+            not_deleted: vec![path(0), path(1)],
+            dataset_keys: plan.dataset_keys,
+            recovery_keys: plan.recovery_keys,
+        }
+    );
+    refuses(answers(&f, head).await, ErrorClass::Locked);
+    assert!(!d.root.exists());
+    assert!(files(&d2).is_empty());
+    assert_eq!(files(&moved), d1_files);
 }

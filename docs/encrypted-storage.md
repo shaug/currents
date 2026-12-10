@@ -259,6 +259,19 @@ only when no retained generation still uses the key. The host retires the key
 and calls `record_key_retired(key_id, now)`, which sets `key_retired_at` on each
 removal with that key ID.
 
+`deletion_plan` lists what whole-dataset deletion touches: the retained
+generations, the orphans, the unretired dataset key IDs, the recovery key IDs
+and every recorded archive, with whether its file exists. Its `confirmation` is
+the SHA-256 of the rest of the plan. `GenerationCoordinator::delete_dataset`
+makes the plan again and answers `StaleBasis` with `RefreshBasis`, changing
+nothing, when the confirmation differs. Otherwise it closes the running service,
+deletes each reachable archive and removes the registry directory. Its
+`DeletionReport` names the archives it deleted, those it could not reach or
+remove, and the keys the host should retire. Deletion writes no archive.
+Deleting a file unlinks it and cannot erase SSD blocks or copies outside the
+recorded backups, and exports written elsewhere are not recorded, so the plan
+cannot list them.
+
 `cargo test -p currents-storage --test generation_activation` kills the process
 and injects an I/O error at each step. The crash claim stops there: whether the
 platform's flushes survive power loss needs its own qualification.

@@ -59,4 +59,4 @@ pub use generations::{
     GenerationId, GenerationMarkerV1, GenerationRegistry, KeyId, PrivateRoot, RetainedGeneration,
     StagedGeneration,
 };
-pub use retention::Removal;
+pub use retention::{DeletionPlan, PlannedArchive, Removal};

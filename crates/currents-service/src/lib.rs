@@ -46,7 +46,7 @@ mod archive;
 pub use archive::{ArchiveCoordinator, ArchiveReport, VerifiedFullArchive};
 
 mod lifecycle;
-pub use lifecycle::{ActivationReport, GenerationCoordinator, StagedGeneration};
+pub use lifecycle::{ActivationReport, DeletionReport, GenerationCoordinator, StagedGeneration};
 
 mod backup;
 pub use backup::BackupCoordinator;

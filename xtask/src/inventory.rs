@@ -1646,7 +1646,12 @@ pub(crate) const SUITES: &[Suite] = &[
         "currents-service",
         "retention",
         "",
-        &["cur_033_6_other_instance", "cur_033_6_retirement_guard"],
+        &[
+            "cur_033_4_delete",
+            "cur_033_4_delete_plan",
+            "cur_033_6_other_instance",
+            "cur_033_6_retirement_guard",
+        ],
     ),
     Suite::exact(
         "CUR-044",

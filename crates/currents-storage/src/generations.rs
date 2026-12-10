@@ -104,7 +104,7 @@ pub struct GenerationMarkerV1 {
 }
 
 /// One generation directory's marker, and whether `CURRENT` names it.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
 pub struct RetainedGeneration {
     pub marker: GenerationMarkerV1,
     pub active: bool,
