@@ -1728,6 +1728,9 @@ pub(crate) const SUITES: &[Suite] = &[
         &[
             "cur_034_buffer_ownership",
             "cur_034_close_revokes_sessions",
+            "cur_034_maintain_rebuild",
+            "cur_034_panic_boundary",
+            "cur_034_rust_postdispatch_faults",
             "cur_034_session_binding",
         ],
     ),

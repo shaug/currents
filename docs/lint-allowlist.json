@@ -76,5 +76,11 @@
     "function": "currents_live_buffers_v1",
     "attribute": "#[expect(unsafe_code, reason = \"C14: the exported count writes the caller's count\")]",
     "justification": "The C caller passes the count as a raw pointer. The function refuses a null or misaligned pointer before it writes one usize. Its body runs inside the panic guard."
+  },
+  {
+    "path": "crates/currents-ffi/src/lib.rs",
+    "function": "currents_maintain_v1",
+    "attribute": "#[expect(unsafe_code, reason = \"C14: the exported maintain reads the caller's request and writes the buffer handle\")]",
+    "justification": "The C caller passes the maintenance request and the output as raw pointers. The function refuses a null pointer, a misaligned output and a request length outside 1 to MAX_MESSAGE_BYTES before it reads one slice of that length and writes one u64. Its body runs inside the panic guard."
   }
 ]

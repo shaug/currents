@@ -346,9 +346,8 @@ async fn cur_029_1_scratch() {
 }
 
 /// Record kinds that no routed command or genesis commit writes, which the
-/// every-variant history leaves out: #636 tracks `Reinvestment`, which
-/// #491's `RecordReinvestment` routes, and #637 `OrganizationProposal`.
-const UNREACHABLE: [&str; 2] = ["Reinvestment", "OrganizationProposal"];
+/// every-variant history leaves out: #637 tracks `OrganizationProposal`.
+const UNREACHABLE: [&str; 1] = ["OrganizationProposal"];
 
 /// The record kinds `AuthoritativeRecordV1::schema()` lists.
 fn record_kinds() -> Vec<String> {

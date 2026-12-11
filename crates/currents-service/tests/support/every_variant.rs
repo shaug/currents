@@ -158,6 +158,30 @@ pub fn golden(kind: &str) -> OperationV1 {
         .operation
 }
 
+/// The golden reinvestment, with every leg, posting and bookkeeping date on
+/// `day`.
+fn reinvestment(day: &str) -> OperationV1 {
+    let OperationV1::RecordReinvestment(mut request) = golden("RecordReinvestment") else {
+        panic!("a reinvestment")
+    };
+    let date = fixture::date(day);
+    let purchase = &mut request.purchase;
+    let sides = purchase.cash.iter_mut().chain(&mut purchase.quantity);
+    let legs = (request.dividend.legs.iter_mut()).chain(sides);
+    for item in legs {
+        item.leg.effective = date.clone();
+        item.leg.posting = date.clone();
+    }
+    for terms in [request.dividend.terms_mut(), &mut request.purchase.terms] {
+        terms.bookkeeping_date = date.clone();
+        for posting in &mut terms.postings {
+            posting.effective = date.clone();
+            posting.posting = date.clone();
+        }
+    }
+    OperationV1::RecordReinvestment(request)
+}
+
 /// The service that commits the history, and the serial of its last
 /// command.
 pub struct EveryVariant {
@@ -374,7 +398,8 @@ impl EveryVariant {
         .await;
     }
 
-    /// The `cur_022_wire_investment_commands` route sequence, then a
+    /// The `cur_022_wire_investment_commands` route sequence, the `cur_021`
+    /// dividend on checking that buys one more SECA share for P, and a
     /// holdings snapshot of Q.
     async fn investments(&mut self) {
         use AccountClass::*;
@@ -395,6 +420,7 @@ impl EveryVariant {
             ),
             account(6130, 1, Equity, internal(ControlRoleV1::DisposalClearing)),
             account(6160, 1, Income, internal(ControlRoleV1::RealizedGain)),
+            account(6170, 1, Income, internal(ControlRoleV1::IncomeFlow)),
             account(T, SECA_UNIT, Asset, internal(ControlRoleV1::Clearing)),
         ])
         .await;
@@ -436,6 +462,23 @@ impl EveryVariant {
         ] {
             self.golden(kind).await;
         }
+        // The reinvestment follows the split, which already posted the
+        // quantity held before it.
+        let day = "2026-05-01";
+        let cash = format!(
+            "original_id,amount,unit,effective,description\n\
+            dividend,15.00,USD,{day},synthetic SECA dividend\n\
+            reinvest,-15.00,USD,{day},synthetic reinvested dividend\n"
+        );
+        let cash = csv(8300, &cash, currency(1, "USD"));
+        self.import(ImportEvidence::new(cash).unwrap()).await;
+        let quantity = format!(
+            "original_id,amount,unit,effective,description\n\
+            reinvest,1,SCA,{day},synthetic reinvested dividend\n"
+        );
+        let quantity = csv(8350, &quantity, security.unit.clone());
+        self.import(ImportEvidence::new(quantity).unwrap()).await;
+        self.run(reinvestment(day)).await;
         let holdings = include_bytes!("../../../../fixtures/fx/holdings-q-2026-11-29.json");
         let profile = HoldingsProfile {
             parser_version: "1".into(),

@@ -317,6 +317,7 @@ dependencies = [
 name = "currents-ffi"
 version = "0.0.0"
 dependencies = [
+ "currents-ffi",
  "currents-protocol",
  "currents-service",
  "serde_json",
