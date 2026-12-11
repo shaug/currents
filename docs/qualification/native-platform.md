@@ -32,8 +32,11 @@ tests` JSON, rejects missing/skipped/failed or duplicate test cases, and require
 `cur_004_1()`, `cur_004_4()`, `cur_004_actor_c_roundtrip()`,
 `cur_034_engine_opens_and_closes()`, `cur_034_engine_off_main_actor()`,
 `cur_034_engine_cancel_after_dispatch()`, `cur_034_engine_swift_faults()`,
-`cur_034_engine_release_once()`, `cur_034_engine_close_waits()` and
-`cur_034_engine_maintain()`. The `CurrentsSynthetic` plan turns on Address
+`cur_034_engine_release_once()`, `cur_034_engine_close_waits()`,
+`cur_034_engine_maintain()`, `cur_032_native_create()`,
+`cur_032_native_denied()`, `cur_032_native_lock_reasons()`,
+`cur_032_native_lock_drops_key()` and `cur_032_native_scheduler()`. The
+`CurrentsSynthetic` plan turns on Address
 Sanitizer for every test it runs. A macOS entry without exactly one
 `rust_build` receipt that has those arguments and exit 0 fails evaluation. The
 iOS role builds no Rust and requires only `cur_004_4()` and
@@ -67,6 +70,10 @@ synthetic dataset, and the `cur_034_engine_*` tests in
 `native/Tests/EngineBridgeTests.swift` drive requests, faults after a commit and
 close through the actor's internal test hooks. `CurrentsEngine` compiles with
 `-enable-testing`, so `@testable import` reaches those hooks in Release too.
+`CurrentsEngine` also holds the owner host's `KeyVault` and `LockCoordinator`.
+The `cur_032_native_*` tests in `native/Tests/KeyCustodyTests.swift` run them
+against an in-memory Keychain and, except in `cur_032_native_create()`, a fake
+engine. They prove no real Keychain, LocalAuthentication or signing identity.
 `CurrentsPlatform`, the app fixtures and the iOS targets link no Rust.
 
 `CurrentsProductionQualification` is a distinct plan with an explicit failing

@@ -43,6 +43,12 @@
   },
   {
     "path": "crates/currents-ffi/src/lib.rs",
+    "function": "currents_host_schedule_v1",
+    "attribute": "#[expect(unsafe_code, reason = \"C14: the exported schedule is a C symbol; its body is safe Rust\")]",
+    "justification": "Only the unmangled C symbol needs unsafe. The function takes booleans and integers by value, dereferences no pointer, and answers Lock if HostSchedule panics."
+  },
+  {
+    "path": "crates/currents-ffi/src/lib.rs",
     "function": "currents_bind_session_v1",
     "attribute": "#[expect(unsafe_code, reason = \"C14: the exported bind reads the caller's context and writes the session handle\")]",
     "justification": "The C caller passes the session context and the output as raw pointers. The function refuses a null pointer, a misaligned output and a context length outside 1 to 65,536 before it reads one slice of that length and writes one u64. Its body runs inside the panic guard."

@@ -703,6 +703,26 @@ mod tests {
         assert!(evaluate_matrix(&candidate, &tree, &lock, &bad).is_err());
     }
 
+    #[test]
+    fn cur_032_native_report() {
+        let (candidate, tree, lock, evidence) = synthetic_matrix();
+        let names = evidence::MACOS_TESTS
+            .iter()
+            .filter(|name| name.starts_with("cur_032_"));
+        for (name, run) in names.flat_map(|name| [(name, 0), (name, 1)]) {
+            // The macos-minimum run keeps its test count but lacks `name`.
+            let mut bad = evidence.clone();
+            let stdout = &mut bad[0]["runs"][run]["tests"]["stdout"];
+            *stdout = json!(stdout.as_str().unwrap().replace(name, "cur_032_other()"));
+            bad.iter_mut().for_each(rehash_receipts);
+            let refused = evaluate_matrix(&candidate, &tree, &lock, &bad).unwrap_err();
+            assert!(
+                refused.contains("missing or unexpected native assertions"),
+                "{name}: {refused}"
+            );
+        }
+    }
+
     fn with_ios_runtime(evidence: &[Value], version: &str) -> Vec<Value> {
         let mut evidence = evidence.to_vec();
         for run in evidence[2]["runs"].as_array_mut().unwrap() {

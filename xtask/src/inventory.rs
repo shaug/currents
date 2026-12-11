@@ -1655,6 +1655,14 @@ pub(crate) const SUITES: &[Suite] = &[
             "cur_032_5_replay_check_schedule",
         ],
     ),
+    // The native evidence refuses a macOS entry that lacks a key custody
+    // test.
+    Suite::subset(
+        "CUR-032",
+        "xtask",
+        "xtask",
+        &["native::tests::cur_032_native_report"],
+    ),
     Suite::exact(
         "CUR-033",
         "currents-storage",

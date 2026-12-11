@@ -51,7 +51,8 @@ pub(super) const RUST_BUILD_ARGS: &[&str] = &[
 /// The Swift tests both platforms run.
 pub(super) const SHARED_TESTS: &[&str] = &["cur_004_4()", "cur_004_actor_c_roundtrip()"];
 
-/// The Swift tests only macOS runs: the bundle launch and the Rust engine.
+/// The Swift tests only macOS runs: the bundle launch, the Rust engine and
+/// the owner host's key custody.
 pub(super) const MACOS_TESTS: &[&str] = &[
     "cur_004_1()",
     "cur_034_engine_opens_and_closes()",
@@ -61,6 +62,11 @@ pub(super) const MACOS_TESTS: &[&str] = &[
     "cur_034_engine_release_once()",
     "cur_034_engine_close_waits()",
     "cur_034_engine_maintain()",
+    "cur_032_native_create()",
+    "cur_032_native_denied()",
+    "cur_032_native_lock_reasons()",
+    "cur_032_native_lock_drops_key()",
+    "cur_032_native_scheduler()",
 ];
 
 pub(super) fn linux_build_args(target: &str) -> Vec<&str> {
