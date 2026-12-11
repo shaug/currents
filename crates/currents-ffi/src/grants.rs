@@ -21,6 +21,7 @@ pub(crate) struct SessionGrants {
 
 /// A fault a test arms for one service's next matching call. Each failing
 /// call answers `ResultUnknown` and frees the buffer it held.
+#[cfg(feature = "synthetic-test-fixtures")]
 #[derive(Clone, Copy)]
 pub enum Fault {
     /// Storing the next response fails after the service answered.
@@ -30,7 +31,6 @@ pub enum Fault {
     /// The next release fails.
     Release,
     /// The next `authenticate` panics.
-    #[cfg(feature = "synthetic-test-fixtures")]
     Authenticate,
 }
 
@@ -108,16 +108,12 @@ impl SessionGrants {
         })
     }
 
-    /// Whether `fault` was armed, which disarms it. Always false without
-    /// `synthetic-test-fixtures`.
+    /// Whether `fault` was armed, which disarms it.
+    #[cfg(feature = "synthetic-test-fixtures")]
     pub(crate) fn tripped(&self, fault: Fault) -> bool {
-        #[cfg(feature = "synthetic-test-fixtures")]
-        if let Some(synthetic) = &self.synthetic {
-            return synthetic.faults[fault as usize]
-                .swap(false, std::sync::atomic::Ordering::SeqCst);
-        }
-        let _ = fault;
-        false
+        self.synthetic.as_ref().is_some_and(|synthetic| {
+            synthetic.faults[fault as usize].swap(false, std::sync::atomic::Ordering::SeqCst)
+        })
     }
 }
 

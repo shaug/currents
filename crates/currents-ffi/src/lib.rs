@@ -10,8 +10,6 @@ use currents_protocol::{MAX_MESSAGE_BYTES, MaintenanceRequestV1, canonical_bytes
 use currents_service::{DatasetKey, HostSessionV1, OwnerDataset, OwnerOpenV1};
 #[cfg(feature = "synthetic-test-fixtures")]
 pub use grants::Fault;
-#[cfg(not(feature = "synthetic-test-fixtures"))]
-use grants::Fault;
 use grants::SessionGrants;
 use handles::Handles;
 use std::{
@@ -264,7 +262,7 @@ pub unsafe extern "C" fn currents_dispatch_v1(
         let bytes = open
             .runtime
             .block_on(open.dataset.service().dispatch(ctx, request));
-        match store(&open, bound.service, session, bytes) {
+        match store(bound.service, session, bytes) {
             Ok(buffer) => {
                 // SAFETY: the pointer is not null and is aligned, and the
                 // caller guarantees it is writable for the call.
@@ -315,7 +313,7 @@ pub unsafe extern "C" fn currents_maintain_v1(
         let Ok(bytes) = canonical_bytes(&response) else {
             return Status::ServiceFailed;
         };
-        match store(&open, bound.service, session, bytes) {
+        match store(bound.service, session, bytes) {
             Ok(buffer) => {
                 // SAFETY: the pointer is not null and is aligned, and the
                 // caller guarantees it is writable for the call.
@@ -356,15 +354,13 @@ pub unsafe extern "C" fn currents_copy_v1(
         {
             return Status::InvalidArgument;
         }
-        let Some((_, open)) = bound(session) else {
-            return Status::InvalidHandle;
-        };
         let answer = BUFFERS.with(buffer, |held| {
             let len = held.bytes.len();
             if held.session != session {
                 return Status::InvalidHandle;
             }
-            if open.grants.tripped(Fault::Copy) {
+            #[cfg(feature = "synthetic-test-fixtures")]
+            if tripped(held.service, Fault::Copy) {
                 return Status::ResultUnknown;
             }
             let status = if len > capacity {
@@ -385,6 +381,7 @@ pub unsafe extern "C" fn currents_copy_v1(
             status
         });
         let answer = answer.unwrap_or(Status::InvalidHandle);
+        #[cfg(feature = "synthetic-test-fixtures")]
         if answer == Status::ResultUnknown {
             BUFFERS.remove(buffer);
         }
@@ -401,12 +398,11 @@ pub unsafe extern "C" fn currents_copy_v1(
 #[unsafe(no_mangle)]
 pub extern "C" fn currents_release_v1(session: u64, buffer: u64) -> Status {
     guard(service_of(session), || {
-        let Some(released) = BUFFERS.remove_if(buffer, |held| held.session == session) else {
-            return Status::InvalidHandle;
-        };
-        match SERVICES.with(released.service, Arc::clone) {
-            Some(open) if open.grants.tripped(Fault::Release) => Status::ResultUnknown,
-            _ => Status::Ok,
+        match BUFFERS.remove_if(buffer, |held| held.session == session) {
+            #[cfg(feature = "synthetic-test-fixtures")]
+            Some(released) if tripped(released.service, Fault::Release) => Status::ResultUnknown,
+            Some(_) => Status::Ok,
+            None => Status::InvalidHandle,
         }
     })
 }
@@ -445,6 +441,14 @@ pub fn arm_fault(service: u64, fault: Fault) -> Status {
     }
 }
 
+/// Whether `fault` was armed for `service`, which disarms it.
+#[cfg(feature = "synthetic-test-fixtures")]
+fn tripped(service: u64, fault: Fault) -> bool {
+    SERVICES
+        .with(service, |open| open.grants.tripped(fault))
+        .unwrap_or(false)
+}
+
 /// Whether the request pointer and the output pointer are not null, the
 /// output is aligned, and the length is 1 to `MAX_MESSAGE_BYTES`.
 fn checked(request: *const u8, request_len: usize, out: *mut u64) -> bool {
@@ -459,8 +463,9 @@ fn checked(request: *const u8, request_len: usize, out: *mut u64) -> bool {
 /// answer `ResultUnknown`. Revoke and close remove a session before they
 /// free its buffers, so checking the session after the insert leaves no
 /// buffer behind either of them.
-fn store(open: &OpenService, service: u64, session: u64, bytes: Vec<u8>) -> Result<u64, Status> {
-    if open.grants.tripped(Fault::Allocation) {
+fn store(service: u64, session: u64, bytes: Vec<u8>) -> Result<u64, Status> {
+    #[cfg(feature = "synthetic-test-fixtures")]
+    if tripped(service, Fault::Allocation) {
         return Err(Status::ResultUnknown);
     }
     let buffer = BUFFERS
