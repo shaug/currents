@@ -134,7 +134,7 @@ pub struct ProtectionState {
 }
 
 /// What the host does next.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
 pub enum BackupAction {
     Wait,
     BackUp,
@@ -143,7 +143,7 @@ pub enum BackupAction {
 }
 
 /// Why protection is degraded.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
 pub enum Degraded {
     NoDestination,
     DestinationUnavailable,
@@ -153,8 +153,9 @@ pub enum Degraded {
     BackupFailed,
 }
 
-/// `BackupPolicy::evaluate`'s answer.
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// `BackupPolicy::evaluate`'s answer. Its JSON form is what the owner host
+/// reads.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
 pub struct ProtectionReport {
     pub action: BackupAction,
     /// In `Degraded`'s declaration order.

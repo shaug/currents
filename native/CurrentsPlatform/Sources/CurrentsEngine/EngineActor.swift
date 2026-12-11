@@ -47,7 +47,7 @@ public enum EngineAnswer: Equatable, Sendable {
 
 /// A C call the actor makes, as its test hooks see it.
 enum EngineCall: Hashable, Sendable {
-    case open, close, bind, revoke, dispatch, maintain, copy, release
+    case open, close, bind, revoke, dispatch, maintain, backup, copy, release
 }
 
 /// Test hooks, reachable through `@testable import`.
@@ -158,6 +158,45 @@ public actor EngineActor {
         run(request, on: session, call: .maintain, kinds: Self.maintenanceKinds, currents_maintain_v1)
     }
 
+    /// Records `folder` as the open dataset's backup destination.
+    public func setBackupDestination(_ folder: URL, on session: EngineSession) async throws {
+        guard service != nil else { throw EngineError.locked }
+        let path = Data(folder.path.utf8)
+        try Self.check(rust(.backup) {
+            path.withUnsafeBytes {
+                currents_set_backup_destination_v1(session.handle, $0.bindMemory(to: UInt8.self).baseAddress, $0.count)
+            }
+        })
+    }
+
+    /// The open dataset's protection report. `recoveryKeyStored` says
+    /// whether the host stores the recovery key. A report that cannot be
+    /// copied, released or decoded throws `status(ResultUnknown)`.
+    public func protectionReport(recoveryKeyStored: Bool, on session: EngineSession) async throws -> ProtectionReport {
+        guard service != nil else { throw EngineError.locked }
+        var buffer: UInt64 = 0
+        try Self.check(rust(.backup) { currents_protection_report_v1(session.handle, recoveryKeyStored, &buffer) })
+        let copied = copy(buffer, of: session)
+        let released = rust(.release) { currents_release_v1(session.handle, buffer) == CurrentsStatus_Ok.rawValue }
+        guard released, let copied, let report = try? JSONDecoder().decode(ProtectionReport.self, from: copied) else {
+            throw EngineError.status(Int32(CurrentsStatus_ResultUnknown.rawValue))
+        }
+        return report
+    }
+
+    /// Backs the open dataset up under the 32-byte recovery key in `key`.
+    /// The caller still owns and clears `key`.
+    public func backUp(key: Data, on session: EngineSession) async throws {
+        try recoveryCall(key, on: session, currents_back_up_v1)
+    }
+
+    /// Checks that the open dataset's latest backup restores under the
+    /// 32-byte recovery key in `key`. The caller still owns and clears
+    /// `key`.
+    public func checkRestore(key: Data, on session: EngineSession) async throws {
+        try recoveryCall(key, on: session, currents_check_restore_v1)
+    }
+
     /// Closes the open dataset, if any, and returns after its close finishes.
     /// Later calls answer `locked` until the next `open`, and a second close
     /// returns at once.
@@ -174,6 +213,19 @@ public actor EngineActor {
         var count = Int.max
         _ = currents_live_buffers_v1(service, &count)
         return count
+    }
+
+    private func recoveryCall(
+        _ key: Data, on session: EngineSession, _ entry: (UInt64, UnsafePointer<UInt8>?, Int) -> Int32
+    ) throws {
+        guard service != nil else { throw EngineError.locked }
+        try Self.check(rust(.backup) {
+            key.withUnsafeBytes { entry(session.handle, $0.bindMemory(to: UInt8.self).baseAddress, $0.count) }
+        })
+    }
+
+    private static func check(_ status: Int32) throws {
+        guard status == CurrentsStatus_Ok.rawValue else { throw EngineError.status(status) }
     }
 
     /// Runs `entry`, then copies and releases its answer once, and passes the

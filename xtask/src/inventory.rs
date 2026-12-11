@@ -421,6 +421,8 @@ pub(crate) const GATES: &[Gate] = &[
             "crates/currents-service/tests/backup_protection.rs",
             "crates/currents-service/tests/retention.rs",
             "crates/currents-service/tests/support/generations.rs",
+            "crates/currents-service/src/owner.rs",
+            "crates/currents-ffi/src/lib.rs",
             "fixtures/contracts/v1/maintenance.json",
             "schemas/v1/contracts.json",
             "docs/encrypted-storage.md",
@@ -1702,6 +1704,15 @@ pub(crate) const SUITES: &[Suite] = &[
             "cur_033_6_other_instance",
             "cur_033_6_retirement_guard",
         ],
+    ),
+    // The native evidence refuses a macOS entry that lacks a backup setup
+    // test.
+    Suite::exact(
+        "CUR-033",
+        "xtask",
+        "xtask",
+        "cur_033_",
+        &["native::tests::cur_033_native_report"],
     ),
     Suite::exact(
         "CUR-034",

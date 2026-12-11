@@ -703,17 +703,23 @@ mod tests {
         assert!(evaluate_matrix(&candidate, &tree, &lock, &bad).is_err());
     }
 
-    #[test]
-    fn cur_032_native_report() {
+    /// Checks that evaluation refuses a macos-minimum entry whose Debug or
+    /// Release run lacks one of the macOS tests named `prefix`*.
+    fn refuses_each_missing(prefix: &str) {
         let (candidate, tree, lock, evidence) = synthetic_matrix();
         let names = evidence::MACOS_TESTS
             .iter()
-            .filter(|name| name.starts_with("cur_032_"));
+            .filter(|name| name.starts_with(prefix));
         for (name, run) in names.flat_map(|name| [(name, 0), (name, 1)]) {
             // The macos-minimum run keeps its test count but lacks `name`.
             let mut bad = evidence.clone();
             let stdout = &mut bad[0]["runs"][run]["tests"]["stdout"];
-            *stdout = json!(stdout.as_str().unwrap().replace(name, "cur_032_other()"));
+            *stdout = json!(
+                stdout
+                    .as_str()
+                    .unwrap()
+                    .replace(name, &format!("{prefix}other()"))
+            );
             bad.iter_mut().for_each(rehash_receipts);
             let refused = evaluate_matrix(&candidate, &tree, &lock, &bad).unwrap_err();
             assert!(
@@ -721,6 +727,19 @@ mod tests {
                 "{name}: {refused}"
             );
         }
+    }
+
+    #[test]
+    fn cur_032_native_report() {
+        refuses_each_missing("cur_032_");
+    }
+
+    #[test]
+    fn cur_033_native_report() {
+        refuses_each_missing("cur_033_");
+        let (candidate, tree, lock, evidence) = synthetic_matrix();
+        let result = evaluate_matrix(&candidate, &tree, &lock, &evidence).unwrap();
+        assert_eq!(result["production_status"], "Blocked");
     }
 
     fn with_ios_runtime(evidence: &[Value], version: &str) -> Vec<Value> {

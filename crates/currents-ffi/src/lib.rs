@@ -9,7 +9,8 @@ mod handles;
 use buffers::{BUFFERS, Buffer};
 use currents_protocol::{MAX_MESSAGE_BYTES, MaintenanceRequestV1, canonical_bytes, decode};
 use currents_service::{
-    DatasetKey, HostAction, HostSchedule, HostSessionV1, OwnerDataset, OwnerOpenV1, ScheduleInputs,
+    DatasetKey, HostAction, HostSchedule, HostSessionV1, OwnerDataset, OwnerOpenV1, RecoveryKey,
+    ScheduleInputs,
 };
 #[cfg(feature = "synthetic-test-fixtures")]
 pub use grants::Fault;
@@ -371,6 +372,154 @@ pub unsafe extern "C" fn currents_maintain_v1(
     })
 }
 
+/// Records the absolute folder path in `path`, as UTF-8, as the backup
+/// destination of the dataset `session` runs on. A path that is not UTF-8
+/// answers `InvalidArgument`, and a path the registry refuses `Refused`.
+///
+/// # Safety
+///
+/// `path` must point to `path_len` readable bytes for the whole call.
+#[expect(
+    unsafe_code,
+    reason = "C13: the exported destination call reads the caller's path"
+)]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn currents_set_backup_destination_v1(
+    session: u64,
+    path: *const u8,
+    path_len: usize,
+) -> Status {
+    guard(service_of(session), || {
+        if path.is_null() || !(1..=MAX_REQUEST_BYTES).contains(&path_len) {
+            return Status::InvalidArgument;
+        }
+        // SAFETY: the pointer is not null, and the caller guarantees it
+        // points to `path_len` readable bytes for the call.
+        let path = unsafe { slice::from_raw_parts(path, path_len) };
+        let Ok(path) = std::str::from_utf8(path) else {
+            return Status::InvalidArgument;
+        };
+        let Some((_, open)) = bound(session) else {
+            return Status::InvalidHandle;
+        };
+        let set = (open.runtime).block_on(open.dataset.set_backup_destination(path.as_ref()));
+        if set.is_ok() {
+            Status::Ok
+        } else {
+            Status::Refused
+        }
+    })
+}
+
+/// Writes the handle of a new buffer of `session` that holds the JSON
+/// `ProtectionReport` of the dataset `session` runs on to `out_buffer`.
+/// `recovery_key_stored` says whether the host stores the recovery key. A
+/// report the registry cannot make answers `Refused`.
+///
+/// # Safety
+///
+/// `out_buffer` must point to a writable `u64` for the whole call.
+#[expect(
+    unsafe_code,
+    reason = "C13: the exported report writes the buffer handle"
+)]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn currents_protection_report_v1(
+    session: u64,
+    recovery_key_stored: bool,
+    out_buffer: *mut u64,
+) -> Status {
+    guard(service_of(session), || {
+        if out_buffer.is_null() || !out_buffer.is_aligned() {
+            return Status::InvalidArgument;
+        }
+        let Some((bound, open)) = bound(session) else {
+            return Status::InvalidHandle;
+        };
+        let report = open
+            .runtime
+            .block_on(open.dataset.protection_report(recovery_key_stored));
+        let Ok(report) = report else {
+            return Status::Refused;
+        };
+        let Ok(bytes) = canonical_bytes(&report) else {
+            return Status::ServiceFailed;
+        };
+        match store(bound.service, session, bytes) {
+            Ok(buffer) => {
+                // SAFETY: the pointer is not null and is aligned, and the
+                // caller guarantees it is writable for the call.
+                unsafe { out_buffer.write(buffer) };
+                Status::Ok
+            }
+            Err(status) => status,
+        }
+    })
+}
+
+/// Backs the dataset `session` runs on up at its head under the 32-byte
+/// recovery key in `key`, whose ID is the active generation's key ID. A
+/// refused backup answers `Refused`. The function copies the key and clears
+/// its own copy; the caller still owns and clears `key`.
+///
+/// # Safety
+///
+/// `key` must point to `key_len` readable bytes for the whole call.
+#[expect(
+    unsafe_code,
+    reason = "C13: the exported backup reads the caller's recovery key"
+)]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn currents_back_up_v1(
+    session: u64,
+    key: *const u8,
+    key_len: usize,
+) -> Status {
+    guard(service_of(session), || {
+        if key.is_null() || key_len != KEY_BYTES {
+            return Status::InvalidArgument;
+        }
+        // SAFETY: the pointer is not null, and the caller guarantees it
+        // points to `key_len` readable bytes for the call.
+        backup(
+            session,
+            unsafe { slice::from_raw_parts(key, key_len) },
+            false,
+        )
+    })
+}
+
+/// Checks that the latest backup of the dataset `session` runs on restores
+/// under the 32-byte recovery key in `key`. A failed check answers
+/// `Refused`. The key is handled as in [`currents_back_up_v1`].
+///
+/// # Safety
+///
+/// As for [`currents_back_up_v1`].
+#[expect(
+    unsafe_code,
+    reason = "C13: the exported restore check reads the caller's recovery key"
+)]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn currents_check_restore_v1(
+    session: u64,
+    key: *const u8,
+    key_len: usize,
+) -> Status {
+    guard(service_of(session), || {
+        if key.is_null() || key_len != KEY_BYTES {
+            return Status::InvalidArgument;
+        }
+        // SAFETY: the pointer is not null, and the caller guarantees it
+        // points to `key_len` readable bytes for the call.
+        backup(
+            session,
+            unsafe { slice::from_raw_parts(key, key_len) },
+            true,
+        )
+    })
+}
+
 /// Copies the whole buffer `buffer` of `session` to `destination` and
 /// writes its length to `out_written`. A `capacity` shorter than the buffer
 /// answers `BufferTooSmall`, writes the length the copy needs and keeps the
@@ -538,6 +687,37 @@ fn bound(session: u64) -> Option<(Session, Arc<OpenService>)> {
     let bound = SESSIONS.with(session, Session::clone)?;
     let open = SERVICES.with(bound.service, Arc::clone)?;
     Some((bound, open))
+}
+
+/// Backs up, or with `check` checks the latest backup's restore, under the
+/// recovery key `key` on the dataset `session` runs on.
+fn backup(session: u64, key: &[u8], check: bool) -> Status {
+    let Some((bound, open)) = bound(session) else {
+        return Status::InvalidHandle;
+    };
+    let Ok(mut bytes) = <[u8; KEY_BYTES]>::try_from(key) else {
+        return Status::InvalidArgument;
+    };
+    let key = RecoveryKey::new(open.dataset.marker().key_id.0, bytes);
+    bytes.zeroize();
+    // An export and a full replay nest deeply, so they run on a runtime
+    // worker rather than on the caller's thread, whose stack may be small.
+    let task = open.runtime.spawn({
+        let open = Arc::clone(&open);
+        async move {
+            let dataset = &open.dataset;
+            if check {
+                dataset.check_restore(&key).await
+            } else {
+                dataset.back_up(dataset.context(&bound.host), &key).await
+            }
+        }
+    });
+    match open.runtime.block_on(task) {
+        Ok(Ok(())) => Status::Ok,
+        Ok(Err(_)) => Status::Refused,
+        Err(failed) => std::panic::resume_unwind(failed.into_panic()),
+    }
 }
 
 /// Opens the dataset `request` names with `key` on a new runtime and

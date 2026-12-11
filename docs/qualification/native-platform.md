@@ -35,7 +35,9 @@ tests` JSON, rejects missing/skipped/failed or duplicate test cases, and require
 `cur_034_engine_release_once()`, `cur_034_engine_close_waits()`,
 `cur_034_engine_maintain()`, `cur_032_native_create()`,
 `cur_032_native_denied()`, `cur_032_native_lock_reasons()`,
-`cur_032_native_lock_drops_key()` and `cur_032_native_scheduler()`. The
+`cur_032_native_lock_drops_key()`, `cur_032_native_scheduler()`,
+`cur_033_native_setup()`, `cur_033_native_consent()` and
+`cur_033_native_schedule()`. The
 `CurrentsSynthetic` plan turns on Address
 Sanitizer for every test it runs. A macOS entry without exactly one
 `rust_build` receipt that has those arguments and exit 0 fails evaluation. The
@@ -73,7 +75,12 @@ close through the actor's internal test hooks. `CurrentsEngine` compiles with
 `CurrentsEngine` also holds the owner host's `KeyVault` and `LockCoordinator`.
 The `cur_032_native_*` tests in `native/Tests/KeyCustodyTests.swift` run them
 against an in-memory Keychain and, except in `cur_032_native_create()`, a fake
-engine. They prove no real Keychain, LocalAuthentication or signing identity.
+engine. The target's `BackupSetup` and `BackupScheduler` set up backups and
+run them on a schedule. The `cur_033_native_*` tests in
+`native/Tests/BackupSetupTests.swift` run them with the same in-memory
+Keychain, against the Rust engine in `cur_033_native_setup()` and a fake
+engine otherwise. None of these tests proves a real Keychain,
+LocalAuthentication or signing identity.
 `CurrentsPlatform`, the app fixtures and the iOS targets link no Rust.
 
 `CurrentsProductionQualification` is a distinct plan with an explicit failing

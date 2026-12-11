@@ -1,17 +1,19 @@
 //! C14 owner open: the owner host creates or opens a dataset under its
 //! private root with the dataset key held in memory, and gets back the
 //! running service with the registry's lock held until close.
-use crate::{DomainPlanner, HostGrants, Service, ServiceProfile};
+use crate::{BackupCoordinator, DomainPlanner, HostGrants, Service, ServiceProfile};
 use currents_protocol::{RequestContext, TrustedClock};
 use currents_storage::{
-    DatasetKey, GenerationMarkerV1, GenerationRegistry, KeyId, PrivateRoot, ScratchDirectory,
+    BackupPolicy, DatasetKey, GenerationMarkerV1, GenerationRegistry, KeyId, PrivateRoot,
+    ProtectionReport, RecoveryKey, ScratchDirectory,
 };
 use currents_types::{
     errors::EngineError,
     ids::{ClientId, DatasetId, GrantId, InstanceId, SessionId},
-    time::OffsetDateTime,
+    time::{DateBasis, DateScope, OffsetDateTime, ReadBasis},
 };
 use std::{path::Path, sync::Arc};
+use tokio::sync::Mutex;
 
 /// The owner host's open request. It names no key: the key travels apart
 /// from it, and a request that adds a field fails to decode. It has no
@@ -50,9 +52,10 @@ pub struct HostSessionV1 {
 
 /// A launched service and the registry whose exclusive lock it runs under.
 /// A second open of the same dataset answers `Locked` until `close` returns.
+/// Its backup calls (C13) take turns on the registry.
 pub struct OwnerDataset {
     service: Service,
-    registry: GenerationRegistry,
+    registry: Mutex<GenerationRegistry>,
     marker: GenerationMarkerV1,
 }
 impl OwnerDataset {
@@ -110,7 +113,7 @@ impl OwnerDataset {
         }
         Ok(Self {
             service,
-            registry,
+            registry: Mutex::new(registry),
             marker,
         })
     }
@@ -135,6 +138,57 @@ impl OwnerDataset {
             grant_id: session.grant_id,
             instance_id: self.marker.instance_id,
         }
+    }
+
+    /// Records `dir` as the backup destination.
+    pub async fn set_backup_destination(&self, dir: &Path) -> Result<(), EngineError> {
+        self.registry.lock().await.set_backup_destination(dir)
+    }
+
+    /// Judges the dataset's protection at its verified head and the system
+    /// clock's time, with whether the host stores the recovery key.
+    pub async fn protection_report(
+        &self,
+        recovery_key_stored: bool,
+    ) -> Result<ProtectionReport, EngineError> {
+        let state = (self.registry.lock().await)
+            .protection_state(self.service.head()?, recovery_key_stored)?;
+        Ok(BackupPolicy::evaluate(&state, OffsetDateTime::now_utc()))
+    }
+
+    /// Backs the dataset up at its verified head under `key`.
+    pub async fn back_up(&self, ctx: RequestContext, key: &RecoveryKey) -> Result<(), EngineError> {
+        let now = OffsetDateTime::now_utc();
+        // An export reads only the basis's dataset and commit.
+        let basis = ReadBasis {
+            dataset_id: self.marker.dataset_id,
+            through_commit: self.service.head()?,
+            effective_scope: DateScope {
+                start: None,
+                end: None,
+                basis: DateBasis::Effective,
+            },
+            evaluation_instant: now,
+            query_semantics_version: 1,
+            selection_policy_version: 1,
+            unit_catalog_version: 1,
+        };
+        let mut registry = self.registry.lock().await;
+        BackupCoordinator::back_up(&mut registry, &self.service, ctx, basis, key, now).await?;
+        Ok(())
+    }
+
+    /// Checks that the active instance's latest backup restores under
+    /// `key`. Without a backup it answers `InvalidReference` naming
+    /// `archive`.
+    pub async fn check_restore(&self, key: &RecoveryKey) -> Result<(), EngineError> {
+        let now = OffsetDateTime::now_utc();
+        let mut registry = self.registry.lock().await;
+        let state = registry.protection_state(self.service.head()?, true)?;
+        let latest = (BackupPolicy::evaluate(&state, now).current)
+            .ok_or_else(|| EngineError::refused("archive"))?;
+        BackupCoordinator::check_restore(&mut registry, &latest, key, now).await?;
+        Ok(())
     }
 
     /// Closes the service, then releases the registry's lock.

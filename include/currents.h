@@ -186,6 +186,56 @@ CurrentsStatus currents_maintain_v1(uint64_t session,
                                     uint64_t *out_buffer);
 
 /**
+ * Records the absolute folder path in `path`, as UTF-8, as the backup
+ * destination of the dataset `session` runs on. A path that is not UTF-8
+ * answers `InvalidArgument`, and a path the registry refuses `Refused`.
+ *
+ * # Safety
+ *
+ * `path` must point to `path_len` readable bytes for the whole call.
+ */
+CurrentsStatus currents_set_backup_destination_v1(uint64_t session,
+                                                  const uint8_t *path,
+                                                  size_t path_len);
+
+/**
+ * Writes the handle of a new buffer of `session` that holds the JSON
+ * `ProtectionReport` of the dataset `session` runs on to `out_buffer`.
+ * `recovery_key_stored` says whether the host stores the recovery key. A
+ * report the registry cannot make answers `Refused`.
+ *
+ * # Safety
+ *
+ * `out_buffer` must point to a writable `u64` for the whole call.
+ */
+CurrentsStatus currents_protection_report_v1(uint64_t session,
+                                             bool recovery_key_stored,
+                                             uint64_t *out_buffer);
+
+/**
+ * Backs the dataset `session` runs on up at its head under the 32-byte
+ * recovery key in `key`, whose ID is the active generation's key ID. A
+ * refused backup answers `Refused`. The function copies the key and clears
+ * its own copy; the caller still owns and clears `key`.
+ *
+ * # Safety
+ *
+ * `key` must point to `key_len` readable bytes for the whole call.
+ */
+CurrentsStatus currents_back_up_v1(uint64_t session, const uint8_t *key, size_t key_len);
+
+/**
+ * Checks that the latest backup of the dataset `session` runs on restores
+ * under the 32-byte recovery key in `key`. A failed check answers
+ * `Refused`. The key is handled as in [`currents_back_up_v1`].
+ *
+ * # Safety
+ *
+ * As for [`currents_back_up_v1`].
+ */
+CurrentsStatus currents_check_restore_v1(uint64_t session, const uint8_t *key, size_t key_len);
+
+/**
  * Copies the whole buffer `buffer` of `session` to `destination` and
  * writes its length to `out_written`. A `capacity` shorter than the buffer
  * answers `BufferTooSmall`, writes the length the copy needs and keeps the

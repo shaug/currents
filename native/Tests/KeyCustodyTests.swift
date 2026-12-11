@@ -13,12 +13,13 @@ private let rebuilt = EngineAnswer.response(Data(#"{"kind":"Rebuilt","value":{}}
 private let reason = "Open the synthetic dataset"
 
 /// A Keychain in memory that records each item's protection, counts reads,
-/// and can deny every read with one status.
-private final class MemoryKeychain: KeychainAdapter {
+/// and can deny every read with one status. BackupSetupTests uses it too.
+final class MemoryKeychain: KeychainAdapter {
     private let state = Mutex((items: [String: (Data, KeyProtection)](), reads: 0, denial: OSStatus?.none))
 
     var items: [(secret: Data, protection: KeyProtection)] { state.withLock { Array($0.items.values) } }
     var reads: Int { state.withLock { $0.reads } }
+    var names: [String] { state.withLock { Array($0.items.keys) } }
     func deny(_ status: OSStatus) { state.withLock { $0.denial = status } }
 
     func add(_ secret: Data, service: String, account: String, protection: KeyProtection) throws {
@@ -48,7 +49,7 @@ private final class MemoryKeychain: KeychainAdapter {
 
 /// An engine that counts opens and closes, records each maintenance
 /// request, and can hold its close until `release()`.
-private actor FakeEngine: DatasetEngine {
+actor FakeEngine: DatasetEngine {
     private(set) var opens = 0
     private(set) var closes = 0
     /// Closes that have returned.
@@ -87,7 +88,7 @@ private actor FakeEngine: DatasetEngine {
 
 /// A clock the test moves by hand, and a schedule answer that replaces
 /// `HostSchedule.next` while set.
-private final class Controls: Sendable {
+final class Controls: Sendable {
     private let start = ContinuousClock.now
     private let state = Mutex((offset: Duration.zero, action: HostAction?.none))
     var now: ContinuousClock.Instant { start + state.withLock { $0.offset } }
@@ -98,7 +99,7 @@ private final class Controls: Sendable {
 
 /// A coordinator over a `MemoryKeychain` and a `FakeEngine`, for a dataset
 /// under a temporary `Library/Application Support`.
-private final class Rig: Sendable {
+final class Rig: Sendable {
     let keychain = MemoryKeychain()
     let engine = FakeEngine()
     let controls = Controls()
@@ -118,6 +119,21 @@ private final class Rig: Sendable {
     }
 
     deinit { try? FileManager.default.removeItem(at: home) }
+
+    /// The defaults, the arguments and the environment, then each file
+    /// under the home: the places no key may be.
+    func places() throws -> [Data] {
+        let process = ProcessInfo.processInfo
+        let files = try FileManager.default.subpathsOfDirectory(atPath: home.path)
+            .map { home.appendingPathComponent($0) }
+            .filter { (try? $0.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true }
+        return try [
+            PropertyListSerialization.data(
+                fromPropertyList: UserDefaults.standard.dictionaryRepresentation(), format: .binary, options: 0
+            ),
+            Data((process.arguments + process.environment.map { "\($0)=\($1)" }).joined(separator: "\n").utf8)
+        ] + files.map { try Data(contentsOf: $0) }
+    }
 }
 
 /// Waits up to five seconds for `condition`.
@@ -145,17 +161,8 @@ private func until(_ condition: () async -> Bool) async throws {
 
     // Neither key, raw or in hex, is in the defaults, the arguments, the
     // environment or any file under the dataset's home.
-    let process = ProcessInfo.processInfo
-    let files = try FileManager.default.subpathsOfDirectory(atPath: rig.home.path)
-        .map { rig.home.appendingPathComponent($0) }
-        .filter { (try? $0.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true }
-    #expect(!files.isEmpty)
-    let places = try [
-        PropertyListSerialization.data(
-            fromPropertyList: UserDefaults.standard.dictionaryRepresentation(), format: .binary, options: 0
-        ),
-        Data((process.arguments + process.environment.map { "\($0)=\($1)" }).joined(separator: "\n").utf8)
-    ] + files.map { try Data(contentsOf: $0) }
+    let places = try rig.places()
+    #expect(places.count > 2)
     for secret in items.map(\.secret) {
         let hex = Data(secret.map { String(format: "%02x", $0) }.joined().utf8)
         #expect(places.allSatisfy { $0.range(of: secret) == nil && $0.range(of: hex) == nil })

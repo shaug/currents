@@ -291,6 +291,11 @@ impl Service {
             _ => e,
         })
     }
+    /// The verified head, which an export's basis names. Without a verified
+    /// prefix, as during recovery, it answers `IncompleteBasis`.
+    pub fn head(&self) -> Result<CommitSeq, EngineError> {
+        Ok(self.basis()?.through)
+    }
     pub(crate) fn authenticate(
         &self,
         ctx: &RequestContext,
