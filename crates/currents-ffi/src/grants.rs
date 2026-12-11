@@ -15,6 +15,32 @@ pub(crate) struct SessionGrants {
     dataset: DatasetId,
     /// Each bound session and whether it was revoked.
     sessions: Mutex<BTreeMap<SessionId, (HostSessionV1, bool)>>,
+    #[cfg(feature = "synthetic-test-fixtures")]
+    synthetic: Option<Synthetic>,
+}
+
+/// A fault a test arms for one service's next matching call. Each failing
+/// call answers `ResultUnknown` and frees the buffer it held.
+#[cfg(feature = "synthetic-test-fixtures")]
+#[derive(Clone, Copy)]
+pub enum Fault {
+    /// Storing the next response fails after the service answered.
+    Allocation,
+    /// The next copy fails.
+    Copy,
+    /// The next release fails.
+    Release,
+    /// The next `authenticate` panics.
+    Authenticate,
+}
+
+/// The synthetic approver's published challenges and the armed faults.
+#[cfg(feature = "synthetic-test-fixtures")]
+#[derive(Default)]
+struct Synthetic {
+    /// The last challenge published for each command.
+    challenges: Mutex<Vec<ApprovalChallenge>>,
+    faults: [std::sync::atomic::AtomicBool; 4],
 }
 
 /// The refusal of a request no bound session authorizes.
@@ -40,6 +66,19 @@ impl SessionGrants {
         Self {
             dataset,
             sessions: Mutex::new(BTreeMap::new()),
+            #[cfg(feature = "synthetic-test-fixtures")]
+            synthetic: None,
+        }
+    }
+
+    /// Grants that accept an approval of a challenge the service published
+    /// to the same session, whatever the approval's text, and that honor
+    /// armed faults.
+    #[cfg(feature = "synthetic-test-fixtures")]
+    pub(crate) fn with_synthetic_approver(dataset: DatasetId) -> Self {
+        Self {
+            synthetic: Some(Synthetic::default()),
+            ..Self::new(dataset)
         }
     }
 
@@ -59,6 +98,23 @@ impl SessionGrants {
             *revoked = true;
         }
     }
+
+    /// Arms `fault`. Answers false for grants without the synthetic approver.
+    #[cfg(feature = "synthetic-test-fixtures")]
+    pub(crate) fn arm(&self, fault: Fault) -> bool {
+        self.synthetic.as_ref().is_some_and(|synthetic| {
+            synthetic.faults[fault as usize].store(true, std::sync::atomic::Ordering::SeqCst);
+            true
+        })
+    }
+
+    /// Whether `fault` was armed, which disarms it.
+    #[cfg(feature = "synthetic-test-fixtures")]
+    pub(crate) fn tripped(&self, fault: Fault) -> bool {
+        self.synthetic.as_ref().is_some_and(|synthetic| {
+            synthetic.faults[fault as usize].swap(false, std::sync::atomic::Ordering::SeqCst)
+        })
+    }
 }
 
 impl HostGrants for SessionGrants {
@@ -75,6 +131,10 @@ impl HostGrants for SessionGrants {
         _: Option<&str>,
         _: OffsetDateTime,
     ) -> Result<(), EngineError> {
+        #[cfg(feature = "synthetic-test-fixtures")]
+        if self.tripped(Fault::Authenticate) {
+            panic!("synthetic panic in authenticate");
+        }
         match locked(&self.sessions).get(&ctx.session) {
             Some((bound, false))
                 if bound.authenticated_client == ctx.authenticated_client
@@ -92,16 +152,34 @@ impl HostGrants for SessionGrants {
     fn authorize_effects(&self, _: &RequestContext, _: &PreviewV1) -> Result<(), EngineError> {
         Ok(())
     }
-    fn publish_challenge(&self, _: &ApprovalChallenge) -> Result<(), EngineError> {
+    fn publish_challenge(&self, challenge: &ApprovalChallenge) -> Result<(), EngineError> {
+        #[cfg(feature = "synthetic-test-fixtures")]
+        if let Some(synthetic) = &self.synthetic {
+            let mut challenges = locked(&synthetic.challenges);
+            challenges.retain(|published| published.command_id != challenge.command_id);
+            challenges.push(challenge.clone());
+        }
+        let _ = challenge;
         Ok(())
     }
     fn verify_approval(
         &self,
-        _: &RequestContext,
+        ctx: &RequestContext,
         _: &AuthorizationEnvelope,
-        _: &ApprovalChallenge,
+        challenge: &ApprovalChallenge,
         _: OffsetDateTime,
     ) -> Result<(), EngineError> {
+        #[cfg(feature = "synthetic-test-fixtures")]
+        if let Some(synthetic) = &self.synthetic
+            && locked(&synthetic.challenges).iter().any(|published| {
+                published.command_id == challenge.command_id
+                    && published.session == ctx.session
+                    && published.nonce == challenge.nonce
+            })
+        {
+            return Ok(());
+        }
+        let _ = (ctx, challenge);
         unauthorized()
     }
     fn authorize_result(&self, _: &RequestContext, _: ResultAccess<'_>) -> Result<(), EngineError> {

@@ -6,8 +6,10 @@ mod grants;
 mod handles;
 
 use buffers::{BUFFERS, Buffer};
-use currents_protocol::{MAX_MESSAGE_BYTES, decode};
+use currents_protocol::{MAX_MESSAGE_BYTES, MaintenanceRequestV1, canonical_bytes, decode};
 use currents_service::{DatasetKey, HostSessionV1, OwnerDataset, OwnerOpenV1};
+#[cfg(feature = "synthetic-test-fixtures")]
+pub use grants::Fault;
 use grants::SessionGrants;
 use handles::Handles;
 use std::{
@@ -272,6 +274,57 @@ pub unsafe extern "C" fn currents_dispatch_v1(
     })
 }
 
+/// Runs the `MaintenanceRequestV1` in `request` on `session` without a
+/// recovery key, and writes the handle of a new buffer that holds the
+/// `MaintenanceResponseV1` to `out_buffer`. A request that does not decode
+/// answers `InvalidArgument`.
+///
+/// # Safety
+///
+/// As for [`currents_dispatch_v1`].
+#[expect(
+    unsafe_code,
+    reason = "C14: the exported maintain reads the caller's request and writes the buffer handle"
+)]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn currents_maintain_v1(
+    session: u64,
+    request: *const u8,
+    request_len: usize,
+    out_buffer: *mut u64,
+) -> Status {
+    guard(service_of(session), || {
+        if !checked(request, request_len, out_buffer) {
+            return Status::InvalidArgument;
+        }
+        // SAFETY: the pointer is not null, and the caller guarantees it
+        // points to `request_len` readable bytes for the call.
+        let request = unsafe { slice::from_raw_parts(request, request_len) };
+        let Ok(request) = decode::<MaintenanceRequestV1>(request) else {
+            return Status::InvalidArgument;
+        };
+        let Some((bound, open)) = bound(session) else {
+            return Status::InvalidHandle;
+        };
+        let ctx = open.dataset.context(&bound.host);
+        let response = open
+            .runtime
+            .block_on(open.dataset.service().maintain(ctx, request, None));
+        let Ok(bytes) = canonical_bytes(&response) else {
+            return Status::ServiceFailed;
+        };
+        match store(bound.service, session, bytes) {
+            Ok(buffer) => {
+                // SAFETY: the pointer is not null and is aligned, and the
+                // caller guarantees it is writable for the call.
+                unsafe { out_buffer.write(buffer) };
+                Status::Ok
+            }
+            Err(status) => status,
+        }
+    })
+}
+
 /// Copies the whole buffer `buffer` of `session` to `destination` and
 /// writes its length to `out_written`. A `capacity` shorter than the buffer
 /// answers `BufferTooSmall`, writes the length the copy needs and keeps the
@@ -306,6 +359,10 @@ pub unsafe extern "C" fn currents_copy_v1(
             if held.session != session {
                 return Status::InvalidHandle;
             }
+            #[cfg(feature = "synthetic-test-fixtures")]
+            if tripped(held.service, Fault::Copy) {
+                return Status::ResultUnknown;
+            }
             let status = if len > capacity {
                 Status::BufferTooSmall
             } else {
@@ -323,7 +380,12 @@ pub unsafe extern "C" fn currents_copy_v1(
             unsafe { out_written.write(len) };
             status
         });
-        answer.unwrap_or(Status::InvalidHandle)
+        let answer = answer.unwrap_or(Status::InvalidHandle);
+        #[cfg(feature = "synthetic-test-fixtures")]
+        if answer == Status::ResultUnknown {
+            BUFFERS.remove(buffer);
+        }
+        answer
     })
 }
 
@@ -337,6 +399,8 @@ pub unsafe extern "C" fn currents_copy_v1(
 pub extern "C" fn currents_release_v1(session: u64, buffer: u64) -> Status {
     guard(service_of(session), || {
         match BUFFERS.remove_if(buffer, |held| held.session == session) {
+            #[cfg(feature = "synthetic-test-fixtures")]
+            Some(released) if tripped(released.service, Fault::Release) => Status::ResultUnknown,
             Some(_) => Status::Ok,
             None => Status::InvalidHandle,
         }
@@ -367,6 +431,24 @@ pub unsafe extern "C" fn currents_live_buffers_v1(service: u64, out_count: *mut 
     })
 }
 
+/// Arms `fault` for `service`'s next matching call. Answers
+/// `InvalidHandle` when `service` names no open service.
+#[cfg(feature = "synthetic-test-fixtures")]
+pub fn arm_fault(service: u64, fault: Fault) -> Status {
+    match SERVICES.with(service, Arc::clone) {
+        Some(open) if open.grants.arm(fault) => Status::Ok,
+        _ => Status::InvalidHandle,
+    }
+}
+
+/// Whether `fault` was armed for `service`, which disarms it.
+#[cfg(feature = "synthetic-test-fixtures")]
+fn tripped(service: u64, fault: Fault) -> bool {
+    SERVICES
+        .with(service, |open| open.grants.tripped(fault))
+        .unwrap_or(false)
+}
+
 /// Whether the request pointer and the output pointer are not null, the
 /// output is aligned, and the length is 1 to `MAX_MESSAGE_BYTES`.
 fn checked(request: *const u8, request_len: usize, out: *mut u64) -> bool {
@@ -382,6 +464,10 @@ fn checked(request: *const u8, request_len: usize, out: *mut u64) -> bool {
 /// free its buffers, so checking the session after the insert leaves no
 /// buffer behind either of them.
 fn store(service: u64, session: u64, bytes: Vec<u8>) -> Result<u64, Status> {
+    #[cfg(feature = "synthetic-test-fixtures")]
+    if tripped(service, Fault::Allocation) {
+        return Err(Status::ResultUnknown);
+    }
     let buffer = BUFFERS
         .insert(Buffer {
             service,
@@ -419,6 +505,9 @@ fn open(request: &[u8], key: &[u8]) -> Result<u64, Status> {
         .enable_all()
         .build()
         .map_err(|_| Status::ServiceFailed)?;
+    #[cfg(feature = "synthetic-test-fixtures")]
+    let grants = Arc::new(SessionGrants::with_synthetic_approver(request.dataset_id));
+    #[cfg(not(feature = "synthetic-test-fixtures"))]
     let grants = Arc::new(SessionGrants::new(request.dataset_id));
     let dataset = runtime
         .block_on(OwnerDataset::open(&request, key, grants.clone()))
