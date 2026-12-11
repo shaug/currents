@@ -1,0 +1,4 @@
+module CurrentsFFI {
+    header "../../../../../include/currents.h"
+    export *
+}

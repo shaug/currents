@@ -35,6 +35,17 @@ fn clt_test() -> Result<(&'static str, Vec<&'static str>)> {
     Ok((test, args))
 }
 
+/// The one unoptimized `cargo build` that writes the Rust staticlib both
+/// macOS configurations link into `CurrentsEngine`.
+pub(super) const RUST_BUILD_ARGS: &[&str] = &[
+    "build",
+    "--locked",
+    "-p",
+    "currents-ffi",
+    "--target",
+    "aarch64-apple-darwin",
+];
+
 pub(super) fn linux_build_args(target: &str) -> Vec<&str> {
     let mut args = BUILD_ARGS.to_vec();
     args.extend(["--target", target]);
@@ -281,6 +292,7 @@ pub(super) fn native_names(report: &Value, ios: bool) -> Result<BTreeSet<String>
         .collect();
     if !ios {
         expected.insert("cur_004_1()".into());
+        expected.insert("cur_034_engine_opens_and_closes()".into());
     }
     require(
         names == expected,
@@ -527,12 +539,18 @@ fn evaluate_entry(entry: &Value, candidate: &str, tree: &str, lock: &Value) -> R
         ]);
     }
     let mut command_keys = vec!["kernel", "os", "os_build", "arch", "xcode", "swift", "sdk"];
-    if role == "ios" && simulator_runtime(lock)?.is_some() {
+    let ios = role == "ios";
+    if ios && simulator_runtime(lock)?.is_some() {
         command_keys.extend(["simulator_runtimes", "simulator_devices"]);
+    }
+    if !ios {
+        command_keys.push("rust_build");
     }
     keys(c, &command_keys)?;
     apple_environment(c, role, lock)?;
-    let ios = role == "ios";
+    if !ios {
+        receipt(&c["rust_build"], "cargo", RUST_BUILD_ARGS)?;
+    }
     let (dest, platform, id) = if ios {
         destination(lock, c)?
     } else {
@@ -558,6 +576,10 @@ fn evaluate_entry(entry: &Value, candidate: &str, tree: &str, lock: &Value) -> R
         require(
             run["configuration"] == configuration,
             "missing or duplicate native configuration",
+        )?;
+        require(
+            run.get("rust_build").is_none(),
+            "a configuration run carries its own Rust build",
         )?;
         let bundle = format!("{directory}/{configuration}.xcresult");
         let derived = format!("{directory}/DerivedData");
@@ -622,9 +644,24 @@ pub(super) fn evaluate_matrix(
 }
 
 fn capture(root: &Path, program: &str, args: &[&str]) -> Result<Value> {
+    capture_with(root, program, args, &[])
+}
+/// Builds the Rust staticlib into `<root>/target`, where `Package.swift`
+/// links it from, whatever target directory the caller's environment names.
+fn capture_rust_build(root: &Path) -> Result<Value> {
+    let target = root.join("target");
+    capture_with(
+        root,
+        "cargo",
+        RUST_BUILD_ARGS,
+        &[("CARGO_TARGET_DIR", target.as_path())],
+    )
+}
+fn capture_with(root: &Path, program: &str, args: &[&str], env: &[(&str, &Path)]) -> Result<Value> {
     // All callers supply checked-in command templates, never artifact contents.
     let out = Command::new(program)
         .args(args)
+        .envs(env.iter().copied())
         .current_dir(root)
         .output()
         .map_err(|e| format!("BLOCKED: {program}: {e}"))?;
@@ -762,6 +799,11 @@ pub(super) fn emit(root: &Path, role: &str) -> Result<PathBuf> {
                 &["--sdk", sdk, "--show-sdk-version"],
             )?;
             apple_environment(c, role, &lock)?;
+            // Both macOS configurations link the staticlib this build writes.
+            if !ios {
+                c["rust_build"] = capture_rust_build(root)?;
+                require(c["rust_build"]["exit"] == 0, "Rust staticlib build failed")?;
+            }
             let (scheme, plan) = if ios {
                 ("CurrentsCapture", "CurrentsCaptureSynthetic")
             } else {

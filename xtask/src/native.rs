@@ -141,7 +141,8 @@ mod tests {
         let report = json!({"testNodes":[{"nodeType":"Test Plan", "children":[
             {"nodeType":"Test Case", "name":"cur_004_1()", "result":"Passed"},
             {"nodeType":"Test Case", "name":"cur_004_4()", "result":"Passed"},
-            {"nodeType":"Test Case", "name":"cur_004_actor_c_roundtrip()", "result":"Passed"}
+            {"nodeType":"Test Case", "name":"cur_004_actor_c_roundtrip()", "result":"Passed"},
+            {"nodeType":"Test Case", "name":"cur_034_engine_opens_and_closes()", "result":"Passed"}
         ]}]});
         assert!(evidence::native_names(&report, false).is_ok());
         assert!(evidence::native_names(&json!({"testNodes":[]}), false).is_err());
@@ -265,6 +266,9 @@ mod tests {
                     &["--sdk", sdk, "--show-sdk-version"],
                     "27.2\n",
                 );
+                if role != "ios" {
+                    c["rust_build"] = receipt("cargo", evidence::RUST_BUILD_ARGS, "");
+                }
                 for configuration in ["Debug", "Release"] {
                     let bundle =
                         format!("target/qualification/unit-test-only/{configuration}.xcresult");
@@ -281,15 +285,21 @@ mod tests {
                     let names = if role == "ios" {
                         vec!["cur_004_4()", "cur_004_actor_c_roundtrip()"]
                     } else {
-                        vec!["cur_004_1()", "cur_004_4()", "cur_004_actor_c_roundtrip()"]
+                        vec![
+                            "cur_004_1()",
+                            "cur_004_4()",
+                            "cur_004_actor_c_roundtrip()",
+                            "cur_034_engine_opens_and_closes()",
+                        ]
                     };
                     let count = names.len();
                     let tests = json!({"testNodes":names.iter().map(|name| json!({"nodeType":"Test Case","name":name,"result":"Passed"})).collect::<Vec<_>>()});
                     let summary = json!({"result":"Passed","totalTestCount":count,"passedTests":count,"failedTests":0,"skippedTests":0,"expectedFailures":0,"testFailures":[],"devicesAndConfigurations":[{"passedTests":count,"failedTests":0,"skippedTests":0,"expectedFailures":0,"device":{"architecture":"arm64","deviceId":if role == "ios" {"UNIT-TEST-ONLY"} else {"MAC-UNIT-TEST"},"osVersion":if role == "ios" {"18.0"} else {os},"osBuildNumber":"UNIT-TEST-BUILD","platform":if role == "ios" {"iOS Simulator"} else {"macOS"}}}]});
-                    e["runs"].as_array_mut().unwrap().push(json!({"configuration":configuration,
+                    let run = json!({"configuration":configuration,
                         "build":receipt("/usr/bin/xcodebuild", &["test","-project","native/Currents.xcodeproj","-scheme",scheme,"-testPlan",plan,"-destination",dest,"-configuration",configuration,"-derivedDataPath","target/qualification/unit-test-only/DerivedData","-resultBundlePath",&bundle,"CODE_SIGNING_ALLOWED=NO"], "** TEST SUCCEEDED **\n"),
                         "tests":receipt("/usr/bin/xcrun", &["xcresulttool","get","test-results","tests","--path",&bundle,"--compact"], &tests.to_string()),
-                        "summary":receipt("/usr/bin/xcrun", &["xcresulttool","get","test-results","summary","--path",&bundle,"--compact"], &summary.to_string())}));
+                        "summary":receipt("/usr/bin/xcrun", &["xcresulttool","get","test-results","summary","--path",&bundle,"--compact"], &summary.to_string())});
+                    e["runs"].as_array_mut().unwrap().push(run);
                 }
             }
             evidence.push(e);
@@ -433,7 +443,7 @@ mod tests {
         let (candidate, tree, lock, evidence) = synthetic_matrix();
         let result = evaluate_matrix(&candidate, &tree, &lock, &evidence).unwrap();
         assert_eq!(result["production_status"], "Blocked");
-        assert_eq!(result["observed_tests"].as_array().unwrap().len(), 18);
+        assert_eq!(result["observed_tests"].as_array().unwrap().len(), 22);
         // Minimum-host Xcode need not match the newer current-host toolchain.
         let mut different_xcode = evidence.clone();
         different_xcode[0]["commands"]["xcode"]["stdout"] =
@@ -441,6 +451,41 @@ mod tests {
         different_xcode[0]["commands"]["sdk"]["stdout"] = json!("15.2\n");
         different_xcode.iter_mut().for_each(rehash_receipts);
         assert!(evaluate_matrix(&candidate, &tree, &lock, &different_xcode).is_ok());
+    }
+
+    #[test]
+    fn native_rust_build_receipt_required() {
+        let (candidate, tree, lock, evidence) = synthetic_matrix();
+        assert!(evaluate_matrix(&candidate, &tree, &lock, &evidence).is_ok());
+        // Both macOS roles.
+        for role in [0, 1] {
+            let mut missing = evidence.clone();
+            missing[role]["commands"]
+                .as_object_mut()
+                .unwrap()
+                .remove("rust_build");
+            assert!(evaluate_matrix(&candidate, &tree, &lock, &missing).is_err());
+            let mut release = evidence.clone();
+            release[role]["commands"]["rust_build"]["args"]
+                .as_array_mut()
+                .unwrap()
+                .push(json!("--release"));
+            assert!(evaluate_matrix(&candidate, &tree, &lock, &release).is_err());
+            let mut other = evidence.clone();
+            other[role]["commands"]["rust_build"]["args"][3] = json!("currents-service");
+            assert!(evaluate_matrix(&candidate, &tree, &lock, &other).is_err());
+            let mut failed = evidence.clone();
+            failed[role]["commands"]["rust_build"]["exit"] = json!(101);
+            assert!(evaluate_matrix(&candidate, &tree, &lock, &failed).is_err());
+            // A second receipt, inside one configuration's run.
+            let mut second = evidence.clone();
+            second[role]["runs"][1]["rust_build"] =
+                evidence[role]["commands"]["rust_build"].clone();
+            assert!(evaluate_matrix(&candidate, &tree, &lock, &second).is_err());
+        }
+        let mut ios = evidence.clone();
+        ios[2]["commands"]["rust_build"] = evidence[0]["commands"]["rust_build"].clone();
+        assert!(evaluate_matrix(&candidate, &tree, &lock, &ios).is_err());
     }
 
     #[test]
