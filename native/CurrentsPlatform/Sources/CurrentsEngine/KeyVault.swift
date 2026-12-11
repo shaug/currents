@@ -8,12 +8,14 @@ public enum KeyVaultError: Error, Equatable, Sendable {
     /// The Keychain answered this status, such as `errSecUserCanceled`,
     /// `errSecAuthFailed` or `errSecItemNotFound`.
     case keychain(OSStatus)
-    /// The Keychain item does not hold 32 bytes.
+    /// The Keychain item does not hold 32 bytes, or a typed key is not 64
+    /// hex digits.
     case malformed
 }
 
 /// The 32 bytes of one key. The handle zeroes them when it ends, and lends
-/// them only to the Keychain and to the engine's open.
+/// them only to the Keychain and to the engine's open, backup and restore
+/// check.
 // Unchecked Sendable: a noncopyable handle has one owner at a time, so
 // sending it moves the bytes' ownership.
 public struct DatasetKeyHandle: ~Copyable, @unchecked Sendable {
@@ -38,7 +40,34 @@ public struct DatasetKeyHandle: ~Copyable, @unchecked Sendable {
         bytes.copyBytes(from: data)
     }
 
+    /// Reads a typed key, 64 hex digits with any spaces, straight into the
+    /// handle.
+    init(hex: String) throws {
+        let bytes = UnsafeMutableRawBufferPointer.allocate(byteCount: 32, alignment: 1)
+        var count = 0
+        for character in hex.utf8 where character != UInt8(ascii: " ") {
+            guard count < 64, let digit = Character(Unicode.Scalar(character)).hexDigitValue.map(UInt8.init) else {
+                count = -1
+                break
+            }
+            bytes[count / 2] = count.isMultiple(of: 2) ? digit << 4 : bytes[count / 2] | digit
+            count += 1
+        }
+        guard count == 64 else {
+            Self.clear(bytes)
+            throw KeyVaultError.malformed
+        }
+        self.bytes = bytes
+    }
+
     deinit { Self.clear(bytes) }
+
+    /// The bytes as 64 lowercase hex digits in groups of four, for the owner
+    /// to copy once.
+    var groupedHex: String {
+        stride(from: 0, to: 32, by: 2).map { String(format: "%02x%02x", bytes[$0], bytes[$0 + 1]) }
+            .joined(separator: " ")
+    }
 
     private static func clear(_ bytes: UnsafeMutableRawBufferPointer) {
         _ = memset_s(bytes.baseAddress, bytes.count, 0, bytes.count)
@@ -49,6 +78,16 @@ public struct DatasetKeyHandle: ~Copyable, @unchecked Sendable {
     /// `Data` that `engine` receives shares the handle's memory.
     func open(request: Data, on engine: some DatasetEngine) async throws {
         try await engine.open(request: request, key: shared)
+    }
+
+    /// Backs the dataset up on `engine` under these bytes.
+    func backUp(on engine: some BackupEngine, session: EngineSession) async throws {
+        try await engine.backUp(key: shared, on: session)
+    }
+
+    /// Checks on `engine` that the latest backup restores under these bytes.
+    func checkRestore(on engine: some BackupEngine, session: EngineSession) async throws {
+        try await engine.checkRestore(key: shared, on: session)
     }
 
     /// The bytes, without a copy. Valid only while the handle lives.
@@ -85,9 +124,12 @@ public protocol KeyVault: Sendable {
     func createDatasetKey(keyID: UUID) async throws -> DatasetKeyHandle
     /// Reads a dataset key after the owner authenticates for `reason`.
     func loadDatasetKey(keyID: UUID, reason: String) async throws -> DatasetKeyHandle
-    /// Makes a recovery key and stores its device copy. Call it only after
+    /// Stores `key` as the recovery key's device copy. Call it only after
     /// the owner consents to that copy.
-    func storeRecoveryKeyWithConsent(keyID: UUID) async throws -> DatasetKeyHandle
+    func storeRecoveryKeyWithConsent(keyID: UUID, key: borrowing DatasetKeyHandle) async throws
+    /// Reads the recovery key's device copy after the owner authenticates
+    /// for `reason`.
+    func loadRecoveryKey(keyID: UUID, reason: String) async throws -> DatasetKeyHandle
     /// Deletes the dataset and recovery keys stored under `keyID`.
     func retireKey(keyID: UUID) async throws
 }
@@ -108,15 +150,21 @@ public actor KeychainKeyVault: KeyVault {
     }
 
     public func createDatasetKey(keyID: UUID) throws -> DatasetKeyHandle {
-        try make(service: Self.services.dataset, keyID: keyID)
+        let key = try DatasetKeyHandle()
+        try keychain.add(key.shared, service: Self.services.dataset, account: keyID.keyHex, protection: .ownerOnly)
+        return key
     }
 
     public func loadDatasetKey(keyID: UUID, reason: String) throws -> DatasetKeyHandle {
         try DatasetKeyHandle(copying: keychain.read(service: Self.services.dataset, account: keyID.keyHex, reason: reason))
     }
 
-    public func storeRecoveryKeyWithConsent(keyID: UUID) throws -> DatasetKeyHandle {
-        try make(service: Self.services.recovery, keyID: keyID)
+    public func storeRecoveryKeyWithConsent(keyID: UUID, key: borrowing DatasetKeyHandle) throws {
+        try keychain.add(key.shared, service: Self.services.recovery, account: keyID.keyHex, protection: .ownerOnly)
+    }
+
+    public func loadRecoveryKey(keyID: UUID, reason: String) throws -> DatasetKeyHandle {
+        try DatasetKeyHandle(copying: keychain.read(service: Self.services.recovery, account: keyID.keyHex, reason: reason))
     }
 
     public func retireKey(keyID: UUID) throws {
@@ -125,12 +173,6 @@ public actor KeychainKeyVault: KeyVault {
                 try keychain.delete(service: service, account: keyID.keyHex)
             } catch KeyVaultError.keychain(errSecItemNotFound) {}
         }
-    }
-
-    private func make(service: String, keyID: UUID) throws -> DatasetKeyHandle {
-        let key = try DatasetKeyHandle()
-        try keychain.add(key.shared, service: service, account: keyID.keyHex, protection: .ownerOnly)
-        return key
     }
 }
 

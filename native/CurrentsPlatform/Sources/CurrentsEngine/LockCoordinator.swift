@@ -97,6 +97,13 @@ public actor LockCoordinator {
 
     var holdsKey: Bool { key != nil }
 
+    /// The host's session and the open dataset's location, or nil while
+    /// locked or locking.
+    public var openDataset: (session: EngineSession, location: DatasetLocation)? {
+        guard locking == nil, let session, let location else { return nil }
+        return (session, location)
+    }
+
     /// Locks on each of `notifications`, by default screen lock and a switch
     /// to another user session, and asks the schedule every 15 seconds.
     public func start(observing notifications: [(NotificationCenter, Notification.Name)] = [
