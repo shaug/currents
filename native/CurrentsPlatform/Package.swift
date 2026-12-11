@@ -1,9 +1,9 @@
 // swift-tools-version: 6.0
 import PackageDescription
 
-// `cargo build -p currents-ffi --target aarch64-apple-darwin` writes the Rust
-// staticlib here, under `debug` or, with `--release`, under `release`.
-let rustTarget = Context.packageDirectory + "/../../target/aarch64-apple-darwin"
+// `cargo build -p currents-ffi --target aarch64-apple-darwin` writes the
+// unoptimized Rust staticlib here. Debug and Release both link it.
+let rustLibrary = Context.packageDirectory + "/../../target/aarch64-apple-darwin/debug"
 
 let package = Package(
     name: "CurrentsPlatform",
@@ -25,8 +25,7 @@ let package = Package(
             name: "CurrentsEngine",
             dependencies: ["CurrentsFFI"],
             linkerSettings: [
-                .unsafeFlags(["-L\(rustTarget)/debug"], .when(configuration: .debug)),
-                .unsafeFlags(["-L\(rustTarget)/release"], .when(configuration: .release)),
+                .unsafeFlags(["-L\(rustLibrary)"]),
                 .linkedLibrary("currents_ffi"),
                 // `cargo rustc -p currents-ffi --crate-type staticlib -- --print
                 // native-static-libs` lists these.
