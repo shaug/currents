@@ -1,13 +1,16 @@
-//! The C ABI the owner host links. Every exported function returns a
-//! [`Status`], checks its pointers, lengths and handles before it uses them,
-//! and stops any panic before it reaches the caller.
+//! The C ABI the owner host links. Every exported function stops any panic
+//! before it reaches the caller. Each one but [`currents_host_schedule_v1`]
+//! returns a [`Status`] and checks its pointers, lengths and handles before
+//! it uses them.
 mod buffers;
 mod grants;
 mod handles;
 
 use buffers::{BUFFERS, Buffer};
 use currents_protocol::{MAX_MESSAGE_BYTES, MaintenanceRequestV1, canonical_bytes, decode};
-use currents_service::{DatasetKey, HostSessionV1, OwnerDataset, OwnerOpenV1};
+use currents_service::{
+    DatasetKey, HostAction, HostSchedule, HostSessionV1, OwnerDataset, OwnerOpenV1, ScheduleInputs,
+};
 #[cfg(feature = "synthetic-test-fixtures")]
 pub use grants::Fault;
 use grants::SessionGrants;
@@ -16,6 +19,7 @@ use std::{
     panic::{AssertUnwindSafe, catch_unwind},
     slice,
     sync::Arc,
+    time::Duration,
 };
 use tokio::runtime::Runtime;
 use zeroize::Zeroize;
@@ -45,6 +49,19 @@ pub enum Status {
     /// and it freed any buffer it held. A command the request submitted may
     /// have committed: a `GetCommandResult` request tells.
     ResultUnknown = 6,
+}
+
+/// `HostSchedule::next`'s answer. Later versions append values and never
+/// renumber one.
+#[repr(i32)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ScheduleAction {
+    /// Do nothing until the next tick.
+    Wait = 0,
+    /// Close the service. A lock cancels a running replay check.
+    Lock = 1,
+    /// Send a `Rebuild` maintenance request.
+    StartReplayCheck = 2,
 }
 
 /// The dataset key's length in bytes.
@@ -139,6 +156,35 @@ pub unsafe extern "C" fn currents_owner_open_v1(
 #[unsafe(no_mangle)]
 pub extern "C" fn currents_close_v1(service: u64) -> Status {
     guard(Some(service), || close(service))
+}
+
+/// Answers what `HostSchedule::next` does for these inputs, with
+/// durations in milliseconds on the host's monotonic clock. `replay_checked`
+/// says whether a completed replay check is recorded, and
+/// `since_replay_check_ms` counts only when it is. A panic answers `Lock`.
+#[expect(
+    unsafe_code,
+    reason = "C14: the exported schedule is a C symbol; its body is safe Rust"
+)]
+#[unsafe(no_mangle)]
+pub extern "C" fn currents_host_schedule_v1(
+    unlocked: bool,
+    idle_ms: u64,
+    replay_checked: bool,
+    since_replay_check_ms: u64,
+    replay_check_running: bool,
+) -> ScheduleAction {
+    let inputs = ScheduleInputs {
+        unlocked,
+        idle: Duration::from_millis(idle_ms),
+        since_replay_check: replay_checked.then(|| Duration::from_millis(since_replay_check_ms)),
+        replay_check_running,
+    };
+    match catch_unwind(|| HostSchedule::next(&inputs)) {
+        Ok(HostAction::Wait) => ScheduleAction::Wait,
+        Ok(HostAction::StartReplayCheck) => ScheduleAction::StartReplayCheck,
+        Ok(HostAction::Lock) | Err(_) => ScheduleAction::Lock,
+    }
 }
 
 /// Binds a session on `service` from the JSON `HostSessionV1` in `context`,

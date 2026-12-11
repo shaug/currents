@@ -60,6 +60,34 @@ typedef int32_t CurrentsStatus;
 #endif // __STDC_VERSION__ >= 202311L
 
 /**
+ * `HostSchedule::next`'s answer. Later versions append values and never
+ * renumber one.
+ */
+enum CurrentsScheduleAction
+#if __STDC_VERSION__ >= 202311L
+  : int32_t
+#endif // __STDC_VERSION__ >= 202311L
+ {
+  /**
+   * Do nothing until the next tick.
+   */
+  CurrentsScheduleAction_Wait = 0,
+  /**
+   * Close the service. A lock cancels a running replay check.
+   */
+  CurrentsScheduleAction_Lock = 1,
+  /**
+   * Send a `Rebuild` maintenance request.
+   */
+  CurrentsScheduleAction_StartReplayCheck = 2,
+};
+#if __STDC_VERSION__ >= 202311L
+typedef enum CurrentsScheduleAction CurrentsScheduleAction;
+#else
+typedef int32_t CurrentsScheduleAction;
+#endif // __STDC_VERSION__ >= 202311L
+
+/**
  * Creates or opens the dataset the JSON `OwnerOpenV1` in `request` names,
  * with the 32-byte dataset key in `key`, and writes the new service's
  * handle to `out_service`. A request the open refuses answers `Refused`
@@ -86,6 +114,18 @@ CurrentsStatus currents_owner_open_v1(const uint8_t *request,
  * handle, and every session and buffer handle of it, name nothing after.
  */
 CurrentsStatus currents_close_v1(uint64_t service);
+
+/**
+ * Answers what `HostSchedule::next` does for these inputs, with
+ * durations in milliseconds on the host's monotonic clock. `replay_checked`
+ * says whether a completed replay check is recorded, and
+ * `since_replay_check_ms` counts only when it is. A panic answers `Lock`.
+ */
+CurrentsScheduleAction currents_host_schedule_v1(bool unlocked,
+                                                 uint64_t idle_ms,
+                                                 bool replay_checked,
+                                                 uint64_t since_replay_check_ms,
+                                                 bool replay_check_running);
 
 /**
  * Binds a session on `service` from the JSON `HostSessionV1` in `context`,
