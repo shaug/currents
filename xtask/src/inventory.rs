@@ -1657,10 +1657,11 @@ pub(crate) const SUITES: &[Suite] = &[
     ),
     // The native evidence refuses a macOS entry that lacks a key custody
     // test.
-    Suite::subset(
+    Suite::exact(
         "CUR-032",
         "xtask",
         "xtask",
+        "cur_032_",
         &["native::tests::cur_032_native_report"],
     ),
     Suite::exact(
