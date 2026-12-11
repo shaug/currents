@@ -44,6 +44,23 @@ pub(super) const RUST_BUILD_ARGS: &[&str] = &[
     "currents-ffi",
     "--target",
     "aarch64-apple-darwin",
+    "--features",
+    "synthetic-test-fixtures",
+];
+
+/// The Swift tests both platforms run.
+pub(super) const SHARED_TESTS: &[&str] = &["cur_004_4()", "cur_004_actor_c_roundtrip()"];
+
+/// The Swift tests only macOS runs: the bundle launch and the Rust engine.
+pub(super) const MACOS_TESTS: &[&str] = &[
+    "cur_004_1()",
+    "cur_034_engine_opens_and_closes()",
+    "cur_034_engine_off_main_actor()",
+    "cur_034_engine_cancel_after_dispatch()",
+    "cur_034_engine_swift_faults()",
+    "cur_034_engine_release_once()",
+    "cur_034_engine_close_waits()",
+    "cur_034_engine_maintain()",
 ];
 
 pub(super) fn linux_build_args(target: &str) -> Vec<&str> {
@@ -286,13 +303,9 @@ pub(super) fn native_names(report: &Value, ios: bool) -> Result<BTreeSet<String>
             .ok_or("BLOCKED: missing native testNodes")?,
         &mut names,
     )?;
-    let mut expected: BTreeSet<String> = ["cur_004_4()", "cur_004_actor_c_roundtrip()"]
-        .into_iter()
-        .map(str::to_owned)
-        .collect();
+    let mut expected: BTreeSet<String> = SHARED_TESTS.iter().map(|&name| name.to_owned()).collect();
     if !ios {
-        expected.insert("cur_004_1()".into());
-        expected.insert("cur_034_engine_opens_and_closes()".into());
+        expected.extend(MACOS_TESTS.iter().map(|&name| name.to_owned()));
     }
     require(
         names == expected,

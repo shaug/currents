@@ -138,12 +138,12 @@ mod tests {
 
     #[test]
     fn native_result_registry_requires_observed_passes() {
-        let report = json!({"testNodes":[{"nodeType":"Test Plan", "children":[
-            {"nodeType":"Test Case", "name":"cur_004_1()", "result":"Passed"},
-            {"nodeType":"Test Case", "name":"cur_004_4()", "result":"Passed"},
-            {"nodeType":"Test Case", "name":"cur_004_actor_c_roundtrip()", "result":"Passed"},
-            {"nodeType":"Test Case", "name":"cur_034_engine_opens_and_closes()", "result":"Passed"}
-        ]}]});
+        let children: Vec<_> = evidence::SHARED_TESTS
+            .iter()
+            .chain(evidence::MACOS_TESTS)
+            .map(|name| json!({"nodeType":"Test Case", "name":name, "result":"Passed"}))
+            .collect();
+        let report = json!({"testNodes":[{"nodeType":"Test Plan", "children":children}]});
         assert!(evidence::native_names(&report, false).is_ok());
         assert!(evidence::native_names(&json!({"testNodes":[]}), false).is_err());
         for outcome in ["Skipped", "Failed", "Expected Failure", "Unknown"] {
@@ -282,16 +282,10 @@ mod tests {
                     } else {
                         ("CurrentsPlatformTests", "CurrentsSynthetic")
                     };
-                    let names = if role == "ios" {
-                        vec!["cur_004_4()", "cur_004_actor_c_roundtrip()"]
-                    } else {
-                        vec![
-                            "cur_004_1()",
-                            "cur_004_4()",
-                            "cur_004_actor_c_roundtrip()",
-                            "cur_034_engine_opens_and_closes()",
-                        ]
-                    };
+                    let mut names = evidence::SHARED_TESTS.to_vec();
+                    if role != "ios" {
+                        names.extend(evidence::MACOS_TESTS);
+                    }
                     let count = names.len();
                     let tests = json!({"testNodes":names.iter().map(|name| json!({"nodeType":"Test Case","name":name,"result":"Passed"})).collect::<Vec<_>>()});
                     let summary = json!({"result":"Passed","totalTestCount":count,"passedTests":count,"failedTests":0,"skippedTests":0,"expectedFailures":0,"testFailures":[],"devicesAndConfigurations":[{"passedTests":count,"failedTests":0,"skippedTests":0,"expectedFailures":0,"device":{"architecture":"arm64","deviceId":if role == "ios" {"UNIT-TEST-ONLY"} else {"MAC-UNIT-TEST"},"osVersion":if role == "ios" {"18.0"} else {os},"osBuildNumber":"UNIT-TEST-BUILD","platform":if role == "ios" {"iOS Simulator"} else {"macOS"}}}]});
@@ -443,7 +437,11 @@ mod tests {
         let (candidate, tree, lock, evidence) = synthetic_matrix();
         let result = evaluate_matrix(&candidate, &tree, &lock, &evidence).unwrap();
         assert_eq!(result["production_status"], "Blocked");
-        assert_eq!(result["observed_tests"].as_array().unwrap().len(), 22);
+        // Debug and Release on two macOS roles and iOS, plus the Linux and
+        // CLT criteria.
+        let macos = evidence::SHARED_TESTS.len() + evidence::MACOS_TESTS.len();
+        let observed = 2 * (2 * macos + evidence::SHARED_TESTS.len()) + 2;
+        assert_eq!(result["observed_tests"].as_array().unwrap().len(), observed);
         // Minimum-host Xcode need not match the newer current-host toolchain.
         let mut different_xcode = evidence.clone();
         different_xcode[0]["commands"]["xcode"]["stdout"] =
@@ -474,6 +472,12 @@ mod tests {
             let mut other = evidence.clone();
             other[role]["commands"]["rust_build"]["args"][3] = json!("currents-service");
             assert!(evaluate_matrix(&candidate, &tree, &lock, &other).is_err());
+            let mut unfeatured = evidence.clone();
+            unfeatured[role]["commands"]["rust_build"]["args"]
+                .as_array_mut()
+                .unwrap()
+                .truncate(6);
+            assert!(evaluate_matrix(&candidate, &tree, &lock, &unfeatured).is_err());
             let mut failed = evidence.clone();
             failed[role]["commands"]["rust_build"]["exit"] = json!(101);
             assert!(evaluate_matrix(&candidate, &tree, &lock, &failed).is_err());

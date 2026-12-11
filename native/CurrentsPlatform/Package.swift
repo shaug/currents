@@ -24,6 +24,10 @@ let package = Package(
         .target(
             name: "CurrentsEngine",
             dependencies: ["CurrentsFFI"],
+            // Xcode builds package targets without the project's
+            // ENABLE_TESTABILITY, so Release tests need this to reach the
+            // internal test hooks through `@testable import`.
+            swiftSettings: [.unsafeFlags(["-enable-testing"])],
             linkerSettings: [
                 .unsafeFlags(["-L\(rustLibrary)"]),
                 .linkedLibrary("currents_ffi"),

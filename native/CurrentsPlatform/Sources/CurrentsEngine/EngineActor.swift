@@ -6,24 +6,91 @@ import Foundation
 public enum EngineError: Error, Equatable, Sendable {
     /// The actor already holds an open dataset. Close it first.
     case alreadyOpen
+    /// The actor holds no open dataset.
+    case locked
     /// The C call answered this `CurrentsStatus` value.
     case status(Int32)
+}
+
+/// The client, session and grant IDs the host verified for one client.
+/// Every request on the bound session runs with this identity.
+public struct HostSession: Equatable, Sendable {
+    public var client: UUID
+    public var session: UUID
+    public var grant: UUID
+
+    public init(client: UUID, session: UUID, grant: UUID) {
+        self.client = client
+        self.session = session
+        self.grant = grant
+    }
+}
+
+/// A session bound on the actor's open dataset.
+public struct EngineSession: Hashable, Sendable {
+    let handle: UInt64
+}
+
+/// What `send` and `maintain` answer.
+public enum EngineAnswer: Equatable, Sendable {
+    /// The engine's answer bytes, unchanged.
+    case response(Data)
+    /// The request reached the engine, and something failed after. A command
+    /// it submitted may have committed: a `GetCommandResult` request tells.
+    case resultUnknown
+    /// The actor holds no open dataset, so the request never reached the
+    /// engine.
+    case locked
+    /// The C call answered this `CurrentsStatus` value and no answer.
+    case failed(Int32)
+}
+
+/// A C call the actor makes, as its test hooks see it.
+enum EngineCall: Hashable, Sendable {
+    case open, close, bind, revoke, dispatch, maintain, copy, release
+}
+
+/// Test hooks, reachable through `@testable import`.
+struct EngineHooks: Sendable {
+    enum Phase: Equatable, Sendable { case before, after }
+
+    /// Runs on the engine queue before and after each C call.
+    var call: @Sendable (EngineCall, Phase) -> Void = { _, _ in }
+    /// Runs after each answer's release with the copied bytes and whether
+    /// the release succeeded, and may change either.
+    var answer: @Sendable (_ bytes: inout Data, _ released: inout Bool) -> Void = { _, _ in }
 }
 
 /// The Rust engine behind the C14 ABI, for one dataset at a time.
 ///
 /// The actor runs on its own serial dispatch queue, so each blocking C call
-/// runs there and never on the cooperative pool. Close an open dataset before
-/// the last reference goes away: the actor does not close it on release.
+/// runs there and never on the main thread or the cooperative pool, and
+/// calls run one at a time. Cancelling a task does not stop a call that has
+/// reached the engine. Close an open dataset before the last reference goes
+/// away: the actor does not close it on release.
 public actor EngineActor {
+    private typealias Entry = (UInt64, UnsafePointer<UInt8>?, Int, UnsafeMutablePointer<UInt64>?) -> Int32
+
+    /// `MAX_MESSAGE_BYTES` in `currents-protocol`.
+    private static let maxAnswerBytes = 1_048_576
+    private static let responseKinds: Set<String> = ["Preview", "Result", "Query", "Staged", "Error"]
+    private static let maintenanceKinds: Set<String> = ["Archive", "Rebuilt", "Error"]
+
     private let queue = DispatchSerialQueue(label: "org.currents.engine")
+    private let hooks: EngineHooks
     private var service: UInt64?
 
     public nonisolated var unownedExecutor: UnownedSerialExecutor {
         queue.asUnownedSerialExecutor()
     }
 
-    public init() {}
+    public init() {
+        self.init(hooks: EngineHooks())
+    }
+
+    init(hooks: EngineHooks) {
+        self.hooks = hooks
+    }
 
     /// Creates or opens the dataset that the JSON `OwnerOpenV1` in `request`
     /// names, with the 32-byte dataset key in `key`. The caller still owns
@@ -31,26 +98,151 @@ public actor EngineActor {
     public func open(request: Data, key: Data) async throws {
         guard service == nil else { throw EngineError.alreadyOpen }
         var handle: UInt64 = 0
-        let status = request.withUnsafeBytes { request in
-            key.withUnsafeBytes { key in
-                currents_owner_open_v1(
-                    request.bindMemory(to: UInt8.self).baseAddress,
-                    request.count,
-                    key.bindMemory(to: UInt8.self).baseAddress,
-                    key.count,
-                    &handle
-                )
+        let status = rust(.open) {
+            request.withUnsafeBytes { request in
+                key.withUnsafeBytes { key in
+                    currents_owner_open_v1(
+                        request.bindMemory(to: UInt8.self).baseAddress,
+                        request.count,
+                        key.bindMemory(to: UInt8.self).baseAddress,
+                        key.count,
+                        &handle
+                    )
+                }
             }
         }
         guard status == CurrentsStatus_Ok.rawValue else { throw EngineError.status(status) }
         service = handle
     }
 
+    /// Binds a session for `session` on the open dataset.
+    public func bind(_ session: HostSession) async throws -> EngineSession {
+        guard let service else { throw EngineError.locked }
+        let context = try JSONSerialization.data(withJSONObject: [
+            "authenticated_client": session.client.uuidString.lowercased(),
+            "session": session.session.uuidString.lowercased(),
+            "grant_id": session.grant.uuidString.lowercased()
+        ])
+        var handle: UInt64 = 0
+        let status = rust(.bind) {
+            context.withUnsafeBytes { context in
+                currents_bind_session_v1(
+                    service,
+                    context.bindMemory(to: UInt8.self).baseAddress,
+                    context.count,
+                    &handle
+                )
+            }
+        }
+        guard status == CurrentsStatus_Ok.rawValue else { throw EngineError.status(status) }
+        return EngineSession(handle: handle)
+    }
+
+    /// Revokes `session` and frees its buffers. A closed dataset holds no
+    /// session, so this does nothing then.
+    public func revoke(_ session: EngineSession) async {
+        guard let service else { return }
+        _ = rust(.revoke) { currents_revoke_session_v1(service, session.handle) }
+    }
+
+    /// Sends the JSON `RequestV1` in `request` on `session`. A response holds
+    /// a `ResponseV1` envelope.
+    public func send(_ request: Data, on session: EngineSession) async -> EngineAnswer {
+        run(request, on: session, call: .dispatch, kinds: Self.responseKinds, currents_dispatch_v1)
+    }
+
+    /// Sends the JSON `MaintenanceRequestV1` in `request` on `session`,
+    /// without a recovery key. A response holds a `MaintenanceResponseV1`
+    /// envelope.
+    public func maintain(_ request: Data, on session: EngineSession) async -> EngineAnswer {
+        run(request, on: session, call: .maintain, kinds: Self.maintenanceKinds, currents_maintain_v1)
+    }
+
     /// Closes the open dataset, if any, and returns after its close finishes.
-    /// A second call returns at once.
+    /// Later calls answer `locked` until the next `open`, and a second close
+    /// returns at once.
     public func close() async {
         guard let handle = service else { return }
         service = nil
-        _ = currents_close_v1(handle)
+        _ = rust(.close) { currents_close_v1(handle) }
+    }
+
+    /// The open dataset's unreleased Rust buffers. A closed dataset holds
+    /// none.
+    func liveBuffers() -> Int {
+        guard let service else { return 0 }
+        var count = Int.max
+        _ = currents_live_buffers_v1(service, &count)
+        return count
+    }
+
+    /// Runs `entry`, then copies and releases its answer once, and passes the
+    /// bytes on only when they hold an envelope of one of `kinds`.
+    private func run(
+        _ request: Data,
+        on session: EngineSession,
+        call: EngineCall,
+        kinds: Set<String>,
+        _ entry: Entry
+    ) -> EngineAnswer {
+        guard service != nil else { return .locked }
+        var buffer: UInt64 = 0
+        let status = rust(call) {
+            request.withUnsafeBytes { request in
+                entry(session.handle, request.bindMemory(to: UInt8.self).baseAddress, request.count, &buffer)
+            }
+        }
+        if status == CurrentsStatus_ResultUnknown.rawValue { return .resultUnknown }
+        guard status == CurrentsStatus_Ok.rawValue else { return .failed(status) }
+        let copied = copy(buffer, of: session)
+        var released = rust(.release) {
+            currents_release_v1(session.handle, buffer) == CurrentsStatus_Ok.rawValue
+        }
+        guard var bytes = copied else { return .resultUnknown }
+        hooks.answer(&bytes, &released)
+        guard released, Self.isEnvelope(bytes, of: kinds) else { return .resultUnknown }
+        return .response(bytes)
+    }
+
+    /// The whole of `buffer`, or nil when it is longer than a message or a
+    /// copy fails.
+    private func copy(_ buffer: UInt64, of session: EngineSession) -> Data? {
+        var length = 0
+        let sized = rust(.copy) { currents_copy_v1(session.handle, buffer, nil, 0, &length) }
+        guard sized == CurrentsStatus_BufferTooSmall.rawValue, length <= Self.maxAnswerBytes else {
+            return nil
+        }
+        var bytes = Data(count: length)
+        var written = 0
+        let status = rust(.copy) {
+            bytes.withUnsafeMutableBytes { bytes in
+                currents_copy_v1(
+                    session.handle,
+                    buffer,
+                    bytes.bindMemory(to: UInt8.self).baseAddress,
+                    bytes.count,
+                    &written
+                )
+            }
+        }
+        guard status == CurrentsStatus_Ok.rawValue, written == length else { return nil }
+        return bytes
+    }
+
+    /// Whether `bytes` fit in a message and parse as a JSON object whose
+    /// `kind` is one of `kinds` and that holds a `value`.
+    private static func isEnvelope(_ bytes: Data, of kinds: Set<String>) -> Bool {
+        guard bytes.count <= maxAnswerBytes,
+              let object = try? JSONSerialization.jsonObject(with: bytes) as? [String: Any],
+              let kind = object["kind"] as? String
+        else { return false }
+        return kinds.contains(kind) && object["value"] != nil
+    }
+
+    /// Runs one C call between the call hook's two runs.
+    private func rust<T>(_ call: EngineCall, _ body: () -> T) -> T {
+        hooks.call(call, .before)
+        defer { hooks.call(call, .after) }
+        return body()
     }
 }
