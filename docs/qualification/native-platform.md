@@ -14,11 +14,13 @@ changes developer settings or accepts agreements.
 
 On an arm64 host with selected full Xcode it runs Debug and Release. Before
 the first macOS test run, it builds the unoptimized Rust staticlib that
-`CurrentsEngine` links in both configurations, and records the build as the
-entry's one `rust_build` receipt:
+`CurrentsEngine` links in both configurations, with the synthetic approver the
+engine tests commit through, and records the build as the entry's one
+`rust_build` receipt:
 
 ```sh
-cargo build --locked -p currents-ffi --target aarch64-apple-darwin
+cargo build --locked -p currents-ffi --target aarch64-apple-darwin \
+  --features synthetic-test-fixtures
 xcodebuild test -project native/Currents.xcodeproj \
   -scheme CurrentsPlatformTests -testPlan CurrentsSynthetic \
   -destination 'platform=macOS,arch=arm64'
@@ -27,8 +29,12 @@ xcodebuild test -project native/Currents.xcodeproj \
 The runner supplies configuration, isolated result-bundle paths, owned derived
 data and `CODE_SIGNING_ALLOWED=NO`. It reads actual `xcresulttool get test-results
 tests` JSON, rejects missing/skipped/failed or duplicate test cases, and requires
-`cur_004_1()`, `cur_004_4()`, `cur_004_actor_c_roundtrip()` and
-`cur_034_engine_opens_and_closes()`. A macOS entry without exactly one
+`cur_004_1()`, `cur_004_4()`, `cur_004_actor_c_roundtrip()`,
+`cur_034_engine_opens_and_closes()`, `cur_034_engine_off_main_actor()`,
+`cur_034_engine_cancel_after_dispatch()`, `cur_034_engine_swift_faults()`,
+`cur_034_engine_release_once()`, `cur_034_engine_close_waits()` and
+`cur_034_engine_maintain()`. The `CurrentsSynthetic` plan turns on Address
+Sanitizer for every test it runs. A macOS entry without exactly one
 `rust_build` receipt that has those arguments and exit 0 fails evaluation. The
 iOS role builds no Rust and requires only `cur_004_4()` and
 `cur_004_actor_c_roundtrip()`. Legacy XCTest's zero-test summary is not evidence
@@ -52,12 +58,16 @@ The package's macOS-only `CurrentsEngine` library calls the Rust engine. Its C
 target `CurrentsFFI` holds an empty `shim.c` and a module map that names the
 repository's `include/currents.h`. `CurrentsEngine` links `currents_ffi` from
 `target/aarch64-apple-darwin/debug` in both Debug and Release, plus the system
-libraries the staticlib needs. Its `EngineActor` opens and closes one dataset,
-and runs each blocking C call on its own serial dispatch queue. Only
-`CurrentsPlatformTests` links `CurrentsEngine`, and
+libraries the staticlib needs. Its `EngineActor` opens one dataset, binds
+sessions on it, sends requests and keyless maintenance requests, and closes it.
+It runs each blocking C call on its own serial dispatch queue, one call at a
+time. Only `CurrentsPlatformTests` links `CurrentsEngine`. There,
 `cur_034_engine_opens_and_closes()` creates, closes, reopens and closes a
-synthetic dataset through it. `CurrentsPlatform`, the app fixtures and the iOS
-targets link no Rust.
+synthetic dataset, and the `cur_034_engine_*` tests in
+`native/Tests/EngineBridgeTests.swift` drive requests, faults after a commit and
+close through the actor's internal test hooks. `CurrentsEngine` compiles with
+`-enable-testing`, so `@testable import` reaches those hooks in Release too.
+`CurrentsPlatform`, the app fixtures and the iOS targets link no Rust.
 
 `CurrentsProductionQualification` is a distinct plan with an explicit failing
 prerequisite assertion. It is not an empty successful plan and does not substitute
