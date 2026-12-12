@@ -458,9 +458,13 @@ pub(crate) const GATES: &[Gate] = &[
         "CUR-035",
         &[
             "native/CurrentsPlatform/Sources/CurrentsOwner/OwnerHost.swift",
+            "native/CurrentsPlatform/Sources/CurrentsOwner/OwnerService.swift",
+            "native/CurrentsPlatform/Sources/CurrentsTransport/OwnerProtocol.swift",
+            "native/CurrentsPlatform/Sources/CurrentsTransport/PeerTrust.swift",
             "native/Owner/currentsd.swift",
             "native/LaunchAgents/com.currents.owner.plist",
             "native/Tests/OwnerHostTests.swift",
+            "native/Tests/OwnerServiceTests.swift",
             "xtask/src/native/evidence.rs",
             "docs/security/process-trust.md",
         ],

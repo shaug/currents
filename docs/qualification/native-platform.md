@@ -38,7 +38,9 @@ tests` JSON, rejects missing/skipped/failed or duplicate test cases, and require
 `cur_032_native_lock_drops_key()`, `cur_032_native_scheduler()`,
 `cur_033_native_setup()`, `cur_033_native_consent()`,
 `cur_033_native_schedule()`, `cur_035_single_owner()`,
-`cur_035_owner_shutdown()` and `cur_035_owner_bundle()`. The
+`cur_035_owner_shutdown()`, `cur_035_owner_bundle()`,
+`cur_035_impersonation()`, `cur_035_host_binding()` and
+`cur_035_lock_disconnects()`. The
 `CurrentsSynthetic` plan turns on Address
 Sanitizer for every test it runs. A macOS entry without exactly one
 `rust_build` receipt that has those arguments and exit 0 fails evaluation. The
@@ -70,7 +72,8 @@ libraries the staticlib needs. Its `EngineActor` opens one dataset, binds
 sessions on it, sends requests and keyless maintenance requests, and closes it.
 It runs each blocking C call on its own serial dispatch queue, one call at a
 time. `CurrentsPlatformTests` links `CurrentsEngine`, and `currentsd` links it
-through `CurrentsOwner`. In the tests,
+through `CurrentsOwner`. The macOS-only `CurrentsTransport` target holds the
+owner's XPC protocol and peer checks and links no Rust. In the tests,
 `cur_034_engine_opens_and_closes()` creates, closes, reopens and closes a
 synthetic dataset, and the `cur_034_engine_*` tests in
 `native/Tests/EngineBridgeTests.swift` drive requests, faults after a commit and
@@ -87,6 +90,11 @@ engine otherwise. The macOS-only `CurrentsOwner` library holds `OwnerHost`, the
 owner process's lock and shutdown. The `cur_035_*` tests in
 `native/Tests/OwnerHostTests.swift` run two hosts against one directory, shut
 one down over the Rust engine, and read the plist in the built CurrentsApp.
+The `cur_035_*` tests in `native/Tests/OwnerServiceTests.swift` run the
+owner's `OwnerService` over in-process anonymous listeners that stand in for
+`com.currents.owner`, with peer checks each test sets. They refuse peers at
+the bootstrap and at the endpoint, bind and revoke sessions against the Rust
+engine in `cur_035_host_binding()` and a fake engine otherwise, and lock.
 None of these tests proves a real Keychain, LocalAuthentication, signing
 identity or launch by launchd.
 `CurrentsPlatform`, the app fixtures' own executables and the iOS targets link

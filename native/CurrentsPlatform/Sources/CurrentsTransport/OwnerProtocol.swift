@@ -1,0 +1,59 @@
+import Foundation
+
+/// The Mach name launchd gives the owner process.
+public let ownerServiceName = "com.currents.owner"
+
+/// The one version of the owner's XPC protocol.
+public let ownerProtocolVersion = 1
+
+/// A kind of Currents client. Each kind has its own signing identity and
+/// its own fixed client ID, which the owner binds the kind's sessions with.
+public enum ClientKind: String, CaseIterable, Sendable {
+    case app, cli, importer, mcp, authorizationHelper
+
+    public var clientID: UUID {
+        switch self {
+        case .app: UUID(uuidString: "C0000000-0000-4000-8000-000000000001")!
+        case .cli: UUID(uuidString: "C0000000-0000-4000-8000-000000000002")!
+        case .importer: UUID(uuidString: "C0000000-0000-4000-8000-000000000003")!
+        case .mcp: UUID(uuidString: "C0000000-0000-4000-8000-000000000004")!
+        case .authorizationHelper: UUID(uuidString: "C0000000-0000-4000-8000-000000000005")!
+        }
+    }
+}
+
+/// What `hello` answers.
+public enum HelloCode: Int, Sendable {
+    /// The reply holds the client's one-use endpoint.
+    case ok
+    /// The owner speaks no other version or client kind, and the reply holds
+    /// no endpoint.
+    case unsupportedVersion
+    /// The dataset is locked, and the reply holds no endpoint.
+    case locked
+}
+
+/// What `send` answers, one code for each `EngineAnswer` case. The reply's
+/// bytes hold the engine's answer for `response`, the `CurrentsStatus` as a
+/// little-endian `Int32` for `failed`, and nothing otherwise.
+public enum SendCode: Int, Sendable {
+    case response, resultUnknown, locked, failed
+}
+
+/// The protocol on `ownerServiceName`. It holds no private payload.
+@objc public protocol OwnerBootstrap {
+    /// Asks for a session endpoint for a client of kind `client`, a
+    /// `ClientKind` raw value. The reply is an endpoint or nil and a
+    /// `HelloCode` raw value.
+    func hello(version: Int, client: String, reply: @escaping @Sendable (NSXPCListenerEndpoint?, Int) -> Void)
+}
+
+/// The protocol on a client's one-use endpoint. Every request runs on the
+/// session the owner bound for the connection.
+@objc public protocol OwnerSession {
+    /// Answers the connection's session UUID.
+    func handshake(reply: @escaping @Sendable (UUID) -> Void)
+    /// Sends the JSON `RequestV1` in `request`. The reply is a `SendCode`
+    /// raw value and bytes.
+    func send(_ request: Data, reply: @escaping @Sendable (Int, Data) -> Void)
+}

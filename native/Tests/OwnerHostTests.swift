@@ -11,12 +11,14 @@ import Testing
 private let refused = EngineError.status(3)
 
 /// The real engine, counting the closes that have returned.
-private actor CountingEngine: DatasetEngine {
+private actor CountingEngine: DatasetEngine, SessionEngine {
     let engine = EngineActor()
     private(set) var closed = 0
 
     func open(request: Data, key: Data) async throws { try await engine.open(request: request, key: key) }
     func bind(_ session: HostSession) async throws -> EngineSession { try await engine.bind(session) }
+    func revoke(_ session: EngineSession) async { await engine.revoke(session) }
+    func send(_ request: Data, on session: EngineSession) async -> EngineAnswer { await engine.send(request, on: session) }
     func maintain(_ request: Data, on session: EngineSession) async -> EngineAnswer {
         await engine.maintain(request, on: session)
     }

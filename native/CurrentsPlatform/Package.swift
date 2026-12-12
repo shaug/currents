@@ -13,6 +13,8 @@ let package = Package(
         // macOS only: no iOS build of the Rust library exists.
         .library(name: "CurrentsEngine", targets: ["CurrentsEngine"]),
         .library(name: "CurrentsOwner", targets: ["CurrentsOwner"]),
+        // macOS only: the owner's XPC protocol and peer checks, without Rust.
+        .library(name: "CurrentsTransport", targets: ["CurrentsTransport"]),
         .executable(name: "currents-platform-probe", targets: ["CurrentsPlatformProbe"])
     ],
     targets: [
@@ -42,7 +44,8 @@ let package = Package(
                 .linkedLibrary("m")
             ]
         ),
-        .target(name: "CurrentsOwner", dependencies: ["CurrentsEngine"]),
+        .target(name: "CurrentsTransport"),
+        .target(name: "CurrentsOwner", dependencies: ["CurrentsEngine", "CurrentsTransport"]),
         .executableTarget(name: "CurrentsPlatformProbe", dependencies: ["CurrentsPlatform"]),
         .testTarget(name: "CurrentsPlatformTests", dependencies: ["CurrentsPlatform"])
     ],

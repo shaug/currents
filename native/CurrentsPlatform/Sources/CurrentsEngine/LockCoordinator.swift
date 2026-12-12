@@ -74,6 +74,7 @@ public actor LockCoordinator {
     private let engine: any DatasetEngine
     private let schedule: @Sendable (ScheduleInputs) -> HostAction
     private let now: @Sendable () -> ContinuousClock.Instant
+    private let willLock: @Sendable () async -> Void
     private var key: DatasetKeyHandle?
     private var location: DatasetLocation?
     private var session: EngineSession?
@@ -89,9 +90,10 @@ public actor LockCoordinator {
         vault: any KeyVault,
         engine: any DatasetEngine,
         schedule: @escaping @Sendable (ScheduleInputs) -> HostAction = HostSchedule.next,
-        now: @escaping @Sendable () -> ContinuousClock.Instant = { .now }
+        now: @escaping @Sendable () -> ContinuousClock.Instant = { .now },
+        willLock: @escaping @Sendable () async -> Void = {}
     ) {
-        (self.vault, self.engine, self.schedule, self.now) = (vault, engine, schedule, now)
+        (self.vault, self.engine, self.schedule, self.now, self.willLock) = (vault, engine, schedule, now, willLock)
         lastRequest = now()
     }
 
@@ -143,8 +145,8 @@ public actor LockCoordinator {
         lastRequest = now()
     }
 
-    /// Closes the engine, waits for the close, drops the key handle and
-    /// returns `fullyLocked`. A lock during another returns when that one
+    /// Awaits `willLock`, closes the engine, waits for the close, drops the
+    /// key handle and returns `fullyLocked`. A lock during another returns when that one
     /// does, and a lock during an open closes the dataset once it opens.
     public func lock(reason: LockReason) async -> LockState {
         if let opening { _ = try? await opening.value }
@@ -152,6 +154,7 @@ public actor LockCoordinator {
         guard key != nil else { return .fullyLocked }
         let task = Task {
             (session, location) = (nil, nil)
+            await willLock()
             await engine.close()
             key = nil
             return LockState.fullyLocked
