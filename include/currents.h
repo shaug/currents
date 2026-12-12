@@ -116,6 +116,15 @@ CurrentsStatus currents_owner_open_v1(const uint8_t *request,
 CurrentsStatus currents_close_v1(uint64_t service);
 
 /**
+ * Begins a lock on the service `service` names: stops admission, revokes
+ * its sessions, cancels a running replay check and asks each admitted
+ * command to cancel, then returns without waiting for any of them. Another
+ * thread may call it while a call runs on the service. The handle stays
+ * open until `currents_close_v1`.
+ */
+CurrentsStatus currents_begin_lock_v1(uint64_t service);
+
+/**
  * Answers what `HostSchedule::next` does for these inputs, with
  * durations in milliseconds on the host's monotonic clock. `replay_checked`
  * says whether a completed replay check is recorded, and

@@ -23,6 +23,8 @@ private actor CountingEngine: DatasetEngine, SessionEngine {
         await engine.maintain(request, on: session)
     }
 
+    nonisolated func beginLock() { engine.beginLock() }
+
     func close() async {
         await engine.close()
         closed += 1

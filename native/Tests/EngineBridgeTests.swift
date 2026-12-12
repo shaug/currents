@@ -77,7 +77,9 @@ private func committed(_ answer: EngineAnswer, _ n: Int) throws -> String {
 
 /// The hooks' record of each C call, a gate that holds one chosen call on
 /// the engine queue, and a fault for the next answer.
-private final class Probe: Sendable {
+/// Records each C call and answer, and can hold one call. KeyCustodyTests
+/// uses it too.
+final class Probe: Sendable {
     struct Call: Equatable, Sendable {
         let call: EngineCall
         let phase: EngineHooks.Phase
@@ -93,6 +95,7 @@ private final class Probe: Sendable {
         var mainThread = false
         var hold: Call?
         var fault: Fault?
+        var answers: [Data] = []
     }
 
     private let state = Mutex(State())
@@ -107,6 +110,8 @@ private final class Probe: Sendable {
     }
 
     var calls: [Call] { state.withLock { $0.calls } }
+    /// Each answer's bytes, before any fault changes them.
+    var answers: [Data] { state.withLock { $0.answers } }
     var sawMainThread: Bool { state.withLock { $0.mainThread } }
 
     /// Holds the next `call` at `phase` until `resume()`.
@@ -150,6 +155,7 @@ private final class Probe: Sendable {
     private func alter(_ bytes: inout Data, _ released: inout Bool) {
         let fault = state.withLock { state in
             defer { state.fault = nil }
+            state.answers.append(bytes)
             return state.fault
         }
         switch fault {

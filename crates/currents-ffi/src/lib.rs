@@ -159,6 +159,28 @@ pub extern "C" fn currents_close_v1(service: u64) -> Status {
     guard(Some(service), || close(service))
 }
 
+/// Begins a lock on the service `service` names: stops admission, revokes
+/// its sessions, cancels a running replay check and asks each admitted
+/// command to cancel, then returns without waiting for any of them. Another
+/// thread may call it while a call runs on the service. The handle stays
+/// open until `currents_close_v1`.
+#[expect(
+    unsafe_code,
+    reason = "C14: the exported begin-lock is a C symbol; its body is safe Rust"
+)]
+#[unsafe(no_mangle)]
+pub extern "C" fn currents_begin_lock_v1(service: u64) -> Status {
+    guard(Some(service), || {
+        let Some(open) = SERVICES.with(service, Arc::clone) else {
+            return Status::InvalidHandle;
+        };
+        match open.runtime.block_on(open.dataset.service().begin_lock()) {
+            Ok(()) => Status::Ok,
+            Err(_) => Status::ServiceFailed,
+        }
+    })
+}
+
 /// Answers what `HostSchedule::next` does for these inputs, with
 /// durations in milliseconds on the host's monotonic clock. `replay_checked`
 /// says whether a completed replay check is recorded, and
@@ -634,6 +656,25 @@ pub fn arm_fault(service: u64, fault: Fault) -> Status {
         Some(open) if open.grants.arm(fault) => Status::Ok,
         _ => Status::InvalidHandle,
     }
+}
+
+/// Holds or releases a running replay of `service` at each checkpoint, as
+/// `Service::hold_recovery` does. Answers `InvalidHandle` when `service`
+/// names no open service.
+#[cfg(feature = "synthetic-test-fixtures")]
+pub fn hold_recovery(service: u64, hold: bool) -> Status {
+    SERVICES
+        .with(service, |open| open.dataset.service().hold_recovery(hold))
+        .map_or(Status::InvalidHandle, |()| Status::Ok)
+}
+
+/// The checkpoints `service`'s held replay has waited at since the hold
+/// began, or 0 when `service` names no open service.
+#[cfg(feature = "synthetic-test-fixtures")]
+pub fn recovery_held(service: u64) -> usize {
+    SERVICES
+        .with(service, |open| open.dataset.service().recovery_held())
+        .unwrap_or(0)
 }
 
 /// Whether `fault` was armed for `service`, which disarms it.

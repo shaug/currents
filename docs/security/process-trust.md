@@ -92,9 +92,12 @@ hello again and gets a new session.
 
 ### Lock order
 
-The coordinator awaits its `willLock` before it closes the engine. The one
-`OwnerService` passes invalidates every client connection and unused endpoint
-and returns after their sessions are revoked. While the lock runs and after
+The coordinator awaits its `willLock`, then calls the engine's `beginLock`,
+then closes the engine. The one `willLock` that `OwnerService` passes
+invalidates every client connection and unused endpoint and returns after
+their sessions are revoked. `beginLock` stops the dataset's admission and
+cancels a running replay check without waiting for the engine's running call,
+so the close does not wait out the check, and the check stays due. While the lock runs and after
 it, `hello` answers `locked`.
 
 ### Limits

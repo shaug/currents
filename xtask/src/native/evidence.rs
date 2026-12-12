@@ -68,6 +68,7 @@ pub(super) const MACOS_TESTS: &[&str] = &[
     "cur_032_native_lock_reasons()",
     "cur_032_native_lock_drops_key()",
     "cur_032_native_scheduler()",
+    "cur_032_native_lock_cancels_check()",
     "cur_033_native_setup()",
     "cur_033_native_consent()",
     "cur_033_native_schedule()",
