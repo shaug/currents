@@ -454,6 +454,17 @@ pub(crate) const GATES: &[Gate] = &[
             "xtask/src/quality.rs",
         ],
     ),
+    Gate::suites(
+        "CUR-035",
+        &[
+            "native/CurrentsPlatform/Sources/CurrentsOwner/OwnerHost.swift",
+            "native/Owner/currentsd.swift",
+            "native/LaunchAgents/com.currents.owner.plist",
+            "native/Tests/OwnerHostTests.swift",
+            "xtask/src/native/evidence.rs",
+            "docs/security/process-trust.md",
+        ],
+    ),
     Gate::suites("CUR-044", &[]),
     Gate::suites(
         "CUR-049",
@@ -1771,6 +1782,15 @@ pub(crate) const SUITES: &[Suite] = &[
         "xtask",
         "cur_034_",
         &["quality::tests::cur_034_header_drift"],
+    ),
+    // The native evidence refuses a macOS entry that lacks an owner process
+    // test.
+    Suite::exact(
+        "CUR-035",
+        "xtask",
+        "xtask",
+        "cur_035_",
+        &["native::tests::cur_035_native_report"],
     ),
     Suite::exact(
         "CUR-044",

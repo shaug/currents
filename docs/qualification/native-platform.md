@@ -36,8 +36,9 @@ tests` JSON, rejects missing/skipped/failed or duplicate test cases, and require
 `cur_034_engine_maintain()`, `cur_032_native_create()`,
 `cur_032_native_denied()`, `cur_032_native_lock_reasons()`,
 `cur_032_native_lock_drops_key()`, `cur_032_native_scheduler()`,
-`cur_033_native_setup()`, `cur_033_native_consent()` and
-`cur_033_native_schedule()`. The
+`cur_033_native_setup()`, `cur_033_native_consent()`,
+`cur_033_native_schedule()`, `cur_035_single_owner()`,
+`cur_035_owner_shutdown()` and `cur_035_owner_bundle()`. The
 `CurrentsSynthetic` plan turns on Address
 Sanitizer for every test it runs. A macOS entry without exactly one
 `rust_build` receipt that has those arguments and exit 0 fails evaluation. The
@@ -54,7 +55,9 @@ is supplied to the evidence aggregator; it cannot certify shipping today.
 The checked-in project exposes CurrentsApp, CurrentsOwner, CurrentsCapture and
 CurrentsPlatformTests schemes. Minimal app/owner fixtures are synthetic `.app`
 bundles whose executables exercise the Swift actor and private C-header
-roundtrip. They do not install/register an owner or implement C14 financial ABI.
+roundtrip. CurrentsApp also holds the owner process `currentsd` in
+`Contents/MacOS` and its LaunchAgent plist in `Contents/Library/LaunchAgents`,
+but nothing registers or starts it. The fixtures implement no C14 financial ABI.
 The Swift package uses Swift 6 with strict concurrency, macOS 15.0 and iOS 18.0
 minimums. CurrentsCapture uses the separate capture synthetic plan; no signed
 production or financial acquisition operation is invoked.
@@ -66,7 +69,8 @@ repository's `include/currents.h`. `CurrentsEngine` links `currents_ffi` from
 libraries the staticlib needs. Its `EngineActor` opens one dataset, binds
 sessions on it, sends requests and keyless maintenance requests, and closes it.
 It runs each blocking C call on its own serial dispatch queue, one call at a
-time. Only `CurrentsPlatformTests` links `CurrentsEngine`. There,
+time. `CurrentsPlatformTests` links `CurrentsEngine`, and `currentsd` links it
+through `CurrentsOwner`. In the tests,
 `cur_034_engine_opens_and_closes()` creates, closes, reopens and closes a
 synthetic dataset, and the `cur_034_engine_*` tests in
 `native/Tests/EngineBridgeTests.swift` drive requests, faults after a commit and
@@ -79,9 +83,14 @@ engine. The target's `BackupSetup` and `BackupScheduler` set up backups and
 run them on a schedule. The `cur_033_native_*` tests in
 `native/Tests/BackupSetupTests.swift` run them with the same in-memory
 Keychain, against the Rust engine in `cur_033_native_setup()` and a fake
-engine otherwise. None of these tests proves a real Keychain,
-LocalAuthentication or signing identity.
-`CurrentsPlatform`, the app fixtures and the iOS targets link no Rust.
+engine otherwise. The macOS-only `CurrentsOwner` library holds `OwnerHost`, the
+owner process's lock and shutdown. The `cur_035_*` tests in
+`native/Tests/OwnerHostTests.swift` run two hosts against one directory, shut
+one down over the Rust engine, and read the plist in the built CurrentsApp.
+None of these tests proves a real Keychain, LocalAuthentication, signing
+identity or launch by launchd.
+`CurrentsPlatform`, the app fixtures' own executables and the iOS targets link
+no Rust.
 
 `CurrentsProductionQualification` is a distinct plan with an explicit failing
 prerequisite assertion. It is not an empty successful plan and does not substitute

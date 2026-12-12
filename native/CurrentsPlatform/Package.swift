@@ -12,6 +12,7 @@ let package = Package(
         .library(name: "CurrentsPlatform", targets: ["CurrentsPlatform"]),
         // macOS only: no iOS build of the Rust library exists.
         .library(name: "CurrentsEngine", targets: ["CurrentsEngine"]),
+        .library(name: "CurrentsOwner", targets: ["CurrentsOwner"]),
         .executable(name: "currents-platform-probe", targets: ["CurrentsPlatformProbe"])
     ],
     targets: [
@@ -41,6 +42,7 @@ let package = Package(
                 .linkedLibrary("m")
             ]
         ),
+        .target(name: "CurrentsOwner", dependencies: ["CurrentsEngine"]),
         .executableTarget(name: "CurrentsPlatformProbe", dependencies: ["CurrentsPlatform"]),
         .testTarget(name: "CurrentsPlatformTests", dependencies: ["CurrentsPlatform"])
     ],
