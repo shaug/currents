@@ -1,6 +1,7 @@
 import CurrentsFFI
 import Dispatch
 import Foundation
+import Synchronization
 
 /// Why an `EngineActor` call failed.
 public enum EngineError: Error, Equatable, Sendable {
@@ -57,7 +58,7 @@ extension EngineActor: SessionEngine {}
 
 /// A C call the actor makes, as its test hooks see it.
 enum EngineCall: Hashable, Sendable {
-    case open, close, bind, revoke, dispatch, maintain, backup, copy, release
+    case open, beginLock, close, bind, revoke, dispatch, maintain, backup, copy, release
 }
 
 /// Test hooks, reachable through `@testable import`.
@@ -88,7 +89,9 @@ public actor EngineActor {
 
     private let queue = DispatchSerialQueue(label: "org.currents.engine")
     private let hooks: EngineHooks
-    private var service: UInt64?
+    /// The open dataset's service handle. `beginLock` reads it off the queue.
+    private let handle = Mutex(UInt64?.none)
+    private nonisolated var service: UInt64? { handle.withLock { $0 } }
 
     public nonisolated var unownedExecutor: UnownedSerialExecutor {
         queue.asUnownedSerialExecutor()
@@ -122,7 +125,7 @@ public actor EngineActor {
             }
         }
         guard status == CurrentsStatus_Ok.rawValue else { throw EngineError.status(status) }
-        service = handle
+        self.handle.withLock { $0 = handle }
     }
 
     /// Binds a session for `session` on the open dataset.
@@ -207,13 +210,21 @@ public actor EngineActor {
         try recoveryCall(key, on: session, currents_check_restore_v1)
     }
 
+    /// Asks the open dataset, if any, to stop admission and cancel a running
+    /// replay check, from the calling thread. It returns without waiting for
+    /// the running call or the actor's queue, and the dataset stays open
+    /// until `close()`.
+    public nonisolated func beginLock() {
+        guard let service else { return }
+        _ = rust(.beginLock) { currents_begin_lock_v1(service) }
+    }
+
     /// Closes the open dataset, if any, and returns after its close finishes.
     /// Later calls answer `locked` until the next `open`, and a second close
     /// returns at once.
     public func close() async {
-        guard let handle = service else { return }
-        service = nil
-        _ = rust(.close) { currents_close_v1(handle) }
+        guard let service = handle.withLock({ $0.take() }) else { return }
+        _ = rust(.close) { currents_close_v1(service) }
     }
 
     /// The open dataset's unreleased Rust buffers. A closed dataset holds
@@ -302,7 +313,7 @@ public actor EngineActor {
     }
 
     /// Runs one C call between the call hook's two runs.
-    private func rust<T>(_ call: EngineCall, _ body: () -> T) -> T {
+    private nonisolated func rust<T>(_ call: EngineCall, _ body: () -> T) -> T {
         hooks.call(call, .before)
         defer { hooks.call(call, .after) }
         return body()

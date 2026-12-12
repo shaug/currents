@@ -9,6 +9,9 @@ public protocol DatasetEngine: Actor {
     func open(request: Data, key: Data) async throws
     func bind(_ session: HostSession) async throws -> EngineSession
     func maintain(_ request: Data, on session: EngineSession) async -> EngineAnswer
+    /// Asks the open dataset to stop admission and cancel a running replay
+    /// check, without waiting for a running call.
+    nonisolated func beginLock()
     /// Closes the open dataset and returns after its close finishes.
     func close() async
 }
@@ -145,9 +148,11 @@ public actor LockCoordinator {
         lastRequest = now()
     }
 
-    /// Awaits `willLock`, closes the engine, waits for the close, drops the
-    /// key handle and returns `fullyLocked`. A lock during another returns when that one
-    /// does, and a lock during an open closes the dataset once it opens.
+    /// Awaits `willLock`, begins the engine's lock, which cancels a running
+    /// replay check, closes the engine, waits for the close, drops the key
+    /// handle and returns `fullyLocked`. A lock during another returns when
+    /// that one does, and a lock during an open closes the dataset once it
+    /// opens.
     public func lock(reason: LockReason) async -> LockState {
         if let opening { _ = try? await opening.value }
         if let locking { return await locking.value }
@@ -155,6 +160,7 @@ public actor LockCoordinator {
         let task = Task {
             (session, location) = (nil, nil)
             await willLock()
+            engine.beginLock()
             await engine.close()
             key = nil
             return LockState.fullyLocked

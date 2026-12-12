@@ -6,7 +6,7 @@ import Synchronization
 import Testing
 
 // CUR-032: the owner host's key custody and locking, against an in-memory
-// Keychain and a fake engine. All data is synthetic.
+// Keychain and a fake engine or the Rust engine. All data is synthetic.
 
 private let dataset = UUID(uuidString: "00000000-0000-0000-0000-000003200001")!
 private let rebuilt = EngineAnswer.response(Data(#"{"kind":"Rebuilt","value":{}}"#.utf8))
@@ -73,6 +73,8 @@ actor FakeEngine: DatasetEngine, SessionEngine {
         maintained.append(request)
         return answer
     }
+
+    nonisolated func beginLock() {}
 
     func close() async {
         closes += 1
@@ -275,5 +277,36 @@ func until(_ condition: () async -> Bool) async throws {
     let rebuild = try JSONSerialization.jsonObject(with: maintained[0]) as? NSDictionary
     #expect(rebuild == ["kind": "Rebuild", "value": ["dataset_id": dataset.uuidString.lowercased()]])
     #expect(rig.keychain.reads == 1)
+}
+
+@Test func cur_032_native_lock_cancels_check() async throws {
+    let probe = Probe()
+    let rig = try Rig(engine: EngineActor(hooks: probe.hooks))
+    try await rig.coordinator.create(rig.location)
+    let maintains = { probe.calls.filter { $0 == .init(call: .maintain, phase: .before) }.count }
+    let kind = { (bytes: Data) in (try? JSONSerialization.jsonObject(with: bytes) as? NSDictionary)?["kind"] as? String }
+
+    // A minute idle starts the check. The hook holds its `maintain` before
+    // it reaches Rust, and a lock begins while it is held.
+    rig.controls.advance(.seconds(60))
+    probe.hold(.maintain, .before)
+    let checking = Task { await rig.coordinator.tick() }
+    await probe.untilHeld()
+    let locking = Task { await rig.coordinator.lock(reason: .explicit) }
+    try await until { probe.calls.contains(.init(call: .beginLock, phase: .after)) }
+    #expect(!probe.calls.contains(.init(call: .maintain, phase: .after)))
+    probe.resume()
+    #expect(await locking.value == .fullyLocked)
+    await checking.value
+    #expect(probe.answers.map(kind) == ["Error"])
+
+    // The check stays due: after an unlock and a minute idle, the next tick
+    // sends `Rebuild` again.
+    try await rig.coordinator.unlock(rig.location, reason: reason)
+    rig.controls.advance(.seconds(60))
+    await rig.coordinator.tick()
+    #expect(maintains() == 2)
+    #expect(probe.answers.map(kind) == ["Error", "Rebuilt"])
+    #expect(await rig.coordinator.lock(reason: .explicit) == .fullyLocked)
 }
 #endif

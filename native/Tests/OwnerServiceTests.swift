@@ -63,6 +63,8 @@ private actor Recorder: DatasetEngine, SessionEngine {
     // The schedule never starts a replay check.
     func maintain(_ request: Data, on session: EngineSession) -> EngineAnswer { .locked }
 
+    nonisolated func beginLock() { real?.beginLock() }
+
     func close() async {
         events.append(.close)
         await real?.close()

@@ -1761,6 +1761,7 @@ pub(crate) const SUITES: &[Suite] = &[
         "requests",
         "",
         &[
+            "cur_034_begin_lock_cancels_check",
             "cur_034_buffer_ownership",
             "cur_034_close_revokes_sessions",
             "cur_034_maintain_rebuild",

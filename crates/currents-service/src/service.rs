@@ -1784,34 +1784,41 @@ impl Service {
         }
         outcome
     }
-    /// Stop admission and request cancellation, then resolve the writer boundary,
-    /// store a replay snapshot when enough records follow the stored one, and
-    /// await encrypted connection shutdown. This never undoes a commit.
-    pub async fn close(&self) -> Result<(), EngineError> {
+    /// The first half of `close`: marks the service closing, revokes its
+    /// sessions, cancels a running replay and asks each admitted command to
+    /// cancel, then returns without waiting for any of them. A replay that
+    /// starts after it answers `Locked`. A lock calls it from another thread
+    /// while a call may still run, and a second call does nothing new.
+    pub async fn begin_lock(&self) -> Result<(), EngineError> {
+        let mut admissions = self.inner.admissions.lock().await;
         {
-            let mut admissions = self.inner.admissions.lock().await;
-            {
-                let mut meta = self
-                    .inner
-                    .meta
-                    .lock()
-                    .map_err(|_| error(ErrorClass::IntegrityFailure))?;
-                meta.closing = true;
-                // Close does not wait out a long replay; it stops it.
-                if meta.recovering {
-                    self.inner.recovery.cancel();
-                }
-            }
-            self.inner
-                .host
-                .revoke_sessions(self.inner.dataset, self.inner.instance);
-            for entry in admissions.values_mut() {
-                if entry.phase == Phase::Queued {
-                    entry.phase = Phase::Settled;
-                }
-                entry.control.request_cancel();
+            let mut meta = self
+                .inner
+                .meta
+                .lock()
+                .map_err(|_| error(ErrorClass::IntegrityFailure))?;
+            meta.closing = true;
+            // A lock does not wait out a long replay; it stops it.
+            if meta.recovering {
+                self.inner.recovery.cancel();
             }
         }
+        self.inner
+            .host
+            .revoke_sessions(self.inner.dataset, self.inner.instance);
+        for entry in admissions.values_mut() {
+            if entry.phase == Phase::Queued {
+                entry.phase = Phase::Settled;
+            }
+            entry.control.request_cancel();
+        }
+        Ok(())
+    }
+    /// Run `begin_lock`, then resolve the writer boundary, store a replay
+    /// snapshot when enough records follow the stored one, and await
+    /// encrypted connection shutdown. This never undoes a commit.
+    pub async fn close(&self) -> Result<(), EngineError> {
+        self.begin_lock().await?;
         self.inner
             .previews
             .lock()

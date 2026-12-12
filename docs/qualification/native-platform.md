@@ -36,7 +36,7 @@ tests` JSON, rejects missing/skipped/failed or duplicate test cases, and require
 `cur_034_engine_maintain()`, `cur_032_native_create()`,
 `cur_032_native_denied()`, `cur_032_native_lock_reasons()`,
 `cur_032_native_lock_drops_key()`, `cur_032_native_scheduler()`,
-`cur_033_native_setup()`, `cur_033_native_consent()`,
+`cur_032_native_lock_cancels_check()`, `cur_033_native_setup()`, `cur_033_native_consent()`,
 `cur_033_native_schedule()`, `cur_035_single_owner()`,
 `cur_035_owner_shutdown()`, `cur_035_owner_bundle()`,
 `cur_035_impersonation()`, `cur_035_host_binding()` and
@@ -81,8 +81,10 @@ close through the actor's internal test hooks. `CurrentsEngine` compiles with
 `-enable-testing`, so `@testable import` reaches those hooks in Release too.
 `CurrentsEngine` also holds the owner host's `KeyVault` and `LockCoordinator`.
 The `cur_032_native_*` tests in `native/Tests/KeyCustodyTests.swift` run them
-against an in-memory Keychain and, except in `cur_032_native_create()`, a fake
-engine. The target's `BackupSetup` and `BackupScheduler` set up backups and
+against an in-memory Keychain and a fake engine, except
+`cur_032_native_create()` and `cur_032_native_lock_cancels_check()`, which run
+the Rust engine. `cur_032_native_lock_cancels_check()` holds a replay check's
+`maintain` in the call hook while a lock begins. The target's `BackupSetup` and `BackupScheduler` set up backups and
 run them on a schedule. The `cur_033_native_*` tests in
 `native/Tests/BackupSetupTests.swift` run them with the same in-memory
 Keychain, against the Rust engine in `cur_033_native_setup()` and a fake

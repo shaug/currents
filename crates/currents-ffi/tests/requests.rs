@@ -2,7 +2,7 @@
 //! the C ABI, and copies and releases each response buffer once. Each test
 //! runs under a temporary `Library/Application Support` directory and ends
 //! with no live buffer. All data is synthetic.
-use currents_ffi::{Fault, Status, arm_fault};
+use currents_ffi::{Fault, Status, arm_fault, hold_recovery, recovery_held};
 use currents_protocol::{RequestV1, encode_request};
 use serde_json::{Value, json};
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -91,8 +91,8 @@ mod c {
     }
 }
 use currents_ffi::{
-    currents_close_v1 as close, currents_release_v1 as release,
-    currents_revoke_session_v1 as revoke,
+    currents_begin_lock_v1 as begin_lock, currents_close_v1 as close,
+    currents_release_v1 as release, currents_revoke_session_v1 as revoke,
 };
 
 /// A temporary home whose `Library/Application Support` is the private root.
@@ -367,4 +367,46 @@ fn cur_034_maintain_rebuild() {
     }}));
     assert_eq!(refusal(&export), "locked");
     finish(service);
+}
+
+#[test]
+fn cur_034_begin_lock_cancels_check() {
+    let _serial = serial();
+    let home = Home::new();
+    let service = home.open("Create");
+    let session = bind(service, 1);
+    let rebuild =
+        serde_json::to_vec(&json!({"kind": "Rebuild", "value": {"dataset_id": DATASET}})).unwrap();
+    assert_eq!(hold_recovery(service, true), Status::Ok);
+    let running = std::thread::spawn({
+        let rebuild = rebuild.clone();
+        move || c::maintain(session, &rebuild)
+    });
+    let mut tries = 0;
+    while recovery_held(service) == 0 {
+        assert!(tries < 1000, "the rebuild never reached the hold");
+        tries += 1;
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    // The held replay holds the writer lock and waits for a cancel, so a
+    // begin-lock that needed the lock or waited for the call would hang.
+    assert!(!running.is_finished());
+    assert_eq!(begin_lock(service), Status::Ok);
+    let (status, buffer) = running.join().unwrap();
+    assert_eq!(status, Status::Ok);
+    assert_eq!(refusal(&take(session, buffer)), "canceled");
+
+    assert_eq!(begin_lock(service), Status::Ok);
+    finish(service);
+    for closed in [service, 0] {
+        assert_eq!(begin_lock(closed), Status::InvalidHandle);
+    }
+
+    let reopened = home.open("Open");
+    let session = bind(reopened, 2);
+    let (status, buffer) = c::maintain(session, &rebuild);
+    assert_eq!(status, Status::Ok);
+    let rebuilt = take(session, buffer);
+    assert_eq!(rebuilt["kind"], "Rebuilt", "{rebuilt}");
+    finish(reopened);
 }
