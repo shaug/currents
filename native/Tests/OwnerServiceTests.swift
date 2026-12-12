@@ -211,7 +211,8 @@ private func submit(as session: UUID) throws -> Data {
     let wrongIdentity = try await Owner(trust: Trust(kinds: [.cli]))
     let answer = try #require(await hello(wrongIdentity.bootstrap, as: .app))
     #expect(answer.code == HelloCode.ok.rawValue)
-    #expect(await Client(try #require(answer.endpoint)).handshake() == nil)
+    let endpoint = try #require(answer.endpoint)
+    #expect(await Client(endpoint).handshake() == nil)
     #expect(await wrongIdentity.engine.events.isEmpty)
 
     let unsupported = try #require(await hello(wrongIdentity.bootstrap, version: 2, as: .cli))
