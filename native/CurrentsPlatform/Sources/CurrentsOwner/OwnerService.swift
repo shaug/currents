@@ -67,15 +67,11 @@ public final class OwnerService: NSObject, NSXPCListenerDelegate, Sendable {
     /// Accepts the endpoint's one connection: binds a session for `kind` and
     /// exports the session protocol on it.
     fileprivate func accept(_ connection: NSXPCConnection, on endpoint: Endpoint) -> Bool {
-        // Invalidating the listener would invalidate this connection too, so
-        // the client's entry keeps it.
-        guard trust.admits(connection, as: endpoint.kind), let listener = clients.take(endpoint.id) else {
-            return false
-        }
         let host = HostSession(client: endpoint.kind.clientID, session: UUID(), grant: UUID())
-        let binding = Task { [clients] in try await clients.engine.bind(host) }
-        let id = UUID()
-        clients.add(id, .client(Shared(object: connection), listener, binding))
+        guard trust.admits(connection, as: endpoint.kind),
+              let binding = clients.promote(endpoint.id, to: Shared(object: connection), binding: host)
+        else { return false }
+        let id = endpoint.id
         connection.exportedInterface = NSXPCInterface(with: OwnerSession.self)
         connection.exportedObject = Session(service: self, id: id, uuid: host.session, binding: binding)
         connection.invalidationHandler = { [clients] in clients.disconnect(id) }
@@ -103,13 +99,17 @@ fileprivate final class Clients: Sendable {
         entries.withLock { $0[id] = entry }
     }
 
-    /// Removes the endpoint `id` and returns its listener, or nil when it
-    /// was taken or invalidated.
-    func take(_ id: UUID) -> Shared<NSXPCListener>? {
+    /// Replaces the endpoint `id` with a client entry for `connection` and
+    /// starts binding `host`, in one step, so a lock sees one entry or the
+    /// other. Answers nil when the endpoint was taken or invalidated. The
+    /// entry keeps the listener, because invalidating it would invalidate
+    /// the connection too.
+    func promote(_ id: UUID, to connection: Shared<NSXPCConnection>, binding host: HostSession) -> Binding? {
         entries.withLock { entries in
             guard case .listener(let listener, _) = entries[id] else { return nil }
-            entries[id] = nil
-            return listener
+            let binding = Task { [engine] in try await engine.bind(host) }
+            entries[id] = .client(connection, listener, binding)
+            return binding
         }
     }
 
