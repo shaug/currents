@@ -45,6 +45,16 @@ public enum EngineAnswer: Equatable, Sendable {
     case failed(Int32)
 }
 
+/// The session calls the owner process makes for its clients. `EngineActor`
+/// is the real one.
+public protocol SessionEngine: Actor {
+    func bind(_ session: HostSession) async throws -> EngineSession
+    func revoke(_ session: EngineSession) async
+    func send(_ request: Data, on session: EngineSession) async -> EngineAnswer
+}
+
+extension EngineActor: SessionEngine {}
+
 /// A C call the actor makes, as its test hooks see it.
 enum EngineCall: Hashable, Sendable {
     case open, close, bind, revoke, dispatch, maintain, backup, copy, release

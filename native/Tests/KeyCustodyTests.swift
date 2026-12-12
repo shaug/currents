@@ -48,8 +48,9 @@ final class MemoryKeychain: KeychainAdapter {
 }
 
 /// An engine that counts opens and closes, records each maintenance
-/// request, and can hold its close until `release()`.
-actor FakeEngine: DatasetEngine {
+/// request, and can hold its close until `release()`. Its sessions answer
+/// `locked`.
+actor FakeEngine: DatasetEngine, SessionEngine {
     private(set) var opens = 0
     private(set) var closes = 0
     /// Closes that have returned.
@@ -65,6 +66,8 @@ actor FakeEngine: DatasetEngine {
     }
 
     func bind(_ session: HostSession) -> EngineSession { EngineSession(handle: 1) }
+    func revoke(_ session: EngineSession) {}
+    func send(_ request: Data, on session: EngineSession) -> EngineAnswer { .locked }
 
     func maintain(_ request: Data, on session: EngineSession) -> EngineAnswer {
         maintained.append(request)
@@ -136,8 +139,8 @@ final class Rig: Sendable {
     }
 }
 
-/// Waits up to five seconds for `condition`.
-private func until(_ condition: () async -> Bool) async throws {
+/// Waits up to five seconds for `condition`. OwnerServiceTests uses it too.
+func until(_ condition: () async -> Bool) async throws {
     var tries = 0
     while await !condition(), tries < 500 { try await Task.sleep(for: .milliseconds(10)); tries += 1 }
     #expect(await condition())

@@ -50,3 +50,56 @@ Once shutdown begins, the host refuses `create` and `unlock` with
 `OwnerError.notRunning`. A second `shutdown()` returns at once. Because the
 owner lock outlives the dataset's close, a new owner cannot start while the old
 one still holds the dataset open.
+
+## Clients
+
+`currentsd` answers XPC clients through `OwnerService`
+(`native/CurrentsPlatform/Sources/CurrentsOwner/OwnerService.swift`). The
+protocol lives in the macOS-only `CurrentsTransport` target, which links no
+Rust.
+
+### Bootstrap and peer checks
+
+A client connects to `com.currents.owner` and calls
+`hello(version:client:reply:)` with protocol version 1 and its `ClientKind`:
+`app`, `cli`, `importer`, `mcp` or `authorizationHelper`. The bootstrap holds
+no private payload. The owner's `PeerTrust` checks the peer before the
+connection resumes, and the owner drops a peer that fails without a reply.
+`hello` replies with a new one-use anonymous endpoint and `ok`; with no
+endpoint and `unsupportedVersion` for another version or an unknown kind; and
+with no endpoint and `locked` while the dataset is locked.
+
+`CodeSigningPeerTrust` refuses a peer whose effective user ID differs from the
+owner's. Otherwise it sets a code-signing requirement on the connection that
+names the Currents team and a signing identifier: any Currents identifier at
+the bootstrap, and the identifier of the kind named in `hello` at the
+endpoint. The OS then drops the connection when a message comes from code that
+fails the requirement. `currentsd` reads the team ID from its Info.plist key
+`CurrentsTeamID` and the identifiers from `CurrentsClientIdentifiers`, keyed by
+kind. A build without a team ID, or without an identifier for every kind,
+refuses every peer. The synthetic build sets neither key.
+
+### Sessions
+
+Each endpoint accepts one connection that `PeerTrust` admits for the kind
+named in `hello`. The owner binds an engine session for it with the kind's
+fixed client ID, a new session UUID and a new grant UUID. `handshake` answers
+the session UUID, and `send` restarts the coordinator's idle time and runs the
+request on the connection's own session, so a request that names another
+client's session is refused `unauthorized`. When a connection is invalidated or
+interrupted, the owner revokes its session once; a client that reconnects says
+hello again and gets a new session.
+
+### Lock order
+
+The coordinator awaits its `willLock` before it closes the engine. The one
+`OwnerService` passes invalidates every client connection and unused endpoint
+and returns after their sessions are revoked. While the lock runs and after
+it, `hello` answers `locked`.
+
+### Limits
+
+These checks prove the peer's user and signing identity, not the owner's
+intent. Malware running as the user, root, and a malicious signed update stay
+outside this boundary. The OS checks the requirement on messages the owner
+receives, so the owner sends no private payload before a peer passes it.

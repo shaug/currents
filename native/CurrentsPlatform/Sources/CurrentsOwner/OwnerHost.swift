@@ -1,4 +1,5 @@
 import CurrentsEngine
+import CurrentsTransport
 import Foundation
 
 public enum OwnerError: Error, Equatable, Sendable {
@@ -11,15 +12,25 @@ public enum OwnerError: Error, Equatable, Sendable {
 }
 
 /// The owner process's host. It holds the one-owner lock on an Application
-/// Support directory and one `LockCoordinator` over one engine.
+/// Support directory, one `LockCoordinator` over one engine, and the
+/// `OwnerService` whose clients a lock disconnects first.
 public actor OwnerHost {
     public let coordinator: LockCoordinator
+    public let service: OwnerService
     /// `owner.lock`, open and locked while the host runs.
     private var lockFile: Int32?
     private var stopping = false
 
-    public init(vault: any KeyVault, engine: any DatasetEngine) {
-        coordinator = LockCoordinator(vault: vault, engine: engine)
+    /// The default `trust` refuses every peer.
+    public init(
+        vault: any KeyVault,
+        engine: any DatasetEngine & SessionEngine,
+        trust: any PeerTrust = CodeSigningPeerTrust(teamID: nil, identifiers: [:])
+    ) {
+        service = OwnerService(engine: engine, trust: trust) {
+            LockCoordinator(vault: vault, engine: engine, willLock: $0)
+        }
+        coordinator = service.coordinator
     }
 
     /// Creates `<applicationSupport>/Currents` at 0700 if it is missing,

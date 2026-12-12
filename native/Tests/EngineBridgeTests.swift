@@ -12,16 +12,17 @@ import Testing
 private let dataset = "00000000-0000-0000-0000-000003400004"
 
 /// The synthetic ID that ends in `n`.
-private func id(_ n: Int) -> String {
+func id(_ n: Int) -> String {
     "00000000-0000-0000-0000-" + String(format: "%012d", n)
 }
 
-private func json(_ object: Any) throws -> Data {
+func json(_ object: Any) throws -> Data {
     try JSONSerialization.data(withJSONObject: object)
 }
 
-/// Command `n` at commit `head`, which adds category `n`.
-private func body(_ n: Int, head: Int) -> [String: Any] {
+/// Command `n` at commit `head`, which adds category `n`. OwnerServiceTests
+/// uses it too.
+func body(_ n: Int, head: Int) -> [String: Any] {
     let category: [String: Any] = [
         "id": id(n),
         "kind": ["kind": "Category", "value": ["parent": NSNull()]],
@@ -159,7 +160,7 @@ private final class Probe: Sendable {
     }
 }
 
-private final class Flag: Sendable {
+final class Flag: Sendable {
     private let state = Mutex(false)
     func set() { state.withLock { $0 = true } }
     var isSet: Bool { state.withLock { $0 } }
