@@ -9,8 +9,8 @@ mod handles;
 use buffers::{BUFFERS, Buffer};
 use currents_protocol::{MAX_MESSAGE_BYTES, MaintenanceRequestV1, canonical_bytes, decode};
 use currents_service::{
-    DatasetKey, HostAction, HostSchedule, HostSessionV1, OwnerDataset, OwnerKeyIdV1, OwnerOpenV1,
-    RecoveryKey, ScheduleInputs,
+    DatasetKey, EngineError, HostAction, HostSchedule, HostSessionV1, OwnerDataset, OwnerKeyIdV1,
+    OwnerOpenV1, RecoveryKey, ScheduleInputs,
 };
 #[cfg(feature = "synthetic-test-fixtures")]
 pub use grants::Fault;
@@ -150,7 +150,8 @@ pub unsafe extern "C" fn currents_owner_open_v1(
 /// JSON `OwnerKeyIdV1` in `request` names records to `out_key_id`. The call
 /// reads the marker without the registry's lock and writes no file, so it
 /// answers while the dataset is open. A dataset with no registry or no
-/// active generation answers `Refused`, and the call writes nothing.
+/// active generation answers `Refused`, and any other error, such as a
+/// damaged marker, answers `ServiceFailed`; neither writes `out_key_id`.
 ///
 /// # Safety
 ///
@@ -188,7 +189,8 @@ pub unsafe extern "C" fn currents_active_key_id_v1(
                 unsafe { out_key_id.copy_from_nonoverlapping(key_id.0.as_ptr(), key_id.0.len()) };
                 Status::Ok
             }
-            Err(_) => Status::Refused,
+            Err(error) if error == EngineError::refused("dataset_id") => Status::Refused,
+            Err(_) => Status::ServiceFailed,
         }
     })
 }

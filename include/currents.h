@@ -112,7 +112,8 @@ CurrentsStatus currents_owner_open_v1(const uint8_t *request,
  * JSON `OwnerKeyIdV1` in `request` names records to `out_key_id`. The call
  * reads the marker without the registry's lock and writes no file, so it
  * answers while the dataset is open. A dataset with no registry or no
- * active generation answers `Refused`, and the call writes nothing.
+ * active generation answers `Refused`, and any other error, such as a
+ * damaged marker, answers `ServiceFailed`; neither writes `out_key_id`.
  *
  * # Safety
  *

@@ -82,6 +82,11 @@ fn cur_035_active_key_id() {
     assert_eq!(currents_close_v1(service), Status::Ok);
     assert_eq!(key_id(&request), (Status::Ok, KEY_ID));
 
+    // A damaged marker is a failure, not a missing dataset.
+    let current = support.join("Currents").join(DATASET).join("CURRENT");
+    std::fs::write(&current, b"{}").unwrap();
+    assert_eq!(key_id(&request), (Status::ServiceFailed, UNWRITTEN));
+
     // A request with a field it does not name does not decode.
     let mut extra = request.clone();
     extra["key_id"] = serde_json::json!("35".repeat(16));
