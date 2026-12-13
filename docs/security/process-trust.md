@@ -37,6 +37,32 @@ The app bundle holds the owner and its LaunchAgent:
 The plist sets neither `RunAtLoad` nor `KeepAlive`, so launchd starts the owner
 only when a client looks up `com.currents.owner`.
 
+### Registration
+
+macOS launches the owner only after the LaunchAgent is registered, and the
+owner must agree first. `OwnerRegistration`
+(`native/CurrentsPlatform/Sources/CurrentsTransport/OwnerRegistration.swift`)
+registers and unregisters it through `SystemAgentService`, which calls
+`SMAppService.agent(plistName: "com.currents.owner.plist")`.
+
+`register(_:)` and `unregister(_:)` each take the owner's consent. Without it
+they throw `RegistrationError.consentRequired` and call nothing. With it they
+call macOS once and answer the new state. `state()` reads one of:
+
+- `notRegistered`: the agent is not registered, as on a clean install.
+- `enabled`: launchd may start the owner on demand.
+- `requiresApproval`: macOS waits for the user to allow the agent in Login
+  Items.
+- `notFound`: macOS cannot find the plist in the app bundle.
+- `failed`: the last register or unregister threw. The state keeps the
+  error's domain and code but not the system's message text, and it stays
+  until a later call succeeds.
+
+While the state is `requiresApproval` or `failed`, the only action a client
+offers is `openApprovalSettings()`, which opens Login Items. Clients never
+start `currentsd` another way or open a dataset themselves. Unregistering
+touches no file, so the dataset and its records stay where they are.
+
 ### Shutdown order
 
 On `SIGTERM`, `currentsd` calls `OwnerHost.shutdown()` and exits 0. Shutdown:
