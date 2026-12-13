@@ -305,16 +305,34 @@ async fn cur_033_2_restore_check() {
     let later = t() + 2 * HOUR;
     let other = RecoveryKey::new([0x34; 16], [0x64; 32]);
     let wrong = BackupCoordinator::check_restore(&mut registry, &backup, &other, later).await;
-    refuses(wrong, ErrorClass::IntegrityFailure);
+    let error = refuses(wrong, "key");
+    assert_eq!(error.class, ErrorClass::InvalidReference);
     assert_eq!(registry.protection().unwrap().last_restore_check, checked);
     let unrecorded = BackupRecordV1 {
         cutoff: CommitSeq(head.0 - 1),
-        ..backup
+        ..backup.clone()
     };
     let unknown =
         BackupCoordinator::check_restore(&mut registry, &unrecorded, &recovery(), later).await;
     let error = refuses(unknown, "archive");
     assert_eq!(error.class, ErrorClass::InvalidReference);
+    assert_eq!(registry.protection().unwrap().last_restore_check, checked);
+
+    // An archive overwritten after its first 4,096-byte page opens under
+    // the key and then fails its checks.
+    let mut bytes = std::fs::read(&backup.archive).unwrap();
+    assert!(bytes.len() > 2 * 4096);
+    bytes[4096..].fill(0xa5);
+    std::fs::write(&backup.archive, bytes).unwrap();
+    let damaged =
+        BackupCoordinator::check_restore(&mut registry, &backup, &recovery(), later).await;
+    refuses(damaged, ErrorClass::IntegrityFailure);
+    assert_eq!(registry.protection().unwrap().last_restore_check, checked);
+    // A deleted archive is storage the check cannot reach.
+    std::fs::remove_file(&backup.archive).unwrap();
+    let missing =
+        BackupCoordinator::check_restore(&mut registry, &backup, &recovery(), later).await;
+    refuses(missing, ErrorClass::StorageFailure);
     assert_eq!(registry.protection().unwrap().last_restore_check, checked);
     f.service.close().await.unwrap();
 }

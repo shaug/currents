@@ -256,8 +256,10 @@ CurrentsStatus currents_back_up_v1(uint64_t session, const uint8_t *key, size_t 
 
 /**
  * Checks that the latest backup of the dataset `session` runs on restores
- * under the 32-byte recovery key in `key`. A failed check answers
- * `Refused`. The key is handled as in [`currents_back_up_v1`].
+ * under the 32-byte recovery key in `key`. A key the backup's archive does
+ * not open under answers `Refused`. Any other failure, such as no backup or
+ * a missing, unreadable or damaged archive, answers `ServiceFailed`. The key
+ * is handled as in [`currents_back_up_v1`].
  *
  * # Safety
  *
