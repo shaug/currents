@@ -22,12 +22,13 @@ private struct Trust: PeerTrust {
 
     func admitsBootstrap(_ connection: NSXPCConnection) -> Bool { bootstrap }
     func admits(_ connection: NSXPCConnection, as client: ClientKind) -> Bool { kinds.contains(client) }
+    func admitsOwner(_ connection: NSXPCConnection) -> Bool { false }
 }
 
 /// An engine that records the session calls the owner makes for clients and
 /// each close, over the real engine when it has one. Without one, its
-/// sessions answer an empty `Query`.
-private actor Recorder: DatasetEngine, SessionEngine {
+/// sessions answer an empty `Query`. XPCClientTests uses it too.
+actor Recorder: DatasetEngine, SessionEngine {
     enum Event: Hashable {
         case bind(client: UUID, session: UUID), revoke(UUID), send(UUID), close
     }
@@ -73,13 +74,15 @@ private actor Recorder: DatasetEngine, SessionEngine {
 
 /// An `OwnerService` that listens on an anonymous bootstrap listener, with
 /// its dataset created under a temporary `Library/Application Support`.
-private final class Owner {
+/// XPCClientTests uses it too.
+final class ServiceOwner {
     let controls = Controls()
     let schedule = Schedule()
     let home = FileManager.default.temporaryDirectory.appendingPathComponent("currents-owner-\(UUID().uuidString)")
     let location: DatasetLocation
     let engine: Recorder
     let service: OwnerService
+    let listener = NSXPCListener.anonymous()
     let bootstrap: NSXPCListenerEndpoint
 
     init(trust: any PeerTrust, real: Bool = false) async throws {
@@ -92,7 +95,6 @@ private final class Owner {
         service = OwnerService(engine: engine, trust: trust) {
             LockCoordinator(vault: vault, engine: engine, schedule: schedule.answer, now: { controls.now }, willLock: $0)
         }
-        let listener = NSXPCListener.anonymous()
         service.listen(on: listener)
         bootstrap = listener.endpoint
         try await service.coordinator.create(location)
@@ -103,7 +105,7 @@ private final class Owner {
 
 /// A schedule that always waits and records the idle time it was last
 /// asked about.
-private final class Schedule: Sendable {
+final class Schedule: Sendable {
     private let state = Mutex(Duration?.none)
     var idle: Duration? { state.withLock { $0 } }
 
@@ -184,7 +186,7 @@ private struct Client {
 
 /// Says hello as `kind`, connects to the endpoint and handshakes.
 private func session(
-    _ owner: Owner, as kind: ClientKind
+    _ owner: ServiceOwner, as kind: ClientKind
 ) async throws -> (client: Client, endpoint: NSXPCListenerEndpoint, session: UUID) {
     let answer = try #require(await hello(owner.bootstrap, as: kind))
     #expect(answer.code == HelloCode.ok.rawValue)
@@ -193,8 +195,9 @@ private func session(
     return (client, endpoint, try #require(await client.handshake()))
 }
 
-/// A `Submit` of command 10, authorized as `session`.
-private func submit(as session: UUID) throws -> Data {
+/// A `Submit` of command 10, authorized as `session`. XPCClientTests uses it
+/// too.
+func submit(as session: UUID) throws -> Data {
     let authorization = ["session": session.uuidString.lowercased(), "capability": "", "approval": "synthetic"]
     return try json(["kind": "Submit", "value": ["body": body(10, head: 0), "authorization": authorization]])
 }
@@ -202,7 +205,7 @@ private func submit(as session: UUID) throws -> Data {
 @Test func cur_035_impersonation() async throws {
     // A peer the bootstrap check refuses, such as one that runs as another
     // user, gets no reply, and the owner closes its connection.
-    let wrongUser = try await Owner(trust: Trust(bootstrap: false))
+    let wrongUser = try await ServiceOwner(trust: Trust(bootstrap: false))
     let closed = Flag()
     #expect(await hello(wrongUser.bootstrap, as: .app, closed: closed) == nil)
     try await until { closed.isSet }
@@ -210,7 +213,7 @@ private func submit(as session: UUID) throws -> Data {
 
     // A peer the endpoint check refuses for its claimed kind, such as one
     // signed with another identity, gets an endpoint but no handshake reply.
-    let wrongIdentity = try await Owner(trust: Trust(kinds: [.cli]))
+    let wrongIdentity = try await ServiceOwner(trust: Trust(kinds: [.cli]))
     let answer = try #require(await hello(wrongIdentity.bootstrap, as: .app))
     #expect(answer.code == HelloCode.ok.rawValue)
     let endpoint = try #require(answer.endpoint)
@@ -223,13 +226,13 @@ private func submit(as session: UUID) throws -> Data {
 
     // A build with no team ID refuses every peer.
     let identifiers = Dictionary(uniqueKeysWithValues: ClientKind.allCases.map { ($0, "org.currents.synthetic") })
-    let unsigned = try await Owner(trust: CodeSigningPeerTrust(teamID: nil, identifiers: identifiers))
+    let unsigned = try await ServiceOwner(trust: CodeSigningPeerTrust(teamID: nil, identifiers: identifiers))
     #expect(await hello(unsigned.bootstrap, as: .app) == nil)
     #expect(await unsigned.engine.events.isEmpty)
 }
 
 @Test func cur_035_host_binding() async throws {
-    let owner = try await Owner(trust: Trust(), real: true)
+    let owner = try await ServiceOwner(trust: Trust(), real: true)
     let app = try await session(owner, as: .app)
     let cli = try await session(owner, as: .cli)
     #expect(app.session != cli.session)
@@ -257,7 +260,7 @@ private func submit(as session: UUID) throws -> Data {
 }
 
 @Test func cur_035_lock_disconnects() async throws {
-    let owner = try await Owner(trust: Trust())
+    let owner = try await ServiceOwner(trust: Trust())
     let coordinator = owner.service.coordinator
     let center = NotificationCenter()
     let screenLocked = Notification.Name("org.currents.synthetic.screenIsLocked")

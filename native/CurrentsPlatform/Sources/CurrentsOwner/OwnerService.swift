@@ -19,6 +19,9 @@ public final class OwnerService: NSObject, NSXPCListenerDelegate, Sendable {
     fileprivate let trust: any PeerTrust
     fileprivate let clients: Clients
     private let bootstraps = Mutex([Shared<NSXPCListener>]())
+    /// Tests only: when set, the next `send` disconnects its client after
+    /// the engine answers, and sends no reply.
+    let dropsNextReply = Atomic(false)
 
     /// Makes the service and its coordinator. `coordinator` gets the hook
     /// the coordinator's `willLock` must call, which invalidates every client
@@ -197,7 +200,11 @@ private final class Session: NSObject, OwnerSession, Sendable {
         Task {
             guard let session = try? await binding.value else { return service.clients.disconnect(id) }
             await service.coordinator.clientRequested()
-            switch await service.clients.engine.send(request, on: session) {
+            let answer = await service.clients.engine.send(request, on: session)
+            if service.dropsNextReply.exchange(false, ordering: .sequentiallyConsistent) {
+                return service.clients.disconnect(id)
+            }
+            switch answer {
             case .response(let bytes): reply(SendCode.response.rawValue, bytes)
             case .resultUnknown: reply(SendCode.resultUnknown.rawValue, Data())
             case .locked: reply(SendCode.locked.rawValue, Data())
