@@ -319,3 +319,27 @@ public actor EngineActor {
         return body()
     }
 }
+
+/// The key ID that the `CURRENT` marker of the dataset `datasetID` under
+/// `applicationSupport` names, through `currents_active_key_id_v1`. The call
+/// reads the marker without the registry's lock, so it answers while the
+/// dataset is open. Answers nil for `Refused`, a dataset with no registry or
+/// no active generation, and throws `status` with any other answer but `Ok`,
+/// such as `ServiceFailed` for a damaged marker.
+public func activeKeyID(applicationSupport: URL, datasetID: UUID) throws -> UUID? {
+    let request = try JSONSerialization.data(withJSONObject: [
+        "application_support": applicationSupport.path,
+        "dataset_id": datasetID.uuidString.lowercased()
+    ])
+    var keyID = UUID().uuid
+    let status = request.withUnsafeBytes { request in
+        withUnsafeMutableBytes(of: &keyID) { out in
+            currents_active_key_id_v1(
+                request.bindMemory(to: UInt8.self).baseAddress, request.count, out.bindMemory(to: UInt8.self).baseAddress
+            )
+        }
+    }
+    if status == CurrentsStatus_Refused.rawValue { return nil }
+    guard status == CurrentsStatus_Ok.rawValue else { throw EngineError.status(status) }
+    return UUID(uuid: keyID)
+}

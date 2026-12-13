@@ -33,6 +33,20 @@ public enum HelloCode: Int, Sendable {
     case locked
 }
 
+/// What `create` and `unlock` answer.
+public enum SetupCode: Int, Sendable {
+    /// The dataset is open.
+    case ok
+    /// The owner opened nothing: the client is not the app, the user refused
+    /// the prompt, a dataset exists for `create`, or the open failed.
+    case refused
+    /// `unlock` found no dataset to open.
+    case noDataset
+    /// The dataset is already open, or another `create` or `unlock` is
+    /// opening it.
+    case alreadyOpen
+}
+
 /// What `send` answers, one code for each `EngineAnswer` case. The reply's
 /// bytes hold the engine's answer for `response`, the `CurrentsStatus` as a
 /// little-endian `Int32` for `failed`, and nothing otherwise.
@@ -46,6 +60,13 @@ public enum SendCode: Int, Sendable {
     /// `ClientKind` raw value. The reply is an endpoint or nil and a
     /// `HelloCode` raw value.
     func hello(version: Int, client: String, reply: @escaping @Sendable (NSXPCListenerEndpoint?, Int) -> Void)
+    /// Makes the user's one dataset, with a new dataset ID and key, and
+    /// opens it. Only the app may ask. The reply is a `SetupCode` raw value.
+    func create(reply: @escaping @Sendable (Int) -> Void)
+    /// Asks the user to authenticate for `reason`, loads the dataset's key
+    /// and opens the dataset. Only the app may ask. The reply is a
+    /// `SetupCode` raw value.
+    func unlock(reason: String, reply: @escaping @Sendable (Int) -> Void)
 }
 
 /// The protocol on a client's one-use endpoint. Every request runs on the

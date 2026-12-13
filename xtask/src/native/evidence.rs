@@ -85,6 +85,9 @@ pub(super) const MACOS_TESTS: &[&str] = &[
     "cur_035_name_squatting()",
     "cur_035_endpoint_change()",
     "cur_035_registration_adapter()",
+    "cur_035_client_create()",
+    "cur_035_client_unlock()",
+    "cur_035_client_unlock_kind()",
 ];
 
 pub(super) fn linux_build_args(target: &str) -> Vec<&str> {

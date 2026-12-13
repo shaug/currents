@@ -457,6 +457,12 @@ pub(crate) const GATES: &[Gate] = &[
     Gate::suites(
         "CUR-035",
         &[
+            "crates/currents-ffi/src/lib.rs",
+            "crates/currents-ffi/tests/key_id.rs",
+            "crates/currents-service/src/owner.rs",
+            "crates/currents-storage/src/generations.rs",
+            "include/currents.h",
+            "native/CurrentsPlatform/Sources/CurrentsEngine/EngineActor.swift",
             "native/CurrentsPlatform/Sources/CurrentsOwner/OwnerHost.swift",
             "native/CurrentsPlatform/Sources/CurrentsOwner/OwnerService.swift",
             "native/CurrentsPlatform/Sources/CurrentsTransport/OwnerProtocol.swift",
@@ -1791,6 +1797,13 @@ pub(crate) const SUITES: &[Suite] = &[
         "xtask",
         "cur_034_",
         &["quality::tests::cur_034_header_drift"],
+    ),
+    Suite::exact(
+        "CUR-035",
+        "currents-ffi",
+        "key_id",
+        "",
+        &["cur_035_active_key_id"],
     ),
     // The native evidence refuses a macOS entry that lacks an owner process
     // test.

@@ -94,14 +94,15 @@ private func mode(_ url: URL) throws -> Int? {
     let engine = CountingEngine()
     let host = OwnerHost(vault: KeychainKeyVault(keychain: rig.keychain), engine: engine)
     try await host.start(applicationSupport: support)
-    try await host.create(rig.location)
+    try await host.create()
+    let location = try #require(await host.coordinator.openDataset?.location)
 
     // While the owner holds the dataset, another engine cannot open it.
     let key = try #require(rig.keychain.items.first?.secret)
     let request = try JSONSerialization.data(withJSONObject: [
         "application_support": support.path,
-        "dataset_id": rig.location.datasetID.uuidString.lowercased(),
-        "key_id": rig.location.keyID.keyHex,
+        "dataset_id": location.datasetID.uuidString.lowercased(),
+        "key_id": location.keyID.keyHex,
         "mode": "Open"
     ])
     let other = EngineActor()
@@ -126,29 +127,25 @@ private func mode(_ url: URL) throws -> Int? {
     let reason = "Open the synthetic dataset"
     let host = OwnerHost(vault: KeychainKeyVault(keychain: rig.keychain), engine: rig.engine)
     try await host.start(applicationSupport: support)
-    try await host.create(rig.location)
-    _ = await host.coordinator.lock(reason: .explicit)
-    #expect(await rig.engine.opens == 1)
-    #expect(await rig.engine.closed == 1)
 
-    // Shutdown begins while an accepted unlock waits to reach the coordinator.
+    // Shutdown begins while an accepted create waits to reach the coordinator.
     let gate = Gate()
     await host.hold(at: gate)
-    let unlock = Task { try await host.unlock(rig.location, reason: reason) }
+    let create = Task { try await host.create() }
     try await until { await gate.holding }
     let shutdown = Task { await host.shutdown() }
     try await until { await host.waitsForAccepted }
 
     // An unlock that arrives after shutdown begins never reaches the engine.
-    await #expect(throws: OwnerError.notRunning) { try await host.unlock(rig.location, reason: reason) }
-    #expect(await rig.engine.opens == 1)
+    await #expect(throws: OwnerError.notRunning) { try await host.unlock(reason: reason) }
+    #expect(await rig.engine.opens == 0)
 
     await gate.release()
-    try await unlock.value
+    try await create.value
     await shutdown.value
     #expect(await host.coordinator.openDataset == nil)
-    #expect(await rig.engine.opens == 2)
-    #expect(await rig.engine.closed == 2)
+    #expect(await rig.engine.opens == 1)
+    #expect(await rig.engine.closed == 1)
 
     let next = OwnerHost(vault: KeychainKeyVault(keychain: rig.keychain), engine: FakeEngine())
     try await next.start(applicationSupport: support)

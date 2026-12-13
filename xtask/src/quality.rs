@@ -1300,6 +1300,12 @@ const SOURCELESS: &[(&str, &str, &str)] = &[
          test commit's canonical bytes with it.",
     ),
     (
+        "currents-ffi",
+        "currents-types",
+        "The key ID test includes currents-domain's support/refusal.rs, which names the \
+         error types it checks.",
+    ),
+    (
         "currents-verify",
         "uuid",
         "The command-line tests include currents-storage's support/closure.rs, which \

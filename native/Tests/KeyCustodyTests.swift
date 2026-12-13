@@ -21,6 +21,7 @@ final class MemoryKeychain: KeychainAdapter {
     var reads: Int { state.withLock { $0.reads } }
     var names: [String] { state.withLock { Array($0.items.keys) } }
     func deny(_ status: OSStatus) { state.withLock { $0.denial = status } }
+    func allow() { state.withLock { $0.denial = nil } }
 
     func add(_ secret: Data, service: String, account: String, protection: KeyProtection) throws {
         // Copy the bytes: `secret` shares the handle's memory.

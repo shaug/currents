@@ -108,6 +108,25 @@ CurrentsStatus currents_owner_open_v1(const uint8_t *request,
                                       uint64_t *out_service);
 
 /**
+ * Writes the 16-byte key ID that the `CURRENT` marker of the dataset the
+ * JSON `OwnerKeyIdV1` in `request` names records to `out_key_id`. The call
+ * reads the marker without the registry's lock and writes no file, so it
+ * answers while the dataset is open. A dataset with no registry or no
+ * active generation answers `Refused`, and any other error, such as a
+ * damaged marker, answers `ServiceFailed`; neither writes `out_key_id`.
+ *
+ * # Safety
+ *
+ * `request` must point to `request_len` readable bytes and `out_key_id`
+ * to 16 writable bytes, each for the whole call. The function checks that
+ * neither pointer is null and that the length is in range, but it cannot
+ * check that the memory is valid.
+ */
+CurrentsStatus currents_active_key_id_v1(const uint8_t *request,
+                                         size_t request_len,
+                                         uint8_t *out_key_id);
+
+/**
  * Closes the service `service` names: revokes its sessions, frees its
  * buffers, and returns after the dataset's close finishes, every call
  * still running on the service returns, and its runtime stops. Its

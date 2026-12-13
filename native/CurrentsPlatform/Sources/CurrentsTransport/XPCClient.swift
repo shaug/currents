@@ -98,23 +98,52 @@ public actor XPCClient {
         return answer
     }
 
-    /// Says `hello` on a new bootstrap connection, which it closes after,
-    /// and returns the endpoint.
+    /// Asks the owner to make the user's one dataset and open it. The owner
+    /// refuses every client but the app. Throws `ownerNotTrusted` or
+    /// `unavailable` as `connect()` does, and holds no connection after.
+    public func create() async throws -> SetupCode {
+        try await setup { proxy, reply in proxy.create(reply: reply) }
+    }
+
+    /// Asks the owner to load the dataset's key, after the user
+    /// authenticates for `reason`, and open the dataset. The owner refuses
+    /// every client but the app. Throws as `create()` does.
+    public func unlock(reason: String) async throws -> SetupCode {
+        try await setup { proxy, reply in proxy.unlock(reason: reason, reply: reply) }
+    }
+
+    /// Makes one `create` or `unlock` call on a new bootstrap connection.
+    private func setup(
+        _ body: @Sendable (any OwnerBootstrap, @escaping @Sendable (Int) -> Void) -> Void
+    ) async throws -> SetupCode {
+        guard let code = SetupCode(rawValue: try await onBootstrap(body)) else { throw XPCClientError.unavailable }
+        return code
+    }
+
+    /// Says `hello` on a new bootstrap connection and returns the endpoint.
     private func hello() async throws -> NSXPCListenerEndpoint {
-        let link = Link(bootstrap())
-        defer { link.close() }
-        guard trust.admitsOwner(link.connection) else { throw XPCClientError.ownerNotTrusted }
-        link.activate(OwnerBootstrap.self)
         let kind = client.rawValue
-        let reply = try await call(link) { (proxy: any OwnerBootstrap, reply) in
+        let reply = try await onBootstrap { (proxy: any OwnerBootstrap, reply) in
             proxy.hello(version: ownerProtocolVersion, client: kind) { reply(HelloReply(endpoint: $0, code: $1)) }
-        }.get()
+        }
         switch (HelloCode(rawValue: reply.code), reply.endpoint) {
         case (.ok, let endpoint?): return endpoint
         case (.unsupportedVersion, nil): throw XPCClientError.unsupportedVersion
         case (.locked, nil): throw XPCClientError.locked
         default: throw XPCClientError.unavailable
         }
+    }
+
+    /// Checks a new bootstrap connection with `trust`, makes one call on it
+    /// and closes it, and returns the reply.
+    private func onBootstrap<Reply: Sendable>(
+        _ body: @Sendable (any OwnerBootstrap, @escaping @Sendable (Reply) -> Void) -> Void
+    ) async throws -> Reply {
+        let link = Link(bootstrap())
+        defer { link.close() }
+        guard trust.admitsOwner(link.connection) else { throw XPCClientError.ownerNotTrusted }
+        link.activate(OwnerBootstrap.self)
+        return try await call(link, body).get()
     }
 
     /// Closes the current session's connection, if any.

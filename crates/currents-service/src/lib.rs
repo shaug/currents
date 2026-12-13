@@ -53,7 +53,7 @@ mod backup;
 pub use backup::BackupCoordinator;
 
 mod owner;
-pub use owner::{HostSessionV1, OpenMode, OwnerDataset, OwnerOpenV1, SystemClock};
+pub use owner::{HostSessionV1, OpenMode, OwnerDataset, OwnerKeyIdV1, OwnerOpenV1, SystemClock};
 // The owner host's FFI may depend only on this crate and the protocol, so
 // it names the keys it opens and backs up with and the types `HostGrants`
 // takes here.

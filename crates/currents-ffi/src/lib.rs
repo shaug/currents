@@ -9,8 +9,8 @@ mod handles;
 use buffers::{BUFFERS, Buffer};
 use currents_protocol::{MAX_MESSAGE_BYTES, MaintenanceRequestV1, canonical_bytes, decode};
 use currents_service::{
-    DatasetKey, HostAction, HostSchedule, HostSessionV1, OwnerDataset, OwnerOpenV1, RecoveryKey,
-    ScheduleInputs,
+    DatasetKey, EngineError, HostAction, HostSchedule, HostSessionV1, OwnerDataset, OwnerKeyIdV1,
+    OwnerOpenV1, RecoveryKey, ScheduleInputs,
 };
 #[cfg(feature = "synthetic-test-fixtures")]
 pub use grants::Fault;
@@ -142,6 +142,55 @@ pub unsafe extern "C" fn currents_owner_open_v1(
                 Status::Ok
             }
             Err(status) => status,
+        }
+    })
+}
+
+/// Writes the 16-byte key ID that the `CURRENT` marker of the dataset the
+/// JSON `OwnerKeyIdV1` in `request` names records to `out_key_id`. The call
+/// reads the marker without the registry's lock and writes no file, so it
+/// answers while the dataset is open. A dataset with no registry or no
+/// active generation answers `Refused`, and any other error, such as a
+/// damaged marker, answers `ServiceFailed`; neither writes `out_key_id`.
+///
+/// # Safety
+///
+/// `request` must point to `request_len` readable bytes and `out_key_id`
+/// to 16 writable bytes, each for the whole call. The function checks that
+/// neither pointer is null and that the length is in range, but it cannot
+/// check that the memory is valid.
+#[expect(
+    unsafe_code,
+    reason = "C14: the exported key ID call reads the caller's request and writes the key ID"
+)]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn currents_active_key_id_v1(
+    request: *const u8,
+    request_len: usize,
+    out_key_id: *mut u8,
+) -> Status {
+    guard(None, || {
+        if request.is_null()
+            || out_key_id.is_null()
+            || !(1..=MAX_REQUEST_BYTES).contains(&request_len)
+        {
+            return Status::InvalidArgument;
+        }
+        // SAFETY: the pointer is not null, and the caller guarantees it
+        // points to `request_len` readable bytes for the call.
+        let request = unsafe { slice::from_raw_parts(request, request_len) };
+        let Ok(request) = decode::<OwnerKeyIdV1>(request) else {
+            return Status::InvalidArgument;
+        };
+        match OwnerDataset::active_key_id(&request) {
+            Ok(key_id) => {
+                // SAFETY: the pointer is not null, and the caller guarantees
+                // it points to 16 writable bytes for the call.
+                unsafe { out_key_id.copy_from_nonoverlapping(key_id.0.as_ptr(), key_id.0.len()) };
+                Status::Ok
+            }
+            Err(error) if error == EngineError::refused("dataset_id") => Status::Refused,
+            Err(_) => Status::ServiceFailed,
         }
     })
 }

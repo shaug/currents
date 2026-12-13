@@ -9,6 +9,10 @@ public protocol PeerTrust: Sendable {
     /// Whether the owner binds a session for a client of kind `client` on
     /// this endpoint connection.
     func admits(_ connection: NSXPCConnection, as client: ClientKind) -> Bool
+    /// Whether the owner runs `create` or `unlock` for the peer on this
+    /// bootstrap connection, which `admitsBootstrap` admitted. It runs when
+    /// the call arrives, after the connection resumed.
+    func admitsSetup(_ connection: NSXPCConnection) -> Bool
     /// Whether a client sends on this connection to the owner, its bootstrap
     /// or its endpoint.
     func admitsOwner(_ connection: NSXPCConnection) -> Bool
@@ -57,6 +61,23 @@ public struct CodeSigningPeerTrust: PeerTrust {
         return connection.effectiveUserIdentifier == geteuid() && require([identifier], of: connection)
     }
 
+    /// Admits a peer that runs as this process's user and whose process is
+    /// signed with the app's identifier. The bootstrap's requirement, set
+    /// once, admits any Currents identifier, so this check reads the peer's
+    /// signature by process ID instead of setting a second requirement.
+    public func admitsSetup(_ connection: NSXPCConnection) -> Bool {
+        guard let app = identifiers[.app], let text = requirement([app]),
+              connection.effectiveUserIdentifier == geteuid()
+        else { return false }
+        var code: SecCode?
+        var parsed: SecRequirement?
+        let pid = [kSecGuestAttributePid: connection.processIdentifier] as CFDictionary
+        guard SecCodeCopyGuestWithAttributes(nil, pid, [], &code) == errSecSuccess, let code,
+              SecRequirementCreateWithString(text as CFString, [], &parsed) == errSecSuccess, let parsed
+        else { return false }
+        return SecCodeCheckValidity(code, [], parsed) == errSecSuccess
+    }
+
     /// Admits an owner signed with the owner's identifier. A client checks
     /// before it connects, so the OS checks the requirement on the owner's
     /// first reply.
@@ -68,12 +89,18 @@ public struct CodeSigningPeerTrust: PeerTrust {
     /// Sets a requirement on `connection` that names the team and one of
     /// `identifiers`, when the requirement parses.
     private func require(_ identifiers: [String], of connection: NSXPCConnection) -> Bool {
-        guard let teamID else { return false }
-        let names = identifiers.map { "identifier \"\($0)\"" }.joined(separator: " or ")
-        let text = "anchor apple generic and certificate leaf[subject.OU] = \"\(teamID)\" and (\(names))"
+        guard let text = requirement(identifiers) else { return false }
         var parsed: SecRequirement?
         guard SecRequirementCreateWithString(text as CFString, [], &parsed) == errSecSuccess else { return false }
         connection.setCodeSigningRequirement(text)
         return true
+    }
+
+    /// The requirement that names the team and one of `identifiers`, or nil
+    /// without a team ID.
+    private func requirement(_ identifiers: [String]) -> String? {
+        guard let teamID else { return nil }
+        let names = identifiers.map { "identifier \"\($0)\"" }.joined(separator: " or ")
+        return "anchor apple generic and certificate leaf[subject.OU] = \"\(teamID)\" and (\(names))"
     }
 }

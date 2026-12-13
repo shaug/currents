@@ -37,6 +37,12 @@
   },
   {
     "path": "crates/currents-ffi/src/lib.rs",
+    "function": "currents_active_key_id_v1",
+    "attribute": "#[expect(unsafe_code, reason = \"C14: the exported key ID call reads the caller's request and writes the key ID\")]",
+    "justification": "The C caller passes the request and the output as raw pointers. The function refuses a null pointer and a request length outside 1 to 65,536 before it reads one slice of that length, and it writes 16 bytes only after the read succeeds. Its body runs inside the panic guard."
+  },
+  {
+    "path": "crates/currents-ffi/src/lib.rs",
     "function": "currents_close_v1",
     "attribute": "#[expect(unsafe_code, reason = \"C14: the exported close is a C symbol; its body is safe Rust\")]",
     "justification": "Only the unmangled C symbol needs unsafe. The function takes a handle by value, dereferences no pointer, and runs inside the panic guard."

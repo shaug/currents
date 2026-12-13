@@ -21,6 +21,7 @@ zeroize.workspace = true
 
 [dev-dependencies]
 currents-ffi = { path = ".", features = ["synthetic-test-fixtures"] }
+currents-types.workspace = true
 serde_json.workspace = true
 tempfile.workspace = true
 

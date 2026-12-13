@@ -19,7 +19,7 @@ import Foundation
             exit(EX_OSERR)
         }
         await host.coordinator.start()
-        await host.service.listen(on: NSXPCListener(machServiceName: ownerServiceName))
+        await host.listen(on: NSXPCListener(machServiceName: ownerServiceName))
 
         signal(SIGTERM, SIG_IGN)
         let (terminations, terminated) = AsyncStream.makeStream(of: Void.self)
