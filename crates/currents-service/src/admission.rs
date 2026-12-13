@@ -149,10 +149,7 @@ pub(crate) fn error(class: ErrorClass) -> EngineError {
 /// Refuses a challenge issued 300 seconds or more before `now`, or after it,
 /// with `StaleBasis`: the client previews again.
 pub(crate) fn fresh(challenge: &ApprovalChallenge, now: OffsetDateTime) -> Result<(), EngineError> {
-    let elapsed = now
-        .unix_timestamp_nanos()
-        .checked_sub(challenge.issued_at.unix_timestamp_nanos());
-    if elapsed.is_none_or(|n| !(0..300_000_000_000).contains(&n)) {
+    if !challenge.current(now) {
         return Err(error(ErrorClass::StaleBasis));
     }
     Ok(())

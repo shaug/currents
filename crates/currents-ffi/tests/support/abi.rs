@@ -58,6 +58,18 @@ pub mod c {
             unsafe { currents_dispatch_v1(session, request.as_ptr(), request.len(), &mut buffer) };
         (status, buffer)
     }
+    pub fn pending(session: u64, request: &[u8]) -> (Status, u64) {
+        let mut buffer = 0;
+        // SAFETY: as above.
+        let status = unsafe {
+            currents_pending_approval_v1(session, request.as_ptr(), request.len(), &mut buffer)
+        };
+        (status, buffer)
+    }
+    pub fn approve(session: u64, request: &[u8]) -> Status {
+        // SAFETY: as above.
+        unsafe { currents_approve_v1(session, request.as_ptr(), request.len()) }
+    }
     pub fn maintain(session: u64, request: &[u8]) -> (Status, u64) {
         let mut buffer = 0;
         // SAFETY: as above.
@@ -114,6 +126,38 @@ impl Home {
     }
 }
 
+/// The bind context of session `n` for client `client` with `scope`.
+pub fn context(client: u64, n: u64, scope: Value) -> Value {
+    json!({
+        "authenticated_client": id(client), "session": id(n), "grant_id": id(900), "scope": scope,
+    })
+}
+
+/// Binds session `n` for `client` with `scope` on `service`.
+pub fn bind(service: u64, client: u64, n: u64, scope: Value) -> u64 {
+    let context = serde_json::to_vec(&context(client, n, scope)).unwrap();
+    let (status, session) = c::bind(service, &context);
+    assert_eq!(status, Status::Ok);
+    session
+}
+
+/// The scope the app and the CLI hold.
+pub fn full() -> Value {
+    json!({"reads": true, "operations": "Every", "approves": false})
+}
+
+/// Checks that `response` is an `unauthorized` refusal that asks the
+/// client to authenticate, and returns it.
+pub fn unauthorized(response: Value) -> Value {
+    assert_eq!(response["kind"], "Error", "{response}");
+    assert_eq!(response["value"]["class"], "unauthorized", "{response}");
+    assert_eq!(
+        response["value"]["next_action"], "authenticate",
+        "{response}"
+    );
+    response
+}
+
 /// Copies `buffer` whole and releases it.
 pub fn take(session: u64, buffer: u64) -> Value {
     let mut bytes = vec![0; 1 << 20];
@@ -163,11 +207,18 @@ pub fn preview(session: u64, n: u64, head: u64) -> Value {
     response["value"]["digest"].clone()
 }
 
-/// The encoded `Submit` of command `n` at `head`, authorized as session `on`.
+/// The encoded `Submit` of command `n` at `head`, authorized as session `on`
+/// with the synthetic approver's approval text.
 pub fn submit(n: u64, head: u64, on: u64) -> Vec<u8> {
-    let authorization = json!({"session": id(on), "capability": "", "approval": "synthetic"});
+    submitting(body(n, head), on, "synthetic")
+}
+
+/// The encoded `Submit` of `body`, authorized as session `on` with
+/// approval text `approval`.
+pub fn submitting(body: Value, on: u64, approval: &str) -> Vec<u8> {
+    let authorization = json!({"session": id(on), "capability": "", "approval": approval});
     let request =
-        json!({"kind": "Submit", "value": {"body": body(n, head), "authorization": authorization}});
+        json!({"kind": "Submit", "value": {"body": body, "authorization": authorization}});
     encode_request(&serde_json::from_value(request).unwrap()).unwrap()
 }
 

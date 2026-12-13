@@ -484,7 +484,10 @@ pub(crate) const GATES: &[Gate] = &[
         &[
             "crates/currents-ffi/src/grants.rs",
             "crates/currents-ffi/src/lib.rs",
+            "crates/currents-ffi/tests/owner_approval.rs",
             "crates/currents-ffi/tests/scoped_authority.rs",
+            "crates/currents-ffi/tests/support/abi.rs",
+            "crates/currents-service/src/commands.rs",
             "crates/currents-service/src/owner.rs",
             "include/currents.h",
             "native/CurrentsPlatform/Sources/CurrentsEngine/EngineActor.swift",
@@ -493,6 +496,7 @@ pub(crate) const GATES: &[Gate] = &[
             "native/Tests/OwnerServiceTests.swift",
             "xtask/src/native.rs",
             "xtask/src/native/evidence.rs",
+            "docs/lint-allowlist.json",
             "docs/planning/contracts.md",
             "docs/qualification/native-platform.md",
             "docs/security/process-trust.md",
@@ -1803,7 +1807,7 @@ pub(crate) const SUITES: &[Suite] = &[
         "CUR-034",
         "currents-ffi",
         "currents_ffi",
-        "",
+        "cur_034_",
         &[
             "grants::tests::cur_034_production_refuses_approval",
             "tests::cur_034_abi_panic_guard",
@@ -1851,6 +1855,20 @@ pub(crate) const SUITES: &[Suite] = &[
             "cur_036_operation_scope",
             "cur_036_4",
         ],
+    ),
+    Suite::exact(
+        "CUR-036",
+        "currents-ffi",
+        "owner_approval",
+        "",
+        &["cur_036_2", "cur_036_3"],
+    ),
+    Suite::exact(
+        "CUR-036",
+        "currents-ffi",
+        "currents_ffi",
+        "cur_036_",
+        &["grants::tests::cur_036_production_needs_helper"],
     ),
     Suite::exact(
         "CUR-044",

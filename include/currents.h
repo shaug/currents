@@ -216,6 +216,34 @@ CurrentsStatus currents_maintain_v1(uint64_t session,
                                     uint64_t *out_buffer);
 
 /**
+ * Stores the JSON `PendingApprovalV1` of the challenge that the JSON
+ * `ApprovalLookupV1` in `request` names in a new buffer of `session`, and
+ * writes the buffer's handle to `out_buffer`. A session whose scope may not
+ * approve, or a lookup that names no current challenge awaiting approval,
+ * answers `Refused`.
+ *
+ * # Safety
+ *
+ * As for [`currents_dispatch_v1`].
+ */
+CurrentsStatus currents_pending_approval_v1(uint64_t session,
+                                            const uint8_t *request,
+                                            size_t request_len,
+                                            uint64_t *out_buffer);
+
+/**
+ * Records `session`'s approval of the challenge that the JSON `ApprovalV1`
+ * in `request` names. A session whose scope may not approve, or an
+ * approval whose challenge is not current, awaits no approval, or has
+ * another nonce or preview digest, answers `Refused` and records nothing.
+ *
+ * # Safety
+ *
+ * `request` must point to `request_len` readable bytes for the whole call.
+ */
+CurrentsStatus currents_approve_v1(uint64_t session, const uint8_t *request, size_t request_len);
+
+/**
  * Records the absolute folder path in `path`, as UTF-8, as the backup
  * destination of the dataset `session` runs on. A path that is not UTF-8
  * answers `InvalidArgument`, and a path the registry refuses `Refused`.

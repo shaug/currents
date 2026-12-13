@@ -2,14 +2,14 @@
 //! private root with the dataset key held in memory, and gets back the
 //! running service with the registry's lock held until close.
 use crate::{BackupCoordinator, DomainPlanner, HostGrants, Service, ServiceProfile};
-use currents_protocol::{RequestContext, TrustedClock};
+use currents_protocol::{PreviewV1, RequestContext, TrustedClock};
 use currents_storage::{
     BackupPolicy, DatasetKey, GenerationMarkerV1, GenerationRegistry, KeyId, PrivateRoot,
     ProtectionReport, RecoveryKey, ScratchDirectory,
 };
 use currents_types::{
     errors::EngineError,
-    ids::{ClientId, DatasetId, GrantId, InstanceId, SessionId},
+    ids::{ClientId, CommandId, DatasetId, Digest, GrantId, InstanceId, SessionId},
     time::{DateBasis, DateScope, OffsetDateTime, ReadBasis},
 };
 use std::{path::Path, sync::Arc};
@@ -62,12 +62,51 @@ pub struct HostSessionV1 {
 }
 
 /// What a session may send: queries when `reads` is set, and the commands
-/// `operations` lists. A scope that adds a field fails to decode.
+/// `operations` lists. Only a session with `approves` may read and approve
+/// another session's pending command. A scope that adds a field fails to
+/// decode.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SessionScopeV1 {
     pub reads: bool,
     pub operations: OperationScopeV1,
+    pub approves: bool,
+}
+
+/// The authorization helper's request for the challenge the service
+/// published for `session`'s preview of `command_id`. It and the two
+/// approval DTOs below are host-only and refuse an added field.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ApprovalLookupV1 {
+    pub session: SessionId,
+    pub command_id: CommandId,
+}
+
+/// A challenge awaiting approval: the preview the helper shows the owner
+/// and the nonce its approval names.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct PendingApprovalV1 {
+    pub dataset_id: DatasetId,
+    pub instance_id: InstanceId,
+    pub session: SessionId,
+    pub command_id: CommandId,
+    pub nonce: uuid::Uuid,
+    #[serde(with = "currents_types::time::instant")]
+    pub issued_at: OffsetDateTime,
+    pub preview: PreviewV1,
+}
+
+/// The helper's approval of the challenge with `nonce` for `session`'s
+/// `command_id`, whose preview has `digest`.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ApprovalV1 {
+    pub session: SessionId,
+    pub command_id: CommandId,
+    pub nonce: uuid::Uuid,
+    pub digest: Digest,
 }
 
 /// The commands a session may preview and submit.

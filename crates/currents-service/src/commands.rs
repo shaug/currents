@@ -124,6 +124,16 @@ pub struct ApprovalChallenge {
     pub issued_at: OffsetDateTime,
     pub preview: PreviewV1,
 }
+impl ApprovalChallenge {
+    /// Whether `now` falls within the 300 seconds from the challenge's issue,
+    /// the only time it can admit its command.
+    pub fn current(&self, now: OffsetDateTime) -> bool {
+        let elapsed = now
+            .unix_timestamp_nanos()
+            .checked_sub(self.issued_at.unix_timestamp_nanos());
+        elapsed.is_some_and(|n| (0..300_000_000_000).contains(&n))
+    }
+}
 /// Host-only scope evidence. Never return its unfiltered contents to a client.
 pub enum ResultAccess<'a> {
     Committed(&'a DomainCommitV1),
