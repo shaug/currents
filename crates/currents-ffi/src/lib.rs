@@ -561,8 +561,10 @@ pub unsafe extern "C" fn currents_back_up_v1(
 }
 
 /// Checks that the latest backup of the dataset `session` runs on restores
-/// under the 32-byte recovery key in `key`. A failed check answers
-/// `Refused`. The key is handled as in [`currents_back_up_v1`].
+/// under the 32-byte recovery key in `key`. A key the backup's archive does
+/// not open under answers `Refused`. Any other failure, such as no backup or
+/// a missing, unreadable or damaged archive, answers `ServiceFailed`. The key
+/// is handled as in [`currents_back_up_v1`].
 ///
 /// # Safety
 ///
@@ -780,7 +782,8 @@ fn bound(session: u64) -> Option<(Session, Arc<OpenService>)> {
 }
 
 /// Backs up, or with `check` checks the latest backup's restore, under the
-/// recovery key `key` on the dataset `session` runs on.
+/// recovery key `key` on the dataset `session` runs on. A failed backup
+/// answers `Refused`; a failed check answers `Refused` only for the key.
 fn backup(session: u64, key: &[u8], check: bool) -> Status {
     let Some((bound, open)) = bound(session) else {
         return Status::InvalidHandle;
@@ -805,7 +808,8 @@ fn backup(session: u64, key: &[u8], check: bool) -> Status {
     });
     match open.runtime.block_on(task) {
         Ok(Ok(())) => Status::Ok,
-        Ok(Err(_)) => Status::Refused,
+        Ok(Err(error)) if !check || error == EngineError::refused("key") => Status::Refused,
+        Ok(Err(_)) => Status::ServiceFailed,
         Err(failed) => std::panic::resume_unwind(failed.into_panic()),
     }
 }

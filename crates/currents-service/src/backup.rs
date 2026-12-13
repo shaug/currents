@@ -7,7 +7,8 @@ use currents_protocol::{
     ArchivePathV1, ArchiveRequestV1, MaintenanceRequestV1, MaintenanceResponseV1, RequestContext,
 };
 use currents_storage::{
-    BackupFailureV1, BackupRecordV1, GenerationRegistry, KeyId, RecoveryKey, RestoreCheckV1,
+    ArchiveContainer, BackupFailureV1, BackupRecordV1, GenerationRegistry, KeyId, RecoveryKey,
+    RestoreCheckV1,
 };
 use currents_types::{
     errors::{EngineError, ErrorClass},
@@ -96,8 +97,10 @@ impl BackupCoordinator {
     /// Replays `backup`'s archive with `verify_full` under `key` and, when
     /// the archive's digest is the one recorded, records the check at `now`
     /// and returns the report. A backup the registry does not record answers
-    /// `InvalidReference` naming `archive`, and another digest
-    /// `IntegrityFailure`. A failure records nothing.
+    /// `InvalidReference` naming `archive`, and a key the archive does not
+    /// open under `InvalidReference` naming `key`. A missing or unreadable
+    /// archive answers `StorageFailure`, and one that opens but fails replay
+    /// or has another digest `IntegrityFailure`. A failure records nothing.
     pub async fn check_restore(
         registry: &mut GenerationRegistry,
         backup: &BackupRecordV1,
@@ -107,6 +110,7 @@ impl BackupCoordinator {
         if !registry.protection()?.backups.contains(backup) {
             return Err(EngineError::refused("archive"));
         }
+        ArchiveContainer::check_key(&backup.archive, key).await?;
         let verified = ArchiveCoordinator::verify_full(&backup.archive, key).await?;
         let report = verified.report().clone();
         verified.close().await;

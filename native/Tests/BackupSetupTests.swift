@@ -10,14 +10,16 @@ import Testing
 private let reason = "Open the synthetic dataset"
 /// `CurrentsStatus_Refused`.
 private let refused = EngineError.status(3)
+/// `CurrentsStatus_ServiceFailed`.
+private let serviceFailed = EngineError.status(4)
 
 /// A step a fake runs before it answers.
 private typealias Hook = @Sendable () async -> Void
 
 /// An engine that records each backup's key, passes a restore check only
-/// under the latest one, and answers each report with `action` and a
-/// `current` backup under `currentKeyID` after `duringReport`. `calls`
-/// lists its backups and checks in order.
+/// under the latest one unless `failChecks` set an error, and answers each
+/// report with `action` and a `current` backup under `currentKeyID` after
+/// `duringReport`. `calls` lists its backups and checks in order.
 private actor FakeBackups: BackupEngine {
     private(set) var reports = 0
     private(set) var keys: [Data] = []
@@ -25,12 +27,14 @@ private actor FakeBackups: BackupEngine {
     var action = ProtectionReport.Action.wait
     private var currentKeyID: UUID?
     private var duringReport: Hook?
+    private var checkFailure: EngineError?
 
     func answer(_ action: ProtectionReport.Action, currentKeyID: UUID? = nil) {
         (self.action, self.currentKeyID) = (action, currentKeyID)
     }
 
     func duringReport(_ hook: @escaping Hook) { duringReport = hook }
+    func failChecks(with error: EngineError) { checkFailure = error }
     func setBackupDestination(_ folder: URL, on session: EngineSession) {}
 
     func protectionReport(recoveryKeyStored: Bool, on session: EngineSession) async -> ProtectionReport {
@@ -47,6 +51,10 @@ private actor FakeBackups: BackupEngine {
     }
 
     func checkRestore(key: Data, on session: EngineSession) throws {
+        if let checkFailure {
+            calls.append("check failed")
+            throw checkFailure
+        }
         let passed = key == keys.last
         calls.append(passed ? "check passed" : "check refused")
         guard passed else { throw refused }
@@ -276,6 +284,26 @@ private func typo(_ hex: String) -> String { (hex.first == "0" ? "1" : "0") + he
     #expect(owner.events == ["key", "warning", "report", "asked", "wrong key", "report", "asked"])
     let keys = await engine.keys
     #expect(keys.count == 2 && keys[1] == keys[0])
+}
+
+@Test func cur_033_native_restore_failure() async throws {
+    // A refused check means the key did not open the latest backup; any
+    // other failure means the backup itself is missing or damaged.
+    for (failure, notice) in [(refused, "wrong key"), (serviceFailed, "set up again")] {
+        let rig = try Rig()
+        let (engine, owner) = (FakeBackups(), Owner())
+        let scheduler = BackupScheduler(
+            coordinator: rig.coordinator, engine: engine, vault: FakeVault(), owner: owner, recoveryKeyStored: false
+        )
+        try await rig.coordinator.create(rig.location)
+        owner.type(String(repeating: "3c", count: 32))
+        await engine.answer(.askForRecoveryKey, currentKeyID: rig.location.keyID)
+        await engine.failChecks(with: failure)
+        await scheduler.tick()
+        #expect(owner.events == ["report", "asked", notice])
+        #expect(await engine.calls == ["check failed"])
+        #expect(await engine.keys.isEmpty)
+    }
 }
 
 @Test func cur_033_native_typed_key_setup_again() async throws {
