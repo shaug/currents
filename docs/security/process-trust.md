@@ -185,6 +185,7 @@ Each client kind holds one scope:
 - `app` and `cli` read and send every command.
 - `importer` reads nothing, stages evidence and sends only `PublishImport`.
 - `mcp` and `authorizationHelper` read and send nothing through `send`.
+- Only `authorizationHelper` approves commands.
 
 A command's result goes only to the client that submitted it.
 `GetCommandResult`, `Cancel` and an identical `Submit` answer a committed
@@ -195,6 +196,32 @@ Each kind has a fixed client ID, so a client that reconnects reads its own
 results. Another client that knows a command's ID and digest gets
 `unauthorized` and none of the result, though the refusal tells it that the
 command exists.
+
+### Approvals
+
+A command commits only after the authorization helper approves the exact
+preview. Each preview publishes a challenge to the engine host: a random nonce
+bound to the previewing session, the command, the dataset instance and the
+preview. A new preview of the same command on the same session replaces the
+challenge and drops any approval of it. A challenge lasts 300 seconds from its
+issue.
+
+Only a session whose scope sets `approves` may read or approve a challenge,
+and only the helper's sessions set it. The helper reads the pending preview
+with `currents_pending_approval_v1`, naming the session and command, and
+approves it with `currents_approve_v1`, naming the challenge's nonce and the
+preview's digest. The engine host records the approval only while the
+challenge is current and not yet approved, and only when both values match.
+The approval survives the end of the helper's session, and a lock drops every
+challenge and approval.
+
+A `Submit` passes approval only when the host recorded an approval of the
+challenge published for that session and command. The `approval` text in the
+`Submit` grants nothing, so a CLI that an agent launched cannot approve its
+own command. Each approval admits one command: once the helper approves a
+challenge, neither call answers it again. The synthetic build also accepts the
+approval text `synthetic` from the previewing session, and a production build
+refuses it.
 
 ### Reconnection and retries
 

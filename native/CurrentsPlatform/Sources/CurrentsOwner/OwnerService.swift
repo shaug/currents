@@ -115,11 +115,13 @@ extension ClientKind {
     /// The scope a session of this kind holds. The app and the CLI act for
     /// the owner, the importer only stages and publishes imports, and the
     /// MCP bridge and the authorization helper send nothing through `send`.
+    /// Only the authorization helper approves commands.
     var scope: SessionScope {
         switch self {
         case .app, .cli: .owner
         case .importer: SessionScope(reads: false, operations: ["PublishImport"])
-        case .mcp, .authorizationHelper: SessionScope(reads: false, operations: [])
+        case .mcp: SessionScope(reads: false, operations: [])
+        case .authorizationHelper: SessionScope(reads: false, operations: [], approves: true)
         }
     }
 }

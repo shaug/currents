@@ -79,6 +79,18 @@
   },
   {
     "path": "crates/currents-ffi/src/lib.rs",
+    "function": "currents_pending_approval_v1",
+    "attribute": "#[expect(unsafe_code, reason = \"C14: the exported pending call reads the caller's lookup and writes the buffer handle\")]",
+    "justification": "The C caller passes the lookup and the output as raw pointers. The function refuses a null pointer, a misaligned output and a request length outside 1 to MAX_MESSAGE_BYTES before it reads one slice of that length and writes one u64. Its body runs inside the panic guard."
+  },
+  {
+    "path": "crates/currents-ffi/src/lib.rs",
+    "function": "currents_approve_v1",
+    "attribute": "#[expect(unsafe_code, reason = \"C14: the exported approve call reads the caller's approval\")]",
+    "justification": "The C caller passes the approval as a raw pointer. The function refuses a null pointer and a request length outside 1 to MAX_MESSAGE_BYTES before it reads one slice of that length. Its body runs inside the panic guard."
+  },
+  {
+    "path": "crates/currents-ffi/src/lib.rs",
     "function": "currents_copy_v1",
     "attribute": "#[expect(unsafe_code, reason = \"C14: the exported copy writes the buffer and its length to the caller's memory\")]",
     "justification": "The C caller passes the destination and the written length as raw pointers. The function refuses a null or misaligned length pointer and a null destination with a nonzero capacity, copies only when the buffer fits the capacity, and writes one usize. Its body runs inside the panic guard."

@@ -19,38 +19,6 @@ const APP: u64 = 800;
 const CLI: u64 = 801;
 const IMPORTER: u64 = 802;
 
-/// The bind context of session `n` for client `client` with `scope`.
-fn context(client: u64, n: u64, scope: Value) -> Value {
-    json!({
-        "authenticated_client": id(client), "session": id(n), "grant_id": id(900), "scope": scope,
-    })
-}
-
-/// Binds session `n` for `client` with `scope` on `service`.
-fn bind(service: u64, client: u64, n: u64, scope: Value) -> u64 {
-    let context = serde_json::to_vec(&context(client, n, scope)).unwrap();
-    let (status, session) = c::bind(service, &context);
-    assert_eq!(status, Status::Ok);
-    session
-}
-
-/// The scope the app and the CLI hold.
-fn full() -> Value {
-    json!({"reads": true, "operations": "Every"})
-}
-
-/// Checks that `response` is an `unauthorized` refusal that asks the
-/// client to authenticate, and returns it.
-fn unauthorized(response: Value) -> Value {
-    assert_eq!(response["kind"], "Error", "{response}");
-    assert_eq!(response["value"]["class"], "unauthorized", "{response}");
-    assert_eq!(
-        response["value"]["next_action"], "authenticate",
-        "{response}"
-    );
-    response
-}
-
 /// A history query at commit `head`, evaluated at `instant`.
 fn query(head: u64, instant: &str) -> Value {
     let day = json!({"basis": "Effective", "end": "2026-11-09", "start": "2026-11-09"});
@@ -126,7 +94,8 @@ fn cur_036_operation_scope() {
             "prior_version": null, "reporting_currency": null, "source_priority": null,
         }},
     });
-    let imports = json!({"reads": false, "operations": {"Only": ["PublishImport"]}});
+    let imports =
+        json!({"reads": false, "operations": {"Only": ["PublishImport"]}, "approves": false});
     let importer = bind(service, IMPORTER, 1, imports);
     unauthorized(send(importer, query(0, "2026-11-09T12:00:00Z")));
     unauthorized(send(importer, previewing(policy)));
@@ -134,7 +103,7 @@ fn cur_036_operation_scope() {
     assert_eq!(staged["kind"], "Staged", "{staged}");
     assert_eq!(staged["value"]["received"], "1", "{staged}");
 
-    let nothing = json!({"reads": false, "operations": {"Only": []}});
+    let nothing = json!({"reads": false, "operations": {"Only": []}, "approves": false});
     let helper = bind(service, 803, 2, nothing.clone());
     let digest = json!("36".repeat(32));
     for request in [

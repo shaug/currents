@@ -5,14 +5,17 @@
 mod buffers;
 mod grants;
 mod handles;
+#[cfg(test)]
+#[path = "../../currents-domain/tests/support/refusal.rs"]
+mod refusal;
 
 use buffers::{BUFFERS, Buffer};
 use currents_protocol::{
     MAX_MESSAGE_BYTES, MaintenanceRequestV1, TrustedClock, canonical_bytes, decode,
 };
 use currents_service::{
-    DatasetKey, EngineError, HostAction, HostSchedule, HostSessionV1, OwnerDataset, OwnerKeyIdV1,
-    OwnerOpenV1, RecoveryKey, ScheduleInputs,
+    ApprovalLookupV1, ApprovalV1, DatasetKey, EngineError, HostAction, HostSchedule, HostSessionV1,
+    OwnerDataset, OwnerKeyIdV1, OwnerOpenV1, RecoveryKey, ScheduleInputs,
 };
 #[cfg(feature = "synthetic-test-fixtures")]
 pub use grants::Fault;
@@ -462,6 +465,98 @@ pub unsafe extern "C" fn currents_maintain_v1(
                 Status::Ok
             }
             Err(status) => status,
+        }
+    })
+}
+
+/// Stores the JSON `PendingApprovalV1` of the challenge that the JSON
+/// `ApprovalLookupV1` in `request` names in a new buffer of `session`, and
+/// writes the buffer's handle to `out_buffer`. A session whose scope may not
+/// approve, or a lookup that names no current challenge awaiting approval,
+/// answers `Refused`.
+///
+/// # Safety
+///
+/// As for [`currents_dispatch_v1`].
+#[expect(
+    unsafe_code,
+    reason = "C14: the exported pending call reads the caller's lookup and writes the buffer handle"
+)]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn currents_pending_approval_v1(
+    session: u64,
+    request: *const u8,
+    request_len: usize,
+    out_buffer: *mut u64,
+) -> Status {
+    guard(service_of(session), || {
+        if !checked(request, request_len, out_buffer) {
+            return Status::InvalidArgument;
+        }
+        // SAFETY: the pointer is not null, and the caller guarantees it
+        // points to `request_len` readable bytes for the call.
+        let request = unsafe { slice::from_raw_parts(request, request_len) };
+        let Ok(lookup) = decode::<ApprovalLookupV1>(request) else {
+            return Status::InvalidArgument;
+        };
+        let Some((bound, open)) = bound(session) else {
+            return Status::InvalidHandle;
+        };
+        let helper = open.dataset.context(&bound.host);
+        let Some(pending) = open.grants.pending(&helper, &lookup, open.grants.now()) else {
+            return Status::Refused;
+        };
+        let Ok(bytes) = canonical_bytes(&pending) else {
+            return Status::ServiceFailed;
+        };
+        match store(bound.service, session, bytes) {
+            Ok(buffer) => {
+                // SAFETY: the pointer is not null and is aligned, and the
+                // caller guarantees it is writable for the call.
+                unsafe { out_buffer.write(buffer) };
+                Status::Ok
+            }
+            Err(status) => status,
+        }
+    })
+}
+
+/// Records `session`'s approval of the challenge that the JSON `ApprovalV1`
+/// in `request` names. A session whose scope may not approve, or an
+/// approval whose challenge is not current, awaits no approval, or has
+/// another nonce or preview digest, answers `Refused` and records nothing.
+///
+/// # Safety
+///
+/// `request` must point to `request_len` readable bytes for the whole call.
+#[expect(
+    unsafe_code,
+    reason = "C14: the exported approve call reads the caller's approval"
+)]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn currents_approve_v1(
+    session: u64,
+    request: *const u8,
+    request_len: usize,
+) -> Status {
+    guard(service_of(session), || {
+        if request.is_null() || !(1..=MAX_MESSAGE_BYTES).contains(&request_len) {
+            return Status::InvalidArgument;
+        }
+        // SAFETY: the pointer is not null, and the caller guarantees it
+        // points to `request_len` readable bytes for the call.
+        let request = unsafe { slice::from_raw_parts(request, request_len) };
+        let Ok(approval) = decode::<ApprovalV1>(request) else {
+            return Status::InvalidArgument;
+        };
+        let Some((bound, open)) = bound(session) else {
+            return Status::InvalidHandle;
+        };
+        let helper = open.dataset.context(&bound.host);
+        if open.grants.approve(&helper, &approval, open.grants.now()) {
+            Status::Ok
+        } else {
+            Status::Refused
         }
     })
 }
