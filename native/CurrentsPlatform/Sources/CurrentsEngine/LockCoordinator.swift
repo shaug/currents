@@ -81,6 +81,7 @@ public actor LockCoordinator {
     private var key: DatasetKeyHandle?
     private var location: DatasetLocation?
     private var session: EngineSession?
+    private var sessionBound: ContinuousClock.Instant?
     private var opening: Task<Void, any Error>?
     private var locking: Task<LockState, Never>?
     private var lastRequest: ContinuousClock.Instant
@@ -101,6 +102,11 @@ public actor LockCoordinator {
     }
 
     var holdsKey: Bool { key != nil }
+
+    /// How long the host keeps its own session before `tick` binds a new
+    /// one. A session's capability expires an hour after its bind, so the
+    /// session the coordinator hands out always has half an hour left.
+    static let sessionRenewal: Duration = .seconds(30 * 60)
 
     /// The host's session and the open dataset's location, or nil while
     /// locked or locking.
@@ -178,10 +184,24 @@ public actor LockCoordinator {
             sinceReplayCheck: lastReplayCheck.map { now - $0 }, replayCheckRunning: replayCheckRunning
         )
         switch schedule(inputs) {
-        case .wait: return
+        case .wait: await renewSession(now)
         case .lock: _ = await lock(reason: .inactivity)
-        case .startReplayCheck: await replayCheck()
+        case .startReplayCheck:
+            await renewSession(now)
+            await replayCheck()
         }
+    }
+
+    /// Binds a new host session once the open one is `sessionRenewal` old.
+    /// It leaves the old session bound, so a call already running on it
+    /// finishes, and its capability expires on its own.
+    private func renewSession(_ now: ContinuousClock.Instant) async {
+        guard key != nil, locking == nil, let old = session, let bound = sessionBound,
+              now - bound >= Self.sessionRenewal,
+              let renewed = try? await engine.bind(HostSession(client: UUID(), session: UUID(), grant: UUID(), scope: .owner)),
+              session == old
+        else { return }
+        (session, sessionBound) = (renewed, now)
     }
 
     /// Sends `Rebuild` without a key, and records the check's time when the
@@ -219,7 +239,8 @@ public actor LockCoordinator {
                 "mode": reason == nil ? "Create" : "Open"
             ]), on: engine)
             do {
-                session = try await engine.bind(HostSession(client: UUID(), session: UUID(), grant: UUID()))
+                session = try await engine.bind(HostSession(client: UUID(), session: UUID(), grant: UUID(), scope: .owner))
+                sessionBound = now()
             } catch {
                 await engine.close()
                 throw error

@@ -45,8 +45,9 @@ tests` JSON, rejects missing/skipped/failed or duplicate test cases, and require
 `cur_035_lock_disconnects()`, `cur_035_name_squatting()`,
 `cur_035_endpoint_change()`, `cur_035_registration_adapter()`,
 `cur_035_client_create()`, `cur_035_client_unlock()`,
-`cur_035_client_unlock_kind()`, `cur_036_bind_after_check()` and
-`cur_036_lock_before_handshake()`. The
+`cur_035_client_unlock_kind()`, `cur_036_bind_after_check()`,
+`cur_036_lock_before_handshake()`, `cur_036_client_scopes()` and
+`cur_036_host_session_renewal()`. The
 `CurrentsSynthetic` plan turns on Address
 Sanitizer for every test it runs. A macOS entry without exactly one
 `rust_build` receipt that has those arguments and exit 0 fails evaluation. The
@@ -114,7 +115,11 @@ each endpoint check. `cur_036_bind_after_check()` drops a connection as the
 check admits it, as the OS drops a peer whose first message fails the signing
 requirement, and sends `send` before `handshake` and `handshake` twice.
 `cur_036_lock_before_handshake()` locks the dataset before the client's
-first message.
+first message. `cur_036_client_scopes()` sends one query from each of the
+`importer`, `mcp`, `authorizationHelper` and `app` kinds over the Rust engine,
+and only the app's answers. `cur_036_host_session_renewal()` checks, over a
+fake engine, that the coordinator binds a new session of its own once the
+open one is half an hour old.
 The `cur_035_*` tests in `native/Tests/XPCClientTests.swift` run
 `XPCClient`. `cur_035_name_squatting()` points it at a fake owner that records
 each message, and `cur_035_endpoint_change()` drops and restarts a real

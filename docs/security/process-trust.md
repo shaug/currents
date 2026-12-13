@@ -168,6 +168,32 @@ names another client's session is refused `unauthorized`. When a connection is
 invalidated or interrupted, the owner revokes its session once if `handshake`
 bound one; a client that reconnects says hello again and gets a new session.
 
+### Capabilities
+
+Each bind gives the session a capability, which the engine host keeps and
+checks with a fresh trusted clock on every request and again when queued work
+runs. The capability names the session's client, dataset, instance, session
+and grant, lists what the session may send, and expires one hour after the
+bind. The `capability` text in a `Submit`'s authorization grants nothing. A
+request on an expired, revoked or mismatched session answers `unauthorized`
+with next action `authenticate`, and the client calls `connect()` for a new
+session. The coordinator's own session, which runs replay checks and backups,
+is replaced by a new bind once it is half an hour old.
+
+Each client kind holds one scope:
+
+- `app` and `cli` read and send every command.
+- `importer` reads nothing, stages evidence and sends only `PublishImport`.
+- `mcp` and `authorizationHelper` read and send nothing through `send`.
+
+A command's result goes only to the client that submitted it.
+`GetCommandResult`, `Cancel` and an identical `Submit` answer a committed
+command only when one of its decisions names the session's client as actor,
+and an admitted command only when its actor is the session's client. A command
+the owner holds no record of answers only a session that may send commands.
+Each kind has a fixed client ID, so a client that reconnects reads its own
+results, and a command's ID and digest reveal nothing to another client.
+
 ### Reconnection and retries
 
 `XPCClient.connect()` drops any session it holds, runs a new bootstrap and

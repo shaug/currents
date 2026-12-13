@@ -120,9 +120,13 @@ impl Home {
     }
 }
 
-/// The context of session `n`, whose client and grant every session shares.
+/// The context of session `n`, whose client, grant and app-kind scope every
+/// session shares.
 fn context(n: u64) -> Value {
-    json!({"authenticated_client": id(800), "session": id(n), "grant_id": id(900)})
+    json!({
+        "authenticated_client": id(800), "session": id(n), "grant_id": id(900),
+        "scope": {"reads": true, "operations": "Every"},
+    })
 }
 
 /// Binds session `n` on `service`.

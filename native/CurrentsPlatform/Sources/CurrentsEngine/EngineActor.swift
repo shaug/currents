@@ -13,17 +13,41 @@ public enum EngineError: Error, Equatable, Sendable {
     case status(Int32)
 }
 
-/// The client, session and grant IDs the host verified for one client.
-/// Every request on the bound session runs with this identity.
+/// The client, session and grant IDs the host verified for one client, and
+/// the scope it grants. Every request on the bound session runs with this
+/// identity and scope.
 public struct HostSession: Equatable, Sendable {
     public var client: UUID
     public var session: UUID
     public var grant: UUID
+    public var scope: SessionScope
 
-    public init(client: UUID, session: UUID, grant: UUID) {
+    public init(client: UUID, session: UUID, grant: UUID, scope: SessionScope) {
         self.client = client
         self.session = session
         self.grant = grant
+        self.scope = scope
+    }
+}
+
+/// What a bound session may send: queries when `reads` is set, and the
+/// commands whose `OperationV1` kind `operations` lists, or every command
+/// when it is nil.
+public struct SessionScope: Equatable, Sendable {
+    public var reads: Bool
+    public var operations: [String]?
+
+    public init(reads: Bool, operations: [String]?) {
+        (self.reads, self.operations) = (reads, operations)
+    }
+
+    /// Every query and every command, which the owner's own sessions hold.
+    public static let owner = SessionScope(reads: true, operations: nil)
+
+    /// The scope as `HostSessionV1` names it.
+    var json: [String: Any] {
+        guard let operations else { return ["reads": reads, "operations": "Every"] }
+        return ["reads": reads, "operations": ["Only": operations]]
     }
 }
 
@@ -134,7 +158,8 @@ public actor EngineActor {
         let context = try JSONSerialization.data(withJSONObject: [
             "authenticated_client": session.client.uuidString.lowercased(),
             "session": session.session.uuidString.lowercased(),
-            "grant_id": session.grant.uuidString.lowercased()
+            "grant_id": session.grant.uuidString.lowercased(),
+            "scope": session.scope.json
         ])
         var handle: UInt64 = 0
         let status = rust(.bind) {

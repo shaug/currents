@@ -90,6 +90,8 @@ pub(super) const MACOS_TESTS: &[&str] = &[
     "cur_035_client_unlock_kind()",
     "cur_036_bind_after_check()",
     "cur_036_lock_before_handshake()",
+    "cur_036_client_scopes()",
+    "cur_036_host_session_renewal()",
 ];
 
 pub(super) fn linux_build_args(target: &str) -> Vec<&str> {

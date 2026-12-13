@@ -58,6 +58,41 @@ pub struct HostSessionV1 {
     pub authenticated_client: ClientId,
     pub session: SessionId,
     pub grant_id: GrantId,
+    pub scope: SessionScopeV1,
+}
+
+/// What a session may send: queries when `reads` is set, and the commands
+/// `operations` lists. A scope that adds a field fails to decode.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SessionScopeV1 {
+    pub reads: bool,
+    pub operations: OperationScopeV1,
+}
+
+/// The commands a session may preview and submit.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Deserialize)]
+pub enum OperationScopeV1 {
+    /// Every operation a client may send.
+    Every,
+    /// Only the operations whose JSON `kind` the list names.
+    Only(Vec<String>),
+}
+impl OperationScopeV1 {
+    /// Whether the scope lists the operation whose `kind` is `kind`.
+    pub fn lists(&self, kind: &str) -> bool {
+        match self {
+            Self::Every => true,
+            Self::Only(kinds) => kinds.iter().any(|listed| listed == kind),
+        }
+    }
+    /// Whether the scope lists any operation.
+    pub fn lists_any(&self) -> bool {
+        match self {
+            Self::Every => true,
+            Self::Only(kinds) => !kinds.is_empty(),
+        }
+    }
 }
 
 /// A launched service and the registry whose exclusive lock it runs under.
@@ -72,12 +107,14 @@ impl OwnerDataset {
     /// Creates or opens the dataset `request` names under its private root,
     /// opens the active generation's store with `key` and launches the
     /// synthetic-profile service from its snapshot or by full replay into a
-    /// scratch store, which is removed before this returns. A failed launch
-    /// closes the service and returns the launch's error.
+    /// scratch store, which is removed before this returns. The service
+    /// samples `clock` for every authorization. A failed launch closes the
+    /// service and returns the launch's error.
     pub async fn open(
         request: &OwnerOpenV1,
         key: DatasetKey,
         host: Arc<dyn HostGrants>,
+        clock: Arc<dyn TrustedClock + Send + Sync>,
     ) -> Result<Self, EngineError> {
         let root = PrivateRoot::new(Path::new(&request.application_support))?;
         let dir = root.registry(request.dataset_id)?;
@@ -114,7 +151,7 @@ impl OwnerDataset {
             ServiceProfile::Synthetic,
             host,
             Arc::new(DomainPlanner),
-            Arc::new(SystemClock),
+            clock,
         )
         .await?;
         if let Err(failed) = launch(&service).await {

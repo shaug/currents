@@ -7,7 +7,9 @@ mod grants;
 mod handles;
 
 use buffers::{BUFFERS, Buffer};
-use currents_protocol::{MAX_MESSAGE_BYTES, MaintenanceRequestV1, canonical_bytes, decode};
+use currents_protocol::{
+    MAX_MESSAGE_BYTES, MaintenanceRequestV1, TrustedClock, canonical_bytes, decode,
+};
 use currents_service::{
     DatasetKey, EngineError, HostAction, HostSchedule, HostSessionV1, OwnerDataset, OwnerKeyIdV1,
     OwnerOpenV1, RecoveryKey, ScheduleInputs,
@@ -76,6 +78,21 @@ struct OpenService {
     dataset: OwnerDataset,
     runtime: Runtime,
     grants: Arc<SessionGrants>,
+    /// The clock the service and its grants read.
+    #[cfg(feature = "synthetic-test-fixtures")]
+    clock: Arc<TestClock>,
+}
+
+/// The system clock moved forward by the seconds a test adds.
+#[cfg(feature = "synthetic-test-fixtures")]
+#[derive(Default)]
+struct TestClock(std::sync::atomic::AtomicU64);
+#[cfg(feature = "synthetic-test-fixtures")]
+impl TrustedClock for TestClock {
+    fn now(&self) -> currents_service::OffsetDateTime {
+        let offset = self.0.load(std::sync::atomic::Ordering::SeqCst);
+        currents_service::OffsetDateTime::now_utc() + Duration::from_secs(offset)
+    }
 }
 
 /// A bound session: the service it runs on and the identity the host
@@ -260,10 +277,12 @@ pub extern "C" fn currents_host_schedule_v1(
 }
 
 /// Binds a session on `service` from the JSON `HostSessionV1` in `context`,
-/// a client identity the host has verified, and writes the session's handle
-/// to `out_session`. A context that adds a field, or names a session ID
-/// bound before, answers `InvalidArgument`. Every request on the session
-/// runs with this identity; no request can choose its own.
+/// a client identity the host has verified and the scope it grants, and
+/// writes the session's handle to `out_session`. The session's capability
+/// expires an hour after the bind. A context that adds a field, or names a
+/// session ID bound before, answers `InvalidArgument`. Every request on the
+/// session runs with this identity and scope; no request can choose its
+/// own.
 ///
 /// # Safety
 ///
@@ -299,7 +318,10 @@ pub unsafe extern "C" fn currents_bind_session_v1(
         let Some(open) = SERVICES.with(service, Arc::clone) else {
             return Status::InvalidHandle;
         };
-        if !open.grants.bind(host.clone()) {
+        if !open
+            .grants
+            .bind(host.clone(), open.dataset.marker().instance_id)
+        {
             return Status::InvalidArgument;
         }
         let id = host.session;
@@ -707,6 +729,17 @@ pub fn arm_fault(service: u64, fault: Fault) -> Status {
     }
 }
 
+/// Moves the clock of `service` and its grants `seconds` forward. Answers
+/// `InvalidHandle` when `service` names no open service.
+#[cfg(feature = "synthetic-test-fixtures")]
+pub fn advance_clock(service: u64, seconds: u64) -> Status {
+    SERVICES
+        .with(service, |open| {
+            (open.clock.0).fetch_add(seconds, std::sync::atomic::Ordering::SeqCst);
+        })
+        .map_or(Status::InvalidHandle, |()| Status::Ok)
+}
+
 /// Holds or releases a running replay of `service` at each checkpoint, as
 /// `Service::hold_recovery` does. Answers `InvalidHandle` when `service`
 /// names no open service.
@@ -822,17 +855,34 @@ fn open(request: &[u8], key: &[u8]) -> Result<u64, Status> {
         .build()
         .map_err(|_| Status::ServiceFailed)?;
     #[cfg(feature = "synthetic-test-fixtures")]
-    let grants = Arc::new(SessionGrants::with_synthetic_approver(request.dataset_id));
+    let (clock, grants) = {
+        let clock = Arc::new(TestClock::default());
+        let grants = SessionGrants::with_synthetic_approver(request.dataset_id, clock.clone());
+        (clock, Arc::new(grants))
+    };
     #[cfg(not(feature = "synthetic-test-fixtures"))]
-    let grants = Arc::new(SessionGrants::new(request.dataset_id));
+    let (clock, grants) = {
+        let clock: Arc<dyn TrustedClock + Send + Sync> = Arc::new(currents_service::SystemClock);
+        (
+            clock.clone(),
+            Arc::new(SessionGrants::new(request.dataset_id, clock)),
+        )
+    };
     let dataset = runtime
-        .block_on(OwnerDataset::open(&request, key, grants.clone()))
+        .block_on(OwnerDataset::open(
+            &request,
+            key,
+            grants.clone(),
+            clock.clone(),
+        ))
         .map_err(|_| Status::Refused)?;
     SERVICES
         .insert(Arc::new(OpenService {
             dataset,
             runtime,
             grants,
+            #[cfg(feature = "synthetic-test-fixtures")]
+            clock,
         }))
         .map_err(|open| {
             shut(open);

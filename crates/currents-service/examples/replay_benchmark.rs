@@ -2156,6 +2156,9 @@ impl HostGrants for Owner {
     fn authorize_query(&self, _: &RequestContext, _: &QueryV1) -> Result<(), EngineError> {
         Ok(())
     }
+    fn authorize_staging(&self, _: &RequestContext) -> Result<(), EngineError> {
+        Ok(())
+    }
 }
 
 /// A trusted clock that reads one instant.
