@@ -15,29 +15,41 @@ private let refused = EngineError.status(3)
 private typealias Hook = @Sendable () async -> Void
 
 /// An engine that records each backup's key, passes a restore check only
-/// under the latest one, and answers each report with `action` after
-/// `duringReport`.
+/// under the latest one, and answers each report with `action` and a
+/// `current` backup under `currentKeyID` after `duringReport`. `calls`
+/// lists its backups and checks in order.
 private actor FakeBackups: BackupEngine {
     private(set) var reports = 0
     private(set) var keys: [Data] = []
+    private(set) var calls: [String] = []
     var action = ProtectionReport.Action.wait
+    private var currentKeyID: UUID?
     private var duringReport: Hook?
 
-    func answer(_ action: ProtectionReport.Action) { self.action = action }
+    func answer(_ action: ProtectionReport.Action, currentKeyID: UUID? = nil) {
+        (self.action, self.currentKeyID) = (action, currentKeyID)
+    }
+
     func duringReport(_ hook: @escaping Hook) { duringReport = hook }
     func setBackupDestination(_ folder: URL, on session: EngineSession) {}
 
     func protectionReport(recoveryKeyStored: Bool, on session: EngineSession) async -> ProtectionReport {
         reports += 1
         await duringReport?()
-        return ProtectionReport(action: action, degraded: ["Overdue"], rollback: nil)
+        let current = currentKeyID.map { ProtectionReport.Backup(recoveryKeyID: $0.keyHex) }
+        return ProtectionReport(action: action, degraded: ["Overdue"], rollback: nil, current: current)
     }
 
     // Copy the bytes: `key` shares the handle's memory.
-    func backUp(key: Data, on session: EngineSession) { keys.append(Data(Array(key))) }
+    func backUp(key: Data, on session: EngineSession) {
+        keys.append(Data(Array(key)))
+        calls.append("backUp")
+    }
 
     func checkRestore(key: Data, on session: EngineSession) throws {
-        guard key == keys.last else { throw refused }
+        let passed = key == keys.last
+        calls.append(passed ? "check passed" : "check refused")
+        guard passed else { throw refused }
     }
 }
 
@@ -60,6 +72,8 @@ private final class Owner: BackupOwner {
     }
 
     func show(_ report: ProtectionReport) { state.withLock { $0.events.append("report") } }
+    func warnOfWrongKey() { state.withLock { $0.events.append("wrong key") } }
+    func askToSetUpAgain() { state.withLock { $0.events.append("set up again") } }
 }
 
 /// A vault that counts recovery-key loads and answers a synthetic key
@@ -121,7 +135,8 @@ private func typo(_ hex: String) -> String { (hex.first == "0" ? "1" : "0") + he
     #expect(owner.keys.count == 1)
     let session = try #require(await rig.coordinator.openDataset?.session)
     let report = try await engine.protectionReport(recoveryKeyStored: false, on: session)
-    #expect(report == ProtectionReport(action: .wait, degraded: ["SameDevice"], rollback: nil))
+    let current = ProtectionReport.Backup(recoveryKeyID: rig.location.keyID.keyHex)
+    #expect(report == ProtectionReport(action: .wait, degraded: ["SameDevice"], rollback: nil, current: current))
     _ = await rig.coordinator.lock(reason: .explicit)
 
     // The key, raw or in hex, is in neither the defaults, the arguments,
@@ -189,15 +204,15 @@ private func typo(_ hex: String) -> String { (hex.first == "0" ? "1" : "0") + he
     #expect(rig.keychain.reads == 2)
     #expect(await engine.keys.count == 1)
 
-    // `AskForRecoveryKey` prompts, backs up with the typed key, and leaves
-    // the Keychain as it was.
+    // `AskForRecoveryKey` prompts, checks the typed key against the latest
+    // backup, backs up with it, and leaves the Keychain as it was.
     let items = rig.keychain.items.map(\.secret)
-    let typed = String(repeating: "3c", count: 32)
-    owner.type(typed)
-    await engine.answer(.askForRecoveryKey)
+    owner.type(String(repeating: "5a", count: 32))
+    await engine.answer(.askForRecoveryKey, currentKeyID: rig.location.keyID)
     await scheduler.tick()
     #expect(owner.events == ["report", "report", "report", "asked"])
-    #expect(await engine.keys.last == Data(repeating: 0x3c, count: 32))
+    #expect(await engine.calls == ["backUp", "check passed", "backUp"])
+    #expect(await engine.keys == Array(repeating: Data(repeating: 0x5a, count: 32), count: 2))
     #expect(Set(rig.keychain.items.map(\.secret)) == Set(items))
     #expect(rig.keychain.reads == 2)
     #expect(await engine.reports == 3)
@@ -214,7 +229,7 @@ private func typo(_ hex: String) -> String { (hex.first == "0" ? "1" : "0") + he
             )
             try await rig.coordinator.create(rig.location)
             owner.type(String(repeating: "3c", count: 32))
-            await engine.answer(action)
+            await engine.answer(action, currentKeyID: rig.location.keyID)
             // A lock starts while the engine answers the report, or while
             // the vault loads the key or the owner types it.
             let lock: Hook = { await startLock(rig) }
@@ -233,6 +248,51 @@ private func typo(_ hex: String) -> String { (hex.first == "0" ? "1" : "0") + he
             await rig.engine.release()
             try await until { await !rig.coordinator.holdsKey }
         }
+    }
+}
+
+@Test func cur_033_native_typed_key_check() async throws {
+    let rig = try Rig()
+    let (engine, owner) = (FakeBackups(), Owner())
+    let setup = BackupSetup(coordinator: rig.coordinator, engine: engine, vault: FakeVault(), owner: owner)
+    let scheduler = BackupScheduler(
+        coordinator: rig.coordinator, engine: engine, vault: FakeVault(), owner: owner, recoveryKeyStored: false
+    )
+    try await rig.coordinator.create(rig.location)
+    try await setup.start(destination: rig.home)
+    let shown = try #require(owner.keys.first)
+    await engine.answer(.askForRecoveryKey, currentKeyID: rig.location.keyID)
+
+    // A typo fails the restore check, backs up nothing and tells the owner.
+    owner.type(typo(shown))
+    await scheduler.tick()
+    #expect(await engine.calls == ["backUp", "check refused"])
+    #expect(owner.events == ["key", "warning", "report", "asked", "wrong key"])
+
+    // The next tick asks again, and the shown key passes and backs up.
+    owner.type(shown)
+    await scheduler.tick()
+    #expect(await engine.calls == ["backUp", "check refused", "check passed", "backUp"])
+    #expect(owner.events == ["key", "warning", "report", "asked", "wrong key", "report", "asked"])
+    let keys = await engine.keys
+    #expect(keys.count == 2 && keys[1] == keys[0])
+}
+
+@Test func cur_033_native_typed_key_setup_again() async throws {
+    // After a restore the active instance has no backup; after a key
+    // rotation its latest backup names the old key ID.
+    for currentKeyID in [UUID?.none, UUID()] {
+        let rig = try Rig()
+        let (engine, owner) = (FakeBackups(), Owner())
+        let scheduler = BackupScheduler(
+            coordinator: rig.coordinator, engine: engine, vault: FakeVault(), owner: owner, recoveryKeyStored: false
+        )
+        try await rig.coordinator.create(rig.location)
+        owner.type(String(repeating: "3c", count: 32))
+        await engine.answer(.askForRecoveryKey, currentKeyID: currentKeyID)
+        await scheduler.tick()
+        #expect(owner.events == ["report", "set up again"])
+        #expect(await engine.calls.isEmpty)
     }
 }
 #endif
