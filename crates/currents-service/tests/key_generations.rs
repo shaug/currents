@@ -20,19 +20,12 @@ use currents_types::{
     errors::{ErrorClass, SafeNextAction},
     ids::{CommitSeq, DatasetId, Digest, InstanceId},
     policy::{PolicyChangeV1, SetDatasetPolicyV1},
-    records::ReviewDisposition,
-    requests::ReviewDispositionV1,
+    results::CommandResultV1,
     state::DomainState,
     time::{DateBasis, DateScope, SourceValue},
 };
 use std::path::{Path, PathBuf};
 
-#[path = "support/claims.rs"]
-#[allow(dead_code)]
-mod claims;
-#[path = "support/every_variant.rs"]
-#[allow(dead_code)]
-mod every_variant;
 #[path = "../../currents-domain/tests/support/recognition.rs"]
 #[allow(dead_code)]
 mod fixture;
@@ -43,21 +36,12 @@ mod generations;
 mod history_checks;
 #[path = "../../currents-domain/tests/support/refusal.rs"]
 mod refusal;
-#[path = "../../currents-domain/tests/support/security_transfers.rs"]
-#[allow(dead_code)]
-mod security_transfers;
-#[path = "support/segments.rs"]
-#[allow(dead_code)]
-mod segments;
 #[path = "support/lifecycle.rs"]
 #[allow(dead_code)]
 mod support;
 #[path = "support/financial_service.rs"]
 #[allow(dead_code)]
 mod support_financial;
-#[path = "../../currents-domain/tests/support/transfers.rs"]
-#[allow(dead_code)]
-mod transfer_fixtures;
 use history_checks::{assert_same_state, damage_link};
 use refusal::refuses;
 use support_financial::*;
@@ -224,7 +208,7 @@ async fn export(f: &support::Fixture, path: &Path) -> ArchiveReportV1 {
 
 /// A dataset policy revision at the fixture's head, which the household
 /// history does not hold yet.
-async fn revise_policy(f: &mut support::Fixture) {
+async fn revise_policy(f: &mut support::Fixture) -> CommandResultV1 {
     let policy = SetDatasetPolicyV1 {
         policy_id: fixture::id(104),
         prior_version: None,
@@ -241,14 +225,14 @@ async fn revise_policy(f: &mut support::Fixture) {
             basis: generations::read_basis(f.state().through()),
         }),
     };
-    submit(f, 63_100, OperationV1::SetDatasetPolicy(policy)).await;
+    submit(f, 63_100, OperationV1::SetDatasetPolicy(policy)).await
 }
 
 #[tokio::test]
 async fn cur_031_2_rotate() {
     let dir = tempfile::tempdir().unwrap();
     let (r, mut registry) = Registry::new(dir.path()).await;
-    let mut f = every_variant::EveryVariant::new(&r.database).await.f;
+    let mut f = generations::household(&r.database).await;
     let (before, hash) = projection(&f);
     let audit = audited(open(&r.database).await).await;
 
@@ -286,13 +270,7 @@ async fn cur_031_2_rotate() {
     let rotated = registry.open_active(key(SECOND)).await.unwrap();
     assert_eq!(audited(rotated).await, audit);
 
-    let reviewed = ReviewDispositionV1 {
-        // The every-variant history's golden trade.
-        targets: vec![fixture::id(8200)],
-        disposition: ReviewDisposition::Reviewed,
-        reason: "synthetic review after rotation".into(),
-    };
-    let result = submit(&mut f, 63_000, OperationV1::SetReviewDisposition(reviewed)).await;
+    let result = revise_policy(&mut f).await;
     assert_eq!(result.commit, Some(CommitSeq(before.through().0 + 1)));
     f.service.close().await.unwrap();
 }
