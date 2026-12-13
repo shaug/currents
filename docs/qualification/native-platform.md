@@ -37,7 +37,7 @@ tests` JSON, rejects missing/skipped/failed or duplicate test cases, and require
 `cur_032_native_denied()`, `cur_032_native_lock_reasons()`,
 `cur_032_native_lock_drops_key()`, `cur_032_native_scheduler()`,
 `cur_032_native_lock_cancels_check()`, `cur_033_native_setup()`, `cur_033_native_consent()`,
-`cur_033_native_schedule()`, `cur_035_single_owner()`,
+`cur_033_native_schedule()`, `cur_033_native_lock_race()`, `cur_035_single_owner()`,
 `cur_035_owner_shutdown()`, `cur_035_owner_bundle()`,
 `cur_035_impersonation()`, `cur_035_host_binding()` and
 `cur_035_lock_disconnects()`. The
@@ -88,7 +88,9 @@ the Rust engine. `cur_032_native_lock_cancels_check()` holds a replay check's
 run them on a schedule. The `cur_033_native_*` tests in
 `native/Tests/BackupSetupTests.swift` run them with the same in-memory
 Keychain, against the Rust engine in `cur_033_native_setup()` and a fake
-engine otherwise. The macOS-only `CurrentsOwner` library holds `OwnerHost`, the
+engine otherwise. `cur_033_native_lock_race()` uses a fake vault and starts a
+lock while the scheduler waits for the report, the stored key or the typed
+key. The macOS-only `CurrentsOwner` library holds `OwnerHost`, the
 owner process's lock and shutdown. The `cur_035_*` tests in
 `native/Tests/OwnerHostTests.swift` run two hosts against one directory, shut
 one down over the Rust engine, and read the plist in the built CurrentsApp.
