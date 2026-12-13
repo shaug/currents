@@ -18,10 +18,19 @@ public struct ProtectionReport: Decodable, Equatable, Sendable {
         }
     }
 
+    /// The active instance's latest backup.
+    public struct Backup: Decodable, Equatable, Sendable {
+        /// The recovery key's ID, as 32 lowercase hex digits.
+        public var recoveryKeyID: String
+
+        enum CodingKeys: String, CodingKey { case recoveryKeyID = "recovery_key_id" }
+    }
+
     public var action: Action
     /// Each reason, such as `SameDevice` or `Overdue`, in the engine's order.
     public var degraded: [String]
     public var rollback: Rollback?
+    public var current: Backup?
 }
 
 /// The engine calls backups make. `EngineActor` is the real one. Neither
@@ -45,6 +54,11 @@ public protocol BackupOwner: Sendable {
     /// owner declines.
     func typeRecoveryKey() async -> String?
     func show(_ report: ProtectionReport) async
+    /// States that the typed recovery key did not open the latest backup.
+    func warnOfWrongKey() async
+    /// Asks the owner to set up backups again, because no backup under the
+    /// active key ID exists to check a typed key against.
+    func askToSetUpAgain() async
 }
 
 public enum BackupSetupError: Error, Equatable, Sendable {
@@ -136,11 +150,14 @@ public actor BackupScheduler {
     public func stop() { timer?.cancel() }
 
     /// Shows the engine's report and acts on it. `backUp` loads the stored
-    /// key; `askForRecoveryKey` backs up with a typed key and drops it after.
-    /// A locked dataset asks nothing and loads no key. A lock can start
-    /// while the tick waits, so the tick checks again before it loads or
-    /// asks for the key and before it backs up. A failed backup shows in the
-    /// next report.
+    /// key. `askForRecoveryKey` asks for the key only when the latest backup
+    /// is under the active key ID, and otherwise asks the owner to set up
+    /// backups again; it backs up with the typed key only when that backup
+    /// restores under it, and drops the key after. A locked dataset asks
+    /// nothing and loads no key. A lock can start while the tick waits, so
+    /// the tick checks again before it loads or asks for the key, before it
+    /// checks a typed key and before it backs up. A failed backup shows in
+    /// the next report.
     public func tick() async {
         guard let (session, location) = await coordinator.openDataset,
               let report = try? await engine.protectionReport(recoveryKeyStored: recoveryKeyStored, on: session)
@@ -155,10 +172,16 @@ public actor BackupScheduler {
             else { return }
             try? await key.backUp(on: engine, session: session)
         case .askForRecoveryKey:
-            guard await unlocked, let typed = await owner.typeRecoveryKey(),
-                  let key = try? DatasetKeyHandle(hex: typed), await unlocked
-            else { return }
-            try? await key.backUp(on: engine, session: session)
+            guard report.current?.recoveryKeyID == location.keyID.keyHex else { return await owner.askToSetUpAgain() }
+            guard await unlocked, let typed = await owner.typeRecoveryKey(), await unlocked else { return }
+            do {
+                let key = try DatasetKeyHandle(hex: typed)
+                try await key.checkRestore(on: engine, session: session)
+                guard await unlocked else { return }
+                try? await key.backUp(on: engine, session: session)
+            } catch {
+                if await unlocked { await owner.warnOfWrongKey() }
+            }
         }
     }
 
