@@ -45,8 +45,9 @@ tests` JSON, rejects missing/skipped/failed or duplicate test cases, and require
 `cur_035_impersonation()`, `cur_035_host_binding()`,
 `cur_035_lock_disconnects()`, `cur_035_name_squatting()`,
 `cur_035_endpoint_change()`, `cur_035_registration_adapter()`,
-`cur_035_client_create()`, `cur_035_client_unlock()` and
-`cur_035_client_unlock_kind()`. The
+`cur_035_client_create()`, `cur_035_client_unlock()`,
+`cur_035_client_unlock_kind()`, `cur_036_bind_after_check()` and
+`cur_036_lock_before_handshake()`. The
 `CurrentsSynthetic` plan turns on Address
 Sanitizer for every test it runs. A macOS entry without exactly one
 `rust_build` receipt that has those arguments and exit 0 fails evaluation. The
@@ -110,6 +111,13 @@ owner's `OwnerService` over in-process anonymous listeners that stand in for
 `com.currents.owner`, with peer checks each test sets. They refuse peers at
 the bootstrap and at the endpoint, bind and revoke sessions against the Rust
 engine in `cur_035_host_binding()` and a fake engine otherwise, and lock.
+The `cur_036_*` tests there check that the owner binds a session only at a
+client's first `handshake`, over a fake engine and a peer check that records
+each endpoint check. `cur_036_bind_after_check()` drops a connection as the
+check admits it, as the OS drops a peer whose first message fails the signing
+requirement, and sends `send` before `handshake` and `handshake` twice.
+`cur_036_lock_before_handshake()` locks the dataset before the client's
+first message.
 The `cur_035_*` tests in `native/Tests/XPCClientTests.swift` run
 `XPCClient`. `cur_035_name_squatting()` points it at a fake owner that records
 each message, and `cur_035_endpoint_change()` drops and restarts a real
