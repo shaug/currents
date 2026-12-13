@@ -77,6 +77,7 @@ pub(super) const MACOS_TESTS: &[&str] = &[
     "cur_033_native_typed_key_setup_again()",
     "cur_035_single_owner()",
     "cur_035_owner_shutdown()",
+    "cur_035_owner_shutdown_race()",
     "cur_035_owner_bundle()",
     "cur_035_impersonation()",
     "cur_035_host_binding()",
