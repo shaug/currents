@@ -113,9 +113,14 @@ impl SessionGrants {
 
     /// Binds `session` on `instance` with a capability that expires
     /// `CAPABILITY_LIFETIME` after the clock's time now. Refuses a session
-    /// ID bound before, even a revoked one.
+    /// ID bound before, even a revoked one, and an expiry past the clock's
+    /// range.
     pub(crate) fn bind(&self, session: HostSessionV1, instance: InstanceId) -> bool {
-        let expiry = self.clock.now() + CAPABILITY_LIFETIME;
+        let now = self.clock.now();
+        let lifetime = CAPABILITY_LIFETIME.try_into().ok();
+        let Some(expiry) = lifetime.and_then(|lifetime| now.checked_add(lifetime)) else {
+            return false;
+        };
         let mut sessions = locked(&self.sessions);
         if sessions.contains_key(&session.session) {
             return false;

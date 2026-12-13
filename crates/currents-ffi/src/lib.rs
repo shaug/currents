@@ -90,8 +90,9 @@ struct TestClock(std::sync::atomic::AtomicU64);
 #[cfg(feature = "synthetic-test-fixtures")]
 impl TrustedClock for TestClock {
     fn now(&self) -> currents_service::OffsetDateTime {
-        let offset = self.0.load(std::sync::atomic::Ordering::SeqCst);
-        currents_service::OffsetDateTime::now_utc() + Duration::from_secs(offset)
+        let now = currents_service::OffsetDateTime::now_utc();
+        let offset = Duration::from_secs(self.0.load(std::sync::atomic::Ordering::SeqCst));
+        (offset.try_into().ok()).map_or(now, |offset| now.saturating_add(offset))
     }
 }
 
