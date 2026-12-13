@@ -479,6 +479,18 @@ pub(crate) const GATES: &[Gate] = &[
             "docs/security/process-trust.md",
         ],
     ),
+    Gate::suites(
+        "CUR-036",
+        &[
+            "native/CurrentsPlatform/Sources/CurrentsOwner/OwnerService.swift",
+            "native/Tests/OwnerServiceTests.swift",
+            "xtask/src/native.rs",
+            "xtask/src/native/evidence.rs",
+            "docs/planning/contracts.md",
+            "docs/qualification/native-platform.md",
+            "docs/security/process-trust.md",
+        ],
+    ),
     Gate::suites("CUR-044", &[]),
     Gate::suites(
         "CUR-049",
@@ -1813,6 +1825,15 @@ pub(crate) const SUITES: &[Suite] = &[
         "xtask",
         "cur_035_",
         &["native::tests::cur_035_native_report"],
+    ),
+    // The native evidence refuses a macOS entry that lacks a test of the
+    // owner's bind at `handshake`.
+    Suite::exact(
+        "CUR-036",
+        "xtask",
+        "xtask",
+        "cur_036_",
+        &["native::tests::cur_036_native_report"],
     ),
     Suite::exact(
         "CUR-044",
