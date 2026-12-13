@@ -11,18 +11,25 @@ private let reason = "Open the synthetic dataset"
 /// `CurrentsStatus_Refused`.
 private let refused = EngineError.status(3)
 
+/// A step a fake runs before it answers.
+private typealias Hook = @Sendable () async -> Void
+
 /// An engine that records each backup's key, passes a restore check only
-/// under the latest one, and answers each report with `action`.
+/// under the latest one, and answers each report with `action` after
+/// `duringReport`.
 private actor FakeBackups: BackupEngine {
     private(set) var reports = 0
     private(set) var keys: [Data] = []
     var action = ProtectionReport.Action.wait
+    private var duringReport: Hook?
 
     func answer(_ action: ProtectionReport.Action) { self.action = action }
+    func duringReport(_ hook: @escaping Hook) { duringReport = hook }
     func setBackupDestination(_ folder: URL, on session: EngineSession) {}
 
-    func protectionReport(recoveryKeyStored: Bool, on session: EngineSession) -> ProtectionReport {
+    func protectionReport(recoveryKeyStored: Bool, on session: EngineSession) async -> ProtectionReport {
         reports += 1
+        await duringReport?()
         return ProtectionReport(action: action, degraded: ["Overdue"], rollback: nil)
     }
 
@@ -34,17 +41,52 @@ private actor FakeBackups: BackupEngine {
     }
 }
 
-/// An owner that records what it is shown and asked, and types `typed`.
+/// An owner that records what it is shown and asked, and types `typed`
+/// after `duringTyping`.
 private final class Owner: BackupOwner {
-    private let state = Mutex((events: [String](), keys: [String](), typed: String?.none))
+    private let state = Mutex((events: [String](), keys: [String](), typed: String?.none, duringTyping: Hook?.none))
     var events: [String] { state.withLock { $0.events } }
     var keys: [String] { state.withLock { $0.keys } }
     func type(_ text: String?) { state.withLock { $0.typed = text } }
+    func duringTyping(_ hook: @escaping Hook) { state.withLock { $0.duringTyping = hook } }
 
     func show(recoveryKey: String) { state.withLock { $0.events.append("key"); $0.keys.append(recoveryKey) } }
     func warnOfKeyLoss() { state.withLock { $0.events.append("warning") } }
-    func typeRecoveryKey() -> String? { state.withLock { $0.events.append("asked"); return $0.typed } }
+
+    func typeRecoveryKey() async -> String? {
+        let (typed, hook) = state.withLock { $0.events.append("asked"); return ($0.typed, $0.duringTyping) }
+        await hook?()
+        return typed
+    }
+
     func show(_ report: ProtectionReport) { state.withLock { $0.events.append("report") } }
+}
+
+/// A vault that counts recovery-key loads and answers a synthetic key
+/// after `duringLoad`. It holds no other key.
+private final class FakeVault: KeyVault {
+    private let state = Mutex((loads: 0, duringLoad: Hook?.none))
+    var loads: Int { state.withLock { $0.loads } }
+    func duringLoad(_ hook: @escaping Hook) { state.withLock { $0.duringLoad = hook } }
+
+    func loadRecoveryKey(keyID: UUID, reason: String) async throws -> DatasetKeyHandle {
+        let hook = state.withLock { $0.loads += 1; return $0.duringLoad }
+        await hook?()
+        return try DatasetKeyHandle(hex: String(repeating: "5a", count: 32))
+    }
+
+    func createDatasetKey(keyID: UUID) throws -> DatasetKeyHandle { throw KeyVaultError.malformed }
+    func loadDatasetKey(keyID: UUID, reason: String) throws -> DatasetKeyHandle { throw KeyVaultError.malformed }
+    func storeRecoveryKeyWithConsent(keyID: UUID, key: borrowing DatasetKeyHandle) {}
+    func retireKey(keyID: UUID) {}
+}
+
+/// Starts locking `rig` with the engine's close held until
+/// `rig.engine.release()`, and returns once the lock has begun.
+private func startLock(_ rig: Rig) async {
+    await rig.engine.hold()
+    Task { await rig.coordinator.lock(reason: .explicit) }
+    try? await until { await rig.coordinator.openDataset == nil }
 }
 
 /// `hex` with its first digit changed.
@@ -159,5 +201,38 @@ private func typo(_ hex: String) -> String { (hex.first == "0" ? "1" : "0") + he
     #expect(Set(rig.keychain.items.map(\.secret)) == Set(items))
     #expect(rig.keychain.reads == 2)
     #expect(await engine.reports == 3)
+}
+
+@Test func cur_033_native_lock_race() async throws {
+    enum Stage { case report, key }
+    for stage in [Stage.report, .key] {
+        for action in [ProtectionReport.Action.backUp, .askForRecoveryKey] {
+            let rig = try Rig()
+            let (engine, vault, owner) = (FakeBackups(), FakeVault(), Owner())
+            let scheduler = BackupScheduler(
+                coordinator: rig.coordinator, engine: engine, vault: vault, owner: owner, recoveryKeyStored: true
+            )
+            try await rig.coordinator.create(rig.location)
+            owner.type(String(repeating: "3c", count: 32))
+            await engine.answer(action)
+            // A lock starts while the engine answers the report, or while
+            // the vault loads the key or the owner types it.
+            let lock: Hook = { await startLock(rig) }
+            switch stage {
+            case .report: await engine.duringReport(lock)
+            case .key: vault.duringLoad(lock); owner.duringTyping(lock)
+            }
+            await scheduler.tick()
+
+            // The tick loads or asks for the key only if the lock started
+            // after the report, and it backs up nothing.
+            let reachedKey = stage == .key
+            #expect(vault.loads == (reachedKey && action == .backUp ? 1 : 0))
+            #expect(owner.events == (reachedKey && action == .askForRecoveryKey ? ["report", "asked"] : ["report"]))
+            #expect(await engine.keys.isEmpty)
+            await rig.engine.release()
+            try await until { await !rig.coordinator.holdsKey }
+        }
+    }
 }
 #endif
