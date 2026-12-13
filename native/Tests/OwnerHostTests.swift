@@ -1,6 +1,6 @@
 #if os(macOS)
 @testable import CurrentsEngine
-import CurrentsOwner
+@testable import CurrentsOwner
 import Foundation
 import Testing
 
@@ -29,6 +29,28 @@ private actor CountingEngine: DatasetEngine, SessionEngine {
         await engine.close()
         closed += 1
     }
+}
+
+/// Holds the first `pass()` until `release()`; later calls pass at once.
+private actor Gate {
+    private(set) var holding = false
+    private var used = false
+    private var held: CheckedContinuation<Void, Never>?
+
+    func pass() async {
+        guard !used else { return }
+        (used, holding) = (true, true)
+        await withCheckedContinuation { held = $0 }
+    }
+
+    func release() {
+        holding = false
+        held?.resume()
+    }
+}
+
+extension OwnerHost {
+    fileprivate func hold(at gate: Gate) { afterAccept = { await gate.pass() } }
 }
 
 private func start(_ host: OwnerHost, on support: URL) async -> Result<Void, any Error> {
@@ -95,6 +117,41 @@ private func mode(_ url: URL) throws -> Int? {
     try await next.start(applicationSupport: support)
     try await other.open(request: request, key: key)
     await other.close()
+    await next.shutdown()
+}
+
+@Test func cur_035_owner_shutdown_race() async throws {
+    let rig = try Rig()
+    let support = rig.location.applicationSupport
+    let reason = "Open the synthetic dataset"
+    let host = OwnerHost(vault: KeychainKeyVault(keychain: rig.keychain), engine: rig.engine)
+    try await host.start(applicationSupport: support)
+    try await host.create(rig.location)
+    _ = await host.coordinator.lock(reason: .explicit)
+    #expect(await rig.engine.opens == 1)
+    #expect(await rig.engine.closed == 1)
+
+    // Shutdown begins while an accepted unlock waits to reach the coordinator.
+    let gate = Gate()
+    await host.hold(at: gate)
+    let unlock = Task { try await host.unlock(rig.location, reason: reason) }
+    try await until { await gate.holding }
+    let shutdown = Task { await host.shutdown() }
+    try await until { await host.waitsForAccepted }
+
+    // An unlock that arrives after shutdown begins never reaches the engine.
+    await #expect(throws: OwnerError.notRunning) { try await host.unlock(rig.location, reason: reason) }
+    #expect(await rig.engine.opens == 1)
+
+    await gate.release()
+    try await unlock.value
+    await shutdown.value
+    #expect(await host.coordinator.openDataset == nil)
+    #expect(await rig.engine.opens == 2)
+    #expect(await rig.engine.closed == 2)
+
+    let next = OwnerHost(vault: KeychainKeyVault(keychain: rig.keychain), engine: FakeEngine())
+    try await next.start(applicationSupport: support)
     await next.shutdown()
 }
 
