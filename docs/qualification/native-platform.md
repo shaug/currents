@@ -42,8 +42,8 @@ tests` JSON, rejects missing/skipped/failed or duplicate test cases, and require
 `cur_035_single_owner()`, `cur_035_owner_shutdown()`,
 `cur_035_owner_shutdown_race()`, `cur_035_owner_bundle()`,
 `cur_035_impersonation()`, `cur_035_host_binding()`,
-`cur_035_lock_disconnects()`, `cur_035_name_squatting()` and
-`cur_035_endpoint_change()`. The
+`cur_035_lock_disconnects()`, `cur_035_name_squatting()`,
+`cur_035_endpoint_change()` and `cur_035_registration_adapter()`. The
 `CurrentsSynthetic` plan turns on Address
 Sanitizer for every test it runs. A macOS entry without exactly one
 `rust_build` receipt that has those arguments and exit 0 fails evaluation. The
@@ -76,7 +76,8 @@ sessions on it, sends requests and keyless maintenance requests, and closes it.
 It runs each blocking C call on its own serial dispatch queue, one call at a
 time. `CurrentsPlatformTests` links `CurrentsEngine`, and `currentsd` links it
 through `CurrentsOwner`. The macOS-only `CurrentsTransport` target holds the
-owner's XPC protocol and peer checks and links no Rust. In the tests,
+owner's XPC protocol, its peer checks and its LaunchAgent registration, and
+links no Rust. In the tests,
 `cur_034_engine_opens_and_closes()` creates, closes, reopens and closes a
 synthetic dataset, and the `cur_034_engine_*` tests in
 `native/Tests/EngineBridgeTests.swift` drive requests, faults after a commit and
@@ -108,8 +109,12 @@ The `cur_035_*` tests in `native/Tests/XPCClientTests.swift` run
 `XPCClient`. `cur_035_name_squatting()` points it at a fake owner that records
 each message, and `cur_035_endpoint_change()` drops and restarts a real
 `OwnerService` over the Rust engine.
+`cur_035_registration_adapter()` in `native/Tests/OwnerRegistrationTests.swift`
+drives `OwnerRegistration` over a synthetic agent service, never
+`SMAppService`, and checks that the built CurrentsApp holds the plist
+`SystemAgentService` names.
 None of these tests proves a real Keychain, LocalAuthentication, signing
-identity or launch by launchd.
+identity, launch by launchd or registration with macOS.
 `CurrentsPlatform`, the app fixtures' own executables and the iOS targets link
 no Rust.
 
