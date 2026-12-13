@@ -192,7 +192,9 @@ command only when one of its decisions names the session's client as actor,
 and an admitted command only when its actor is the session's client. A command
 the owner holds no record of answers only a session that may send commands.
 Each kind has a fixed client ID, so a client that reconnects reads its own
-results, and a command's ID and digest reveal nothing to another client.
+results. Another client that knows a command's ID and digest gets
+`unauthorized` and none of the result, though the refusal tells it that the
+command exists.
 
 ### Reconnection and retries
 
