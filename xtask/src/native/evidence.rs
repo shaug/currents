@@ -82,6 +82,8 @@ pub(super) const MACOS_TESTS: &[&str] = &[
     "cur_035_impersonation()",
     "cur_035_host_binding()",
     "cur_035_lock_disconnects()",
+    "cur_035_name_squatting()",
+    "cur_035_endpoint_change()",
     "cur_035_registration_adapter()",
 ];
 

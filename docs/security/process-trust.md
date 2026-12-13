@@ -107,6 +107,21 @@ fails the requirement. `currentsd` reads the team ID from its Info.plist key
 kind. A build without a team ID, or without an identifier for every kind,
 refuses every peer. The synthetic build sets neither key.
 
+### The client's check on the owner
+
+A Mac client reaches the owner through `XPCClient`
+(`native/CurrentsPlatform/Sources/CurrentsTransport/XPCClient.swift`). It asks
+its `PeerTrust` about each connection to the owner, first the bootstrap and
+then the endpoint, before the connection resumes. `CodeSigningPeerTrust` sets a
+requirement that names the Currents team and the owner's signing identifier,
+which a client reads from its Info.plist key `CurrentsOwnerIdentifier`. The OS
+then drops the connection when the owner's reply comes from code that fails
+the requirement, and `connect()` throws `ownerNotTrusted`. A build without a
+team ID or an owner identifier refuses every owner. The client sends nothing
+but `hello` until the endpoint's `handshake` reply passes the check, so a
+service that squats on `com.currents.owner` learns nothing private. The client
+does not check the owner's user ID.
+
 ### Sessions
 
 Each endpoint accepts one connection that `PeerTrust` admits for the kind
@@ -117,6 +132,27 @@ request on the connection's own session, so a request that names another
 client's session is refused `unauthorized`. When a connection is invalidated or
 interrupted, the owner revokes its session once; a client that reconnects says
 hello again and gets a new session.
+
+### Reconnection and retries
+
+`XPCClient.connect()` drops any session it holds, runs a new bootstrap and
+handshake, and returns the new session UUID. When it throws
+`ownerNotTrusted`, `unsupportedVersion`, `locked` or `unavailable`, the client
+holds no connection. `send(_:)` answers the four `EngineAnswer` cases,
+`connectionLost` when the request left and no answer came, and `disconnected`
+when the client holds no session and sends nothing. An interruption or
+invalidation of either connection drops the session for good. The client
+invalidates an interrupted connection, so XPC never resumes it, and the client
+never looks up `com.currents.owner` again until the caller calls `connect()`.
+After the owner restarts or the endpoint changes, private messages go only to
+an owner that passed a new check.
+
+A command that answered `connectionLost` may have committed. The caller
+connects again, then asks `GetCommandResult` with the original command ID and
+digest, or resends the identical command body in a `Submit` whose
+authorization names the new session. The engine looks up an earlier result for
+the command ID before it checks the expected head or the approval, so both
+answer the one commit.
 
 ### Lock order
 

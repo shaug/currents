@@ -1,0 +1,202 @@
+import Foundation
+import Synchronization
+
+/// Why `XPCClient.connect()` failed. The client then holds no connection.
+public enum XPCClientError: Error, Equatable, Sendable {
+    /// `PeerTrust` refused the owner, or the owner failed the code-signing
+    /// requirement the check set.
+    case ownerNotTrusted
+    /// The owner speaks another protocol version or no such client kind.
+    case unsupportedVersion
+    /// The dataset is locked.
+    case locked
+    /// No owner answered, or a connection failed before its reply.
+    case unavailable
+}
+
+/// What `XPCClient.send` answers: the four `EngineAnswer` cases, and two
+/// for a session the client no longer holds.
+public enum OwnerAnswer: Equatable, Sendable {
+    /// The engine's answer bytes, unchanged.
+    case response(Data)
+    /// The request reached the engine, and something failed after. A command
+    /// it submitted may have committed: a `GetCommandResult` request tells.
+    case resultUnknown
+    /// The dataset is locked, so the request never reached the engine.
+    case locked
+    /// The engine's C call answered this `CurrentsStatus` value and no
+    /// answer.
+    case failed(Int32)
+    /// The request left and no answer came, so a command may have
+    /// committed. The session is gone.
+    case connectionLost
+    /// The client holds no trusted session, so nothing was sent.
+    case disconnected
+}
+
+/// A Mac client's connection to the owner. `connect()` checks the owner
+/// before it sends anything but `hello`, and returns a new session. When a
+/// connection drops, its session is gone for good: nothing reconnects until
+/// the caller calls `connect()` again.
+public actor XPCClient {
+    private let client: ClientKind
+    private let trust: any PeerTrust
+    private let bootstrap: @Sendable () -> NSXPCConnection
+    private var current: (link: Link, session: UUID)?
+
+    /// `bootstrap` opens a new connection to the owner's bootstrap name.
+    public init(
+        client: ClientKind,
+        trust: any PeerTrust,
+        bootstrap: @escaping @Sendable () -> NSXPCConnection = { NSXPCConnection(machServiceName: ownerServiceName) }
+    ) {
+        (self.client, self.trust, self.bootstrap) = (client, trust, bootstrap)
+    }
+
+    /// The session `connect()` returned, or nil once its connection drops.
+    public var session: UUID? {
+        guard let current, !current.link.isDropped else { return nil }
+        return current.session
+    }
+
+    /// Drops any session, checks the bootstrap connection with `trust`, says
+    /// `hello`, checks the endpoint connection with `trust` again, runs
+    /// `handshake` and returns the new session UUID.
+    public func connect() async throws -> UUID {
+        drop()
+        let endpoint = try await hello()
+        let link = Link(NSXPCConnection(listenerEndpoint: endpoint))
+        guard trust.admitsOwner(link.connection) else {
+            link.close()
+            throw XPCClientError.ownerNotTrusted
+        }
+        link.activate(OwnerSession.self)
+        let reply = await call(link) { (proxy: any OwnerSession, reply) in proxy.handshake(reply: reply) }
+        guard case .success(let session) = reply, !link.isDropped else {
+            link.close()
+            if case .failure(let error) = reply { throw error }
+            throw XPCClientError.unavailable
+        }
+        drop()
+        current = (link, session)
+        return session
+    }
+
+    /// Sends the JSON `RequestV1` in `request` on the current session.
+    public func send(_ request: Data) async -> OwnerAnswer {
+        guard let link = current?.link, !link.isDropped else {
+            drop()
+            return .disconnected
+        }
+        let reply = await call(link) { (proxy: any OwnerSession, reply) in
+            proxy.send(request) { reply(SendReply(code: $0, bytes: $1)) }
+        }
+        guard case .success(let sent) = reply, let answer = sent.answer else {
+            link.close()
+            return .connectionLost
+        }
+        return answer
+    }
+
+    /// Says `hello` on a new bootstrap connection, which it closes after,
+    /// and returns the endpoint.
+    private func hello() async throws -> NSXPCListenerEndpoint {
+        let link = Link(bootstrap())
+        defer { link.close() }
+        guard trust.admitsOwner(link.connection) else { throw XPCClientError.ownerNotTrusted }
+        link.activate(OwnerBootstrap.self)
+        let kind = client.rawValue
+        let reply = try await call(link) { (proxy: any OwnerBootstrap, reply) in
+            proxy.hello(version: ownerProtocolVersion, client: kind) { reply(HelloReply(endpoint: $0, code: $1)) }
+        }.get()
+        switch (HelloCode(rawValue: reply.code), reply.endpoint) {
+        case (.ok, let endpoint?): return endpoint
+        case (.unsupportedVersion, nil): throw XPCClientError.unsupportedVersion
+        case (.locked, nil): throw XPCClientError.locked
+        default: throw XPCClientError.unavailable
+        }
+    }
+
+    /// Closes the current session's connection, if any.
+    private func drop() {
+        current?.link.close()
+        current = nil
+    }
+
+    /// Calls `body` with `link`'s proxy and returns the reply, or the error
+    /// when the connection fails before a reply.
+    private func call<Proxy, Reply: Sendable>(
+        _ link: Link, _ body: @Sendable (Proxy, @escaping @Sendable (Reply) -> Void) -> Void
+    ) async -> Result<Reply, XPCClientError> {
+        await withCheckedContinuation { continuation in
+            let once = Once(continuation)
+            let proxy = link.connection.remoteObjectProxyWithErrorHandler { error in
+                let refused = (error as NSError).code == NSXPCConnectionCodeSigningRequirementFailure
+                once.resume(.failure(refused ? .ownerNotTrusted : .unavailable))
+            }
+            body(proxy as! Proxy) { once.resume(.success($0)) }
+        }
+    }
+}
+
+private struct HelloReply: Sendable {
+    let endpoint: NSXPCListenerEndpoint?
+    let code: Int
+}
+
+private struct SendReply: Sendable {
+    let code: Int
+    let bytes: Data
+
+    /// The answer `code` and `bytes` hold, or nil when they hold none.
+    var answer: OwnerAnswer? {
+        switch SendCode(rawValue: code) {
+        case .response: .response(bytes)
+        case .resultUnknown: .resultUnknown
+        case .locked: .locked
+        case .failed where bytes.count == MemoryLayout<Int32>.size:
+            .failed(Int32(littleEndian: bytes.withUnsafeBytes { $0.loadUnaligned(as: Int32.self) }))
+        case .failed, nil: nil
+        }
+    }
+}
+
+/// One connection to the owner. It is dropped once either end invalidates
+/// or interrupts it, and an interrupted connection is invalidated, so it
+/// never resumes on its own. `NSXPCConnection` is safe to use from any
+/// thread.
+private final class Link: @unchecked Sendable {
+    let connection: NSXPCConnection
+    private let dropped = Atomic(false)
+
+    init(_ connection: NSXPCConnection) { self.connection = connection }
+
+    var isDropped: Bool { dropped.load(ordering: .sequentiallyConsistent) }
+
+    func activate(_ remote: Protocol) {
+        connection.remoteObjectInterface = NSXPCInterface(with: remote)
+        connection.invalidationHandler = { [self] in dropped.store(true, ordering: .sequentiallyConsistent) }
+        connection.interruptionHandler = { [self] in close() }
+        connection.activate()
+    }
+
+    func close() {
+        dropped.store(true, ordering: .sequentiallyConsistent)
+        connection.invalidate()
+    }
+}
+
+/// One continuation that the first of a reply and a connection error
+/// resumes.
+private final class Once<Value: Sendable>: Sendable {
+    private let state: Mutex<CheckedContinuation<Value, Never>?>
+
+    init(_ continuation: CheckedContinuation<Value, Never>) { state = Mutex(continuation) }
+
+    func resume(_ value: Value) {
+        state.withLock { continuation in
+            defer { continuation = nil }
+            return continuation
+        }?.resume(returning: value)
+    }
+}
