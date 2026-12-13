@@ -155,13 +155,18 @@ or any other failure.
 ### Sessions
 
 Each endpoint accepts one connection that `PeerTrust` admits for the kind
-named in `hello`. The owner binds an engine session for it with the kind's
-fixed client ID, a new session UUID and a new grant UUID. `handshake` answers
-the session UUID, and `send` restarts the coordinator's idle time and runs the
-request on the connection's own session, so a request that names another
-client's session is refused `unauthorized`. When a connection is invalidated or
-interrupted, the owner revokes its session once; a client that reconnects says
-hello again and gets a new session.
+named in `hello`. XPC delivers the connection with the peer's first message,
+and the OS checks that message against the signing requirement before the
+owner sees it. The owner binds no session when it accepts the connection. The
+first `handshake` binds an engine session with the kind's fixed client ID, a
+new session UUID and a new grant UUID, and answers the session UUID once the
+bind returns; a later `handshake` answers the same UUID. A peer that fails the
+requirement therefore never holds a session. A failed bind, or a `send` before
+any `handshake`, disconnects the client. `send` restarts the coordinator's idle
+time and runs the request on the connection's own session, so a request that
+names another client's session is refused `unauthorized`. When a connection is
+invalidated or interrupted, the owner revokes its session once if `handshake`
+bound one; a client that reconnects says hello again and gets a new session.
 
 ### Reconnection and retries
 

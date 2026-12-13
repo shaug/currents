@@ -12,8 +12,8 @@ private struct Shared<Object: AnyObject>: @unchecked Sendable {
 /// The owner's XPC server. The bootstrap listener answers `hello` only for a
 /// peer `PeerTrust` admits, and replies with a new one-use anonymous
 /// endpoint. That endpoint accepts one connection that `PeerTrust` admits for
-/// the kind named in `hello`, binds an engine session for it, and runs every
-/// request on that session. The bootstrap also runs `create` and `unlock` on
+/// the kind named in `hello`. The connection's first `handshake` binds an
+/// engine session for it, and every request runs on that session. The bootstrap also runs `create` and `unlock` on
 /// the service's host for a peer `PeerTrust.admitsSetup` admits.
 public final class OwnerService: NSObject, NSXPCListenerDelegate, Sendable {
     public let coordinator: LockCoordinator
@@ -93,16 +93,17 @@ public final class OwnerService: NSObject, NSXPCListenerDelegate, Sendable {
         return listener.endpoint
     }
 
-    /// Accepts the endpoint's one connection: binds a session for `kind` and
-    /// exports the session protocol on it.
+    /// Accepts the endpoint's one connection and exports the session
+    /// protocol on it. It binds no session: with a signing requirement, the
+    /// OS checks the peer only when its first message arrives.
     fileprivate func accept(_ connection: NSXPCConnection, on endpoint: Endpoint) -> Bool {
-        let host = HostSession(client: endpoint.kind.clientID, session: UUID(), grant: UUID())
         guard trust.admits(connection, as: endpoint.kind),
-              let binding = clients.promote(endpoint.id, to: Shared(object: connection), binding: host)
+              clients.promote(endpoint.id, to: Shared(object: connection))
         else { return false }
         let id = endpoint.id
+        let host = HostSession(client: endpoint.kind.clientID, session: UUID(), grant: UUID())
         connection.exportedInterface = NSXPCInterface(with: OwnerSession.self)
-        connection.exportedObject = Session(service: self, id: id, uuid: host.session, binding: binding)
+        connection.exportedObject = Session(service: self, id: id, host: host)
         connection.invalidationHandler = { [clients] in clients.disconnect(id) }
         connection.interruptionHandler = { [clients] in clients.disconnect(id) }
         connection.activate()
@@ -120,7 +121,8 @@ fileprivate final class Clients: Sendable {
 
     enum Entry {
         case listener(Shared<NSXPCListener>, Endpoint)
-        case client(Shared<NSXPCConnection>, Shared<NSXPCListener>, Binding)
+        /// A connection, and its session's bind once `handshake` starts it.
+        case client(Shared<NSXPCConnection>, Shared<NSXPCListener>, Binding?)
     }
 
     let engine: any SessionEngine
@@ -132,17 +134,30 @@ fileprivate final class Clients: Sendable {
         entries.withLock { $0[id] = entry }
     }
 
-    /// Replaces the endpoint `id` with a client entry for `connection` and
-    /// starts binding `host`, in one step, so a lock sees one entry or the
-    /// other. Answers nil when the endpoint was taken or invalidated. The
-    /// entry keeps the listener, because invalidating it would invalidate
-    /// the connection too.
-    func promote(_ id: UUID, to connection: Shared<NSXPCConnection>, binding host: HostSession) -> Binding? {
+    /// Replaces the endpoint `id` with a client entry for `connection` that
+    /// holds no bind. Answers false when the endpoint was taken or
+    /// invalidated. The entry keeps the listener, because invalidating it
+    /// would invalidate the connection too.
+    func promote(_ id: UUID, to connection: Shared<NSXPCConnection>) -> Bool {
         entries.withLock { entries in
-            guard case .listener(let listener, _) = entries[id] else { return nil }
-            let binding = Task { [engine] in try await engine.bind(host) }
-            entries[id] = .client(connection, listener, binding)
-            return binding
+            guard case .listener(let listener, _) = entries[id] else { return false }
+            entries[id] = .client(connection, listener, nil)
+            return true
+        }
+    }
+
+    /// The bind of the client `id`'s session. When `host` is set and the
+    /// client has none, starts binding `host` and records it in one step,
+    /// so a lock sees either no bind or one it must revoke. Answers nil when
+    /// the client is gone, or has no bind and `host` is nil.
+    func binding(_ id: UUID, starting host: HostSession? = nil) -> Binding? {
+        entries.withLock { entries in
+            guard case .client(let connection, let listener, let binding) = entries[id] else { return nil }
+            if let binding { return binding }
+            guard let host else { return nil }
+            let started = Task { [engine] in try await engine.bind(host) }
+            entries[id] = .client(connection, listener, started)
+            return started
         }
     }
 
@@ -170,7 +185,7 @@ fileprivate final class Clients: Sendable {
         case .client(let connection, let listener, let binding):
             connection.object.invalidate()
             listener.object.invalidate()
-            if let session = try? await binding.value { await engine.revoke(session) }
+            if let session = try? await binding?.value { await engine.revoke(session) }
         }
     }
 }
@@ -217,28 +232,30 @@ fileprivate final class Endpoint: NSObject, NSXPCListenerDelegate, Sendable {
     }
 }
 
-/// A client connection's exported object. It answers only once its session
-/// is bound, and a failed bind disconnects the client.
+/// A client connection's exported object. The first `handshake` binds
+/// `host`, and each answers once the bind returns. A failed bind, or a
+/// `send` before any `handshake`, disconnects the client.
 private final class Session: NSObject, OwnerSession, Sendable {
     let service: OwnerService
     let id: UUID
-    let uuid: UUID
-    let binding: Clients.Binding
+    let host: HostSession
 
-    init(service: OwnerService, id: UUID, uuid: UUID, binding: Clients.Binding) {
-        (self.service, self.id, self.uuid, self.binding) = (service, id, uuid, binding)
+    init(service: OwnerService, id: UUID, host: HostSession) {
+        (self.service, self.id, self.host) = (service, id, host)
     }
 
     func handshake(reply: @escaping @Sendable (UUID) -> Void) {
+        let binding = service.clients.binding(id, starting: host)
         Task {
-            guard (try? await binding.value) != nil else { return service.clients.disconnect(id) }
-            reply(uuid)
+            guard (try? await binding?.value) != nil else { return service.clients.disconnect(id) }
+            reply(host.session)
         }
     }
 
     func send(_ request: Data, reply: @escaping @Sendable (Int, Data) -> Void) {
+        let binding = service.clients.binding(id)
         Task {
-            guard let session = try? await binding.value else { return service.clients.disconnect(id) }
+            guard let session = try? await binding?.value else { return service.clients.disconnect(id) }
             await service.coordinator.clientRequested()
             let answer = await service.clients.engine.send(request, on: session)
             if service.dropsNextReply.exchange(false, ordering: .sequentiallyConsistent) {

@@ -26,6 +26,27 @@ private struct Trust: PeerTrust {
     func admitsOwner(_ connection: NSXPCConnection) -> Bool { false }
 }
 
+/// Admits every peer and records the kind of each endpoint check. With
+/// `dropsAdmitted` set, it invalidates each endpoint connection it admits,
+/// as the OS does when the peer's first message fails the signing
+/// requirement the real check sets.
+private final class RecordingTrust: PeerTrust {
+    let dropsAdmitted: Bool
+    private let kinds = Mutex([ClientKind]())
+    var admitted: [ClientKind] { kinds.withLock { $0 } }
+
+    init(dropsAdmitted: Bool = false) { self.dropsAdmitted = dropsAdmitted }
+
+    func admitsBootstrap(_ connection: NSXPCConnection) -> Bool { true }
+    func admits(_ connection: NSXPCConnection, as client: ClientKind) -> Bool {
+        kinds.withLock { $0.append(client) }
+        if dropsAdmitted { connection.invalidate() }
+        return true
+    }
+    func admitsSetup(_ connection: NSXPCConnection) -> Bool { false }
+    func admitsOwner(_ connection: NSXPCConnection) -> Bool { false }
+}
+
 /// An engine that records the session calls the owner makes for clients and
 /// each close, over the real engine when it has one. Without one, its
 /// sessions answer an empty `Query`. XPCClientTests uses it too.
@@ -299,5 +320,58 @@ func submit(as session: UUID) throws -> Data {
 
     await coordinator.stop()
     _ = await coordinator.lock(reason: .explicit)
+}
+
+// CUR-036: the owner binds a session at the client's first `handshake`, after
+// the OS has checked the peer's first message.
+
+/// Says hello on `owner`'s bootstrap as `kind` and connects to the endpoint,
+/// without sending a message.
+private func endpointClient(_ owner: ServiceOwner, as kind: ClientKind) async throws -> Client {
+    let answer = try #require(await hello(owner.bootstrap, as: kind))
+    return Client(try #require(answer.endpoint))
+}
+
+@Test func cur_036_bind_after_check() async throws {
+    // XPC delivers a connection to the endpoint with its first message, and
+    // the OS drops that message when the peer fails the requirement. A test
+    // cannot make the OS refuse an in-process peer, so this check drops each
+    // connection it admits.
+    let refusing = RecordingTrust(dropsAdmitted: true)
+    let refused = try await ServiceOwner(trust: refusing)
+    let dropped = try await endpointClient(refused, as: .app)
+    #expect(await dropped.handshake() == nil)
+    #expect(refusing.admitted == [.app])
+    #expect(await refused.service.coordinator.lock(reason: .explicit) == .fullyLocked)
+    #expect(await refused.engine.events == [.close])
+
+    // A `send` before `handshake` gets no reply and binds nothing.
+    let trust = RecordingTrust()
+    let owner = try await ServiceOwner(trust: trust)
+    let early = try await endpointClient(owner, as: .app)
+    #expect(try await early.send(submit(as: UUID())) == nil)
+    try await until { early.closed.isSet }
+    #expect(await owner.engine.events.isEmpty)
+
+    // A second `handshake` answers the first one's session.
+    let twice = try await endpointClient(owner, as: .cli)
+    let session = try #require(await twice.handshake())
+    #expect(await twice.handshake() == session)
+    #expect(trust.admitted == [.app, .cli])
+    #expect(await owner.engine.events == [.bind(client: ClientKind.cli.clientID, session: session)])
+
+    #expect(await owner.service.coordinator.lock(reason: .explicit) == .fullyLocked)
+    #expect(await owner.engine.events == [
+        .bind(client: ClientKind.cli.clientID, session: session), .revoke(session), .close
+    ])
+}
+
+@Test func cur_036_lock_before_handshake() async throws {
+    let owner = try await ServiceOwner(trust: RecordingTrust())
+    let client = try await endpointClient(owner, as: .app)
+    #expect(await owner.service.coordinator.lock(reason: .explicit) == .fullyLocked)
+    #expect(await client.handshake() == nil)
+    try await until { client.closed.isSet }
+    #expect(await owner.engine.events == [.close])
 }
 #endif
