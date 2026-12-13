@@ -1,6 +1,6 @@
 //! C13 full archive container. `docs/formats/archive-v1.md` defines the file.
 use crate::{HistoryReader, HistoryStream, ReplayReport, schema};
-use currents_cipher::{CipherPool, CipherProfileV1, RecoveryKey};
+use currents_cipher::{CipherError, CipherPool, CipherProfileV1, RecoveryKey};
 #[cfg(feature = "synthetic-test-fixtures")]
 use currents_types::ids::RecordId;
 use currents_types::{
@@ -314,6 +314,21 @@ impl ArchiveContainer {
         std::fs::File::open(directory(destination))
             .and_then(|directory| directory.sync_all())
             .map_err(|_| EngineError::unavailable())
+    }
+    /// Opens the archive at `path` read-only under `key` and closes it. A
+    /// file it cannot open answers `StorageFailure`, and a key SQLCipher
+    /// rejects answers `InvalidReference` naming `key`. The open reads only
+    /// the first page, so a damaged first page answers like a wrong key.
+    pub async fn check_key(path: &Path, key: &RecoveryKey) -> Result<(), EngineError> {
+        std::fs::File::open(path).map_err(|_| EngineError::unavailable())?;
+        match currents_cipher::open_archive_pool_read_only(path, key, CipherProfileV1, 1).await {
+            Ok(pool) => {
+                pool.close().await;
+                Ok(())
+            }
+            Err(CipherError::Rejected) => Err(EngineError::refused("key")),
+            Err(CipherError::Unavailable) => Err(EngineError::unavailable()),
+        }
     }
     /// Opens an archive read-only and checks its manifest, counts and digests.
     pub async fn open_full(

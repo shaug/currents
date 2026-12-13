@@ -197,8 +197,8 @@ impl OwnerDataset {
     }
 
     /// Checks that the active instance's latest backup restores under
-    /// `key`. Without a backup it answers `InvalidReference` naming
-    /// `archive`.
+    /// `key`, with `BackupCoordinator::check_restore`'s answers. Without a
+    /// backup it answers `InvalidReference` naming `archive`.
     pub async fn check_restore(&self, key: &RecoveryKey) -> Result<(), EngineError> {
         let now = OffsetDateTime::now_utc();
         let mut registry = self.registry.lock().await;

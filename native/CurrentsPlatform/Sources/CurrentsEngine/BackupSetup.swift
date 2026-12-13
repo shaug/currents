@@ -1,3 +1,4 @@
+import CurrentsFFI
 import Foundation
 
 /// The engine's judgment of a dataset's backups (C13): what the host does
@@ -153,11 +154,13 @@ public actor BackupScheduler {
     /// key. `askForRecoveryKey` asks for the key only when the latest backup
     /// is under the active key ID, and otherwise asks the owner to set up
     /// backups again; it backs up with the typed key only when that backup
-    /// restores under it, and drops the key after. A locked dataset asks
-    /// nothing and loads no key. A lock can start while the tick waits, so
-    /// the tick checks again before it loads or asks for the key, before it
-    /// checks a typed key and before it backs up. A failed backup shows in
-    /// the next report.
+    /// restores under it, and drops the key after. A malformed key or a check
+    /// the engine refuses warns of a wrong key; any other failed check asks
+    /// the owner to set up backups again. A locked dataset asks nothing and
+    /// loads no key. A lock can start while the tick waits, so the tick
+    /// checks again before it loads or asks for the key, before it checks a
+    /// typed key and before it backs up. A failed backup shows in the next
+    /// report.
     public func tick() async {
         guard let (session, location) = await coordinator.openDataset,
               let report = try? await engine.protectionReport(recoveryKeyStored: recoveryKeyStored, on: session)
@@ -179,6 +182,8 @@ public actor BackupScheduler {
                 try await key.checkRestore(on: engine, session: session)
                 guard await unlocked else { return }
                 try? await key.backUp(on: engine, session: session)
+            } catch let error as EngineError where error != .status(Int32(CurrentsStatus_Refused.rawValue)) {
+                if await unlocked { await owner.askToSetUpAgain() }
             } catch {
                 if await unlocked { await owner.warnOfWrongKey() }
             }
