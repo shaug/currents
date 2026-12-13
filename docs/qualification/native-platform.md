@@ -38,7 +38,8 @@ tests` JSON, rejects missing/skipped/failed or duplicate test cases, and require
 `cur_032_native_lock_drops_key()`, `cur_032_native_scheduler()`,
 `cur_032_native_lock_cancels_check()`, `cur_033_native_setup()`, `cur_033_native_consent()`,
 `cur_033_native_schedule()`, `cur_035_single_owner()`,
-`cur_035_owner_shutdown()`, `cur_035_owner_bundle()`,
+`cur_035_owner_shutdown()`, `cur_035_owner_shutdown_race()`,
+`cur_035_owner_bundle()`,
 `cur_035_impersonation()`, `cur_035_host_binding()` and
 `cur_035_lock_disconnects()`. The
 `CurrentsSynthetic` plan turns on Address

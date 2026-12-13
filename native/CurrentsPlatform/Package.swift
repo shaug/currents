@@ -45,7 +45,13 @@ let package = Package(
             ]
         ),
         .target(name: "CurrentsTransport"),
-        .target(name: "CurrentsOwner", dependencies: ["CurrentsEngine", "CurrentsTransport"]),
+        .target(
+            name: "CurrentsOwner",
+            dependencies: ["CurrentsEngine", "CurrentsTransport"],
+            // Release tests reach `OwnerHost`'s test hook through
+            // `@testable import`, as with CurrentsEngine.
+            swiftSettings: [.unsafeFlags(["-enable-testing"])]
+        ),
         .executableTarget(name: "CurrentsPlatformProbe", dependencies: ["CurrentsPlatform"]),
         .testTarget(name: "CurrentsPlatformTests", dependencies: ["CurrentsPlatform"])
     ],

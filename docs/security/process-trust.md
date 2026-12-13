@@ -41,15 +41,16 @@ only when a client looks up `com.currents.owner`.
 
 On `SIGTERM`, `currentsd` calls `OwnerHost.shutdown()` and exits 0. Shutdown:
 
-1. locks the dataset with the `explicit` reason and waits until the engine's
+1. refuses new `create` and `unlock` calls with `OwnerError.notRunning` and
+   waits until every call it had already accepted returns or throws;
+2. locks the dataset with the `explicit` reason and waits until the engine's
    close returns, which also drops the key handle;
-2. stops the coordinator's session-lock observers and its schedule timer; and
-3. closes `owner.lock`, which releases the owner lock.
+3. stops the coordinator's session-lock observers and its schedule timer; and
+4. closes `owner.lock`, which releases the owner lock.
 
-Once shutdown begins, the host refuses `create` and `unlock` with
-`OwnerError.notRunning`. A second `shutdown()` returns at once. Because the
-owner lock outlives the dataset's close, a new owner cannot start while the old
-one still holds the dataset open.
+The wait comes first because an accepted call could otherwise open the dataset
+after the lock. A second `shutdown()` returns at once. Because the owner lock outlives the dataset's close, a new owner cannot start
+while the old one still holds the dataset open.
 
 ## Clients
 

@@ -20,6 +20,16 @@ public actor OwnerHost {
     /// `owner.lock`, open and locked while the host runs.
     private var lockFile: Int32?
     private var stopping = false
+    /// `create` and `unlock` calls that passed the `stopping` check and
+    /// have not returned or thrown.
+    private var accepted = 0
+    /// `shutdown()` calls waiting for `accepted` to reach zero.
+    private var drained: [CheckedContinuation<Void, Never>] = []
+    /// Tests only: runs in each accepted call after the `stopping` check and
+    /// before the coordinator call.
+    var afterAccept: (@Sendable () async -> Void)?
+    /// Whether a `shutdown()` call waits for accepted calls to return.
+    var waitsForAccepted: Bool { !drained.isEmpty }
 
     /// The default `trust` refuses every peer.
     public init(
@@ -54,23 +64,45 @@ public actor OwnerHost {
 
     /// Makes the dataset's key and creates the dataset.
     public func create(_ location: DatasetLocation) async throws {
-        guard lockFile != nil, !stopping else { throw OwnerError.notRunning }
+        try await accept()
+        defer { finish() }
         try await coordinator.create(location)
     }
 
     /// Loads the dataset's key, after the owner authenticates for `reason`,
     /// and opens the dataset.
     public func unlock(_ location: DatasetLocation, reason: String) async throws {
-        guard lockFile != nil, !stopping else { throw OwnerError.notRunning }
+        try await accept()
+        defer { finish() }
         try await coordinator.unlock(location, reason: reason)
     }
 
-    /// Locks the dataset and waits until the engine's close returns, stops
-    /// the coordinator's observers and timer, and then releases the owner
-    /// lock. A second call returns at once.
+    /// Counts a `create` or `unlock` call until its `finish()`, so
+    /// `shutdown()` waits for it. Throws `notRunning` before `start` or once
+    /// shutdown begins.
+    private func accept() async throws {
+        guard lockFile != nil, !stopping else { throw OwnerError.notRunning }
+        accepted += 1
+        await afterAccept?()
+    }
+
+    /// Ends an accepted call, and resumes the waiting `shutdown()` calls
+    /// after the last one.
+    private func finish() {
+        accepted -= 1
+        guard accepted == 0 else { return }
+        drained.forEach { $0.resume() }
+        drained = []
+    }
+
+    /// Waits until every accepted `create` and `unlock` returns, locks the
+    /// dataset and waits until the engine's close returns, stops the
+    /// coordinator's observers and timer, and then releases the owner lock.
+    /// A second call returns at once.
     public func shutdown() async {
         guard lockFile != nil else { return }
         stopping = true
+        if accepted > 0 { await withCheckedContinuation { drained.append($0) } }
         _ = await coordinator.lock(reason: .explicit)
         await coordinator.stop()
         guard let file = lockFile else { return }
