@@ -319,6 +319,10 @@ impl Service {
             .authenticate(ctx, self.inner.dataset, capability, now)?;
         Ok(now)
     }
+    /// The host whose grants authorize this service's requests.
+    pub(crate) fn host(&self) -> &dyn HostGrants {
+        self.inner.host.as_ref()
+    }
     /// The dataset this service holds.
     pub(crate) fn dataset(&self) -> DatasetId {
         self.inner.dataset

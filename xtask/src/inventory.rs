@@ -482,6 +482,13 @@ pub(crate) const GATES: &[Gate] = &[
     Gate::suites(
         "CUR-036",
         &[
+            "crates/currents-ffi/src/grants.rs",
+            "crates/currents-ffi/src/lib.rs",
+            "crates/currents-ffi/tests/scoped_authority.rs",
+            "crates/currents-service/src/owner.rs",
+            "include/currents.h",
+            "native/CurrentsPlatform/Sources/CurrentsEngine/EngineActor.swift",
+            "native/CurrentsPlatform/Sources/CurrentsEngine/LockCoordinator.swift",
             "native/CurrentsPlatform/Sources/CurrentsOwner/OwnerService.swift",
             "native/Tests/OwnerServiceTests.swift",
             "xtask/src/native.rs",
@@ -1826,14 +1833,24 @@ pub(crate) const SUITES: &[Suite] = &[
         "cur_035_",
         &["native::tests::cur_035_native_report"],
     ),
-    // The native evidence refuses a macOS entry that lacks a test of the
-    // owner's bind at `handshake`.
+    // The native evidence refuses a macOS entry that lacks a CUR-036 test.
     Suite::exact(
         "CUR-036",
         "xtask",
         "xtask",
         "cur_036_",
         &["native::tests::cur_036_native_report"],
+    ),
+    Suite::exact(
+        "CUR-036",
+        "currents-ffi",
+        "scoped_authority",
+        "",
+        &[
+            "cur_036_fresh_authorization_time",
+            "cur_036_operation_scope",
+            "cur_036_4",
+        ],
     ),
     Suite::exact(
         "CUR-044",

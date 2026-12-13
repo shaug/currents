@@ -157,10 +157,12 @@ CurrentsScheduleAction currents_host_schedule_v1(bool unlocked,
 
 /**
  * Binds a session on `service` from the JSON `HostSessionV1` in `context`,
- * a client identity the host has verified, and writes the session's handle
- * to `out_session`. A context that adds a field, or names a session ID
- * bound before, answers `InvalidArgument`. Every request on the session
- * runs with this identity; no request can choose its own.
+ * a client identity the host has verified and the scope it grants, and
+ * writes the session's handle to `out_session`. The session's capability
+ * expires an hour after the bind. A context that adds a field, or names a
+ * session ID bound before, answers `InvalidArgument`. Every request on the
+ * session runs with this identity and scope; no request can choose its
+ * own.
  *
  * # Safety
  *

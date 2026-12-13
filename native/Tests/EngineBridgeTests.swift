@@ -193,7 +193,8 @@ private struct Bench {
         let host = try HostSession(
             client: #require(UUID(uuidString: id(800))),
             session: #require(UUID(uuidString: id(1))),
-            grant: #require(UUID(uuidString: id(900)))
+            grant: #require(UUID(uuidString: id(900))),
+            scope: .owner
         )
         session = try await engine.bind(host)
     }

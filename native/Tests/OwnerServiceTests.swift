@@ -374,4 +374,61 @@ private func endpointClient(_ owner: ServiceOwner, as kind: ClientKind) async th
     try await until { client.closed.isSet }
     #expect(await owner.engine.events == [.close])
 }
+
+// CUR-036: each session holds its client kind's scope, and the host binds a
+// new session of its own before its capability expires.
+
+/// A history query of the dataset at commit 0.
+private func historyQuery() throws -> Data {
+    let day: [String: Any] = ["basis": "Effective", "end": "2026-11-09", "start": "2026-11-09"]
+    let basis: [String: Any] = [
+        "dataset_id": dataset, "effective_scope": day, "evaluation_instant": "2026-11-09T12:00:00Z",
+        "query_semantics_version": 1, "selection_policy_version": 1, "through_commit": "0",
+        "unit_catalog_version": 1
+    ]
+    let filter: [String: Any] = [
+        "accounts": [String](), "categories": [String](), "components": [String](), "dates": day,
+        "listing": "Legs", "page_cursor": NSNull(), "parties": [String](), "tags": [String]()
+    ]
+    return try json(["kind": "Query", "value": ["kind": "QueryHistory", "value": ["basis": basis, "filter": filter]]])
+}
+
+/// The kind of the response in `answer`, and its error class.
+private func response(_ answer: (code: Int, bytes: Data)?) throws -> (kind: String?, errorClass: String?) {
+    let answer = try #require(answer)
+    #expect(answer.code == SendCode.response.rawValue)
+    let envelope = try #require(JSONSerialization.jsonObject(with: answer.bytes) as? [String: Any])
+    return (envelope["kind"] as? String, (envelope["value"] as? [String: Any])?["class"] as? String)
+}
+
+@Test func cur_036_client_scopes() async throws {
+    let owner = try await ServiceOwner(trust: Trust(), real: true)
+    let query = try historyQuery()
+    for kind in [ClientKind.importer, .mcp, .authorizationHelper] {
+        let client = try await session(owner, as: kind).client
+        let refused = try response(await client.send(query))
+        #expect(refused.kind == "Error", "\(kind)")
+        #expect(refused.errorClass == "unauthorized", "\(kind)")
+    }
+    let app = try await session(owner, as: .app).client
+    #expect(try response(await app.send(query)).kind == "Query")
+    #expect(await owner.service.coordinator.lock(reason: .explicit) == .fullyLocked)
+}
+
+@Test func cur_036_host_session_renewal() async throws {
+    let owner = try await ServiceOwner(trust: Trust())
+    let coordinator = owner.service.coordinator
+    let first = try #require(await coordinator.openDataset?.session)
+    owner.controls.advance(LockCoordinator.sessionRenewal - .seconds(1))
+    await coordinator.tick()
+    #expect(await coordinator.openDataset?.session == first)
+
+    owner.controls.advance(.seconds(1))
+    await coordinator.tick()
+    let renewed = try #require(await coordinator.openDataset?.session)
+    #expect(renewed != first)
+    // The old session stays bound, so a call running on it finishes.
+    #expect(await owner.engine.events.isEmpty)
+    #expect(await coordinator.lock(reason: .explicit) == .fullyLocked)
+}
 #endif

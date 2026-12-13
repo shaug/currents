@@ -98,6 +98,9 @@ impl HostGrants for ScopedHost {
         }
         Ok(())
     }
+    fn authorize_staging(&self, c: &RequestContext) -> Result<(), EngineError> {
+        self.0.authorize_staging(c)
+    }
 }
 
 /// The domain planner, with a synthetic history query beside it.

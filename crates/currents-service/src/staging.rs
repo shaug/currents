@@ -44,6 +44,7 @@ impl Service {
         chunk: EvidenceChunkV1,
     ) -> Result<StagedEvidenceV1, EngineError> {
         self.authenticate(&ctx, None)?;
+        self.host().authorize_staging(&ctx)?;
         if chunk.dataset_id != self.dataset() {
             return Err(error(ErrorClass::Unauthorized));
         }

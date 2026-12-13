@@ -101,13 +101,26 @@ public final class OwnerService: NSObject, NSXPCListenerDelegate, Sendable {
               clients.promote(endpoint.id, to: Shared(object: connection))
         else { return false }
         let id = endpoint.id
-        let host = HostSession(client: endpoint.kind.clientID, session: UUID(), grant: UUID())
+        let host = HostSession(client: endpoint.kind.clientID, session: UUID(), grant: UUID(), scope: endpoint.kind.scope)
         connection.exportedInterface = NSXPCInterface(with: OwnerSession.self)
         connection.exportedObject = Session(service: self, id: id, host: host)
         connection.invalidationHandler = { [clients] in clients.disconnect(id) }
         connection.interruptionHandler = { [clients] in clients.disconnect(id) }
         connection.activate()
         return true
+    }
+}
+
+extension ClientKind {
+    /// The scope a session of this kind holds. The app and the CLI act for
+    /// the owner, the importer only stages and publishes imports, and the
+    /// MCP bridge and the authorization helper send nothing through `send`.
+    var scope: SessionScope {
+        switch self {
+        case .app, .cli: .owner
+        case .importer: SessionScope(reads: false, operations: ["PublishImport"])
+        case .mcp, .authorizationHelper: SessionScope(reads: false, operations: [])
+        }
     }
 }
 

@@ -6,7 +6,7 @@ use currents_protocol::{
     AuthorizationEnvelope, CommandBodyV1, PreviewV1, QueryV1, RequestContext, decode,
 };
 use currents_service::{
-    ApprovalChallenge, HostGrants, OpenMode, OwnerDataset, OwnerOpenV1, ResultAccess,
+    ApprovalChallenge, HostGrants, OpenMode, OwnerDataset, OwnerOpenV1, ResultAccess, SystemClock,
 };
 use currents_storage::{DatasetKey, KeyId};
 use currents_types::{
@@ -84,6 +84,9 @@ impl HostGrants for Refuse {
     fn authorize_query(&self, _: &RequestContext, _: &QueryV1) -> Result<(), EngineError> {
         refused()
     }
+    fn authorize_staging(&self, _: &RequestContext) -> Result<(), EngineError> {
+        refused()
+    }
 }
 
 /// A temporary home whose `Library/Application Support` is the private root.
@@ -119,7 +122,13 @@ async fn open_at(support: &Path, mode: OpenMode, key: u8) -> Result<OwnerDataset
         key_id: key_id(),
         mode,
     };
-    OwnerDataset::open(&request, DatasetKey::new([key; 32]), Arc::new(Refuse)).await
+    OwnerDataset::open(
+        &request,
+        DatasetKey::new([key; 32]),
+        Arc::new(Refuse),
+        Arc::new(SystemClock),
+    )
+    .await
 }
 
 /// The scratch directories this process holds in the temporary directory.

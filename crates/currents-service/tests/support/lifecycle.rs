@@ -272,6 +272,9 @@ impl HostGrants for Host {
         }
         Ok(())
     }
+    fn authorize_staging(&self, _: &RequestContext) -> Result<(), EngineError> {
+        Ok(())
+    }
 }
 pub struct Planner;
 impl CommandPlanner for Planner {
