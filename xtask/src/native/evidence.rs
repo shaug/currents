@@ -73,6 +73,8 @@ pub(super) const MACOS_TESTS: &[&str] = &[
     "cur_033_native_consent()",
     "cur_033_native_schedule()",
     "cur_033_native_lock_race()",
+    "cur_033_native_typed_key_check()",
+    "cur_033_native_typed_key_setup_again()",
     "cur_035_single_owner()",
     "cur_035_owner_shutdown()",
     "cur_035_owner_shutdown_race()",
