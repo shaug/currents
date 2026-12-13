@@ -55,8 +55,9 @@ call macOS once and answer the new state. `state()` reads one of:
   Items.
 - `notFound`: macOS cannot find the plist in the app bundle.
 - `failed`: the last register or unregister threw. The state keeps the
-  error's domain and code but not the system's message text, and it stays
-  until a later call succeeds.
+  error's domain and code but not the system's message text. It stays until a
+  later call succeeds or macOS reports another status, as when the user
+  approves the agent in Login Items.
 
 While the state is `requiresApproval` or `failed`, the only action a client
 offers is `openApprovalSettings()`, which opens Login Items. Clients never

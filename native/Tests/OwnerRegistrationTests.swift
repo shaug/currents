@@ -78,6 +78,10 @@ private func files(under root: URL) throws -> [String: Data] {
     #expect(state == .failed(domain: "org.currents.synthetic", code: 7))
     #expect(!String(describing: state).contains("Synthetic message"))
     #expect(failing.calls == [.register])
+    // Approval in Login Items changes the status, which ends the failure.
+    failing.set(.enabled)
+    #expect(await failed.state() == .enabled)
+    #expect(failing.calls == [.register])
 
     // Unregistering needs consent and leaves the user's data alone.
     let home = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)

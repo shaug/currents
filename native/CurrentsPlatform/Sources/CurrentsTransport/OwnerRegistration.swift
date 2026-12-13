@@ -51,20 +51,23 @@ public enum RegistrationError: Error, Equatable {
 /// touches a dataset.
 public actor OwnerRegistration {
     private let service: any AgentService
-    /// The last register or unregister failure, until one succeeds.
-    private var failure: RegistrationState?
+    /// The last register or unregister failure and the status macOS
+    /// reported then. It stands until a call succeeds or the status changes,
+    /// as when the user approves the agent in Login Items.
+    private var failure: (state: RegistrationState, status: SMAppService.Status)?
 
     public init(service: any AgentService) { self.service = service }
 
-    /// The last failure, or else what macOS reports.
+    /// The last failure while it stands, or else what macOS reports.
     public func state() -> RegistrationState {
-        if let failure { return failure }
-        return switch service.status {
+        let status = service.status
+        if let failure, failure.status == status { return failure.state }
+        return switch status {
         case .notRegistered: .notRegistered
         case .enabled: .enabled
         case .requiresApproval: .requiresApproval
         case .notFound: .notFound
-        @unknown default: .failed(domain: "SMAppService.Status", code: service.status.rawValue)
+        @unknown default: .failed(domain: "SMAppService.Status", code: status.rawValue)
         }
     }
 
@@ -77,7 +80,7 @@ public actor OwnerRegistration {
             try service.register()
             failure = nil
         } catch {
-            failure = Self.failed(error)
+            failure = (Self.failed(error), service.status)
         }
         return state()
     }
@@ -91,7 +94,7 @@ public actor OwnerRegistration {
             try await service.unregister()
             failure = nil
         } catch {
-            failure = Self.failed(error)
+            failure = (Self.failed(error), service.status)
         }
         return state()
     }
