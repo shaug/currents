@@ -137,8 +137,10 @@ public actor BackupScheduler {
 
     /// Shows the engine's report and acts on it. `backUp` loads the stored
     /// key; `askForRecoveryKey` backs up with a typed key and drops it after.
-    /// A locked dataset asks nothing and loads no key. A failed backup shows
-    /// in the next report.
+    /// A locked dataset asks nothing and loads no key. A lock can start
+    /// while the tick waits, so the tick checks again before it loads or
+    /// asks for the key and before it backs up. A failed backup shows in the
+    /// next report.
     public func tick() async {
         guard let (session, location) = await coordinator.openDataset,
               let report = try? await engine.protectionReport(recoveryKeyStored: recoveryKeyStored, on: session)
@@ -147,12 +149,21 @@ public actor BackupScheduler {
         switch report.action {
         case .wait: return
         case .backUp:
-            guard let key = try? await vault.loadRecoveryKey(keyID: location.keyID, reason: "Back up the dataset")
+            guard await unlocked,
+                  let key = try? await vault.loadRecoveryKey(keyID: location.keyID, reason: "Back up the dataset"),
+                  await unlocked
             else { return }
             try? await key.backUp(on: engine, session: session)
         case .askForRecoveryKey:
-            guard let typed = await owner.typeRecoveryKey(), let key = try? DatasetKeyHandle(hex: typed) else { return }
+            guard await unlocked, let typed = await owner.typeRecoveryKey(),
+                  let key = try? DatasetKeyHandle(hex: typed), await unlocked
+            else { return }
             try? await key.backUp(on: engine, session: session)
         }
+    }
+
+    /// Whether the dataset is open and no lock has started.
+    private var unlocked: Bool {
+        get async { await coordinator.openDataset != nil }
     }
 }
