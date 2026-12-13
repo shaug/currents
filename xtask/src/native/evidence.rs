@@ -52,8 +52,8 @@ pub(super) const RUST_BUILD_ARGS: &[&str] = &[
 pub(super) const SHARED_TESTS: &[&str] = &["cur_004_4()", "cur_004_actor_c_roundtrip()"];
 
 /// The Swift tests only macOS runs: the bundle launch, the Rust engine and
-/// the owner host's key custody and backups, and the owner process and its
-/// XPC peer checks.
+/// the owner host's key custody and backups, and the owner process, its XPC
+/// peer checks and its LaunchAgent registration.
 pub(super) const MACOS_TESTS: &[&str] = &[
     "cur_004_1()",
     "cur_034_engine_opens_and_closes()",
@@ -84,6 +84,7 @@ pub(super) const MACOS_TESTS: &[&str] = &[
     "cur_035_lock_disconnects()",
     "cur_035_name_squatting()",
     "cur_035_endpoint_change()",
+    "cur_035_registration_adapter()",
     "cur_035_client_create()",
     "cur_035_client_unlock()",
     "cur_035_client_unlock_kind()",
