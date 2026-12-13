@@ -320,6 +320,7 @@ dependencies = [
  "currents-ffi",
  "currents-protocol",
  "currents-service",
+ "currents-types",
  "serde_json",
  "tempfile",
  "tokio",

@@ -22,6 +22,7 @@ private struct Trust: PeerTrust {
 
     func admitsBootstrap(_ connection: NSXPCConnection) -> Bool { bootstrap }
     func admits(_ connection: NSXPCConnection, as client: ClientKind) -> Bool { kinds.contains(client) }
+    func admitsSetup(_ connection: NSXPCConnection) -> Bool { kinds.contains(.app) }
     func admitsOwner(_ connection: NSXPCConnection) -> Bool { false }
 }
 

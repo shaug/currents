@@ -29,6 +29,16 @@ pub struct OwnerOpenV1 {
     pub mode: OpenMode,
 }
 
+/// The owner host's request for a dataset's active key ID. Like
+/// `OwnerOpenV1`, it refuses unknown fields and has no `Debug`.
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OwnerKeyIdV1 {
+    /// The owner's `Library/Application Support` directory.
+    pub application_support: String,
+    pub dataset_id: DatasetId,
+}
+
 /// Whether an open makes a new dataset or opens an existing one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize)]
 pub enum OpenMode {
@@ -116,6 +126,14 @@ impl OwnerDataset {
             registry: Mutex::new(registry),
             marker,
         })
+    }
+
+    /// The key ID that the `CURRENT` marker of the dataset `request` names
+    /// records. It takes no lock and writes nothing, so it answers while
+    /// the dataset is open. Refuses a dataset with no registry or no active
+    /// generation with `dataset_id`.
+    pub fn active_key_id(request: &OwnerKeyIdV1) -> Result<KeyId, EngineError> {
+        PrivateRoot::new(Path::new(&request.application_support))?.active_key_id(request.dataset_id)
     }
 
     /// The running service.

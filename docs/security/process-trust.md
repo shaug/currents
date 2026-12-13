@@ -95,6 +95,36 @@ but `hello` until the endpoint's `handshake` reply passes the check, so a
 service that squats on `com.currents.owner` learns nothing private. The client
 does not check the owner's user ID.
 
+### Create and unlock
+
+A client that finds the dataset locked asks the owner to open it on the
+bootstrap connection. `create(reply:)` makes the user's one dataset, and
+`unlock(reason:reply:)` opens it after the owner's Keychain prompt shows
+`reason`. The owner runs both through `OwnerHost.create()` and
+`OwnerHost.unlock(reason:)`, so shutdown waits for them. The client then calls
+`hello` as usual. `XPCClient.create()` and `unlock(reason:)` make each call on
+a new bootstrap connection after the same check on the owner that `connect()`
+makes.
+
+Only the app may ask. The bootstrap's code-signing requirement admits any
+Currents identifier, and a connection takes one requirement, so
+`PeerTrust.admitsSetup` checks the peer when the call arrives.
+`CodeSigningPeerTrust` refuses a peer whose user ID differs from the owner's,
+and otherwise checks the code of the peer's process against a requirement that
+names the Currents team and the app's identifier. A peer it refuses gets
+`refused`, and the owner opens nothing.
+
+`create` makes a random dataset ID and key ID, makes the key, creates the
+dataset, and then writes `<Application Support>/Currents/owner.json` at 0600.
+That file holds only the dataset ID. `create` answers `alreadyOpen` while a
+dataset is open or opening, and `refused` when `owner.json` exists, so a user
+has one dataset. `unlock` reads the dataset ID from `owner.json` and the key ID
+from the dataset's `CURRENT` marker through `currents_active_key_id_v1`, so the
+key ID matches the active generation after a key rotation. It answers
+`noDataset` when either is missing and `alreadyOpen` while the dataset is open.
+Both answer `ok` once the dataset is open, and `refused` for a refused prompt
+or any other failure.
+
 ### Sessions
 
 Each endpoint accepts one connection that `PeerTrust` admits for the kind
@@ -143,3 +173,6 @@ These checks prove the peer's user and signing identity, not the owner's
 intent. Malware running as the user, root, and a malicious signed update stay
 outside this boundary. The OS checks the requirement on messages the owner
 receives, so the owner sends no private payload before a peer passes it.
+The app check on `create` and `unlock` reads the peer's code by process ID,
+so it relies on the bootstrap's requirement to keep code outside Currents off
+that connection.

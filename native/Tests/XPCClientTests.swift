@@ -1,24 +1,28 @@
 #if os(macOS)
+@testable import CurrentsEngine
 @testable import CurrentsOwner
 import CurrentsTransport
 import Foundation
 import Synchronization
 import Testing
 
-// CUR-035: a Mac client's checks on the owner and its reconnection. In-process
-// anonymous listeners stand in for `com.currents.owner`. All data is
-// synthetic.
+// CUR-035: a Mac client's checks on the owner, its reconnection, and its
+// requests to create and unlock the dataset. In-process anonymous listeners
+// stand in for `com.currents.owner`. All data is synthetic.
 
 /// The dataset `body` names.
 private let dataset = "00000000-0000-0000-0000-000003400004"
+private let reason = "Open the synthetic dataset"
 
 /// Admits every peer the owner checks and counts the bootstrap connections,
-/// and admits the first `owners` owner connections a client checks.
+/// admits `create` and `unlock` when `app` is set, and admits the first
+/// `owners` owner connections a client checks.
 private final class Checks: PeerTrust {
     private let owners: Int
+    private let app: Bool
     private let counts = Mutex((bootstraps: 0, owners: 0))
 
-    init(owners: Int = .max) { self.owners = owners }
+    init(owners: Int = .max, app: Bool = true) { (self.owners, self.app) = (owners, app) }
 
     var bootstraps: Int { counts.withLock { $0.bootstraps } }
 
@@ -28,6 +32,8 @@ private final class Checks: PeerTrust {
     }
 
     func admits(_ connection: NSXPCConnection, as client: ClientKind) -> Bool { true }
+
+    func admitsSetup(_ connection: NSXPCConnection) -> Bool { app }
 
     func admitsOwner(_ connection: NSXPCConnection) -> Bool {
         counts.withLock { counts in
@@ -70,6 +76,16 @@ private final class Squatter: NSObject, NSXPCListenerDelegate, OwnerBootstrap, O
         reply(endpoint.endpoint, HelloCode.ok.rawValue)
     }
 
+    func create(reply: @escaping @Sendable (Int) -> Void) {
+        recorded.withLock { $0.append("create") }
+        reply(SetupCode.ok.rawValue)
+    }
+
+    func unlock(reason: String, reply: @escaping @Sendable (Int) -> Void) {
+        recorded.withLock { $0.append("unlock") }
+        reply(SetupCode.ok.rawValue)
+    }
+
     func handshake(reply: @escaping @Sendable (UUID) -> Void) {
         recorded.withLock { $0.append("handshake") }
         reply(UUID())
@@ -90,6 +106,42 @@ private final class Address: Sendable {
     var endpoint: NSXPCListenerEndpoint { state.withLock { $0 } }
 
     func set(_ endpoint: NSXPCListenerEndpoint) { state.withLock { $0 = endpoint } }
+}
+
+/// An `OwnerHost` over an in-memory Keychain, started under a temporary
+/// `Library/Application Support` and listening on an anonymous bootstrap
+/// listener. An owner made `after` another shares its directory and
+/// Keychain, as the owner does after a restart.
+private final class HostOwner: @unchecked Sendable {
+    let keychain: MemoryKeychain
+    let home: URL
+    let support: URL
+    let host: OwnerHost
+    private let listener = NSXPCListener.anonymous()
+    private let first: HostOwner?
+
+    init(trust: any PeerTrust, engine: any DatasetEngine & SessionEngine = EngineActor(), after first: HostOwner? = nil) async throws {
+        keychain = first?.keychain ?? MemoryKeychain()
+        home = first?.home ?? FileManager.default.temporaryDirectory.appendingPathComponent("currents-setup-\(UUID().uuidString)")
+        support = home.appendingPathComponent("Library/Application Support")
+        self.first = first
+        try FileManager.default.createDirectory(at: support, withIntermediateDirectories: true)
+        host = OwnerHost(vault: KeychainKeyVault(keychain: keychain), engine: engine, trust: trust)
+        try await host.start(applicationSupport: support)
+        await host.listen(on: listener)
+    }
+
+    deinit {
+        if first == nil { try? FileManager.default.removeItem(at: home) }
+    }
+
+    /// `owner.json`.
+    var record: URL { support.appendingPathComponent("Currents/owner.json") }
+
+    /// A client of kind `kind` whose bootstrap reaches this owner.
+    func client(_ kind: ClientKind, trust: any PeerTrust) -> XPCClient {
+        XPCClient(client: kind, trust: trust) { NSXPCConnection(listenerEndpoint: self.listener.endpoint) }
+    }
 }
 
 private struct Unexpected: Error {
@@ -177,5 +229,83 @@ private func value(of answer: OwnerAnswer, kind: String) throws -> [String: Any]
     #expect(try value(of: await client.send(lookup), kind: "Query").isEmpty)
     #expect(await next.engine.events == [.bind(client: ClientKind.app.clientID, session: third), .send(third)])
     _ = await next.service.coordinator.lock(reason: .explicit)
+}
+
+@Test func cur_035_client_create() async throws {
+    let checks = Checks()
+    let owner = try await HostOwner(trust: checks)
+    let app = owner.client(.app, trust: checks)
+    await #expect(throws: XPCClientError.locked) { try await app.connect() }
+    #expect(try await app.create() == .ok)
+    #expect(try await app.create() == .alreadyOpen)
+
+    // `owner.json` holds only the dataset ID, at 0600.
+    let attributes = try FileManager.default.attributesOfItem(atPath: owner.record.path)
+    #expect((attributes[.posixPermissions] as? NSNumber)?.intValue == 0o600)
+    let record = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: owner.record)) as? [String: String])
+    #expect(Array(record.keys) == ["dataset_id"])
+    let created = try #require(record["dataset_id"].flatMap(UUID.init(uuidString:)))
+
+    // A new session answers a request on the dataset `owner.json` names.
+    _ = try await app.connect()
+    let lookup = try json(["kind": "GetCommandResult", "value": [
+        "command_id": id(10), "dataset_id": created.uuidString.lowercased(), "digest": String(repeating: "0", count: 64)
+    ]])
+    #expect(try value(of: await app.send(lookup), kind: "Result")["command_id"] as? String == id(10))
+    await owner.host.shutdown()
+}
+
+@Test func cur_035_client_unlock() async throws {
+    let checks = Checks()
+    let first = try await HostOwner(trust: checks)
+    let created = first.client(.app, trust: checks)
+    #expect(try await created.unlock(reason: reason) == .noDataset)
+    #expect(try await created.create() == .ok)
+    #expect(try await created.unlock(reason: reason) == .alreadyOpen)
+    await first.host.shutdown()
+
+    // A new owner on the same directory holds no dataset ID or key ID until
+    // an unlock reads them.
+    let owner = try await HostOwner(trust: checks, after: first)
+    let app = owner.client(.app, trust: checks)
+    await #expect(throws: XPCClientError.locked) { try await app.connect() }
+
+    // A refused Keychain prompt leaves the dataset locked.
+    owner.keychain.deny(errSecUserCanceled)
+    #expect(try await app.unlock(reason: reason) == .refused)
+    #expect(await owner.host.coordinator.openDataset == nil)
+    await #expect(throws: XPCClientError.locked) { try await app.connect() }
+
+    // The owner loads the key under the key ID the `CURRENT` marker names.
+    owner.keychain.allow()
+    #expect(try await app.unlock(reason: reason) == .ok)
+    let location = try #require(await owner.host.coordinator.openDataset?.location)
+    #expect(try activeKeyID(applicationSupport: owner.support, datasetID: location.datasetID) == location.keyID)
+    #expect(owner.keychain.names.contains { $0.hasSuffix(location.keyID.keyHex) })
+    _ = try await app.connect()
+    await owner.host.shutdown()
+}
+
+@Test func cur_035_client_unlock_kind() async throws {
+    // The owner's check takes each peer for a client other than the app.
+    let checks = Checks(app: false)
+    let engine = FakeEngine()
+    let owner = try await HostOwner(trust: checks, engine: engine)
+    for kind in [ClientKind.cli, .mcp] {
+        #expect(try await owner.client(kind, trust: checks).create() == .refused)
+        #expect(try await owner.client(kind, trust: checks).unlock(reason: reason) == .refused)
+    }
+    #expect(!FileManager.default.fileExists(atPath: owner.record.path))
+    #expect(await engine.opens == 0)
+
+    // A dataset the owner made stays locked.
+    try await owner.host.create()
+    _ = await owner.host.coordinator.lock(reason: .explicit)
+    for kind in [ClientKind.cli, .mcp] {
+        #expect(try await owner.client(kind, trust: checks).unlock(reason: reason) == .refused)
+    }
+    #expect(await engine.opens == 1)
+    #expect(await owner.host.coordinator.openDataset == nil)
+    await owner.host.shutdown()
 }
 #endif

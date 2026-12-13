@@ -63,6 +63,22 @@ impl PrivateRoot {
         }
         Ok(dir)
     }
+
+    /// The key ID that `dataset`'s `CURRENT` marker names. It reads the
+    /// marker without the registry's lock and writes nothing, so it answers
+    /// while the dataset is open. Refuses a dataset with no registry or no
+    /// `CURRENT` with `dataset_id`, and a registry `open` would refuse.
+    pub fn active_key_id(&self, dataset: DatasetId) -> Result<KeyId, EngineError> {
+        let dir = self.0.join(DATASETS).join(dataset.to_string());
+        let missing = || EngineError::refused("dataset_id");
+        unlinked(&dir)?.ok_or_else(missing)?;
+        private_registry(&dir)?;
+        let current = dir.join(CURRENT);
+        unlinked(&current)?.ok_or_else(missing)?;
+        let bytes = std::fs::read(current).map_err(|_| EngineError::unavailable())?;
+        let marker: GenerationMarkerV1 = decode(&bytes, FORMAT, dataset, marker_dataset)?;
+        Ok(marker.key_id)
+    }
 }
 
 /// A generation's random ID, which also names its directory.

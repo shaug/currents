@@ -42,8 +42,9 @@ tests` JSON, rejects missing/skipped/failed or duplicate test cases, and require
 `cur_035_single_owner()`, `cur_035_owner_shutdown()`,
 `cur_035_owner_shutdown_race()`, `cur_035_owner_bundle()`,
 `cur_035_impersonation()`, `cur_035_host_binding()`,
-`cur_035_lock_disconnects()`, `cur_035_name_squatting()` and
-`cur_035_endpoint_change()`. The
+`cur_035_lock_disconnects()`, `cur_035_name_squatting()`,
+`cur_035_endpoint_change()`, `cur_035_client_create()`,
+`cur_035_client_unlock()` and `cur_035_client_unlock_kind()`. The
 `CurrentsSynthetic` plan turns on Address
 Sanitizer for every test it runs. A macOS entry without exactly one
 `rust_build` receipt that has those arguments and exit 0 fails evaluation. The
@@ -107,7 +108,10 @@ engine in `cur_035_host_binding()` and a fake engine otherwise, and lock.
 The `cur_035_*` tests in `native/Tests/XPCClientTests.swift` run
 `XPCClient`. `cur_035_name_squatting()` points it at a fake owner that records
 each message, and `cur_035_endpoint_change()` drops and restarts a real
-`OwnerService` over the Rust engine.
+`OwnerService` over the Rust engine. `cur_035_client_create()` and
+`cur_035_client_unlock()` ask an `OwnerHost` over the Rust engine to create
+and unlock its dataset, and `cur_035_client_unlock_kind()` asks one over a
+fake engine with a peer check that refuses the app.
 None of these tests proves a real Keychain, LocalAuthentication, signing
 identity or launch by launchd.
 `CurrentsPlatform`, the app fixtures' own executables and the iOS targets link

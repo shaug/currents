@@ -9,6 +9,20 @@ public enum OwnerError: Error, Equatable, Sendable {
     case notRunning
     /// Creating the directory or the lock file failed with this `errno`.
     case system(Int32)
+    /// No `owner.json` names a dataset, or the dataset it names has no
+    /// active generation.
+    case noDataset
+    /// `owner.json` names a dataset already, so `create` makes no other.
+    case datasetExists
+}
+
+/// `owner.json`: the ID of the user's one dataset, and nothing else.
+private struct OwnerRecord: Codable {
+    var datasetID: UUID
+
+    enum CodingKeys: String, CodingKey {
+        case datasetID = "dataset_id"
+    }
 }
 
 /// The owner process's host. It holds the one-owner lock on an Application
@@ -19,6 +33,8 @@ public actor OwnerHost {
     public let service: OwnerService
     /// `owner.lock`, open and locked while the host runs.
     private var lockFile: Int32?
+    /// The Application Support directory `start` took.
+    private var support: URL?
     private var stopping = false
     /// `create` and `unlock` calls that passed the `stopping` check and
     /// have not returned or thrown.
@@ -59,31 +75,69 @@ public actor OwnerHost {
             close(file)
             throw error == EWOULDBLOCK ? OwnerError.alreadyRunning : OwnerError.system(error)
         }
-        lockFile = file
+        (lockFile, support) = (file, applicationSupport)
     }
 
-    /// Makes the dataset's key and creates the dataset.
-    public func create(_ location: DatasetLocation) async throws {
-        try await accept()
+    /// Answers `hello` on `listener`, and runs `create` and `unlock` on this
+    /// host for the bootstrap peers `PeerTrust.admitsSetup` admits.
+    public func listen(on listener: NSXPCListener) {
+        service.serve(self)
+        service.listen(on: listener)
+    }
+
+    /// Makes the user's one dataset with a new dataset ID, key ID and key,
+    /// opens it, and writes its dataset ID to
+    /// `<applicationSupport>/Currents/owner.json` at 0600. Throws
+    /// `EngineError.alreadyOpen` while a dataset is open or opening, and
+    /// `datasetExists` when `owner.json` exists. When the write fails, it
+    /// locks the new dataset and throws.
+    public func create() async throws {
+        let support = try await accept()
         defer { finish() }
+        guard await coordinator.openDataset == nil else { throw EngineError.alreadyOpen }
+        let record = Self.record(in: support)
+        guard !FileManager.default.fileExists(atPath: record.path) else { throw OwnerError.datasetExists }
+        let location = DatasetLocation(applicationSupport: support, datasetID: UUID(), keyID: UUID())
         try await coordinator.create(location)
+        do {
+            try JSONEncoder().encode(OwnerRecord(datasetID: location.datasetID)).write(to: record, options: .withoutOverwriting)
+            try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: record.path)
+        } catch {
+            _ = await coordinator.lock(reason: .explicit)
+            throw error
+        }
     }
 
-    /// Loads the dataset's key, after the owner authenticates for `reason`,
-    /// and opens the dataset.
-    public func unlock(_ location: DatasetLocation, reason: String) async throws {
-        try await accept()
+    /// Reads the dataset ID from `owner.json` and the key ID from the
+    /// dataset's `CURRENT` marker, loads the key after the owner
+    /// authenticates for `reason`, and opens the dataset. Throws
+    /// `noDataset` when `owner.json` is missing or names a dataset with no
+    /// active generation.
+    public func unlock(reason: String) async throws {
+        let support = try await accept()
         defer { finish() }
+        guard let bytes = try? Data(contentsOf: Self.record(in: support)),
+              let record = try? JSONDecoder().decode(OwnerRecord.self, from: bytes),
+              let keyID = try activeKeyID(applicationSupport: support, datasetID: record.datasetID)
+        else { throw OwnerError.noDataset }
+        let location = DatasetLocation(applicationSupport: support, datasetID: record.datasetID, keyID: keyID)
         try await coordinator.unlock(location, reason: reason)
     }
 
+    /// `owner.json` under `applicationSupport`.
+    private static func record(in applicationSupport: URL) -> URL {
+        applicationSupport.appendingPathComponent("Currents/owner.json")
+    }
+
     /// Counts a `create` or `unlock` call until its `finish()`, so
-    /// `shutdown()` waits for it. Throws `notRunning` before `start` or once
-    /// shutdown begins.
-    private func accept() async throws {
-        guard lockFile != nil, !stopping else { throw OwnerError.notRunning }
+    /// `shutdown()` waits for it, and answers the Application Support
+    /// directory. Throws `notRunning` before `start` or once shutdown
+    /// begins.
+    private func accept() async throws -> URL {
+        guard lockFile != nil, let support, !stopping else { throw OwnerError.notRunning }
         accepted += 1
         await afterAccept?()
+        return support
     }
 
     /// Ends an accepted call, and resumes the waiting `shutdown()` calls

@@ -13,12 +13,16 @@ private struct Shared<Object: AnyObject>: @unchecked Sendable {
 /// peer `PeerTrust` admits, and replies with a new one-use anonymous
 /// endpoint. That endpoint accepts one connection that `PeerTrust` admits for
 /// the kind named in `hello`, binds an engine session for it, and runs every
-/// request on that session.
+/// request on that session. The bootstrap also runs `create` and `unlock` on
+/// the service's host for a peer `PeerTrust.admitsSetup` admits.
 public final class OwnerService: NSObject, NSXPCListenerDelegate, Sendable {
     public let coordinator: LockCoordinator
     fileprivate let trust: any PeerTrust
     fileprivate let clients: Clients
     private let bootstraps = Mutex([Shared<NSXPCListener>]())
+    /// The host whose `create` and `unlock` the bootstrap runs. Without
+    /// one, both answer `refused`.
+    private let host = Mutex(WeakHost())
     /// Tests only: when set, the next `send` disconnects its client after
     /// the engine answers, and sends no reply.
     let dropsNextReply = Atomic(false)
@@ -41,6 +45,28 @@ public final class OwnerService: NSObject, NSXPCListenerDelegate, Sendable {
         listener.delegate = self
         bootstraps.withLock { $0.append(Shared(object: listener)) }
         listener.activate()
+    }
+
+    /// Makes `host` the one whose `create` and `unlock` the bootstrap runs.
+    /// The service holds it weakly, since the host holds the service.
+    func serve(_ host: OwnerHost) {
+        self.host.withLock { $0.host = host }
+    }
+
+    /// Runs `body` on the host when the bootstrap peer `admitted` passed
+    /// `admitsSetup`, and answers what it did.
+    fileprivate func setup(_ admitted: Bool, _ body: @Sendable (OwnerHost) async throws -> Void) async -> SetupCode {
+        guard admitted, let host = host.withLock({ $0.host }) else { return .refused }
+        do {
+            try await body(host)
+            return .ok
+        } catch EngineError.alreadyOpen {
+            return .alreadyOpen
+        } catch OwnerError.noDataset {
+            return .noDataset
+        } catch {
+            return .refused
+        }
     }
 
     public func listener(_ listener: NSXPCListener, shouldAcceptNewConnection connection: NSXPCConnection) -> Bool {
@@ -82,6 +108,10 @@ public final class OwnerService: NSObject, NSXPCListenerDelegate, Sendable {
         connection.activate()
         return true
     }
+}
+
+private struct WeakHost {
+    weak var host: OwnerHost?
 }
 
 /// The client connections and endpoints the owner holds open.
@@ -159,6 +189,16 @@ private final class Bootstrap: NSObject, OwnerBootstrap, Sendable {
             let endpoint = await service.endpoint(for: kind)
             reply(endpoint, (endpoint == nil ? HelloCode.locked : .ok).rawValue)
         }
+    }
+
+    func create(reply: @escaping @Sendable (Int) -> Void) {
+        let admitted = NSXPCConnection.current().map(service.trust.admitsSetup) == true
+        Task { [service] in reply(await service.setup(admitted) { try await $0.create() }.rawValue) }
+    }
+
+    func unlock(reason: String, reply: @escaping @Sendable (Int) -> Void) {
+        let admitted = NSXPCConnection.current().map(service.trust.admitsSetup) == true
+        Task { [service] in reply(await service.setup(admitted) { try await $0.unlock(reason: reason) }.rawValue) }
     }
 }
 
