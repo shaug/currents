@@ -47,8 +47,9 @@ tests` JSON, rejects missing/skipped/failed or duplicate test cases, and require
 `cur_035_endpoint_change()`, `cur_035_registration_adapter()`,
 `cur_035_client_create()`, `cur_035_client_unlock()`,
 `cur_035_client_unlock_kind()`, `cur_036_bind_after_check()`,
-`cur_036_lock_before_handshake()`, `cur_036_client_scopes()` and
-`cur_036_host_session_renewal()`. The
+`cur_036_lock_before_handshake()`, `cur_036_client_scopes()`,
+`cur_036_host_session_renewal()`, `cur_036_helper_approval()` and
+`cur_036_helper_refusals()`. The
 `CurrentsSynthetic` plan turns on Address
 Sanitizer for every test it runs. A macOS entry without exactly one
 `rust_build` receipt that has those arguments and exit 0 fails evaluation. The
@@ -120,7 +121,8 @@ requirement, and sends `send` before `handshake` and `handshake` twice.
 `cur_036_lock_before_handshake()` locks the dataset before the client's
 first message. `cur_036_client_scopes()` sends one query from each of the
 `importer`, `mcp`, `authorizationHelper` and `app` kinds over the Rust engine,
-and only the app's answers. `cur_036_host_session_renewal()` checks, over a
+and only the app's answers; the helper's gets no reply, because its endpoint
+exports no `send`. `cur_036_host_session_renewal()` checks, over a
 fake engine, that the coordinator binds a new session of its own once the
 open one is half an hour old.
 The `cur_035_*` tests in `native/Tests/XPCClientTests.swift` run
@@ -134,6 +136,14 @@ fake engine with a peer check that refuses the app.
 drives `OwnerRegistration` over a synthetic agent service, never
 `SMAppService`, and checks that the built CurrentsApp holds the plist
 `SystemAgentService` names.
+The `cur_036_*` tests in `native/Tests/OwnerApprovalTests.swift` run
+`ApprovalHelper` against a real `OwnerService` with a fake presenter and a
+fake authenticator, never LocalAuthentication. `cur_036_helper_approval()`
+approves a CLI's preview over the Rust engine, and the CLI's `Submit` then
+commits. `cur_036_helper_refusals()`, over a fake engine, checks that a
+decline, a failed authentication or a missing preview ends the run before
+the next step and records no approval, and that a CLI connection's `approve`
+gets no reply.
 None of these tests proves a real Keychain, LocalAuthentication, signing
 identity, launch by launchd or registration with macOS.
 `CurrentsPlatform`, the app fixtures' own executables and the iOS targets link

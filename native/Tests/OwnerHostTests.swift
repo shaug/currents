@@ -19,6 +19,8 @@ private actor CountingEngine: DatasetEngine, SessionEngine {
     func bind(_ session: HostSession) async throws -> EngineSession { try await engine.bind(session) }
     func revoke(_ session: EngineSession) async { await engine.revoke(session) }
     func send(_ request: Data, on session: EngineSession) async -> EngineAnswer { await engine.send(request, on: session) }
+    func pendingApproval(_ lookup: Data, on session: EngineSession) async -> Data? { nil }
+    func approve(_ approval: Data, on session: EngineSession) async -> Bool { false }
     func maintain(_ request: Data, on session: EngineSession) async -> EngineAnswer {
         await engine.maintain(request, on: session)
     }

@@ -12,9 +12,11 @@ private struct Shared<Object: AnyObject>: @unchecked Sendable {
 /// The owner's XPC server. The bootstrap listener answers `hello` only for a
 /// peer `PeerTrust` admits, and replies with a new one-use anonymous
 /// endpoint. That endpoint accepts one connection that `PeerTrust` admits for
-/// the kind named in `hello`. The connection's first `handshake` binds an
-/// engine session for it, and every request runs on that session. The bootstrap also runs `create` and `unlock` on
-/// the service's host for a peer `PeerTrust.admitsSetup` admits.
+/// the kind named in `hello`, and exports `OwnerApproval` on an
+/// authorization helper's connection and `OwnerSession` on every other. The
+/// connection's first `handshake` binds an engine session for it, and every
+/// request runs on that session. The bootstrap also runs `create` and
+/// `unlock` on the service's host for a peer `PeerTrust.admitsSetup` admits.
 public final class OwnerService: NSObject, NSXPCListenerDelegate, Sendable {
     public let coordinator: LockCoordinator
     fileprivate let trust: any PeerTrust
@@ -93,21 +95,51 @@ public final class OwnerService: NSObject, NSXPCListenerDelegate, Sendable {
         return listener.endpoint
     }
 
-    /// Accepts the endpoint's one connection and exports the session
-    /// protocol on it. It binds no session: with a signing requirement, the
-    /// OS checks the peer only when its first message arrives.
+    /// Accepts the endpoint's one connection and exports its kind's
+    /// protocol on it: `OwnerApproval` for the authorization helper and
+    /// `OwnerSession` for every other kind. It binds no session: with a
+    /// signing requirement, the OS checks the peer only when its first
+    /// message arrives.
     fileprivate func accept(_ connection: NSXPCConnection, on endpoint: Endpoint) -> Bool {
         guard trust.admits(connection, as: endpoint.kind),
               clients.promote(endpoint.id, to: Shared(object: connection))
         else { return false }
         let id = endpoint.id
         let host = HostSession(client: endpoint.kind.clientID, session: UUID(), grant: UUID(), scope: endpoint.kind.scope)
-        connection.exportedInterface = NSXPCInterface(with: OwnerSession.self)
-        connection.exportedObject = Session(service: self, id: id, host: host)
+        if endpoint.kind == .authorizationHelper {
+            connection.exportedInterface = NSXPCInterface(with: OwnerApproval.self)
+            connection.exportedObject = Approval(service: self, id: id, host: host)
+        } else {
+            connection.exportedInterface = NSXPCInterface(with: OwnerSession.self)
+            connection.exportedObject = Session(service: self, id: id, host: host)
+        }
         connection.invalidationHandler = { [clients] in clients.disconnect(id) }
         connection.interruptionHandler = { [clients] in clients.disconnect(id) }
         connection.activate()
         return true
+    }
+
+    /// Binds `host` for the client `id` at its first `handshake`, and
+    /// replies with the session once the bind returns. A failed bind
+    /// disconnects the client.
+    fileprivate func handshake(_ id: UUID, _ host: HostSession, reply: @escaping @Sendable (UUID) -> Void) {
+        let binding = clients.binding(id, starting: host)
+        Task {
+            guard (try? await binding?.value) != nil else { return clients.disconnect(id) }
+            reply(host.session)
+        }
+    }
+
+    /// Runs `body` on the client `id`'s session as a client request. A
+    /// client with no bind, because it sent no `handshake` or its bind
+    /// failed, is disconnected instead.
+    fileprivate func onSession(_ id: UUID, _ body: @escaping @Sendable (EngineSession) async -> Void) {
+        let binding = clients.binding(id)
+        Task {
+            guard let session = try? await binding?.value else { return clients.disconnect(id) }
+            await coordinator.clientRequested()
+            await body(session)
+        }
     }
 }
 
@@ -260,18 +292,11 @@ private final class Session: NSObject, OwnerSession, Sendable {
     }
 
     func handshake(reply: @escaping @Sendable (UUID) -> Void) {
-        let binding = service.clients.binding(id, starting: host)
-        Task {
-            guard (try? await binding?.value) != nil else { return service.clients.disconnect(id) }
-            reply(host.session)
-        }
+        service.handshake(id, host, reply: reply)
     }
 
     func send(_ request: Data, reply: @escaping @Sendable (Int, Data) -> Void) {
-        let binding = service.clients.binding(id)
-        Task {
-            guard let session = try? await binding?.value else { return service.clients.disconnect(id) }
-            await service.coordinator.clientRequested()
+        service.onSession(id) { [service, id] session in
             let answer = await service.clients.engine.send(request, on: session)
             if service.dropsNextReply.exchange(false, ordering: .sequentiallyConsistent) {
                 return service.clients.disconnect(id)
@@ -284,4 +309,47 @@ private final class Session: NSObject, OwnerSession, Sendable {
             }
         }
     }
+}
+
+/// An authorization helper connection's exported object. The first
+/// `handshake` binds `host`, as `Session` does, and `pending` and `approve`
+/// run on that session. Either one before any `handshake` disconnects the
+/// helper.
+private final class Approval: NSObject, OwnerApproval, Sendable {
+    let service: OwnerService
+    let id: UUID
+    let host: HostSession
+
+    init(service: OwnerService, id: UUID, host: HostSession) {
+        (self.service, self.id, self.host) = (service, id, host)
+    }
+
+    func handshake(reply: @escaping @Sendable (UUID) -> Void) {
+        service.handshake(id, host, reply: reply)
+    }
+
+    func pending(session: UUID, command: UUID, reply: @escaping @Sendable (Data?) -> Void) {
+        let lookup = Self.json(["session": session.text, "command_id": command.text])
+        service.onSession(id) { [service] bound in
+            reply(await service.clients.engine.pendingApproval(lookup, on: bound))
+        }
+    }
+
+    func approve(session: UUID, command: UUID, nonce: UUID, digest: String, reply: @escaping @Sendable (Bool) -> Void) {
+        let approval = Self.json(["session": session.text, "command_id": command.text, "nonce": nonce.text, "digest": digest])
+        service.onSession(id) { [service] bound in
+            reply(await service.clients.engine.approve(approval, on: bound))
+        }
+    }
+
+    /// `fields` as a JSON object, which a dictionary of strings always
+    /// makes.
+    private static func json(_ fields: [String: String]) -> Data {
+        (try? JSONSerialization.data(withJSONObject: fields)) ?? Data()
+    }
+}
+
+private extension UUID {
+    /// The UUID in lowercase, as the engine's JSON writes it.
+    var text: String { uuidString.lowercased() }
 }

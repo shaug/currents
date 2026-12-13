@@ -49,14 +49,27 @@ private final class RecordingTrust: PeerTrust {
 
 /// An engine that records the session calls the owner makes for clients and
 /// each close, over the real engine when it has one. Without one, its
-/// sessions answer an empty `Query`. XPCClientTests uses it too.
+/// sessions answer an empty `Query`, `pendingApproval` answers `pending`, and
+/// `approve` answers true. XPCClientTests and OwnerApprovalTests use it too.
 actor Recorder: DatasetEngine, SessionEngine {
     enum Event: Hashable {
-        case bind(client: UUID, session: UUID), revoke(UUID), send(UUID), close
+        case bind(client: UUID, session: UUID), revoke(UUID), send(UUID), pending(UUID), approve(UUID), close
     }
+
+    /// A `PendingApprovalV1` of a synthetic recognition.
+    static let canned = Data("""
+        {"dataset_id":"\(id(4))","instance_id":"\(id(5))","session":"\(id(6))","command_id":"\(id(7))",
+        "nonce":"\(id(8))","issued_at":"2026-11-09T12:00:00Z","preview":{"digest":"\(String(repeating: "a", count: 64))",
+        "expected_head":"0","effects":{"records":["\(id(9))"],"accounts":["\(id(1))"],
+        "amounts":[{"coefficient":"-1250","scale":2,"unit_id":"\(id(2))"}],"invalidations":[]},
+        "warnings":["stale_basis"],"approval_scope":{"accounts":["\(id(1))"],"operation":"Recognition"},
+        "skipped":[],"skipped_count":"0","party_changes":[],"party_changes_count":"0","conflicts":[],
+        "conflicts_count":"0","closure_digest":"\(String(repeating: "b", count: 64))"}}
+        """.utf8)
 
     let real: EngineActor?
     private(set) var events: [Event] = []
+    private(set) var pending: Data? = canned
     private var sessions: [EngineSession: UUID] = [:]
 
     init(real: EngineActor?) { self.real = real }
@@ -82,6 +95,19 @@ actor Recorder: DatasetEngine, SessionEngine {
         events.append(.send(sessions[session]!))
         return await real?.send(request, on: session) ?? .response(Data(#"{"kind":"Query","value":{}}"#.utf8))
     }
+
+    func pendingApproval(_ lookup: Data, on session: EngineSession) async -> Data? {
+        events.append(.pending(sessions[session]!))
+        guard let real else { return pending }
+        return await real.pendingApproval(lookup, on: session)
+    }
+
+    func approve(_ approval: Data, on session: EngineSession) async -> Bool {
+        events.append(.approve(sessions[session]!))
+        return await real?.approve(approval, on: session) ?? true
+    }
+
+    func answer(pending: Data?) { self.pending = pending }
 
     // The schedule never starts a replay check.
     func maintain(_ request: Data, on session: EngineSession) -> EngineAnswer { .locked }
@@ -139,7 +165,7 @@ final class Schedule: Sendable {
 
 /// One continuation that the first of a reply and a connection error
 /// resumes.
-private final class Once<Value: Sendable>: Sendable {
+final class Once<Value: Sendable>: Sendable {
     private let state: Mutex<CheckedContinuation<Value?, Never>?>
 
     init(_ continuation: CheckedContinuation<Value?, Never>) { state = Mutex(continuation) }
@@ -153,8 +179,8 @@ private final class Once<Value: Sendable>: Sendable {
 }
 
 /// A connection to `endpoint` that sets `closed` when the connection is
-/// invalidated or the owner's end goes away.
-private func connect(_ endpoint: NSXPCListenerEndpoint, _ remote: Protocol, closed: Flag = Flag()) -> NSXPCConnection {
+/// invalidated or the owner's end goes away. OwnerApprovalTests uses it too.
+func connect(_ endpoint: NSXPCListenerEndpoint, _ remote: Protocol, closed: Flag = Flag()) -> NSXPCConnection {
     let connection = NSXPCConnection(listenerEndpoint: endpoint)
     connection.remoteObjectInterface = NSXPCInterface(with: remote)
     connection.invalidationHandler = { closed.set() }
@@ -164,8 +190,8 @@ private func connect(_ endpoint: NSXPCListenerEndpoint, _ remote: Protocol, clos
 }
 
 /// Calls `body` with `connection`'s proxy and returns the reply, or nil when
-/// the connection fails before a reply.
-private func call<Proxy, Reply: Sendable>(
+/// the connection fails before a reply. OwnerApprovalTests uses it too.
+func call<Proxy, Reply: Sendable>(
     _ connection: NSXPCConnection, _ body: (Proxy, @escaping @Sendable (Reply) -> Void) -> Void
 ) async -> Reply? {
     await withCheckedContinuation { continuation in
@@ -176,8 +202,9 @@ private func call<Proxy, Reply: Sendable>(
 }
 
 /// Says hello on `bootstrap` as `kind`, and returns the reply's endpoint and
-/// code, or nil when the connection fails before a reply.
-private func hello(
+/// code, or nil when the connection fails before a reply. OwnerApprovalTests
+/// uses it too.
+func hello(
     _ bootstrap: NSXPCListenerEndpoint, version: Int = ownerProtocolVersion, as kind: ClientKind,
     closed: Flag = Flag()
 ) async -> (endpoint: NSXPCListenerEndpoint?, code: Int)? {
@@ -404,12 +431,14 @@ private func response(_ answer: (code: Int, bytes: Data)?) throws -> (kind: Stri
 @Test func cur_036_client_scopes() async throws {
     let owner = try await ServiceOwner(trust: Trust(), real: true)
     let query = try historyQuery()
-    for kind in [ClientKind.importer, .mcp, .authorizationHelper] {
+    for kind in [ClientKind.importer, .mcp] {
         let client = try await session(owner, as: kind).client
         let refused = try response(await client.send(query))
         #expect(refused.kind == "Error", "\(kind)")
         #expect(refused.errorClass == "unauthorized", "\(kind)")
     }
+    // The authorization helper's endpoint exports no `send`.
+    #expect(try await session(owner, as: .authorizationHelper).client.send(query) == nil)
     let app = try await session(owner, as: .app).client
     #expect(try response(await app.send(query)).kind == "Query")
     #expect(await owner.service.coordinator.lock(reason: .explicit) == .fullyLocked)

@@ -37,7 +37,9 @@ public enum OwnerAnswer: Equatable, Sendable {
 /// A Mac client's connection to the owner. `connect()` checks the owner
 /// before it sends anything but `hello`, and returns a new session. When a
 /// connection drops, its session is gone for good: nothing reconnects until
-/// the caller calls `connect()` again.
+/// the caller calls `connect()` again. An authorization helper's client
+/// speaks `OwnerApproval` and asks only `pending` and `approve`; every other
+/// kind speaks `OwnerSession` and asks only `send`.
 public actor XPCClient {
     private let client: ClientKind
     private let trust: any PeerTrust
@@ -70,8 +72,14 @@ public actor XPCClient {
             link.close()
             throw XPCClientError.ownerNotTrusted
         }
-        link.activate(OwnerSession.self)
-        let reply = await call(link) { (proxy: any OwnerSession, reply) in proxy.handshake(reply: reply) }
+        let reply: Result<UUID, XPCClientError>
+        if approves {
+            link.activate(OwnerApproval.self)
+            reply = await call(link) { (proxy: any OwnerApproval, reply) in proxy.handshake(reply: reply) }
+        } else {
+            link.activate(OwnerSession.self)
+            reply = await call(link) { (proxy: any OwnerSession, reply) in proxy.handshake(reply: reply) }
+        }
         guard case .success(let session) = reply, !link.isDropped else {
             link.close()
             if case .failure(let error) = reply { throw error }
@@ -82,12 +90,11 @@ public actor XPCClient {
         return session
     }
 
-    /// Sends the JSON `RequestV1` in `request` on the current session.
+    /// Sends the JSON `RequestV1` in `request` on the current session. An
+    /// authorization helper's client sends nothing and answers
+    /// `disconnected`.
     public func send(_ request: Data) async -> OwnerAnswer {
-        guard let link = current?.link, !link.isDropped else {
-            drop()
-            return .disconnected
-        }
+        guard !approves, let link = live() else { return .disconnected }
         let reply = await call(link) { (proxy: any OwnerSession, reply) in
             proxy.send(request) { reply(SendReply(code: $0, bytes: $1)) }
         }
@@ -96,6 +103,40 @@ public actor XPCClient {
             return .connectionLost
         }
         return answer
+    }
+
+    /// The JSON `PendingApprovalV1` of the challenge that `session`'s
+    /// preview of `command` published, or nil when none awaits approval.
+    /// Only an authorization helper's client asks; any other answers nil and
+    /// sends nothing. A connection that fails before the reply drops the
+    /// session.
+    public func pending(session: UUID, command: UUID) async -> Data? {
+        guard approves, let link = live() else { return nil }
+        let reply = await call(link) { (proxy: any OwnerApproval, reply) in
+            proxy.pending(session: session, command: command, reply: reply)
+        }
+        guard case .success(let pending) = reply else {
+            link.close()
+            return nil
+        }
+        return pending
+    }
+
+    /// Approves the challenge with `nonce` that `session`'s preview of
+    /// `command` published, whose preview has `digest`, and answers whether
+    /// the owner recorded it. Only an authorization helper's client asks;
+    /// any other answers false and sends nothing. A connection that fails
+    /// before the reply drops the session.
+    public func approve(session: UUID, command: UUID, nonce: UUID, digest: String) async -> Bool {
+        guard approves, let link = live() else { return false }
+        let reply = await call(link) { (proxy: any OwnerApproval, reply) in
+            proxy.approve(session: session, command: command, nonce: nonce, digest: digest, reply: reply)
+        }
+        guard case .success(let approved) = reply else {
+            link.close()
+            return false
+        }
+        return approved
     }
 
     /// Asks the owner to make the user's one dataset and open it. The owner
@@ -144,6 +185,19 @@ public actor XPCClient {
         guard trust.admitsOwner(link.connection) else { throw XPCClientError.ownerNotTrusted }
         link.activate(OwnerBootstrap.self)
         return try await call(link, body).get()
+    }
+
+    /// Whether this is an authorization helper's client.
+    private var approves: Bool { client == .authorizationHelper }
+
+    /// The current session's connection, or nil after dropping a session
+    /// whose connection dropped.
+    private func live() -> Link? {
+        guard let link = current?.link, !link.isDropped else {
+            drop()
+            return nil
+        }
+        return link
     }
 
     /// Closes the current session's connection, if any.

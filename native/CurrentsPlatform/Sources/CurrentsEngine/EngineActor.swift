@@ -78,13 +78,15 @@ public protocol SessionEngine: Actor {
     func bind(_ session: HostSession) async throws -> EngineSession
     func revoke(_ session: EngineSession) async
     func send(_ request: Data, on session: EngineSession) async -> EngineAnswer
+    func pendingApproval(_ lookup: Data, on session: EngineSession) async -> Data?
+    func approve(_ approval: Data, on session: EngineSession) async -> Bool
 }
 
 extension EngineActor: SessionEngine {}
 
 /// A C call the actor makes, as its test hooks see it.
 enum EngineCall: Hashable, Sendable {
-    case open, beginLock, close, bind, revoke, dispatch, maintain, backup, copy, release
+    case open, beginLock, close, bind, revoke, dispatch, maintain, approval, backup, copy, release
 }
 
 /// Test hooks, reachable through `@testable import`.
@@ -196,6 +198,36 @@ public actor EngineActor {
     /// envelope.
     public func maintain(_ request: Data, on session: EngineSession) async -> EngineAnswer {
         run(request, on: session, call: .maintain, kinds: Self.maintenanceKinds, currents_maintain_v1)
+    }
+
+    /// The JSON `PendingApprovalV1` that `currents_pending_approval_v1`
+    /// answers for the JSON `ApprovalLookupV1` in `lookup`, copied and
+    /// released once. Answers nil for any status but `Ok`, and when the
+    /// copy or release fails.
+    public func pendingApproval(_ lookup: Data, on session: EngineSession) async -> Data? {
+        guard service != nil else { return nil }
+        var buffer: UInt64 = 0
+        let status = rust(.approval) {
+            lookup.withUnsafeBytes {
+                currents_pending_approval_v1(session.handle, $0.bindMemory(to: UInt8.self).baseAddress, $0.count, &buffer)
+            }
+        }
+        guard status == CurrentsStatus_Ok.rawValue else { return nil }
+        let copied = copy(buffer, of: session)
+        let released = rust(.release) { currents_release_v1(session.handle, buffer) == CurrentsStatus_Ok.rawValue }
+        return released ? copied : nil
+    }
+
+    /// Records the JSON `ApprovalV1` in `approval` through
+    /// `currents_approve_v1`, and answers whether it answered `Ok`.
+    public func approve(_ approval: Data, on session: EngineSession) async -> Bool {
+        guard service != nil else { return false }
+        let status = rust(.approval) {
+            approval.withUnsafeBytes {
+                currents_approve_v1(session.handle, $0.bindMemory(to: UInt8.self).baseAddress, $0.count)
+            }
+        }
+        return status == CurrentsStatus_Ok.rawValue
     }
 
     /// Records `folder` as the open dataset's backup destination.
