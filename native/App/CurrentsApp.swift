@@ -2,11 +2,10 @@ import CurrentsClient
 import CurrentsTransport
 import SwiftUI
 
-/// The Mac app: one window that shows the owner's status, the accounts it
-/// reads, their positions and the evidence behind each, the review inbox
-/// and the register, and a sheet for each change it makes. It reaches the
-/// owner only through `XPCClient` as the `app` kind, and it restores no
-/// window content at launch.
+/// The Mac app: one window that shows the owner's status, the accounts, their
+/// positions and evidence, the review inbox, the register and reports, and a
+/// sheet for each change it makes. It reaches the owner only through
+/// `XPCClient` as the `app` kind, and it restores no window content at launch.
 @main
 struct CurrentsApp: App {
     @State private var model: OwnerStatusModel
@@ -14,11 +13,14 @@ struct CurrentsApp: App {
     @State private var commands: CommandFlow
     @State private var review: ReviewModel
     @State private var register: HistoryModel
+    @State private var reports: ReportModel
     @State private var positions: PositionModel
     @State private var explanation: ExplanationModel
     @State private var selection: Sidebar?
     /// The row whose evidence the detail shows, and the basis it read at.
     @State private var opened: (row: PositionRow, basis: ReadBasis)?
+    /// Where each report's effective scope ends: today, or a fixture's date.
+    private let reportEnd: CivilDate
 
     init() {
         let link = Self.link()
@@ -39,6 +41,10 @@ struct CurrentsApp: App {
         _directory = State(initialValue: directory)
         _review = State(initialValue: ReviewModel(read: read, directory: directory, settings: .standard))
         _register = State(initialValue: HistoryModel(read: read, directory: directory, today: today))
+        let reports = ReportModel(read: read, directory: directory)
+        (reports.start, reports.end) = (CivilDate(year: today.year, month: today.month, day: 1), today)
+        _reports = State(initialValue: reports)
+        reportEnd = today
         _positions = State(initialValue: PositionModel(read: read, directory: directory))
         _explanation = State(initialValue: ExplanationModel(read: read))
         _commands = State(initialValue: CommandFlow(read: read, link: link, launcher: Self.launcher(for: link)))
@@ -96,7 +102,7 @@ struct CurrentsApp: App {
         }
     }
 
-    /// The accounts, the review inbox and the register.
+    /// The accounts, the review inbox, the register and reports.
     private var sidebar: some View {
         List(selection: $selection) {
             Section("Accounts") {
@@ -112,11 +118,14 @@ struct CurrentsApp: App {
             Section("Register") {
                 Text("Register").tag(Sidebar.register)
             }
+            Section("Reports") {
+                Text("Reports").tag(Sidebar.reports)
+            }
         }
     }
 
-    /// The review inbox or the register when the sidebar selects it, and
-    /// otherwise the owner's status, the directory's reading and the
+    /// The review inbox, the register or reports when the sidebar selects
+    /// them, and otherwise the owner's status, the directory's reading and the
     /// positions.
     @ViewBuilder private var detail: some View {
         if selection == .review {
@@ -126,6 +135,13 @@ struct CurrentsApp: App {
                 Task {
                     await read(after: action)
                     await register.load()
+                }
+            }
+        } else if selection == .reports {
+            ReportsView(model: reports, accounts: directory.reading.value?.accounts ?? [], today: reportEnd) { action in
+                Task {
+                    await read(after: action)
+                    await reports.load(effectiveEnd: reportEnd)
                 }
             }
         } else {
@@ -155,7 +171,7 @@ struct CurrentsApp: App {
         }
     }
 
-    /// Today in the owner's calendar, where the inbox's effective scope ends.
+    /// Today in the owner's calendar, where each read's effective scope ends.
     private static var today: CivilDate {
         let day = Calendar.current.dateComponents([.year, .month, .day], from: Date())
         return CivilDate(year: day.year ?? 1970, month: day.month ?? 1, day: day.day ?? 1)
@@ -182,10 +198,11 @@ struct CurrentsApp: App {
     }
 }
 
-/// What the sidebar selects: an account, the review inbox or the register.
+/// What the sidebar selects: an account, the review inbox, the register or
+/// reports.
 private enum Sidebar: Hashable {
     case account(UUID)
-    case review, register
+    case review, register, reports
 }
 
 #if DEBUG

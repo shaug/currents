@@ -25,8 +25,7 @@ struct RegisterView: View {
                 TextField("To (YYYY-MM-DD)", text: $end)
                     .onSubmit { model.filter.end = CivilDate(text: end) }
                 Picker("Date", selection: $model.filter.basis) {
-                    Text("Effective date").tag(RegisterBasis.effective)
-                    Text("Posting date").tag(RegisterBasis.posting)
+                    ForEach(RegisterBasis.allCases, id: \.self) { Text($0.title).tag($0) }
                 }
                 .fixedSize()
             }

@@ -1,0 +1,1114 @@
+[
+  {
+    "request": {
+      "kind": "Directory",
+      "value": {
+        "page_cursor": null
+      }
+    },
+    "response": {
+      "kind": "Directory",
+      "value": {
+        "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+        "entries": [
+          {
+            "kind": "Unit",
+            "value": {
+              "exponent": 2,
+              "kind": "Currency",
+              "native_code": "USD",
+              "unit_id": "00000000-0000-0000-0000-000000000001"
+            }
+          },
+          {
+            "kind": "Unit",
+            "value": {
+              "exponent": 2,
+              "kind": "Currency",
+              "native_code": "EUR",
+              "unit_id": "00000000-0000-0000-0000-000000007000"
+            }
+          },
+          {
+            "kind": "Component",
+            "value": {
+              "account_class": "Asset",
+              "account_id": "00000000-0000-0000-0000-000000000010",
+              "component_id": "00000000-0000-0000-0000-000000000011",
+              "display_name": "Synthetic checking",
+              "lifecycle": "Open",
+              "unit_id": "00000000-0000-0000-0000-000000000001"
+            }
+          },
+          {
+            "kind": "Component",
+            "value": {
+              "account_class": "Expense",
+              "account_id": "00000000-0000-0000-0000-000000000030",
+              "component_id": "00000000-0000-0000-0000-000000000031",
+              "display_name": "Synthetic fees",
+              "lifecycle": "Open",
+              "unit_id": "00000000-0000-0000-0000-000000000001"
+            }
+          },
+          {
+            "kind": "Component",
+            "value": {
+              "account_class": "Expense",
+              "account_id": "00000000-0000-0000-0000-000000000050",
+              "component_id": "00000000-0000-0000-0000-000000000051",
+              "display_name": "Synthetic dining",
+              "lifecycle": "Open",
+              "unit_id": "00000000-0000-0000-0000-000000000001"
+            }
+          },
+          {
+            "kind": "Component",
+            "value": {
+              "account_class": "Asset",
+              "account_id": "00000000-0000-0000-0000-000000000060",
+              "component_id": "00000000-0000-0000-0000-000000000061",
+              "display_name": "Synthetic savings",
+              "lifecycle": "Open",
+              "unit_id": "00000000-0000-0000-0000-000000000001"
+            }
+          },
+          {
+            "kind": "Component",
+            "value": {
+              "account_class": "Asset",
+              "account_id": "00000000-0000-0000-0000-000000000080",
+              "component_id": "00000000-0000-0000-0000-000000000081",
+              "display_name": "Synthetic clearing",
+              "lifecycle": "Open",
+              "unit_id": "00000000-0000-0000-0000-000000000001"
+            }
+          },
+          {
+            "kind": "Component",
+            "value": {
+              "account_class": "Asset",
+              "account_id": "00000000-0000-0000-0000-000000000090",
+              "component_id": "00000000-0000-0000-0000-000000000091",
+              "display_name": "Synthetic euro account",
+              "lifecycle": "Open",
+              "unit_id": "00000000-0000-0000-0000-000000007000"
+            }
+          },
+          {
+            "kind": "Component",
+            "value": {
+              "account_class": "Expense",
+              "account_id": "00000000-0000-0000-0000-000000000095",
+              "component_id": "00000000-0000-0000-0000-000000000096",
+              "display_name": "Synthetic euro dining",
+              "lifecycle": "Open",
+              "unit_id": "00000000-0000-0000-0000-000000007000"
+            }
+          },
+          {
+            "kind": "Organization",
+            "value": {
+              "field": "Party",
+              "id": "00000000-0000-0000-0000-000000000600",
+              "parent": null,
+              "text": "Corner Cafe"
+            }
+          },
+          {
+            "kind": "Organization",
+            "value": {
+              "field": "Party",
+              "id": "00000000-0000-0000-0000-000000000601",
+              "parent": null,
+              "text": "Harbor Books"
+            }
+          },
+          {
+            "kind": "Organization",
+            "value": {
+              "field": "Category",
+              "id": "00000000-0000-0000-0000-000000000611",
+              "parent": null,
+              "text": "Groceries"
+            }
+          },
+          {
+            "kind": "Organization",
+            "value": {
+              "field": "Category",
+              "id": "00000000-0000-0000-0000-000000000612",
+              "parent": null,
+              "text": "Household"
+            }
+          }
+        ],
+        "health": [
+          "healthy"
+        ],
+        "next_cursor": null,
+        "processed_head": "20",
+        "query_semantics_version": 1,
+        "selection_policy_version": 1,
+        "through_commit": "20",
+        "unit_catalog_version": 1
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "Query",
+      "value": {
+        "kind": "QueryReport",
+        "value": {
+          "basis": {
+            "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+            "effective_scope": {
+              "basis": "Effective",
+              "end": "2026-11-15",
+              "start": null
+            },
+            "evaluation_instant": "2026-11-15T12:00:00Z",
+            "query_semantics_version": 1,
+            "selection_policy_version": 1,
+            "through_commit": "20",
+            "unit_catalog_version": 1
+          },
+          "request": {
+            "accounts": [
+              "00000000-0000-0000-0000-000000000010",
+              "00000000-0000-0000-0000-000000000060",
+              "00000000-0000-0000-0000-000000000090"
+            ],
+            "dates": {
+              "basis": "Effective",
+              "end": "2026-11-30",
+              "start": "2026-09-01"
+            },
+            "kind": {
+              "kind": "SpendingByParty"
+            },
+            "page_cursor": null,
+            "refunds": "ActualDate"
+          }
+        }
+      }
+    },
+    "response": {
+      "kind": "Query",
+      "value": {
+        "basis": {
+          "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+          "effective_scope": {
+            "basis": "Effective",
+            "end": "2026-11-15",
+            "start": null
+          },
+          "evaluation_instant": "2026-11-15T12:00:00Z",
+          "query_semantics_version": 1,
+          "selection_policy_version": 1,
+          "through_commit": "20",
+          "unit_catalog_version": 1
+        },
+        "health": [
+          "healthy"
+        ],
+        "output": {
+          "kind": "Report",
+          "value": {
+            "basis": {
+              "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+              "effective_scope": {
+                "basis": "Effective",
+                "end": "2026-11-15",
+                "start": null
+              },
+              "evaluation_instant": "2026-11-15T12:00:00Z",
+              "query_semantics_version": 1,
+              "selection_policy_version": 1,
+              "through_commit": "20",
+              "unit_catalog_version": 1
+            },
+            "disclosure": {
+              "accounts": [
+                "00000000-0000-0000-0000-000000000010",
+                "00000000-0000-0000-0000-000000000060",
+                "00000000-0000-0000-0000-000000000090"
+              ],
+              "amounts": "WholeLegPerUnit",
+              "date_basis": "Effective",
+              "refunds": "ActualDate"
+            },
+            "incomplete_buckets": [
+              {
+                "accounts": [
+                  "00000000-0000-0000-0000-000000000010"
+                ],
+                "missing_inputs": [
+                  "incomplete_coverage"
+                ],
+                "scope": {
+                  "basis": "Effective",
+                  "end": "2026-11-30",
+                  "start": "2026-09-01"
+                }
+              },
+              {
+                "accounts": [
+                  "00000000-0000-0000-0000-000000000060"
+                ],
+                "missing_inputs": [
+                  "incomplete_coverage"
+                ],
+                "scope": {
+                  "basis": "Effective",
+                  "end": "2026-11-30",
+                  "start": "2026-09-01"
+                }
+              },
+              {
+                "accounts": [
+                  "00000000-0000-0000-0000-000000000090"
+                ],
+                "missing_inputs": [
+                  "incomplete_coverage"
+                ],
+                "scope": {
+                  "basis": "Effective",
+                  "end": "2026-11-30",
+                  "start": "2026-09-01"
+                }
+              }
+            ],
+            "months": [],
+            "next_cursor": null,
+            "rows": [
+              {
+                "group": {
+                  "kind": "Party",
+                  "value": "00000000-0000-0000-0000-000000000600"
+                },
+                "inflow": {
+                  "coefficient": "0",
+                  "scale": 0,
+                  "unit_id": "00000000-0000-0000-0000-000000000001"
+                },
+                "legs": 1,
+                "month": null,
+                "net": {
+                  "coefficient": "-80",
+                  "scale": 0,
+                  "unit_id": "00000000-0000-0000-0000-000000000001"
+                },
+                "outflow": {
+                  "coefficient": "-80",
+                  "scale": 0,
+                  "unit_id": "00000000-0000-0000-0000-000000000001"
+                }
+              },
+              {
+                "group": {
+                  "kind": "Party",
+                  "value": "00000000-0000-0000-0000-000000000600"
+                },
+                "inflow": {
+                  "coefficient": "0",
+                  "scale": 0,
+                  "unit_id": "00000000-0000-0000-0000-000000007000"
+                },
+                "legs": 1,
+                "month": null,
+                "net": {
+                  "coefficient": "-25",
+                  "scale": 0,
+                  "unit_id": "00000000-0000-0000-0000-000000007000"
+                },
+                "outflow": {
+                  "coefficient": "-25",
+                  "scale": 0,
+                  "unit_id": "00000000-0000-0000-0000-000000007000"
+                }
+              },
+              {
+                "group": {
+                  "kind": "Party",
+                  "value": "00000000-0000-0000-0000-000000000601"
+                },
+                "inflow": {
+                  "coefficient": "0",
+                  "scale": 0,
+                  "unit_id": "00000000-0000-0000-0000-000000000001"
+                },
+                "legs": 1,
+                "month": null,
+                "net": {
+                  "coefficient": "-100",
+                  "scale": 0,
+                  "unit_id": "00000000-0000-0000-0000-000000000001"
+                },
+                "outflow": {
+                  "coefficient": "-100",
+                  "scale": 0,
+                  "unit_id": "00000000-0000-0000-0000-000000000001"
+                }
+              },
+              {
+                "group": {
+                  "kind": "Unresolved"
+                },
+                "inflow": {
+                  "coefficient": "0",
+                  "scale": 0,
+                  "unit_id": "00000000-0000-0000-0000-000000000001"
+                },
+                "legs": 1,
+                "month": null,
+                "net": {
+                  "coefficient": "-24",
+                  "scale": 0,
+                  "unit_id": "00000000-0000-0000-0000-000000000001"
+                },
+                "outflow": {
+                  "coefficient": "-24",
+                  "scale": 0,
+                  "unit_id": "00000000-0000-0000-0000-000000000001"
+                }
+              },
+              {
+                "group": {
+                  "kind": "Unknown"
+                },
+                "inflow": {
+                  "coefficient": "30",
+                  "scale": 0,
+                  "unit_id": "00000000-0000-0000-0000-000000000001"
+                },
+                "legs": 3,
+                "month": null,
+                "net": {
+                  "coefficient": "5",
+                  "scale": 0,
+                  "unit_id": "00000000-0000-0000-0000-000000000001"
+                },
+                "outflow": {
+                  "coefficient": "-25",
+                  "scale": 0,
+                  "unit_id": "00000000-0000-0000-0000-000000000001"
+                }
+              }
+            ],
+            "summaries": [],
+            "unknown_date": []
+          }
+        },
+        "processed_head": "20"
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "Query",
+      "value": {
+        "kind": "QueryReport",
+        "value": {
+          "basis": {
+            "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+            "effective_scope": {
+              "basis": "Effective",
+              "end": "2026-11-15",
+              "start": null
+            },
+            "evaluation_instant": "2026-11-15T12:00:00Z",
+            "query_semantics_version": 1,
+            "selection_policy_version": 1,
+            "through_commit": "20",
+            "unit_catalog_version": 1
+          },
+          "request": {
+            "accounts": [
+              "00000000-0000-0000-0000-000000000010",
+              "00000000-0000-0000-0000-000000000060",
+              "00000000-0000-0000-0000-000000000090"
+            ],
+            "dates": {
+              "basis": "Effective",
+              "end": "2026-11-30",
+              "start": "2026-09-01"
+            },
+            "kind": {
+              "kind": "SpendingByParty"
+            },
+            "page_cursor": null,
+            "refunds": "Restated"
+          }
+        }
+      }
+    },
+    "response": {
+      "kind": "Query",
+      "value": {
+        "basis": {
+          "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+          "effective_scope": {
+            "basis": "Effective",
+            "end": "2026-11-15",
+            "start": null
+          },
+          "evaluation_instant": "2026-11-15T12:00:00Z",
+          "query_semantics_version": 1,
+          "selection_policy_version": 1,
+          "through_commit": "20",
+          "unit_catalog_version": 1
+        },
+        "health": [
+          "healthy"
+        ],
+        "output": {
+          "kind": "Report",
+          "value": {
+            "basis": {
+              "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+              "effective_scope": {
+                "basis": "Effective",
+                "end": "2026-11-15",
+                "start": null
+              },
+              "evaluation_instant": "2026-11-15T12:00:00Z",
+              "query_semantics_version": 1,
+              "selection_policy_version": 1,
+              "through_commit": "20",
+              "unit_catalog_version": 1
+            },
+            "disclosure": {
+              "accounts": [
+                "00000000-0000-0000-0000-000000000010",
+                "00000000-0000-0000-0000-000000000060",
+                "00000000-0000-0000-0000-000000000090"
+              ],
+              "amounts": "WholeLegPerUnit",
+              "date_basis": "Effective",
+              "refunds": "Restated"
+            },
+            "incomplete_buckets": [
+              {
+                "accounts": [
+                  "00000000-0000-0000-0000-000000000010"
+                ],
+                "missing_inputs": [
+                  "incomplete_coverage"
+                ],
+                "scope": {
+                  "basis": "Effective",
+                  "end": "2026-11-30",
+                  "start": "2026-09-01"
+                }
+              },
+              {
+                "accounts": [
+                  "00000000-0000-0000-0000-000000000060"
+                ],
+                "missing_inputs": [
+                  "incomplete_coverage"
+                ],
+                "scope": {
+                  "basis": "Effective",
+                  "end": "2026-11-30",
+                  "start": "2026-09-01"
+                }
+              },
+              {
+                "accounts": [
+                  "00000000-0000-0000-0000-000000000090"
+                ],
+                "missing_inputs": [
+                  "incomplete_coverage"
+                ],
+                "scope": {
+                  "basis": "Effective",
+                  "end": "2026-11-30",
+                  "start": "2026-09-01"
+                }
+              }
+            ],
+            "months": [],
+            "next_cursor": null,
+            "rows": [
+              {
+                "group": {
+                  "kind": "Party",
+                  "value": "00000000-0000-0000-0000-000000000600"
+                },
+                "inflow": {
+                  "coefficient": "30",
+                  "scale": 0,
+                  "unit_id": "00000000-0000-0000-0000-000000000001"
+                },
+                "legs": 2,
+                "month": null,
+                "net": {
+                  "coefficient": "-50",
+                  "scale": 0,
+                  "unit_id": "00000000-0000-0000-0000-000000000001"
+                },
+                "outflow": {
+                  "coefficient": "-80",
+                  "scale": 0,
+                  "unit_id": "00000000-0000-0000-0000-000000000001"
+                }
+              },
+              {
+                "group": {
+                  "kind": "Party",
+                  "value": "00000000-0000-0000-0000-000000000600"
+                },
+                "inflow": {
+                  "coefficient": "0",
+                  "scale": 0,
+                  "unit_id": "00000000-0000-0000-0000-000000007000"
+                },
+                "legs": 1,
+                "month": null,
+                "net": {
+                  "coefficient": "-25",
+                  "scale": 0,
+                  "unit_id": "00000000-0000-0000-0000-000000007000"
+                },
+                "outflow": {
+                  "coefficient": "-25",
+                  "scale": 0,
+                  "unit_id": "00000000-0000-0000-0000-000000007000"
+                }
+              },
+              {
+                "group": {
+                  "kind": "Party",
+                  "value": "00000000-0000-0000-0000-000000000601"
+                },
+                "inflow": {
+                  "coefficient": "0",
+                  "scale": 0,
+                  "unit_id": "00000000-0000-0000-0000-000000000001"
+                },
+                "legs": 1,
+                "month": null,
+                "net": {
+                  "coefficient": "-100",
+                  "scale": 0,
+                  "unit_id": "00000000-0000-0000-0000-000000000001"
+                },
+                "outflow": {
+                  "coefficient": "-100",
+                  "scale": 0,
+                  "unit_id": "00000000-0000-0000-0000-000000000001"
+                }
+              },
+              {
+                "group": {
+                  "kind": "Unresolved"
+                },
+                "inflow": {
+                  "coefficient": "0",
+                  "scale": 0,
+                  "unit_id": "00000000-0000-0000-0000-000000000001"
+                },
+                "legs": 1,
+                "month": null,
+                "net": {
+                  "coefficient": "-24",
+                  "scale": 0,
+                  "unit_id": "00000000-0000-0000-0000-000000000001"
+                },
+                "outflow": {
+                  "coefficient": "-24",
+                  "scale": 0,
+                  "unit_id": "00000000-0000-0000-0000-000000000001"
+                }
+              },
+              {
+                "group": {
+                  "kind": "Unknown"
+                },
+                "inflow": {
+                  "coefficient": "0",
+                  "scale": 0,
+                  "unit_id": "00000000-0000-0000-0000-000000000001"
+                },
+                "legs": 2,
+                "month": null,
+                "net": {
+                  "coefficient": "-25",
+                  "scale": 0,
+                  "unit_id": "00000000-0000-0000-0000-000000000001"
+                },
+                "outflow": {
+                  "coefficient": "-25",
+                  "scale": 0,
+                  "unit_id": "00000000-0000-0000-0000-000000000001"
+                }
+              }
+            ],
+            "summaries": [],
+            "unknown_date": []
+          }
+        },
+        "processed_head": "20"
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "Query",
+      "value": {
+        "kind": "QueryReport",
+        "value": {
+          "basis": {
+            "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+            "effective_scope": {
+              "basis": "Effective",
+              "end": "2026-11-15",
+              "start": null
+            },
+            "evaluation_instant": "2026-11-15T12:00:00Z",
+            "query_semantics_version": 1,
+            "selection_policy_version": 1,
+            "through_commit": "20",
+            "unit_catalog_version": 1
+          },
+          "request": {
+            "accounts": [
+              "00000000-0000-0000-0000-000000000010",
+              "00000000-0000-0000-0000-000000000060",
+              "00000000-0000-0000-0000-000000000090"
+            ],
+            "dates": {
+              "basis": "Posting",
+              "end": "2026-11-30",
+              "start": "2026-09-01"
+            },
+            "kind": {
+              "kind": "SpendingByCategory"
+            },
+            "page_cursor": null,
+            "refunds": "ActualDate"
+          }
+        }
+      }
+    },
+    "response": {
+      "kind": "Query",
+      "value": {
+        "basis": {
+          "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+          "effective_scope": {
+            "basis": "Effective",
+            "end": "2026-11-15",
+            "start": null
+          },
+          "evaluation_instant": "2026-11-15T12:00:00Z",
+          "query_semantics_version": 1,
+          "selection_policy_version": 1,
+          "through_commit": "20",
+          "unit_catalog_version": 1
+        },
+        "health": [
+          "healthy"
+        ],
+        "output": {
+          "kind": "Report",
+          "value": {
+            "basis": {
+              "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+              "effective_scope": {
+                "basis": "Effective",
+                "end": "2026-11-15",
+                "start": null
+              },
+              "evaluation_instant": "2026-11-15T12:00:00Z",
+              "query_semantics_version": 1,
+              "selection_policy_version": 1,
+              "through_commit": "20",
+              "unit_catalog_version": 1
+            },
+            "disclosure": {
+              "accounts": [
+                "00000000-0000-0000-0000-000000000010",
+                "00000000-0000-0000-0000-000000000060",
+                "00000000-0000-0000-0000-000000000090"
+              ],
+              "amounts": "WholeLegPerUnit",
+              "date_basis": "Posting",
+              "refunds": "ActualDate"
+            },
+            "incomplete_buckets": [
+              {
+                "accounts": [
+                  "00000000-0000-0000-0000-000000000010"
+                ],
+                "missing_inputs": [
+                  "incomplete_coverage"
+                ],
+                "scope": {
+                  "basis": "Posting",
+                  "end": "2026-11-30",
+                  "start": "2026-09-01"
+                }
+              },
+              {
+                "accounts": [
+                  "00000000-0000-0000-0000-000000000060"
+                ],
+                "missing_inputs": [
+                  "incomplete_coverage"
+                ],
+                "scope": {
+                  "basis": "Posting",
+                  "end": "2026-11-30",
+                  "start": "2026-09-01"
+                }
+              },
+              {
+                "accounts": [
+                  "00000000-0000-0000-0000-000000000090"
+                ],
+                "missing_inputs": [
+                  "incomplete_coverage"
+                ],
+                "scope": {
+                  "basis": "Posting",
+                  "end": "2026-11-30",
+                  "start": "2026-09-01"
+                }
+              }
+            ],
+            "months": [],
+            "next_cursor": null,
+            "rows": [
+              {
+                "group": {
+                  "kind": "Category",
+                  "value": "00000000-0000-0000-0000-000000000611"
+                },
+                "inflow": {
+                  "coefficient": "0",
+                  "scale": 0,
+                  "unit_id": "00000000-0000-0000-0000-000000000001"
+                },
+                "legs": 2,
+                "month": null,
+                "net": {
+                  "coefficient": "-140",
+                  "scale": 0,
+                  "unit_id": "00000000-0000-0000-0000-000000000001"
+                },
+                "outflow": {
+                  "coefficient": "-140",
+                  "scale": 0,
+                  "unit_id": "00000000-0000-0000-0000-000000000001"
+                }
+              },
+              {
+                "group": {
+                  "kind": "Category",
+                  "value": "00000000-0000-0000-0000-000000000612"
+                },
+                "inflow": {
+                  "coefficient": "0",
+                  "scale": 0,
+                  "unit_id": "00000000-0000-0000-0000-000000000001"
+                },
+                "legs": 1,
+                "month": null,
+                "net": {
+                  "coefficient": "-40",
+                  "scale": 0,
+                  "unit_id": "00000000-0000-0000-0000-000000000001"
+                },
+                "outflow": {
+                  "coefficient": "-40",
+                  "scale": 0,
+                  "unit_id": "00000000-0000-0000-0000-000000000001"
+                }
+              },
+              {
+                "group": {
+                  "kind": "Unknown"
+                },
+                "inflow": {
+                  "coefficient": "30",
+                  "scale": 0,
+                  "unit_id": "00000000-0000-0000-0000-000000000001"
+                },
+                "legs": 3,
+                "month": null,
+                "net": {
+                  "coefficient": "-4",
+                  "scale": 0,
+                  "unit_id": "00000000-0000-0000-0000-000000000001"
+                },
+                "outflow": {
+                  "coefficient": "-34",
+                  "scale": 0,
+                  "unit_id": "00000000-0000-0000-0000-000000000001"
+                }
+              },
+              {
+                "group": {
+                  "kind": "Unknown"
+                },
+                "inflow": {
+                  "coefficient": "0",
+                  "scale": 0,
+                  "unit_id": "00000000-0000-0000-0000-000000007000"
+                },
+                "legs": 1,
+                "month": null,
+                "net": {
+                  "coefficient": "-25",
+                  "scale": 0,
+                  "unit_id": "00000000-0000-0000-0000-000000007000"
+                },
+                "outflow": {
+                  "coefficient": "-25",
+                  "scale": 0,
+                  "unit_id": "00000000-0000-0000-0000-000000007000"
+                }
+              }
+            ],
+            "summaries": [],
+            "unknown_date": [
+              {
+                "group": {
+                  "kind": "Unknown"
+                },
+                "inflow": {
+                  "coefficient": "0",
+                  "scale": 0,
+                  "unit_id": "00000000-0000-0000-0000-000000000001"
+                },
+                "legs": 1,
+                "month": null,
+                "net": {
+                  "coefficient": "-15",
+                  "scale": 0,
+                  "unit_id": "00000000-0000-0000-0000-000000000001"
+                },
+                "outflow": {
+                  "coefficient": "-15",
+                  "scale": 0,
+                  "unit_id": "00000000-0000-0000-0000-000000000001"
+                }
+              }
+            ]
+          }
+        },
+        "processed_head": "20"
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "Query",
+      "value": {
+        "kind": "QueryReport",
+        "value": {
+          "basis": {
+            "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+            "effective_scope": {
+              "basis": "Effective",
+              "end": "2026-11-15",
+              "start": null
+            },
+            "evaluation_instant": "2026-11-15T12:00:00Z",
+            "query_semantics_version": 1,
+            "selection_policy_version": 1,
+            "through_commit": "20",
+            "unit_catalog_version": 1
+          },
+          "request": {
+            "accounts": [
+              "00000000-0000-0000-0000-000000000010",
+              "00000000-0000-0000-0000-000000000060",
+              "00000000-0000-0000-0000-000000000090"
+            ],
+            "dates": {
+              "basis": "Effective",
+              "end": "2026-11-30",
+              "start": "2026-09-01"
+            },
+            "kind": {
+              "kind": "CashFlowByAccount"
+            },
+            "page_cursor": null,
+            "refunds": "ActualDate"
+          }
+        }
+      }
+    },
+    "response": {
+      "kind": "Query",
+      "value": {
+        "basis": {
+          "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+          "effective_scope": {
+            "basis": "Effective",
+            "end": "2026-11-15",
+            "start": null
+          },
+          "evaluation_instant": "2026-11-15T12:00:00Z",
+          "query_semantics_version": 1,
+          "selection_policy_version": 1,
+          "through_commit": "20",
+          "unit_catalog_version": 1
+        },
+        "health": [
+          "healthy"
+        ],
+        "output": {
+          "kind": "Report",
+          "value": {
+            "basis": {
+              "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+              "effective_scope": {
+                "basis": "Effective",
+                "end": "2026-11-15",
+                "start": null
+              },
+              "evaluation_instant": "2026-11-15T12:00:00Z",
+              "query_semantics_version": 1,
+              "selection_policy_version": 1,
+              "through_commit": "20",
+              "unit_catalog_version": 1
+            },
+            "disclosure": {
+              "accounts": [
+                "00000000-0000-0000-0000-000000000010",
+                "00000000-0000-0000-0000-000000000060",
+                "00000000-0000-0000-0000-000000000090"
+              ],
+              "amounts": "WholeLegPerUnit",
+              "date_basis": "Effective",
+              "refunds": "ActualDate"
+            },
+            "incomplete_buckets": [
+              {
+                "accounts": [
+                  "00000000-0000-0000-0000-000000000010"
+                ],
+                "missing_inputs": [
+                  "incomplete_coverage"
+                ],
+                "scope": {
+                  "basis": "Effective",
+                  "end": "2026-11-30",
+                  "start": "2026-09-01"
+                }
+              },
+              {
+                "accounts": [
+                  "00000000-0000-0000-0000-000000000060"
+                ],
+                "missing_inputs": [
+                  "incomplete_coverage"
+                ],
+                "scope": {
+                  "basis": "Effective",
+                  "end": "2026-11-30",
+                  "start": "2026-09-01"
+                }
+              },
+              {
+                "accounts": [
+                  "00000000-0000-0000-0000-000000000090"
+                ],
+                "missing_inputs": [
+                  "incomplete_coverage"
+                ],
+                "scope": {
+                  "basis": "Effective",
+                  "end": "2026-11-30",
+                  "start": "2026-09-01"
+                }
+              }
+            ],
+            "months": [],
+            "next_cursor": null,
+            "rows": [
+              {
+                "group": {
+                  "kind": "Account",
+                  "value": "00000000-0000-0000-0000-000000000010"
+                },
+                "inflow": {
+                  "coefficient": "30",
+                  "scale": 0,
+                  "unit_id": "00000000-0000-0000-0000-000000000001"
+                },
+                "legs": 7,
+                "month": null,
+                "net": {
+                  "coefficient": "-799",
+                  "scale": 0,
+                  "unit_id": "00000000-0000-0000-0000-000000000001"
+                },
+                "outflow": {
+                  "coefficient": "-829",
+                  "scale": 0,
+                  "unit_id": "00000000-0000-0000-0000-000000000001"
+                }
+              },
+              {
+                "group": {
+                  "kind": "Account",
+                  "value": "00000000-0000-0000-0000-000000000060"
+                },
+                "inflow": {
+                  "coefficient": "600",
+                  "scale": 0,
+                  "unit_id": "00000000-0000-0000-0000-000000000001"
+                },
+                "legs": 1,
+                "month": null,
+                "net": {
+                  "coefficient": "600",
+                  "scale": 0,
+                  "unit_id": "00000000-0000-0000-0000-000000000001"
+                },
+                "outflow": {
+                  "coefficient": "0",
+                  "scale": 0,
+                  "unit_id": "00000000-0000-0000-0000-000000000001"
+                }
+              },
+              {
+                "group": {
+                  "kind": "Account",
+                  "value": "00000000-0000-0000-0000-000000000090"
+                },
+                "inflow": {
+                  "coefficient": "0",
+                  "scale": 0,
+                  "unit_id": "00000000-0000-0000-0000-000000007000"
+                },
+                "legs": 1,
+                "month": null,
+                "net": {
+                  "coefficient": "-25",
+                  "scale": 0,
+                  "unit_id": "00000000-0000-0000-0000-000000007000"
+                },
+                "outflow": {
+                  "coefficient": "-25",
+                  "scale": 0,
+                  "unit_id": "00000000-0000-0000-0000-000000007000"
+                }
+              }
+            ],
+            "summaries": [],
+            "unknown_date": []
+          }
+        },
+        "processed_head": "20"
+      }
+    }
+  }
+]
