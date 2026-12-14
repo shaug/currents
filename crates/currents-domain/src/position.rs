@@ -341,7 +341,7 @@ fn catalogs(
 /// components on the `visible` accounts, or of every component without
 /// `visible`. Catalog revisions only add aliases, so the union is each
 /// component's current set.
-fn aliases<'s>(
+pub(crate) fn aliases<'s>(
     state: &'s DomainState,
     visible: Option<&BTreeSet<AccountId>>,
 ) -> Vec<(&'s SourceAliasV1, ComponentId)> {

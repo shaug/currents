@@ -28,7 +28,9 @@ those accounts:
   brokerage total has no part on a hidden account, and an alias that a
   hidden component declares binds nothing.
 - The review inbox lists the live legs on visible accounts and the review
-  records that name no hidden account and no leg or component on one. A
+  records that name no hidden account and no leg, component or observation
+  on one. An observation is on a hidden account when a leg there allocates
+  it or an alias of a component there binds it. A
   hidden review record reads as one that does not exist, so a visible leg
   it governs reads as the latest visible record says, or as unreviewed.
   A `targets` filter that names a hidden record answers as one that names
