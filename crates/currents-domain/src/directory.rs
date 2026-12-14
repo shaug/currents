@@ -5,6 +5,7 @@ use crate::{
     catalog::CatalogEngine,
     paging::{Listing, Pager},
 };
+use currents_types::ids::AccountId;
 use currents_types::{
     errors::EngineError,
     ledger::{AccountComponentV1, UnitCatalogV1},
@@ -14,7 +15,7 @@ use currents_types::{
     state::DomainState,
 };
 use serde_json::Value;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use uuid::Uuid;
 
 pub struct DirectoryEngine;
@@ -25,14 +26,17 @@ type Key = (u8, Uuid);
 
 impl DirectoryEngine {
     /// One page of the directory of `state`, starting after `cursor`, and
-    /// the next page's cursor. A cursor that another listing or commit
+    /// the next page's cursor. With `visible`, it lists only the components
+    /// on those accounts; units and organization definitions belong to the
+    /// household and stay listed. A cursor that another listing or commit
     /// issued is refused on `page_cursor`.
     pub fn page(
         state: &DomainState,
         cursor: Option<&str>,
+        visible: Option<&BTreeSet<AccountId>>,
     ) -> Result<(Vec<DirectoryEntryV1>, Option<String>), EngineError> {
         let pager = Pager::at(Listing::Directory, state.through(), &Value::Null)?;
-        crate::history::paged(&pager, cursor, Self::entries(state)?)
+        crate::history::paged(&pager, cursor, Self::entries(state, visible)?)
     }
 
     /// The current version of the unit catalog the dataset names, or 1
@@ -47,7 +51,10 @@ impl DirectoryEngine {
     /// Every entry with its key: each unit once, each
     /// component at its current catalog revision, and each party, category
     /// and tag at its current revision.
-    fn entries(state: &DomainState) -> Result<Vec<(Key, DirectoryEntryV1)>, EngineError> {
+    fn entries(
+        state: &DomainState,
+        visible: Option<&BTreeSet<AccountId>>,
+    ) -> Result<Vec<(Key, DirectoryEntryV1)>, EngineError> {
         let records = state.records();
         let mut units = BTreeMap::new();
         for unit in records.of::<UnitCatalogV1>().flat_map(|c| &c.units) {
@@ -62,7 +69,8 @@ impl DirectoryEngine {
             .into_iter()
             .map(|(id, unit)| ((0, id.uuid()), DirectoryEntryV1::Unit(unit)))
             .collect();
-        for root in records.of::<AccountComponentV1>() {
+        let roots = records.of::<AccountComponentV1>();
+        for root in roots.filter(|r| visible.is_none_or(|v| v.contains(&r.account_id))) {
             let component = match CatalogEngine::latest(state, root.id)? {
                 Some(revision) => DirectoryComponentV1 {
                     component_id: root.id,
