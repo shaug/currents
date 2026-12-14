@@ -419,13 +419,19 @@ enum Count {
 /// represents its parts. A total that does not count is represented by its
 /// parts when every part is in the household and counts. Otherwise the parts
 /// that count still count, and the total and its other parts are omitted
-/// with `overlap_unresolved`.
-fn resolve_overlaps(counts: &mut BTreeMap<ComponentId, Count>, roots: &[&AccountComponentV1]) {
-    for total in roots
-        .iter()
-        .filter(|r| !r.overlapping_components.is_empty())
-    {
-        let parts = &total.overlapping_components;
+/// with `overlap_unresolved`. A part in `hidden` is no part.
+fn resolve_overlaps(
+    counts: &mut BTreeMap<ComponentId, Count>,
+    roots: &[&AccountComponentV1],
+    hidden: &BTreeSet<ComponentId>,
+) {
+    for total in roots {
+        let parts: Vec<&ComponentId> = (total.overlapping_components.iter())
+            .filter(|p| !hidden.contains(p))
+            .collect();
+        if parts.is_empty() {
+            continue;
+        }
         if matches!(counts.get(&total.id), Some(Count::Adds(_))) {
             for part in parts {
                 if let Some(count) = counts.get_mut(part) {
@@ -438,7 +444,7 @@ fn resolve_overlaps(counts: &mut BTreeMap<ComponentId, Count>, roots: &[&Account
         {
             counts.insert(total.id, Count::Represented);
         } else {
-            for id in parts.iter().chain([&total.id]) {
+            for id in parts.into_iter().chain([&total.id]) {
                 if let Some(count) = counts.get_mut(id)
                     && !matches!(count, Count::Adds(_))
                 {
@@ -769,12 +775,14 @@ pub(crate) fn moving_legs<'s>(
 /// the receipt is not known. When a leg on either side is in another
 /// currency than `currency`, the amount the counted balances hold is not
 /// known either (ruling G8 on #32). Fee legs move no funds between accounts, and
-/// funds that stay inside one counted amount adjust nothing.
+/// funds that stay inside one counted amount adjust nothing. `heads` are the
+/// current transfers.
 fn transfers(
     state: &DomainState,
     day: Date,
     reporting: &UnitDefinition,
     counted: &BTreeMap<AccountId, Counted<'_>>,
+    heads: &[AssociationRevisionV1],
 ) -> Result<Option<(Money, Money)>, EngineError> {
     let currency = reporting.id;
     let mut low = Money::zero(currency);
@@ -782,7 +790,7 @@ fn transfers(
     if counted.is_empty() {
         return Ok(Some((low, high)));
     }
-    for head in &transfer_heads(state) {
+    for head in heads {
         let mut sending: Option<Member> = None;
         let mut senders = BTreeSet::new();
         let mut sender_shares = BTreeSet::new();
@@ -886,18 +894,20 @@ pub(crate) struct TransferPair {
 /// outflow when it has one receiving leg; with several of each, pairing
 /// would need owned-share allocations, so the transfer has no pair. A pair
 /// whose legs are both excluded is left out: no counted amount holds the
-/// transfer yet. The pairs never change the total.
+/// transfer yet. The pairs never change the total. `heads` are the current
+/// transfers.
 fn pairs(
     state: &DomainState,
     day: Date,
     currency: UnitId,
     counted: &BTreeMap<AccountId, Counted<'_>>,
+    heads: &[AssociationRevisionV1],
 ) -> Result<Vec<TransferPair>, EngineError> {
     let mut found = Vec::new();
     if counted.is_empty() {
         return Ok(found);
     }
-    for head in &transfer_heads(state) {
+    for head in heads {
         let (sending, receiving): (Vec<_>, Vec<_>) = moving_legs(state, head)?
             .into_iter()
             .filter(|l| l.movement.coefficient() != 0)
@@ -972,14 +982,29 @@ pub(crate) struct Household {
 /// policy, evaluated at `evaluated` in nanoseconds since the Unix epoch, one
 /// entry per component in scope, in component order, with each conversion
 /// and holding valuation it reads in component order and the transfers
-/// between counted components at different shares.
+/// between counted components at different shares. With `visible`, the
+/// household holds only those accounts: a total's part on another account
+/// is no part, and a transfer with a leg on another account is no transfer.
 pub(crate) fn aggregate(
     state: &DomainState,
     governing: &GoverningPolicyV1,
     day: Date,
     evaluated: i128,
     found: Vec<(ComponentId, Found)>,
+    visible: Option<&BTreeSet<AccountId>>,
 ) -> Result<Household, EngineError> {
+    let records = state.records();
+    let shown = |account: &AccountId| visible.is_none_or(|v| v.contains(account));
+    let hidden: BTreeSet<ComponentId> = (records.of::<AccountComponentV1>())
+        .filter(|c| !shown(&c.account_id))
+        .map(|c| c.id)
+        .collect();
+    let mut heads = transfer_heads(state);
+    if visible.is_some() {
+        heads.retain(|head| {
+            (head.legs.iter()).all(|id| records.find(*id).is_some_and(|l| shown(&l.account_id)))
+        });
+    }
     let perimeter = perimeter(&governing.ownership_perimeter);
     let currency = reporting_currency(state, &governing.reporting_currency)?;
     // The totals are money in the reporting currency the catalog defines.
@@ -1044,7 +1069,7 @@ pub(crate) fn aggregate(
     // Without a share or a reporting currency nothing counts, so no total
     // and its parts can both count, and each keeps its own reason.
     if currency.is_some() && !matches!(perimeter, Perimeter::Unknown) {
-        resolve_overlaps(&mut counts, &roots);
+        resolve_overlaps(&mut counts, &roots, &hidden);
     }
     let mut known = currency.map(Money::zero);
     let mut omitted = Vec::new();
@@ -1114,8 +1139,8 @@ pub(crate) fn aggregate(
             valuations,
         });
     };
-    let pairs = pairs(state, day, reporting.id, &counted)?;
-    let adjusted = transfers(state, day, &reporting, &counted)?;
+    let pairs = pairs(state, day, reporting.id, &counted, &heads)?;
+    let adjusted = transfers(state, day, &reporting, &counted, &heads)?;
     let aggregate = match adjusted {
         Some((low, high)) if omitted.is_empty() => {
             let low = known.checked_add(&low, "amount")?;

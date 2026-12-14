@@ -18,6 +18,7 @@ use currents_types::{
     results::{AccountingIntent, DecisionPlan, NoEffectV1},
     state::DomainState,
     time::{DateBasis, ReadBasis},
+    walk::{Walk, Walker},
 };
 use serde_json::json;
 use std::collections::{BTreeMap, BTreeSet};
@@ -77,20 +78,7 @@ impl ReviewEngine {
     /// latest commit's record that names it. One commit holds at most one
     /// record per target.
     pub fn governing(state: &DomainState) -> BTreeMap<RecordId, &ReviewRecordV1> {
-        let mut governing = BTreeMap::new();
-        for review in state.records().of::<ReviewRecordV1>() {
-            let commit = state.first_commit(review.id);
-            for target in &review.targets {
-                let latest = governing.entry(*target).or_insert((commit, review));
-                if commit > latest.0 {
-                    *latest = (commit, review);
-                }
-            }
-        }
-        governing
-            .into_iter()
-            .map(|(target, (_, review))| (target, review))
-            .collect()
+        governing_of(state, state.records().of::<ReviewRecordV1>())
     }
 
     /// One page of the inbox items `filter` selects, at `basis`, which must
@@ -104,6 +92,19 @@ impl ReviewEngine {
         state: &DomainState,
         basis: &ReadBasis,
         filter: &ReviewFilterV1,
+    ) -> Result<ReviewResponseV1, EngineError> {
+        Self::query_visible(state, basis, filter, None)
+    }
+
+    /// `query` as if the household held only the accounts `visible` holds,
+    /// when it is given: it lists the live legs on those accounts, and a
+    /// review record with a target on another account reads as one that
+    /// does not exist.
+    pub fn query_visible(
+        state: &DomainState,
+        basis: &ReadBasis,
+        filter: &ReviewFilterV1,
+        visible: Option<&BTreeSet<AccountId>>,
     ) -> Result<ReviewResponseV1, EngineError> {
         if basis.through_commit != state.through() {
             return Err(crate::dependencies::stale());
@@ -125,6 +126,7 @@ impl ReviewEngine {
         let legs: Vec<&FinancialLegV1> = state
             .records()
             .of::<FinancialLegV1>()
+            .filter(|leg| visible.is_none_or(|visible| visible.contains(&leg.account_id)))
             .filter(|leg| live(state, reversed, leg))
             .collect();
         let passing = passing(state, &legs, filter)?;
@@ -136,7 +138,15 @@ impl ReviewEngine {
         };
         // Each governing record's smallest governed target, and whether
         // it governs a selected target. Targets arrive in ID order.
-        let governing = Self::governing(state);
+        let reviews = state.records().of::<ReviewRecordV1>();
+        let governing = governing_of(
+            state,
+            reviews.filter(|review| {
+                visible.is_none_or(|visible| {
+                    (review.targets.iter()).all(|target| !hidden(state, visible, *target))
+                })
+            }),
+        );
         let mut records: BTreeMap<ReviewId, (RecordId, &ReviewRecordV1, bool)> = BTreeMap::new();
         for (target, review) in &governing {
             let entry = records.entry(review.id).or_insert((*target, review, false));
@@ -190,6 +200,65 @@ impl ReviewEngine {
             next_cursor,
         })
     }
+}
+
+/// The review record of `reviews` that governs each target they review: the
+/// latest commit's record that names it.
+fn governing_of<'s>(
+    state: &DomainState,
+    reviews: impl Iterator<Item = &'s ReviewRecordV1>,
+) -> BTreeMap<RecordId, &'s ReviewRecordV1> {
+    let mut governing = BTreeMap::new();
+    for review in reviews {
+        let commit = state.first_commit(review.id);
+        for target in &review.targets {
+            let latest = governing.entry(*target).or_insert((commit, review));
+            if commit > latest.0 {
+                *latest = (commit, review);
+            }
+        }
+    }
+    governing
+        .into_iter()
+        .map(|(target, (_, review))| (target, review))
+        .collect()
+}
+
+/// Whether record `id` is on an account outside `visible`: it names such
+/// an account, or a leg or component on one.
+fn hidden(state: &DomainState, visible: &BTreeSet<AccountId>, id: RecordId) -> bool {
+    let Some(record) = state.records().get(&id) else {
+        return false;
+    };
+    let mut named = Named::default();
+    record.walk(&mut named);
+    let records = state.records();
+    let outside = |account: &AccountId| !visible.contains(account);
+    named.accounts.iter().any(outside)
+        || named.records.iter().any(|id| match records.get(id) {
+            Some(AuthoritativeRecordV1::FinancialLeg(leg)) => outside(&leg.account_id),
+            Some(AuthoritativeRecordV1::AccountComponent(c)) => outside(&c.account_id),
+            _ => false,
+        })
+}
+
+/// The accounts and records a walk reaches.
+#[derive(Default)]
+struct Named {
+    accounts: BTreeSet<AccountId>,
+    records: BTreeSet<RecordId>,
+}
+
+impl Walker for Named {
+    fn account(&mut self, id: AccountId) {
+        self.accounts.insert(id);
+    }
+    fn amount(&mut self, _: &Amount) {}
+    fn basis(&mut self, _: &ReadBasis) {}
+    fn record(&mut self, id: RecordId, _: Option<&'static str>) {
+        self.records.insert(id);
+    }
+    fn unit(&mut self, _: UnitId) {}
 }
 
 /// An inbox item's sort key: its target, whether it is unreviewed activity,

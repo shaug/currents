@@ -1,25 +1,32 @@
 //! CUR-040 read scopes: a session whose capability names accounts reads
-//! history and reports as if the household held only those accounts, and
-//! every query kind that does not filter by account answers `unauthorized`. Each test
-//! builds two synthetic datasets that agree on visible account A and differ
-//! on hidden account B.
-use currents_domain::{history::HistoryEngine, reports::ReportEngine};
+//! history, reports, positions, the review inbox and the directory as if the
+//! household held only those accounts, and every other query kind answers
+//! `unauthorized`. Each test builds two synthetic datasets that agree on
+//! visible account A and differ on hidden account B.
+use currents_domain::{
+    history::HistoryEngine, position::PositionEngine, reports::ReportEngine, review::ReviewEngine,
+};
 use currents_protocol::{
-    HistoryQueryV1, OperationV1, QueryOutputV1, QueryResponseV1, QueryV1, ReportQueryV1,
+    HistoryQueryV1, OperationV1, PositionQueryV1, QueryOutputV1, QueryResponseV1, QueryV1,
+    ReportQueryV1, ReviewQueryV1,
 };
 use currents_service::{self as service_api, ReadScope};
 use currents_types::{
     associations::{AssociationRequestV1, AssociationRevisionV1, RelationshipSourceRowV1},
     errors::{EngineError, ErrorClass, SafeNextAction},
     evidence::{ObservationKind, RelationshipKind},
-    ids::{AccountId, CommitSeq, RecordId},
+    ids::{AccountId, CommitSeq, ComponentId, Fraction, RecordId},
+    manual::ManualPositionV1,
     queries::{
-        DirectoryRequestV1, HistoryFilterV1, HistoryListingV1, RefundDatingV1, ReportGroupV1,
-        ReportGroupingV1, ReportKindV1, ReportRequestV1, ReportResponseV1,
+        AccountScope, AggregateV1, DirectoryEntryV1, DirectoryRequestV1, HistoryFilterV1,
+        HistoryListingV1, HistoryResponseV1, PositionResponseV1, RefundDatingV1, ReportGroupV1,
+        ReportGroupingV1, ReportKindV1, ReportRequestV1, ReportResponseV1, ReviewFilterV1,
+        ReviewItemV1, ReviewResponseV1,
     },
     recognition::SourceFacetBindingV1,
-    records::RevisionV1,
-    time::DateScope,
+    records::{AuthoritativeRecordV1, ReviewDisposition, RevisionV1},
+    requests::ReviewDispositionV1,
+    time::{DateScope, ReadBasis, SourceValue},
 };
 use fixture::TermsMut;
 use std::path::Path;
@@ -46,18 +53,36 @@ use refusal::refuses;
 use support::Fixture;
 use support_financial::*;
 
-/// The visible account and the hidden one.
+/// The visible account and the hidden one, each with one component.
 const A: u32 = 10;
 const B: u32 = 60;
 /// The records on B: its account, its two legs, the observation of its own
-/// leg, that leg's adoption and both legs' recognitions.
-const ON_B: [u32; 7] = [B, 341, 3002, 240, 340, 343, 3011];
+/// leg, that leg's adoption, both legs' recognitions, its component and
+/// that component's catalog revision, and its manual observation.
+const ON_B: [u32; 10] = [B, 341, 3002, 240, 340, 343, 3011, B + 1, B + 2, 5203];
+/// The commands that record the reviews: of A's −40 leg, of A's 25 leg
+/// and B's leg, and of B's leg alone.
+const REVIEWS: [u128; 3] = [43_000, 43_001, 43_002];
+
+/// The review record command `n` records.
+fn review_id(n: u128) -> RecordId {
+    support::id(n + 400_000)
+}
+
+/// Every record on B, and the two reviews that name B's leg.
+fn on_b() -> Vec<RecordId> {
+    let reviews = REVIEWS[1..].iter().map(|n| review_id(*n));
+    ON_B.map(fixture::id).into_iter().chain(reviews).collect()
+}
 
 /// A dataset whose commands, IDs and order are the same for each
 /// `variant`: November legs of −40 and 25 on A and one on B, a December
 /// refund of 15 on A, a refund family of A's −40 purchase, that refund and
-/// B's leg, and a transfer of 100 from A to B. B's own leg differs by
-/// variant in amount and text.
+/// B's leg, and a transfer of 100 from A to B on November 2. A's manual
+/// observations say 1,000 on November 1 and 900 on November 3, and B's,
+/// which the household holds half of, says 500 or 700 on November 1. Three
+/// reviews follow, the last of B's leg alone. B's own leg, observation and
+/// review differ by variant.
 async fn dataset(path: &Path, variant: usize) -> Fixture {
     let text = ["synthetic payee one", "synthetic payee two"][variant];
     let legs = [
@@ -74,7 +99,14 @@ async fn dataset(path: &Path, variant: usize) -> Fixture {
         text,
     });
     let (mut f, _) = bootstrap_with_evidence(path, &evidence).await;
-    let (template, _) = association_fixtures::transfer_request();
+    let (mut template, _) = association_fixtures::transfer_request();
+    let mut root = (template.records().find::<ComponentId>(fixture::id(B + 1)))
+        .unwrap()
+        .clone();
+    root.ownership.share = Fraction::new(1, 2).unwrap();
+    template
+        .records_mut()
+        .insert(AuthoritativeRecordV1::AccountComponent(root));
     declare_template(&mut f, &template).await;
     let mut policy = None;
     for (n, value, account, _, day) in legs {
@@ -135,6 +167,44 @@ async fn dataset(path: &Path, variant: usize) -> Fixture {
     publish_relationship_rows(&mut f, 1500, rows.clone()).await;
     let transfer = transfers::clearing_family(fixture::id(1501), &rows, 3000, &[(A, 0), (B, 1)]);
     submit(&mut f, 40_000, OperationV1::AssociateLegs(transfer)).await;
+    let observations = [
+        (5201, A + 1, 1000, "2026-11-01"),
+        (5202, A + 1, 900, "2026-11-03"),
+        (5203, B + 1, [500, 700][variant], "2026-11-01"),
+    ];
+    for (n, component, value, day) in observations {
+        let share = if component == B + 1 {
+            Fraction::new(1, 2).unwrap()
+        } else {
+            Fraction::ONE
+        };
+        let observation = ManualPositionV1 {
+            id: fixture::id(n),
+            prior_observation: None,
+            component: fixture::id(component),
+            amount: fixture::amount(value),
+            as_of: fixture::date(day),
+            method: "synthetic appraisal".into(),
+            evidence: vec![],
+            ownership_share: SourceValue::Known(share),
+        };
+        let operation = OperationV1::RecordManualPosition(observation);
+        submit(&mut f, 42_000 + u128::from(n), operation).await;
+    }
+    let note = ["synthetic note one", "synthetic note two"][variant];
+    let reviews = [
+        (vec![301], "synthetic check"),
+        (vec![321, 341], "synthetic pair"),
+        (vec![341], note),
+    ];
+    for (n, (targets, reason)) in REVIEWS.into_iter().zip(reviews) {
+        let review = ReviewDispositionV1 {
+            targets: targets.into_iter().map(fixture::id).collect(),
+            disposition: ReviewDisposition::Reviewed,
+            reason: reason.into(),
+        };
+        submit(&mut f, n, OperationV1::SetReviewDisposition(review)).await;
+    }
     f
 }
 
@@ -256,11 +326,16 @@ async fn same_on_both(sets: &[Fixture; 2], query: impl Fn(&Fixture) -> QueryV1) 
         answers.push((serde_json::to_string(&response).unwrap(), response));
     }
     assert_eq!(answers[0].0, answers[1].0);
-    for n in ON_B {
-        let uuid = fixture::id::<RecordId>(n).to_string();
-        assert!(!answers[0].0.contains(&uuid), "{uuid} in {}", answers[0].0);
-    }
+    names_nothing_on_b(&answers[0].0);
     answers.remove(0).1.output
+}
+
+/// `json` names no record on B.
+fn names_nothing_on_b(json: &str) {
+    for id in on_b() {
+        let uuid = id.to_string();
+        assert!(!json.contains(&uuid), "{uuid} in {json}");
+    }
 }
 
 /// The error of `query`, which names `account`, without that account.
@@ -328,7 +403,7 @@ async fn cur_040_1() {
     let hidden = naming(f, cash(vec![fixture::id(B)]), fixture::id(B)).await;
     assert_eq!(hidden, naming(f, cash(vec![random]), random).await);
 
-    // Every query kind that does not filter by account is refused.
+    // Every query kind that does not read by account is refused.
     let unauthorized = EngineError {
         class: ErrorClass::Unauthorized,
         affected_scope: vec![],
@@ -342,24 +417,13 @@ async fn cur_040_1() {
         "QuerySuggestions",
         "QueryValuation",
         "RunForecast",
-        "QueryPosition",
-        "QueryReview",
     ];
-    let mut refused: Vec<QueryV1> = kinds.iter().map(|kind| vector(f, kind)).collect();
-    refused.push(QueryV1::QueryHistory(HistoryQueryV1 {
-        basis: f.basis(head(f)),
-        filter: history_filter(HistoryListingV1::Balances, vec![]),
-    }));
+    let refused: Vec<QueryV1> = kinds.iter().map(|kind| vector(f, kind)).collect();
     for query in &refused {
         let kind = serde_json::to_value(query).unwrap()["kind"].clone();
         let refusal = answer(f, query.clone()).await.err();
         assert_eq!(refusal, Some(unauthorized.clone()), "{kind}");
     }
-    let directory = || {
-        f.service
-            .directory(f.ctx(), DirectoryRequestV1 { page_cursor: None })
-    };
-    assert_eq!(directory().await.err(), Some(unauthorized.clone()));
     // The scope is what refuses them: a session that reads every account
     // is not refused as unauthorized.
     *f.host.read_scope.lock().unwrap() = ReadScope::Every;
@@ -367,7 +431,6 @@ async fn cur_040_1() {
         let class = answer(f, query).await.err().map(|e| e.class);
         assert_ne!(class, Some(ErrorClass::Unauthorized));
     }
-    assert!(directory().await.is_ok());
 }
 
 #[tokio::test]
@@ -427,5 +490,258 @@ async fn cur_040_read_scope_every() {
         let category = rows(answer(&f, category).await.unwrap().output);
         let restated = only_row(&category, ReportGroupV1::Unknown);
         assert_eq!(restated, (-40, 25 + b + 15, 4));
+    }
+}
+
+/// `f`'s basis, with the requested date November 15.
+fn mid_november(f: &Fixture) -> ReadBasis {
+    ReadBasis {
+        effective_scope: serde_json::from_value(serde_json::json!(
+            {"start": null, "end": "2026-11-15", "basis": "Effective"}
+        ))
+        .unwrap(),
+        ..f.basis(head(f))
+    }
+}
+
+fn position(f: &Fixture, accounts: Vec<AccountId>, components: Vec<ComponentId>) -> QueryV1 {
+    QueryV1::QueryPosition(PositionQueryV1 {
+        basis: mid_november(f),
+        scope: AccountScope {
+            accounts,
+            components,
+        },
+    })
+}
+
+fn positions(output: QueryOutputV1) -> PositionResponseV1 {
+    let QueryOutputV1::Position(answer) = output else {
+        panic!("a position")
+    };
+    answer
+}
+
+fn listing(f: &Fixture, listing: HistoryListingV1, components: Vec<ComponentId>) -> QueryV1 {
+    QueryV1::QueryHistory(HistoryQueryV1 {
+        basis: f.basis(head(f)),
+        filter: HistoryFilterV1 {
+            components,
+            ..history_filter(listing, vec![])
+        },
+    })
+}
+
+fn history_page(output: QueryOutputV1) -> HistoryResponseV1 {
+    let QueryOutputV1::History(page) = output else {
+        panic!("a history page")
+    };
+    page
+}
+
+fn review(f: &Fixture, targets: Vec<RecordId>) -> QueryV1 {
+    QueryV1::QueryReview(ReviewQueryV1 {
+        basis: f.basis(head(f)),
+        filter: ReviewFilterV1 {
+            targets,
+            dispositions: vec![],
+            new_counterparty: false,
+            min_amount: None,
+            suspected_duplicate: false,
+            page_cursor: None,
+        },
+    })
+}
+
+fn inbox(output: QueryOutputV1) -> ReviewResponseV1 {
+    let QueryOutputV1::Review(page) = output else {
+        panic!("a review page")
+    };
+    page
+}
+
+/// The refusal of `query`, which names `id`, without that ID.
+async fn refusal_naming(
+    f: &Fixture,
+    query: QueryV1,
+    field: &'static str,
+    id: RecordId,
+) -> EngineError {
+    let mut error = refuses(answer(f, query).await, field);
+    assert_eq!(std::mem::take(&mut error.affected_scope), [id]);
+    error
+}
+
+#[tokio::test]
+async fn cur_040_1_positions() {
+    let dir = tempfile::tempdir().unwrap();
+    let sets = datasets(dir.path(), &only_a()).await;
+    let a_component: ComponentId = fixture::id(A + 1);
+
+    // An empty scope reads A's one component. The aggregate is A's selected
+    // observation: it adds no clearing asset for the transfer to B and
+    // lists no ownership effect.
+    let read = positions(same_on_both(&sets, |f| position(f, vec![], vec![])).await);
+    let components: Vec<ComponentId> = read.movements.iter().map(|m| m.component).collect();
+    assert_eq!(components, [a_component]);
+    assert_eq!(read.selected_basis, [fixture::id::<RecordId>(5202)]);
+    assert_eq!(read.aggregate, AggregateV1::Exact(fixture::dollars(900)));
+    assert!(read.ownership_effects.is_empty());
+
+    // Each history listing that reads positions lists A's evidence only.
+    let manual = |f: &Fixture| listing(f, HistoryListingV1::ManualObservations, vec![]);
+    let page = history_page(same_on_both(&sets, manual).await);
+    let listed: Vec<_> = page.manual_observations.iter().map(|o| o.id).collect();
+    assert_eq!(listed, [5201, 5202].map(fixture::id));
+    let effects = |f: &Fixture| listing(f, HistoryListingV1::OwnershipEffects, vec![]);
+    let page = history_page(same_on_both(&sets, effects).await);
+    assert!(page.ownership_effects.is_empty());
+    let balances = |f: &Fixture| listing(f, HistoryListingV1::Balances, vec![]);
+    same_on_both(&sets, balances).await;
+
+    // Naming B, or B's component, is naming one that does not exist.
+    let f = &sets[0];
+    let random = 987_654;
+    let hidden = answer(f, position(f, vec![fixture::id(B)], vec![])).await;
+    let missing = answer(f, position(f, vec![fixture::id(random)], vec![])).await;
+    assert_eq!(refuses(hidden, "scope"), refuses(missing, "scope"));
+    for field in ["component_id", "components"] {
+        let query = |n: u32| {
+            let components = vec![fixture::id(n)];
+            match field {
+                "component_id" => position(f, vec![], components),
+                _ => listing(f, HistoryListingV1::ManualObservations, components),
+            }
+        };
+        let hidden = refusal_naming(f, query(B + 1), field, fixture::id(B + 1)).await;
+        let missing = refusal_naming(f, query(random), field, fixture::id(random)).await;
+        assert_eq!(hidden, missing);
+    }
+}
+
+#[tokio::test]
+async fn cur_040_1_review() {
+    let dir = tempfile::tempdir().unwrap();
+    let sets = datasets(dir.path(), &only_a()).await;
+
+    // The inbox lists the review of A's −40 leg, and A's other legs as
+    // unreviewed: the review that also names B's leg reads as one that does
+    // not exist.
+    let page = inbox(same_on_both(&sets, |f| review(f, vec![])).await);
+    let items: Vec<(RecordId, bool)> = (page.items.iter())
+        .map(|item| match item {
+            ReviewItemV1::Recorded(record) => (record.id.into(), false),
+            ReviewItemV1::Unreviewed(leg) => (leg.leg.into(), true),
+        })
+        .collect();
+    let leg = |n: u32| (fixture::id::<RecordId>(n), true);
+    let expected = [
+        (review_id(REVIEWS[0]), false),
+        leg(321),
+        leg(361),
+        leg(3001),
+    ];
+    assert_eq!(items, expected);
+    assert_eq!(page.next_cursor, None);
+
+    // Naming B's leg, or a review that names it, answers as naming a random
+    // record.
+    let f = &sets[0];
+    let random = answer(f, review(f, vec![fixture::id(987_654)])).await;
+    for hidden in [fixture::id(341), review_id(REVIEWS[2])] {
+        let hidden = answer(f, review(f, vec![hidden])).await;
+        assert_eq!(hidden.unwrap(), random.clone().unwrap());
+    }
+}
+
+#[tokio::test]
+async fn cur_040_directory_scope() {
+    let dir = tempfile::tempdir().unwrap();
+    let sets = datasets(dir.path(), &only_a()).await;
+    let components = |entries: &[DirectoryEntryV1]| -> Vec<(AccountId, ComponentId)> {
+        (entries.iter())
+            .filter_map(|entry| match entry {
+                DirectoryEntryV1::Component(c) => Some((c.account_id, c.component_id)),
+                _ => None,
+            })
+            .collect()
+    };
+
+    // Every page is the same on both datasets and names nothing on B.
+    let mut pages: [Vec<String>; 2] = Default::default();
+    let mut entries = Vec::new();
+    for (f, pages) in sets.iter().zip(&mut pages) {
+        let mut cursor = None;
+        loop {
+            let request = DirectoryRequestV1 {
+                page_cursor: cursor,
+            };
+            let page = f.service.directory(f.ctx(), request).await.unwrap();
+            pages.push(serde_json::to_string(&page).unwrap());
+            entries.extend(page.entries);
+            cursor = page.next_cursor;
+            if cursor.is_none() {
+                break;
+            }
+        }
+    }
+    assert_eq!(pages[0], pages[1]);
+    pages[0].iter().for_each(|page| names_nothing_on_b(page));
+    let a = (fixture::id(A), fixture::id(A + 1));
+    assert_eq!(components(&entries), [a, a]);
+
+    // A session that reads every account gets A and B.
+    let f = &sets[0];
+    *f.host.read_scope.lock().unwrap() = ReadScope::Every;
+    let request = DirectoryRequestV1 { page_cursor: None };
+    let every = f.service.directory(f.ctx(), request).await.unwrap();
+    let listed = components(&every.entries);
+    assert!(listed.contains(&a), "{listed:?}");
+    assert!(
+        listed.contains(&(fixture::id(B), fixture::id(B + 1))),
+        "{listed:?}"
+    );
+}
+
+#[tokio::test]
+async fn cur_040_positions_every() {
+    let dir = tempfile::tempdir().unwrap();
+    for (variant, f) in (datasets(dir.path(), &ReadScope::Every).await)
+        .into_iter()
+        .enumerate()
+    {
+        let state = f.state();
+        // The position of A and B is the engine's. The household holds half
+        // of B, and A's balance holds the transfer while B's does not, so
+        // the aggregate adds half the 100 in flight and lists the pair.
+        let query = position(&f, vec![fixture::id(A), fixture::id(B)], vec![]);
+        let QueryV1::QueryPosition(asked) = &query else {
+            unreachable!()
+        };
+        let expected = PositionEngine::query(&state, &asked.basis, &asked.scope).unwrap();
+        let read = positions(answer(&f, query).await.unwrap().output);
+        assert_eq!(read, expected);
+        let b = [250, 350][variant];
+        let total = fixture::dollars(900 + b + 50);
+        assert_eq!(read.aggregate, AggregateV1::Exact(total));
+        let pairs: Vec<_> = (read.ownership_effects.iter())
+            .map(|e| (e.sending, e.receiving))
+            .collect();
+        assert_eq!(pairs, [(fixture::id(A + 1), fixture::id(B + 1))]);
+
+        // The inbox is the engine's and lists the review of A's and B's legs.
+        let query = review(&f, vec![]);
+        let QueryV1::QueryReview(asked) = &query else {
+            unreachable!()
+        };
+        let expected = ReviewEngine::query(&state, &asked.basis, &asked.filter).unwrap();
+        let page = inbox(answer(&f, query).await.unwrap().output);
+        assert_eq!(page, expected);
+        let recorded: Vec<RecordId> = (page.items.iter())
+            .filter_map(|item| match item {
+                ReviewItemV1::Recorded(record) => Some(record.id.into()),
+                ReviewItemV1::Unreviewed(_) => None,
+            })
+            .collect();
+        assert_eq!(recorded, REVIEWS.map(review_id));
     }
 }
