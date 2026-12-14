@@ -26,8 +26,8 @@ use currents_types::{
     },
     policy::{FreshnessSourceV1, FreshnessThresholdV1, PolicyChangeV1, SetDatasetPolicyV1},
     queries::{
-        AccountScope, DirectoryRequestV1, RefundDatingV1, ReportKindV1, ReportRequestV1,
-        ReviewFilterV1,
+        AccountScope, DirectoryRequestV1, RefundDatingV1, ReportGroupingV1, ReportKindV1,
+        ReportRequestV1, ReviewFilterV1,
     },
     recognition::ActivityRequestV1,
     recognition::{
@@ -804,8 +804,9 @@ async fn transfer(f: &mut support::Fixture) {
 /// which names no party; a 100-dollar Harbor Books purchase split between
 /// Groceries and Household; a purchase whose description is both parties'
 /// alias; one with no posting date; and the transfer to savings and its fee.
-/// On the euro account: a Corner Cafe purchase. The app reads the directory
-/// and four reports of the three named accounts.
+/// On the euro account: a Corner Cafe purchase. The app reads the directory,
+/// four reports and three monthly trends of the three named accounts, and
+/// an account trend of November alone.
 async fn report_journey(path: &Path) -> Vec<Value> {
     let legs = [
         (PURCHASE_80, -80, "2026-09-05"),
@@ -962,11 +963,21 @@ async fn report_journey(path: &Path) -> Vec<Value> {
     };
     let (effective, actual) = ("Effective", RefundDatingV1::ActualDate);
     let restated = RefundDatingV1::Restated;
+    let trend = ReportKindV1::MonthlyTrend;
+    let mut november = report(trend(ReportGroupingV1::Account), effective, actual);
+    november.dates = serde_json::from_value(json!(
+        {"start": "2026-11-01", "end": "2026-11-30", "basis": effective}
+    ))
+    .unwrap();
     for request in [
         report(ReportKindV1::SpendingByParty, effective, actual),
         report(ReportKindV1::SpendingByParty, effective, restated),
         report(ReportKindV1::SpendingByCategory, "Posting", actual),
         report(ReportKindV1::CashFlowByAccount, effective, actual),
+        report(trend(ReportGroupingV1::Party), effective, restated),
+        report(trend(ReportGroupingV1::Category), "Posting", actual),
+        report(trend(ReportGroupingV1::Account), effective, actual),
+        november,
     ] {
         let basis = basis.clone();
         let query = QueryV1::QueryReport(ReportQueryV1 { basis, request });

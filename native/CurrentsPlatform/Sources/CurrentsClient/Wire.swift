@@ -693,9 +693,10 @@ public struct IncompleteBucketV1: Decodable, Sendable {
     public let scope: DateScope
 }
 
-/// One page of a `ReportResponseV1`, which a `QueryReport` answers: its
-/// rows, its rows without a date, the ranges its sources do not cover and
-/// the next page's cursor, nil on the last.
+/// One page of a `ReportResponseV1`, which a `QueryReport` answers: a
+/// trend's months, which only the first page holds, its rows, its rows
+/// without a date, a trend's summaries, the ranges its sources do not cover
+/// and the next page's cursor, nil on the last.
 public struct ReportResponseV1: QueryOutput {
     public static let kind = "Report"
 
@@ -713,20 +714,45 @@ public struct ReportResponseV1: QueryOutput {
     }
 
     public let disclosure: Disclosure
+    public let months: [ReportMonthV1]
     public let rows: [ReportRowV1]
     public let unknownDate: [ReportRowV1]
+    public let summaries: [TrendSummaryV1]
     public let incompleteBuckets: [IncompleteBucketV1]
     public let nextCursor: String?
 
     private enum CodingKeys: String, CodingKey {
-        case disclosure, rows, unknownDate = "unknown_date", incompleteBuckets = "incomplete_buckets"
-        case nextCursor = "next_cursor"
+        case disclosure, months, rows, unknownDate = "unknown_date", summaries
+        case incompleteBuckets = "incomplete_buckets", nextCursor = "next_cursor"
     }
 }
 
-/// One group's legs in one unit: their outflow, inflow, net and count.
+/// One month of a trend's range, named by its first day, and whether the
+/// read accounts' sources cover all of it.
+public struct ReportMonthV1: Decodable, Sendable {
+    public let month: CivilDate
+    public let complete: Bool
+}
+
+/// One group's net in one unit over a trend's complete months: their count
+/// and the median and mean of its monthly net, nil when none is complete.
+public struct TrendSummaryV1: Decodable, Sendable {
+    public let group: ReportGroupV1
+    public let unit: UUID
+    public let completeMonths: Int
+    public let medianNet: Amount?
+    public let meanNet: Amount?
+
+    private enum CodingKeys: String, CodingKey {
+        case group, unit, completeMonths = "complete_months", medianNet = "median_net", meanNet = "mean_net"
+    }
+}
+
+/// One group's legs in one unit, and in a trend one month: their outflow,
+/// inflow, net and count.
 public struct ReportRowV1: Decodable, Sendable {
     public let group: ReportGroupV1
+    public let month: CivilDate?
     public let outflow: Amount
     public let inflow: Amount
     public let net: Amount

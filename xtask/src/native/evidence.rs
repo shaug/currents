@@ -112,6 +112,7 @@ pub(super) const MACOS_TESTS: &[&str] = &[
     "cur_037_history_register()",
     "cur_037_history_reports()",
     "cur_037_report_paging()",
+    "cur_037_history_trends()",
     "cur_039_4()",
     "cur_039_exit_statuses()",
     "cur_039_app_quit()",

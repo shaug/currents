@@ -3,33 +3,67 @@ import Foundation
 import Observation
 
 /// A report the owner reads: spending and income by party or by category,
-/// or cash flow by account.
-public enum ReportKind: String, CaseIterable, Sendable {
-    case spendingByParty = "SpendingByParty", spendingByCategory = "SpendingByCategory"
-    case cashFlowByAccount = "CashFlowByAccount"
+/// cash flow by account, or a monthly trend of one of those groupings.
+public enum ReportKind: CaseIterable, Sendable {
+    case spendingByParty, spendingByCategory, cashFlowByAccount
+    case partyTrend, categoryTrend, accountTrend
 
-    /// The refund datings the report accepts. Cash flow counts each refund
-    /// at its own date.
-    public var refundDatings: [RefundDating] {
-        self == .cashFlowByAccount ? [.actualDate] : RefundDating.allCases
+    /// Whether the report reads month by month over whole months.
+    public var isTrend: Bool { [.partyTrend, .categoryTrend, .accountTrend].contains(self) }
+
+    /// Whether the report groups by account, which keeps transfers.
+    public var byAccount: Bool { self == .cashFlowByAccount || self == .accountTrend }
+
+    /// The refund datings the report accepts. A report by account counts
+    /// each refund at its own date.
+    public var refundDatings: [RefundDating] { byAccount ? [.actualDate] : RefundDating.allCases }
+
+    /// The kind as a `QueryReport` names it.
+    fileprivate var wire: [String: String] {
+        switch self {
+        case .spendingByParty: ["kind": "SpendingByParty"]
+        case .spendingByCategory: ["kind": "SpendingByCategory"]
+        case .cashFlowByAccount: ["kind": "CashFlowByAccount"]
+        case .partyTrend: ["kind": "MonthlyTrend", "value": "Party"]
+        case .categoryTrend: ["kind": "MonthlyTrend", "value": "Category"]
+        case .accountTrend: ["kind": "MonthlyTrend", "value": "Account"]
+        }
     }
 }
 
-/// One report row in words, which the view shows and VoiceOver reads.
+extension CivilDate {
+    /// The first day of the date's month.
+    public var firstOfMonth: CivilDate { CivilDate(year: year, month: month, day: 1) }
+
+    /// The last day of the date's month.
+    public var lastOfMonth: CivilDate {
+        let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0)
+        let days = month == 2 ? (leap ? 29 : 28) : [4, 6, 9, 11].contains(month) ? 30 : 31
+        return CivilDate(year: year, month: month, day: days)
+    }
+}
+
+/// One report row or trend summary in words, which the view shows and
+/// VoiceOver reads.
 public struct ReportRow: Equatable, Sendable, Identifiable {
     public let id: Int
     public let text: String
 }
 
-/// A report's pages in words, with the next page's cursor. Party and
-/// category reports also say that they leave transfers out.
+/// A report's pages in words, with the next page's cursor. A trend's
+/// months come from its first page, and its summaries follow its rows.
+/// Party and category reports also say that they leave transfers out.
 public struct ReportPage: Equatable, Sendable {
+    public let months: [String]
     public let rows: [ReportRow]
     public let undated: [ReportRow]
+    public let summaries: [ReportRow]
     public let incomplete: [String]
     public let disclosure: String
     public let transfers: String?
     public let nextCursor: String?
+    /// The first page's months that a source leaves uncovered.
+    let incompleteMonths: Set<CivilDate>
 }
 
 /// The report the app shows, which the owner chooses: its kind, accounts,
@@ -81,12 +115,14 @@ public final class ReportModel {
     }
 
     /// The `QueryReport` of the owner's choices. The accounts go in the
-    /// directory's order.
+    /// directory's order, and a trend reads from the first day of `start`'s
+    /// month to the last day of `end`'s.
     private func report(cursor: String?) -> ReadQuery<ReportResponseV1> {
         let listed = directory.reading.value?.accounts.map(\.id).filter(accounts.contains) ?? []
+        let (first, last) = kind.isTrend ? (start.firstOfMonth, end.lastOfMonth) : (start, end)
         let request: [String: any Sendable] = [
-            "kind": ["kind": kind.rawValue], "accounts": listed.map { $0.uuidString.lowercased() },
-            "dates": ["start": start.text, "end": end.text, "basis": dateBasis.rawValue],
+            "kind": kind.wire, "accounts": listed.map { $0.uuidString.lowercased() },
+            "dates": ["start": first.text, "end": last.text, "basis": dateBasis.rawValue],
             "refunds": refunds.rawValue, "page_cursor": cursor as any Sendable
         ]
         return ReadQuery(kind: "QueryReport", fields: ["request": request])
@@ -96,9 +132,12 @@ public final class ReportModel {
 extension ReportPage {
     /// The first page in words, named from `names`.
     init(first page: ReportResponseV1, kind: ReportKind, names: Directory?) {
-        let words = ReportWords(names: names)
+        incompleteMonths = Set(page.months.filter { !$0.complete }.map(\.month))
+        let words = ReportWords(names: names, incompleteMonths: incompleteMonths)
+        months = page.months.map { words.month($0.month) }
         rows = words.rows(page.rows, after: 0)
         undated = words.rows(page.unknownDate, after: 0)
+        summaries = words.summaries(page.summaries, after: 0)
         incomplete = page.incompleteBuckets.map { bucket in
             "\(words.accounts(bucket.accounts)) from \(bucket.scope.start?.text ?? "the start") "
                 + "to \(bucket.scope.end?.text ?? "the end") is incomplete"
@@ -107,17 +146,20 @@ extension ReportPage {
         let refunds = disclosure.refunds == .restated ? "at their purchase's date" : "at their own date"
         self.disclosure = "Reads \(words.accounts(disclosure.accounts)) by \(disclosure.dateBasis.rawValue.lowercased()) date, "
             + "with no currency conversion and no ownership share. Refunds count \(refunds)."
-        transfers = kind == .cashFlowByAccount ? nil : "Transfers between accounts are left out."
+        transfers = kind.byAccount ? nil : "Transfers between accounts are left out."
         nextCursor = page.nextCursor
     }
 
-    /// This page with `page`'s rows and rows without a date after its own.
+    /// This page with `page`'s rows, rows without a date and summaries
+    /// after its own. It keeps its own months.
     func appending(_ page: ReportResponseV1, names: Directory?) -> ReportPage {
-        let words = ReportWords(names: names)
+        let words = ReportWords(names: names, incompleteMonths: incompleteMonths)
         return ReportPage(
-            rows: rows + words.rows(page.rows, after: rows.count),
+            months: months, rows: rows + words.rows(page.rows, after: rows.count),
             undated: undated + words.rows(page.unknownDate, after: undated.count),
-            incomplete: incomplete, disclosure: disclosure, transfers: transfers, nextCursor: page.nextCursor
+            summaries: summaries + words.summaries(page.summaries, after: summaries.count),
+            incomplete: incomplete, disclosure: disclosure, transfers: transfers, nextCursor: page.nextCursor,
+            incompleteMonths: incompleteMonths
         )
     }
 }
@@ -125,16 +167,43 @@ extension ReportPage {
 /// A report's words, with names from the directory.
 private struct ReportWords {
     let names: Directory?
+    let incompleteMonths: Set<CivilDate>
 
-    /// Each row's group, unit, amounts and leg count, numbered from `after`.
+    private static let monthNames = [
+        "January", "February", "March", "April", "May", "June",
+        "July", "August", "September", "October", "November", "December",
+    ]
+
+    /// Each row's group, unit, month in a trend, amounts and leg count,
+    /// numbered from `after`.
     func rows(_ rows: [ReportRowV1], after: Int) -> [ReportRow] {
         rows.enumerated().map { index, row in
             let count = row.legs == 1 ? "1 leg" : "\(row.legs) legs"
-            let code = names?.units.first { $0.unitID == row.net.unitID }?.nativeCode ?? row.net.unitID.uuidString.lowercased()
-            let text = "\(group(row.group)) in \(code): outflow \(amount(row.outflow)), "
+            let month = row.month.map { ", \(self.month($0))" } ?? ""
+            let text = "\(group(row.group)) in \(code(row.net.unitID))\(month): outflow \(amount(row.outflow)), "
                 + "inflow \(amount(row.inflow)), net \(amount(row.net)), \(count)"
             return ReportRow(id: after + index, text: text)
         }
+    }
+
+    /// Each summary's group, unit, complete-month count and median and mean
+    /// net, or "No complete month", numbered from `after`.
+    func summaries(_ summaries: [TrendSummaryV1], after: Int) -> [ReportRow] {
+        summaries.enumerated().map { index, summary in
+            let head = "\(group(summary.group)) in \(code(summary.unit))"
+            guard let median = summary.medianNet, let mean = summary.meanNet else {
+                return ReportRow(id: after + index, text: "\(head): No complete month")
+            }
+            let count = summary.completeMonths == 1 ? "1 complete month" : "\(summary.completeMonths) complete months"
+            return ReportRow(id: after + index, text: "\(head) over \(count): median net \(amount(median)), mean net \(amount(mean))")
+        }
+    }
+
+    /// The month's name and year, and "Incomplete" when a source leaves it
+    /// uncovered.
+    func month(_ first: CivilDate) -> String {
+        let name = Self.monthNames.indices.contains(first.month - 1) ? Self.monthNames[first.month - 1] : first.text
+        return incompleteMonths.contains(first) ? "\(name) \(first.year), Incomplete" : "\(name) \(first.year)"
     }
 
     /// The accounts' names, joined as a list.
@@ -142,6 +211,10 @@ private struct ReportWords {
         let named = ids.map { id in names?.accounts.first { $0.id == id }?.displayName ?? id.uuidString.lowercased() }
         guard let last = named.last else { return "no account" }
         return named.count == 1 ? last : named.dropLast().joined(separator: ", ") + " and " + last
+    }
+
+    private func code(_ unit: UUID) -> String {
+        names?.units.first { $0.unitID == unit }?.nativeCode ?? unit.uuidString.lowercased()
     }
 
     private func group(_ group: ReportGroupV1) -> String {
