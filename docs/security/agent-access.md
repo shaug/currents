@@ -28,3 +28,36 @@ listing, and `QueryReport`. The service answers `unauthorized` for every other
 query kind before it plans anything, and for a `Directory` request, which names
 accounts of every kind. Every answer still names the commit
 head, the basis and the service's health.
+
+## Proposals
+
+A session whose scope lists `ProposeOrganization` records an organization
+proposal: the party, category or tag it suggests for legs, with the source
+fields, rule context, model and confidence it states. The proposal commits
+without an owner approval because it sets no value and has no accounting
+effect. It changes no party, category or tag. The owner adopts it with a
+`SetOrganization` change whose `adopts` names it, and that change needs the
+authorization helper's approval like any other.
+
+The accounts a session reads limit what it may propose:
+
+- Preview refuses a leg on an account the session cannot read with the
+  same refusal as a missing leg: `refused("legs")` naming the UUID the
+  caller sent.
+- Preview checks the proposal's other records the same way. An input's
+  leg must be readable and must allocate the input's observation, or the
+  input gets `refused("inputs")` naming the observation. A context entry
+  must be an organization record whose note targets only readable legs, or
+  a rule version for the dataset or a readable account; any other entry
+  gets `refused("context")` naming it.
+- Submit refuses a proposal whose preview names an account the session
+  cannot read.
+- `GetCommandResult`, `Cancel` and an identical retry answer `unauthorized`
+  for a committed proposal when the asking session cannot read the account
+  of each of its legs, even for the client that recorded it.
+
+A proposal holds no grant. A stated output that names a grant is refused with
+`refused("outputs")`. An agent session cannot adopt its own proposal: its
+scope lists no `SetOrganization`, and another client's session cannot submit
+the agent's command, because a preview and its result belong to the session
+and client that made them.

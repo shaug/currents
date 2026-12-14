@@ -2551,6 +2551,7 @@ fn field(operation: &OperationV1) -> Option<&'static str> {
         O::SetReviewDisposition(_) => Some("set_review_disposition"),
         O::SetRule(_) => Some("set_rule"),
         O::SetRuleGrant(_) => Some("set_rule_grant"),
+        O::ProposeOrganization(_) => Some("propose_organization"),
         O::CorrectRecognition(_) => Some("correct_recognition"),
         O::ReplaceAccountingSegment(_) => Some("replace_accounting_segment"),
         // Service-only, not timed. The service refuses it from a client and
