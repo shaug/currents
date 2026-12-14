@@ -345,10 +345,6 @@ async fn cur_029_1_scratch() {
     h.close().await;
 }
 
-/// Record kinds that no routed command or genesis commit writes, which the
-/// every-variant history leaves out: #637 tracks `OrganizationProposal`.
-const UNREACHABLE: [&str; 1] = ["OrganizationProposal"];
-
 /// The record kinds `AuthoritativeRecordV1::schema()` lists.
 fn record_kinds() -> Vec<String> {
     let schema = AuthoritativeRecordV1::schema();
@@ -363,10 +359,10 @@ fn record_kinds() -> Vec<String> {
         .collect()
 }
 
-/// The kinds of `listed` that `found` lacks, apart from `UNREACHABLE`.
+/// The kinds of `listed` that `found` lacks.
 fn missing(listed: &[String], found: &BTreeSet<String>) -> Vec<String> {
     (listed.iter())
-        .filter(|kind| !found.contains(*kind) && !UNREACHABLE.contains(&kind.as_str()))
+        .filter(|kind| !found.contains(*kind))
         .cloned()
         .collect()
 }

@@ -11,6 +11,9 @@ use currents_domain::matches::MatchEngine;
 use currents_domain::organization::OrganizationEngine;
 use currents_domain::policy::PolicyEngine;
 use currents_domain::position::PositionEngine;
+use currents_domain::proposals::{
+    ProducerOutputV1, ProducerResultV1, ProposalInputV1, ProposalProducer,
+};
 use currents_domain::reconciliation::ReconciliationEngine;
 use currents_domain::reports::ReportEngine;
 use currents_domain::review::ReviewEngine;
@@ -26,8 +29,8 @@ use currents_planning::{
     variable::VariableRateEngine,
 };
 use currents_protocol::{
-    ApprovalScopeV1, CommandBodyV1, OperationV1, QueryOutputV1, QueryResponseV1, QueryV1,
-    SuggestionsV1,
+    ApprovalScopeV1, CommandBodyV1, OperationV1, ProposalOutputV1, ProposeOrganizationV1,
+    QueryOutputV1, QueryResponseV1, QueryV1, SuggestionsV1,
 };
 use currents_storage::Writer;
 use currents_types::{
@@ -35,7 +38,7 @@ use currents_types::{
     errors::{EngineError, ErrorClass},
     ids::{AccountId, CommandId, Id, LegId},
     ledger::{AuthorityKind, CorrectionChangeV1, DecisionKind},
-    organization::RuleScopeV1,
+    organization::{OrganizationAssignmentV1, OrganizationProposalV1, RuleScopeV1},
     planning::{CommitmentV1, ForecastRequestV1},
     policy::SetDatasetPolicyV1,
     reconciliation::ReconciliationClaimV1,
@@ -272,6 +275,17 @@ impl CommandPlanner for DomainPlanner {
                 }
                 (preview.plan, Organization, None)
             }
+            // The agent states the producer's result, and the engine keeps
+            // it as a proposal that sets no value.
+            OperationV1::ProposeOrganization(request) => {
+                let input = ProposalInputV1 {
+                    legs: request.legs.clone(),
+                    fields: request.inputs.clone(),
+                    context: request.context.clone(),
+                };
+                let plan = OrganizationEngine::propose(state, &input, &Stated(request))?;
+                (plan, Organization, None)
+            }
             OperationV1::SetRule(rule) => {
                 let preview = RuleEvaluator::propose(state, rule)?;
                 let legs = |held: &[HeldLegV1]| held.iter().map(|h| h.leg).collect();
@@ -394,8 +408,15 @@ impl CommandPlanner for DomainPlanner {
                 // Organization records post nothing, so they name the
                 // accounts of the legs they are on, a rule's account and a
                 // grant's accounts.
-                AuthoritativeRecordV1::OrganizationAssignment(a) => {
-                    for leg in &a.legs {
+                AuthoritativeRecordV1::OrganizationAssignment(OrganizationAssignmentV1 {
+                    legs,
+                    ..
+                })
+                | AuthoritativeRecordV1::OrganizationProposal(OrganizationProposalV1 {
+                    legs,
+                    ..
+                }) => {
+                    for leg in legs {
                         let planned = &decision_plan.records;
                         accounts.push(leg_account(state, planned, *leg, "legs")?);
                     }
@@ -584,6 +605,28 @@ impl CommandPlanner for DomainPlanner {
             health: vec![],
             output: QueryOutputV1::Forecast(ForecastEngine::run(request, &inputs)?),
         })
+    }
+}
+
+/// The producer of a `ProposeOrganization`: its result is the one the
+/// command states, whatever the input.
+struct Stated<'a>(&'a ProposeOrganizationV1);
+impl ProposalProducer for Stated<'_> {
+    fn propose(&self, _: &ProposalInputV1) -> ProducerResultV1 {
+        let request = self.0;
+        let outputs = (request.outputs.iter())
+            .map(|output| match output {
+                ProposalOutputV1::Value(value) => ProducerOutputV1::Value(value.clone()),
+                ProposalOutputV1::Grant(grant) => ProducerOutputV1::Grant(*grant),
+            })
+            .collect();
+        ProducerResultV1 {
+            model: request.model.clone(),
+            model_version: request.model_version.clone(),
+            outputs,
+            confidence: request.confidence,
+            note: request.note.clone(),
+        }
     }
 }
 

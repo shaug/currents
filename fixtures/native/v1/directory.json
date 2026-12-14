@@ -1,0 +1,96 @@
+[
+  {
+    "request": {
+      "kind": "Directory",
+      "value": {
+        "page_cursor": null
+      }
+    },
+    "response": {
+      "kind": "Directory",
+      "value": {
+        "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+        "entries": [
+          {
+            "kind": "Unit",
+            "value": {
+              "exponent": 2,
+              "kind": "Currency",
+              "native_code": "USD",
+              "unit_id": "00000000-0000-0000-0000-000000000001"
+            }
+          },
+          {
+            "kind": "Unit",
+            "value": {
+              "exponent": 2,
+              "kind": "Currency",
+              "native_code": "EUR",
+              "unit_id": "00000000-0000-0000-0000-000000007000"
+            }
+          },
+          {
+            "kind": "Component",
+            "value": {
+              "account_class": "Asset",
+              "account_id": "00000000-0000-0000-0000-000000000010",
+              "component_id": "00000000-0000-0000-0000-000000000011",
+              "display_name": "Synthetic checking",
+              "lifecycle": "Open",
+              "unit_id": "00000000-0000-0000-0000-000000000001"
+            }
+          },
+          {
+            "kind": "Component",
+            "value": {
+              "account_class": "Asset",
+              "account_id": "00000000-0000-0000-0000-000000000020",
+              "component_id": "00000000-0000-0000-0000-000000000021",
+              "display_name": "Synthetic savings",
+              "lifecycle": "Open",
+              "unit_id": "00000000-0000-0000-0000-000000000001"
+            }
+          },
+          {
+            "kind": "Component",
+            "value": {
+              "account_class": "Asset",
+              "account_id": "00000000-0000-0000-0000-000000000060",
+              "component_id": "00000000-0000-0000-0000-000000000061",
+              "display_name": "Synthetic euro account",
+              "lifecycle": "Open",
+              "unit_id": "00000000-0000-0000-0000-000000007000"
+            }
+          },
+          {
+            "kind": "Organization",
+            "value": {
+              "field": "Party",
+              "id": "00000000-0000-0000-0000-000000000600",
+              "parent": null,
+              "text": "Corner Cafe"
+            }
+          },
+          {
+            "kind": "Organization",
+            "value": {
+              "field": "Category",
+              "id": "00000000-0000-0000-0000-000000000610",
+              "parent": null,
+              "text": "Dining"
+            }
+          }
+        ],
+        "health": [
+          "healthy"
+        ],
+        "next_cursor": null,
+        "processed_head": "5",
+        "query_semantics_version": 1,
+        "selection_policy_version": 1,
+        "through_commit": "5",
+        "unit_catalog_version": 1
+      }
+    }
+  }
+]

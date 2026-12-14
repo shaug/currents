@@ -6,7 +6,7 @@ use currents_types::{
     fx::FxRequestV1,
     ids::{
         AccountId, ClientId, CommandId, CommitSeq, ComponentId, Count, DatasetId, Digest, GrantId,
-        InstanceId, LegId, PositionId, SessionId, UnitId,
+        InstanceId, LegId, PositionId, RecordId, SessionId, UnitId,
     },
     investments::{
         AccountValuationV1, AllocationV1, CorporateActionRequestV1, DisposalBasisRequestV1,
@@ -16,7 +16,10 @@ use currents_types::{
     ledger::{CorrectionRequestV1, DecisionKind},
     loans::LoanPaymentV1,
     manual::ManualPositionV1,
-    organization::{OrganizationChangeV1, RuleAdoptionRequestV1, RuleDefinitionV1, RuleGrantV1},
+    organization::{
+        OrganizationChangeV1, ProposalInputFieldV1, ProposedValueV1, RuleAdoptionRequestV1,
+        RuleDefinitionV1, RuleGrantV1,
+    },
     planning::{
         CivilDateV1, CommitmentV1, ForecastAssumptionV1, ForecastComparisonRequestV1,
         ForecastComparisonV1, ForecastRequestV1, ForecastRunV1, OccurrenceMatchV1,
@@ -66,7 +69,17 @@ impl Walk for ProtocolVersion {
     fn walk(&self, _: &mut dyn Walker) {}
 }
 tagged!(OperationV1 {
- SetDatasetPolicy(SetDatasetPolicyV1), PublishImport(PublishImportV1), AdoptInterpretation(AdoptInterpretationV1), SetReviewDisposition(ReviewDispositionV1), EvaluateReconciliation(ReconciliationRequestV1), ConfirmReconciliation(ConfirmReconciliationV1), DisputeReconciliation(DisputeReconciliationV1), SetCommitment(CommitmentV1), SetScenario(ScenarioV1), SetForecastAssumption(ForecastAssumptionV1), SetOccurrenceMatch(OccurrenceMatchV1), SaveForecast(ForecastRunV1), SetAccountCatalog(CatalogRequestV1), AdoptActivity(ActivityRequestV1), ExpirePending(PendingExpiryV1), AssociateLegs(AssociationRequestV1), RecordManualPosition(ManualPositionV1), RecordLoanPayment(LoanPaymentV1), RecordFxExchange(FxRequestV1), DeclareSecurity(SecurityDeclarationV1), DeclarePosition(PositionV1), RecordTrade(TradeRequestV1), AdoptDisposalBasis(DisposalBasisRequestV1), TransferLots(LotTransferRequestV1), RecordCorporateAction(CorporateActionRequestV1), CorrectSplit(SplitCorrectionRequestV1), SetOrganization(OrganizationChangeV1), SetRule(RuleDefinitionV1), SetRuleGrant(RuleGrantV1), AdoptRuleValues(RuleAdoptionRequestV1), CorrectRecognition(CorrectionRequestV1), ReplaceAccountingSegment(SegmentReplacementV1), RecordReinvestment(Box<ReinvestmentRequestV1>), ReviseSecurity(SecurityV1)
+ SetDatasetPolicy(SetDatasetPolicyV1), PublishImport(PublishImportV1), AdoptInterpretation(AdoptInterpretationV1), SetReviewDisposition(ReviewDispositionV1), EvaluateReconciliation(ReconciliationRequestV1), ConfirmReconciliation(ConfirmReconciliationV1), DisputeReconciliation(DisputeReconciliationV1), SetCommitment(CommitmentV1), SetScenario(ScenarioV1), SetForecastAssumption(ForecastAssumptionV1), SetOccurrenceMatch(OccurrenceMatchV1), SaveForecast(ForecastRunV1), SetAccountCatalog(CatalogRequestV1), AdoptActivity(ActivityRequestV1), ExpirePending(PendingExpiryV1), AssociateLegs(AssociationRequestV1), RecordManualPosition(ManualPositionV1), RecordLoanPayment(LoanPaymentV1), RecordFxExchange(FxRequestV1), DeclareSecurity(SecurityDeclarationV1), DeclarePosition(PositionV1), RecordTrade(TradeRequestV1), AdoptDisposalBasis(DisposalBasisRequestV1), TransferLots(LotTransferRequestV1), RecordCorporateAction(CorporateActionRequestV1), CorrectSplit(SplitCorrectionRequestV1), SetOrganization(OrganizationChangeV1), SetRule(RuleDefinitionV1), SetRuleGrant(RuleGrantV1), AdoptRuleValues(RuleAdoptionRequestV1), CorrectRecognition(CorrectionRequestV1), ReplaceAccountingSegment(SegmentReplacementV1), RecordReinvestment(Box<ReinvestmentRequestV1>), ReviseSecurity(SecurityV1), ProposeOrganization(ProposeOrganizationV1)
+});
+// An agent's organization proposal for `legs`: the source fields and rule
+// context it read, and the result it states for them. The planner gives this
+// result to `OrganizationEngine::propose` as the producer's.
+dto!(ProposeOrganizationV1 { legs:Vec<LegId>, inputs:Vec<ProposalInputFieldV1>, context:Vec<RecordId>, model:String, model_version:String, outputs:Vec<ProposalOutputV1>, confidence:u32, note:String });
+// What a proposal's producer may claim: a value, or a grant, which the engine
+// refuses.
+tagged!(ProposalOutputV1 {
+    Value(ProposedValueV1),
+    Grant(GrantId)
 });
 dto!(CommandBodyV1 {
     protocol_version: ProtocolVersion,
