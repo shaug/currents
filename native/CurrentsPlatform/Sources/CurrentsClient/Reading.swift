@@ -1,3 +1,5 @@
+import CurrentsTransport
+
 /// What a view shows for one read. A reading is current only while the
 /// owner's last answer for it was a healthy query answer. A reading that is
 /// not current holds only its reason and the commit of the earlier answer,
@@ -64,6 +66,11 @@ public enum NotCurrent: Error, Equatable, Sendable {
         } else {
             return nil
         }
+    }
+
+    /// The reason a failed `connect()` gives.
+    init(connecting error: any Error) {
+        self = error as? XPCClientError == .locked ? .locked : .offline(.disconnected)
     }
 
     /// The reason a refusal gives.

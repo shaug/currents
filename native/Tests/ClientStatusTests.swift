@@ -37,6 +37,8 @@ private final class Link: OwnerLink {
         }.get()
     }
 
+    var session: UUID? { nil }
+
     func send(_ request: Data) async -> OwnerAnswer {
         state.withLock { $0.calls.append(.send) }
         return .disconnected
