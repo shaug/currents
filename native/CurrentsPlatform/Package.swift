@@ -22,6 +22,8 @@ let package = Package(
         .library(name: "CurrentsClient", targets: ["CurrentsClient"]),
         // macOS only: the `currents` command, without Rust.
         .library(name: "CurrentsCLI", targets: ["CurrentsCLI"]),
+        // macOS only: the MCP bridge's server, without Rust.
+        .library(name: "CurrentsMCP", targets: ["CurrentsMCP"]),
         .executable(name: "currents-platform-probe", targets: ["CurrentsPlatformProbe"])
     ],
     targets: [
@@ -59,6 +61,7 @@ let package = Package(
         ),
         .target(name: "CurrentsClient", dependencies: ["CurrentsTransport"]),
         .target(name: "CurrentsCLI", dependencies: ["CurrentsClient", "CurrentsTransport"]),
+        .target(name: "CurrentsMCP", dependencies: ["CurrentsTransport"]),
         .target(
             name: "CurrentsOwner",
             dependencies: ["CurrentsEngine", "CurrentsTransport"],

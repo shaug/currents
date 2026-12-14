@@ -174,7 +174,7 @@ private func mode(_ url: URL) throws -> Int? {
 /// Runs `executable` with `arguments` and `input`, or no input, and answers
 /// its exit status and standard output, or nil when it still runs after ten
 /// seconds.
-private func exited(_ executable: URL, _ arguments: [String], input: Data? = nil) throws -> (status: Int32, output: Data)? {
+func exited(_ executable: URL, _ arguments: [String], input: Data? = nil) throws -> (status: Int32, output: Data)? {
     let child = Process()
     let output = Pipe()
     let stdin = Pipe()

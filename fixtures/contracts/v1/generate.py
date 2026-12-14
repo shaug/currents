@@ -64,3 +64,16 @@ save('investment-results.json',{**{n:variants(s[n]) for n in reads},
  'UnknownValueV1':variants(held(gap,'NoValue')),
  'UnknownBasisV1':variants(held(s['BasisResultV1'],'Unknown')['properties']['reason']),
  'UnrealizedGapV1':variants(gap)})
+
+# The MCP bridge's tools. Each tool's input is the payload of the request it
+# sends, so its input schema is that payload's schema.
+def payload(group,kind):return held(s[group],kind)
+body=s['CommandBodyV1'];propose=dict(body,properties=dict(body['properties'],operation=next(x for x in body['properties']['operation']['oneOf'] if x['properties']['kind']['const']=='ProposeOrganization')))
+save('mcp-tools.json',[{'name':n,'description':d,'inputSchema':i} for n,i,d in [
+ ('directory_v1',payload('RequestV1','Directory'),'Lists the accounts, components, units, parties, categories and tags the owner lets this agent read, one page per call, with the dataset ID, commit and versions a query basis needs. Send null for the first page and the previous page\'s next_cursor after it.'),
+ ('query_position_v1',payload('QueryV1','QueryPosition'),'Reads the balances of readable accounts and components at a basis built from directory_v1.'),
+ ('query_history_v1',payload('QueryV1','QueryHistory'),'Reads the history of readable accounts at a basis built from directory_v1.'),
+ ('query_report_v1',payload('QueryV1','QueryReport'),'Reads a report over readable accounts at a basis built from directory_v1.'),
+ ('query_review_v1',payload('QueryV1','QueryReview'),'Reads the review inbox for legs on readable accounts at a basis built from directory_v1.'),
+ ('propose_organization_v1',propose,'Records a proposal of a party, category or tag for legs on readable accounts. It sets no value, and only the owner can adopt it. Keep the command_id: if the answer is lost, command_result_v1 finds it.'),
+ ('command_result_v1',payload('RequestV1','GetCommandResult'),'Looks up what became of a proposal by its dataset ID, command ID and digest, after an answer was lost.')]])

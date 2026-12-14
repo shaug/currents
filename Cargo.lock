@@ -328,10 +328,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "currents-mcp"
-version = "0.0.0"
-
-[[package]]
 name = "currents-planning"
 version = "0.0.0"
 dependencies = [

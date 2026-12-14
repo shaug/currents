@@ -26,12 +26,14 @@ the Rust registry's `flock` refuses any other engine's open with `Refused`.
 
 ### Bundle layout
 
-The app bundle holds the owner, its LaunchAgent, the authorization helper and
-the `currents` command:
+The app bundle holds the owner, its LaunchAgent, the authorization helper,
+the `currents` command and the MCP bridge:
 
 - `Contents/MacOS/currentsd`, the owner process.
 - `Contents/MacOS/currents-approve`, the authorization helper.
 - `Contents/MacOS/currents`, the command-line client (`docs/cli.md`).
+- `Contents/MacOS/currents-mcp`, the MCP bridge
+  ([agent access](agent-access.md#the-mcp-bridge)).
 - `Contents/Library/LaunchAgents/com.currents.owner.plist`, where
   `SMAppService.agent(plistName:)` looks for it. Its `Label` and its one
   `MachServices` name are both `com.currents.owner`, and its `BundleProgram`
