@@ -9,8 +9,8 @@ import Testing
 // service. No test calls `SMAppService`. All data is synthetic.
 
 /// An agent service that records the calls the registration makes and
-/// answers the status the test sets.
-private final class Agent: AgentService {
+/// answers the status the test sets. `ClientStatusTests.swift` uses it too.
+final class Agent: AgentService {
     enum Call: Equatable { case register, unregister, openApprovalSettings }
 
     private let state: Mutex<(status: SMAppService.Status, calls: [Call])> = Mutex((.notRegistered, []))
@@ -35,7 +35,7 @@ private final class Agent: AgentService {
 
 /// The error a failing agent's `register` throws, with a message the
 /// registration must not keep.
-private var syntheticError: NSError {
+var syntheticError: NSError {
     NSError(domain: "org.currents.synthetic", code: 7, userInfo: [NSLocalizedDescriptionKey: "Synthetic message"])
 }
 

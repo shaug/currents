@@ -228,6 +228,25 @@ challenge, neither call answers it again. The synthetic build also accepts the
 approval text `synthetic` from the previewing session, and a production build
 refuses it.
 
+### The app
+
+`CurrentsApp.app` (`native/App/`) is the Mac app. It reaches the owner only
+through an `XPCClient` of the `app` kind, whose `CodeSigningPeerTrust` reads
+the app's Info.plist. It links the macOS-only `CurrentsClient` library and
+`CurrentsTransport`, and no Rust, Spotlight or QuickLook framework.
+`CurrentsClient`'s `OwnerStatusModel`
+(`native/CurrentsPlatform/Sources/CurrentsClient/OwnerStatusModel.swift`)
+reads `OwnerRegistration.state()` and connects only when the registration is
+enabled.
+
+The app's one window shows one status with its one action. Set Up registers
+the LaunchAgent once per press, and the press is the owner's consent. Open
+Login Items opens Login Items. Unlock and Create each ask the owner once on
+the bootstrap, and Retry reads the status again. Only these actions change the
+status, and the app never polls. The window restores no content at launch.
+The synthetic build sets no team ID, so its app shows "not set up" before
+registration and "not trusted" after it.
+
 ### The authorization helper
 
 `ApprovalHelper`, in the macOS-only `CurrentsApproval` target

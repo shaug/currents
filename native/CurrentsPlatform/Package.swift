@@ -17,6 +17,8 @@ let package = Package(
         .library(name: "CurrentsTransport", targets: ["CurrentsTransport"]),
         // macOS only: the authorization helper's approval steps, without Rust.
         .library(name: "CurrentsApproval", targets: ["CurrentsApproval"]),
+        // macOS only: the app's owner status, without Rust.
+        .library(name: "CurrentsClient", targets: ["CurrentsClient"]),
         .executable(name: "currents-platform-probe", targets: ["CurrentsPlatformProbe"])
     ],
     targets: [
@@ -52,6 +54,7 @@ let package = Package(
             dependencies: ["CurrentsTransport"],
             linkerSettings: [.linkedFramework("LocalAuthentication")]
         ),
+        .target(name: "CurrentsClient", dependencies: ["CurrentsTransport"]),
         .target(
             name: "CurrentsOwner",
             dependencies: ["CurrentsEngine", "CurrentsTransport"],
