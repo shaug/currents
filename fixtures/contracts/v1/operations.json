@@ -2012,5 +2012,24 @@
       }
     },
     "protocol_version": 1
+  },
+  {
+    "command_id": "00000000-0000-0000-0000-000000000001",
+    "dataset_id": "00000000-0000-0000-0000-000000000001",
+    "expected_head": "1",
+    "operation": {
+      "kind": "ProposeOrganization",
+      "value": {
+        "confidence": 1,
+        "context": [],
+        "inputs": [],
+        "legs": [],
+        "model": "synthetic",
+        "model_version": "synthetic",
+        "note": "synthetic",
+        "outputs": []
+      }
+    },
+    "protocol_version": 1
   }
 ]

@@ -14,7 +14,9 @@ use currents_acquisition::{
     capture::BoundedEvidence, identity::RelationshipSourceParser, parse::FileParser,
 };
 use currents_domain::{catalog::CatalogEngine, reconciliation::ReconciliationEngine};
-use currents_protocol::{CommandBodyV1, OperationV1, decode};
+use currents_protocol::{
+    CommandBodyV1, OperationV1, ProposalOutputV1, ProposeOrganizationV1, decode,
+};
 use currents_service::{DomainPlanner, ImportEvidence};
 use currents_types::{
     associations::{RelationshipAmountCorrectionV1, RelationshipCorrectionProfileV1},
@@ -27,6 +29,7 @@ use currents_types::{
         AccountAliasV1, AccountClass, CorrectionChangeV1, CorrectionRequestV1, CorrectionV1,
         NormalSign, ReinterpretationV1, UnitDefinition, UnitKind,
     },
+    organization::{OrganizationFieldV1, ProposedValueV1},
     planning::{
         ForecastAssumptionV1, OccurrenceKeyV1, OccurrenceMatchV1, PlanningAmountsV1,
         StartingInclusionV1,
@@ -621,13 +624,30 @@ impl EveryVariant {
     }
 
     /// The `cur_019` purchase on checking (leg 8051), the golden change that
-    /// categorizes it, and the golden rule and grant.
+    /// categorizes it, the golden rule and grant, and an agent's proposal of
+    /// the golden category for it.
     async fn organization(&mut self) {
         let purchase = fixture::posted(segments::retained(4000, -96), 8050, EXPENSE);
         self.run(OperationV1::AdoptActivity(purchase)).await;
         for kind in ["SetOrganization", "SetRule", "SetRuleGrant"] {
             self.golden(kind).await;
         }
+        let value = ProposedValueV1 {
+            leg: fixture::id(8051),
+            field: OrganizationFieldV1::Category,
+            value: fixture::id(610),
+        };
+        self.run(OperationV1::ProposeOrganization(ProposeOrganizationV1 {
+            legs: vec![value.leg],
+            inputs: vec![],
+            context: vec![],
+            model: "synthetic-classifier".into(),
+            model_version: "1".into(),
+            outputs: vec![ProposalOutputV1::Value(value)],
+            confidence: 9_000,
+            note: "synthetic dining".into(),
+        }))
+        .await;
     }
 
     /// A parser correction of the transfer's receipt row.
