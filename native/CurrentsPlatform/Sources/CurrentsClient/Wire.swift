@@ -10,12 +10,15 @@ public protocol QueryOutput: Decodable, Sendable {
     static var kind: String { get }
 }
 
-/// One `ResponseV1`: a query's answer, a refusal or a directory page. Any
-/// other kind fails to decode. A directory read decodes `Response<Never>`.
+/// One `ResponseV1`: a query's answer, a refusal, a directory page, a
+/// preview or a command's result. Any other kind fails to decode. Every
+/// answer but a query's decodes as `Response<Never>`.
 enum Response<Query: Decodable>: Decodable {
     case query(Query)
     case error(EngineError)
     case directory(DirectoryPage)
+    case preview(PreviewV1)
+    case result(CommandResultV1)
 
     private enum Key: String, CodingKey { case kind, value }
 
@@ -25,7 +28,29 @@ enum Response<Query: Decodable>: Decodable {
         case "Query": self = .query(try tagged.decode(Query.self, forKey: .value))
         case "Error": self = .error(try tagged.decode(EngineError.self, forKey: .value))
         case "Directory": self = .directory(try tagged.decode(DirectoryPage.self, forKey: .value))
+        case "Preview": self = .preview(try tagged.decode(PreviewV1.self, forKey: .value))
+        case "Result": self = .result(try tagged.decode(CommandResultV1.self, forKey: .value))
         default: throw DecodingError.dataCorruptedError(forKey: .kind, in: tagged, debugDescription: "unknown answer kind")
+        }
+    }
+}
+
+/// An owner's decoded answer, or why it gave none.
+typealias Answer<Query: Decodable> = Result<Response<Query>, NotCurrent>
+
+extension OwnerAnswer {
+    /// The answer decoded as a `Response<Query>`, or the reason there is
+    /// none.
+    func decoded<Query: Decodable>(as: Query.Type) -> Answer<Query> {
+        switch self {
+        case .response(let bytes):
+            guard let answer = try? JSONDecoder().decode(Response<Query>.self, from: bytes) else { return .failure(.unreadable) }
+            return .success(answer)
+        case .locked: return .failure(.locked)
+        case .connectionLost: return .failure(.offline(.connectionLost))
+        case .disconnected: return .failure(.offline(.disconnected))
+        case .resultUnknown: return .failure(.resultUnknown)
+        case .failed(let status): return .failure(.failed(status))
         }
     }
 }
@@ -42,7 +67,7 @@ public struct QueryResponse<Output: QueryOutput>: Decodable, Sendable {
 
     public init(from decoder: any Decoder) throws {
         let answer = try decoder.container(keyedBy: Key.self)
-        processedHead = try answer.commit(.processedHead)
+        processedHead = try answer.decimal(.processedHead)
         basis = try answer.decode(ReadBasis.self, forKey: .basis)
         health = try answer.decode([Health].self, forKey: .health)
         let output = try answer.nestedContainer(keyedBy: Key.self, forKey: .output)
@@ -94,7 +119,7 @@ extension ReadBasis: Decodable {
     public init(from decoder: any Decoder) throws {
         let basis = try decoder.container(keyedBy: Key.self)
         datasetID = try basis.decode(UUID.self, forKey: .datasetID)
-        throughCommit = try basis.commit(.throughCommit)
+        throughCommit = try basis.decimal(.throughCommit)
         effectiveScope = try basis.decode(DateScope.self, forKey: .effectiveScope)
         evaluationInstant = try basis.decode(String.self, forKey: .evaluationInstant)
         querySemanticsVersion = try basis.decode(Int.self, forKey: .querySemanticsVersion)
@@ -156,6 +181,77 @@ public struct Amount: Decodable, Equatable, Sendable {
     }
 }
 
+/// What a command would do: the `PreviewV1` the owner approves. Its leg
+/// lists keep only their counts.
+public struct PreviewV1: Decodable, Equatable, Sendable {
+    /// The command body's digest, as 64 lowercase hexadecimal digits.
+    public let digest: String
+    public let expectedHead: UInt64
+    public let effects: Effects
+    public let warnings: [ErrorClass]
+    public let approvalScope: ApprovalScope
+    public let skippedCount: UInt64
+    public let partyChangesCount: UInt64
+    public let conflictsCount: UInt64
+
+    /// The records a command writes, the accounts and amounts it touches and
+    /// the records it invalidates.
+    public struct Effects: Decodable, Equatable, Sendable {
+        public let records: [UUID]
+        public let accounts: [UUID]
+        public let amounts: [Amount]
+        public let invalidations: [UUID]
+    }
+
+    /// The decision kind, such as `Review`, and the accounts an approval
+    /// covers.
+    public struct ApprovalScope: Decodable, Equatable, Sendable {
+        public let accounts: [UUID]
+        public let operation: String
+    }
+
+    private enum Key: String, CodingKey {
+        case digest, expectedHead = "expected_head", effects, warnings, approvalScope = "approval_scope"
+        case skippedCount = "skipped_count", partyChangesCount = "party_changes_count"
+        case conflictsCount = "conflicts_count"
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let preview = try decoder.container(keyedBy: Key.self)
+        digest = try preview.decode(String.self, forKey: .digest)
+        expectedHead = try preview.decimal(.expectedHead)
+        effects = try preview.decode(Effects.self, forKey: .effects)
+        warnings = try preview.decode([ErrorClass].self, forKey: .warnings)
+        approvalScope = try preview.decode(ApprovalScope.self, forKey: .approvalScope)
+        skippedCount = try preview.decimal(.skippedCount)
+        partyChangesCount = try preview.decimal(.partyChangesCount)
+        conflictsCount = try preview.decimal(.conflictsCount)
+    }
+}
+
+/// A command's `CommandResultV1`: its ID, digest, state and commit.
+public struct CommandResultV1: Decodable, Equatable, Sendable {
+    public enum State: String, Decodable, Sendable {
+        case committed = "Committed", pending = "Pending", resultUnknown = "ResultUnknown"
+        case definitelyNotCommitted = "DefinitelyNotCommitted"
+    }
+
+    public let commandID: UUID
+    public let digest: String
+    public let state: State
+    public let commit: UInt64?
+
+    private enum Key: String, CodingKey { case commandID = "command_id", digest, state, commit }
+
+    public init(from decoder: any Decoder) throws {
+        let result = try decoder.container(keyedBy: Key.self)
+        commandID = try result.decode(UUID.self, forKey: .commandID)
+        digest = try result.decode(String.self, forKey: .digest)
+        state = try result.decode(State.self, forKey: .state)
+        commit = try result.decodeNil(forKey: .commit) ? nil : result.decimal(.commit)
+    }
+}
+
 /// The owner's health as an answer reports it.
 public enum Health: String, Decodable, Sendable {
     case healthy, locked
@@ -194,10 +290,11 @@ public enum NextAction: String, Decodable, Sendable {
 }
 
 extension KeyedDecodingContainer {
-    /// The commit at `key`, which the engine writes as decimal text.
-    func commit(_ key: Key) throws -> UInt64 {
+    /// The commit or count at `key`, which the engine writes as decimal
+    /// text.
+    func decimal(_ key: Key) throws -> UInt64 {
         guard let value = UInt64(try decode(String.self, forKey: key)) else {
-            throw DecodingError.dataCorruptedError(forKey: key, in: self, debugDescription: "not a commit")
+            throw DecodingError.dataCorruptedError(forKey: key, in: self, debugDescription: "not a decimal")
         }
         return value
     }

@@ -7,7 +7,7 @@ import Foundation
 /// every request, and answers `failed(1)` to any other request.
 public actor FixtureLink: OwnerLink {
     private let pairs: [(request: NSDictionary, response: Data)]
-    private let session = UUID()
+    private let id = UUID()
 
     /// The requests sent so far, in order.
     public private(set) var requests: [Data] = []
@@ -25,7 +25,9 @@ public actor FixtureLink: OwnerLink {
         }
     }
 
-    public func connect() -> UUID { session }
+    public func connect() -> UUID { id }
+
+    public var session: UUID? { id }
 
     public func send(_ request: Data) -> OwnerAnswer {
         requests.append(request)

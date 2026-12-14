@@ -6,6 +6,8 @@ import Foundation
 public protocol OwnerLink: Sendable {
     /// Connects and returns a new session, or throws an `XPCClientError`.
     func connect() async throws -> UUID
+    /// The session `connect()` returned, or nil once its connection drops.
+    var session: UUID? { get async }
     /// Sends one JSON `RequestV1` on the current session.
     func send(_ request: Data) async -> OwnerAnswer
     /// Asks the owner to make the user's one dataset and open it.

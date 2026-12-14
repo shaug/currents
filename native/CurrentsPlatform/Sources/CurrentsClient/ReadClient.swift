@@ -12,9 +12,6 @@ public struct ReadQuery<Output: QueryOutput>: Sendable {
     }
 }
 
-/// An owner's decoded answer, or why it gave none.
-private typealias Answer<Query: Decodable> = Result<Response<Query>, NotCurrent>
-
 /// The app's one path to the owner's answers. Every view reads through it,
 /// and each read answers a `Reading`.
 public actor ReadClient {
@@ -29,6 +26,10 @@ public actor ReadClient {
     public init(link: any OwnerLink, clock: @escaping @Sendable () -> Date = Date.init) {
         (self.link, self.clock) = (link, clock)
     }
+
+    /// The dataset and the owner's head that the last directory page named,
+    /// or nil before the client reads one.
+    public var head: (dataset: UUID, commit: UInt64)? { page.map { ($0.datasetID, $0.processedHead) } }
 
     /// Reads every page of the owner's directory, following `next_cursor`.
     /// The reading's basis has no effective bounds.
@@ -90,27 +91,15 @@ public actor ReadClient {
     private func exchange<Query: Decodable>(_ request: Data, as: Query.Type) async -> Answer<Query> {
         var renewed = false
         while true {
-            let answer: Response<Query>
-            switch await link.send(request) {
-            case .response(let bytes):
-                guard let decoded = try? JSONDecoder().decode(Response<Query>.self, from: bytes) else {
-                    return .failure(.unreadable)
-                }
-                answer = decoded
-            case .locked: return .failure(.locked)
-            case .connectionLost: return .failure(.offline(.connectionLost))
-            case .disconnected: return .failure(.offline(.disconnected))
-            case .resultUnknown: return .failure(.resultUnknown)
-            case .failed(let status): return .failure(.failed(status))
-            }
-            guard !renewed, case .error(let refusal) = answer, refusal.errorClass == .unauthorized,
+            let answer = await link.send(request).decoded(as: Query.self)
+            guard !renewed, case .success(.error(let refusal)) = answer, refusal.errorClass == .unauthorized,
                   refusal.nextAction == .authenticate
-            else { return .success(answer) }
+            else { return answer }
             renewed = true
             do {
                 _ = try await link.connect()
             } catch {
-                return .failure(error as? XPCClientError == .locked ? .locked : .offline(.disconnected))
+                return .failure(NotCurrent(connecting: error))
             }
         }
     }
