@@ -26,9 +26,10 @@ the Rust registry's `flock` refuses any other engine's open with `Refused`.
 
 ### Bundle layout
 
-The app bundle holds the owner and its LaunchAgent:
+The app bundle holds the owner, its LaunchAgent and the authorization helper:
 
 - `Contents/MacOS/currentsd`, the owner process.
+- `Contents/MacOS/currents-approve`, the authorization helper.
 - `Contents/Library/LaunchAgents/com.currents.owner.plist`, where
   `SMAppService.agent(plistName:)` looks for it. Its `Label` and its one
   `MachServices` name are both `com.currents.owner`, and its `BundleProgram`
@@ -253,6 +254,27 @@ refusal ends the run before the next step:
    answers `approved` once the engine records the approval. An approval the
    engine refuses, because the challenge expired or a new preview replaced
    it, answers `noPending`.
+
+`currents-approve` (`native/Approve/currents-approve.swift`) is the helper's
+executable. A client launches it as
+`currents-approve --session <UUID> --command <UUID>`, naming the session that
+previewed the command. Any other arguments print a usage line to standard
+error and exit 64 (`EX_USAGE`). The helper reads `CurrentsTeamID` and
+`CurrentsOwnerIdentifier` for its `CodeSigningPeerTrust` from its own
+Info.plist, which the build embeds in the executable. Its presenter shows the
+summary's lines in an `NSAlert` with Approve and Cancel buttons, as an
+accessory app with no Dock icon, and AppKit starts only when the presenter
+runs. Its authenticator is `LocalOwnerAuthenticator`. The helper writes
+nothing to standard output, and its exit status names the outcome:
+
+- 0: `approved`
+- 1: `declined`
+- 2: `notAuthenticated`
+- 3: `noPending`
+- 69 (`EX_UNAVAILABLE`): `ownerUnavailable`
+
+The synthetic build's Info.plist sets neither key, so the helper refuses every
+owner, sends nothing, shows nothing and exits 69.
 
 ### Reconnection and retries
 
