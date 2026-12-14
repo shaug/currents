@@ -47,15 +47,36 @@ state:
 
 | Kind | Operations |
 |---|---|
-| `Catalog` | `SetAccountCatalog`, `DeclareSecurity`, `DeclarePosition` |
+| `Catalog` | `SetAccountCatalog`, `DeclareSecurity`, `DeclarePosition`, `DeclareCurrency` |
 | `Recognition` | `AdoptActivity`, `RecordLoanPayment`, `RecordFxExchange`, `RecordTrade`, `AdoptDisposalBasis`, `TransferLots`, `RecordCorporateAction` |
 | `Correction` | `CorrectSplit`, `CorrectRecognition`, `ReplaceAccountingSegment` |
-| `Policy` | `SetDatasetPolicy`, `SetAgentAccess` |
+| `Policy` | `DefineDataset`, `SetDatasetPolicy`, `SetAgentAccess` |
 | `Planning` | `SetCommitment`, `SetScenario`, `SetForecastAssumption` |
 | `Interpretation` | `PublishImport`, `AssociateLegs`, `ExpirePending`, `RecordManualPosition` |
 | `Organization` | `SetOrganization`, `SetRule`, `SetRuleGrant`, `AdoptRuleValues` |
 | `Reconciliation` | `EvaluateReconciliation`, `ConfirmReconciliation`, `DisputeReconciliation` |
 | `Review` | `SetReviewDisposition` |
+
+A dataset's first commit sets it up. `DefineDataset(DefineDatasetV1 {
+household_timezone, reporting_currency, unit_catalog, currencies,
+dataset_policy, date_conversion_policy })` writes the `DatasetDefinitionV1`
+under the command's `dataset_id`, with the timezone `Known`; a unit catalog of
+the currencies; the `DatasetPolicyV1`; and a date conversion policy with
+`CivilOnly` conversion and the `RequirePosting` fallback. Its metadata
+declaration declares the currencies. `DatasetEngine::define` refuses a head
+above 0 with `refused("expected_head")`, a timezone that is not an IANA name
+with `refused("household_timezone")`, and an empty currency list, a unit of
+another kind, a repeated unit ID or code or a unit that fails its own
+validation with `refused("currencies")`. It refuses a reporting currency
+outside the list with `refused("reporting_currency")`, and an ID that two of
+the records would share with the later field. `DeclareCurrency(DeclareCurrencyV1
+{ unit_catalog, unit })` adds one currency in a new catalog of its own.
+`DatasetEngine::declare_currency` answers `IncompleteBasis` before setup,
+`refused("unit.kind")` for a unit of another kind, `refused("unit")` for a unit
+ID or code a catalog holds, and `refused("unit_catalog")` for an ID a record
+holds. Replay derives both plans again from the prior prefix for a commit that
+holds a decision; a test seed that writes these records without a command
+replays unchecked. A result's `effects.records` never names the dataset.
 
 A decision's `policy` is its request's governing policy when the request names
 one: `governing_policy` on `AdoptActivity`, `ExpirePending`, `RecordTrade`,

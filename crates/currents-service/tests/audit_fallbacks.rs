@@ -18,6 +18,7 @@ use currents_service::{
     self as service_api, CommandPlanner, DomainPlanner, ImportEvidence, ReadScope,
 };
 use currents_types::{
+    accounting::AccountingIndex,
     associations::{
         AssociationRequestV1, AssociationRevisionV1, FacetAllocationModeV1,
         QuantifiedFacetAllocationV1,
@@ -27,7 +28,7 @@ use currents_types::{
         HoldingsProfile, HoldingsSecurity, ImportContext, ImportFormat, ImportRowIds,
         ObservationKind, ParserProfile, RelationshipKind, SourceIdentityV1,
     },
-    ids::{AccountId, CommitSeq, DatasetId, Fraction, RecordId, Seconds},
+    ids::{AccountId, CommitSeq, DatasetId, Digest, Fraction, RecordId, Seconds},
     investments::SecuritySourceIdV1,
     ledger::{
         AccountClass, CorrectionChangeV1, CorrectionRequestV1, CorrectionV1, NormalSign,
@@ -60,6 +61,7 @@ use currents_types::{
     },
     records::{ReviewDisposition, RevisionV1},
     requests::ReviewDispositionV1,
+    results::NativeHead,
     state::DomainState,
     time::{DateBasis, DateScope, ReadBasis, SourceValue, TemporalValue},
 };
@@ -231,9 +233,15 @@ impl World {
 
     /// Plans `operation` through the planner alone as the case `key`.
     fn plan(&mut self, key: &str, operation: OperationV1) {
+        let state = self.f.state();
+        self.plan_over(key, operation, state);
+    }
+
+    /// Plans `operation` over `state` through the planner alone as the case
+    /// `key`.
+    fn plan_over(&mut self, key: &str, operation: OperationV1, state: DomainState) {
         let n = self.command();
         let mut body = self.f.body(n);
-        let state = self.f.state();
         body.expected_head = state.through();
         body.operation = operation;
         let trail = AuditTrail::verified(&state).unwrap();
@@ -1008,6 +1016,15 @@ async fn only_named_cases_run_the_full_audit() {
         legs: vec![duplicates[1].event.legs[0]],
     });
     w.plan("AdoptRuleValues@head", adoption);
+    // A dataset's setup plans only over an empty dataset, and a currency
+    // only after setup.
+    let native = NativeHead {
+        checkpoint: Digest([0; 32]),
+    };
+    let empty = DomainState::new(AccountingIndex::empty(native));
+    w.plan_over("DefineDataset@empty", golden("DefineDataset"), empty);
+    w.sample("DeclareCurrency@head", golden("DeclareCurrency"))
+        .await;
 
     // An identity correction of the second duplicate's recognition, and an
     // opening of savings account B with a replacement that backfills one

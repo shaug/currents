@@ -60135,6 +60135,171 @@
                 "value"
               ],
               "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "kind": {
+                  "const": "DefineDataset"
+                },
+                "value": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "currencies": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "exponent": {
+                            "maximum": 18,
+                            "minimum": 0,
+                            "type": "integer"
+                          },
+                          "id": {
+                            "format": "uuid",
+                            "not": {
+                              "const": "00000000-0000-0000-0000-000000000000"
+                            },
+                            "type": "string"
+                          },
+                          "kind": {
+                            "enum": [
+                              "Currency",
+                              "Security",
+                              "Analytical"
+                            ],
+                            "type": "string"
+                          },
+                          "native_code": {
+                            "pattern": "^[A-Z0-9]{1,16}$",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "exponent",
+                          "native_code",
+                          "kind"
+                        ],
+                        "type": "object"
+                      },
+                      "maxItems": 16384,
+                      "type": "array"
+                    },
+                    "dataset_policy": {
+                      "format": "uuid",
+                      "not": {
+                        "const": "00000000-0000-0000-0000-000000000000"
+                      },
+                      "type": "string"
+                    },
+                    "date_conversion_policy": {
+                      "format": "uuid",
+                      "not": {
+                        "const": "00000000-0000-0000-0000-000000000000"
+                      },
+                      "type": "string"
+                    },
+                    "household_timezone": {
+                      "maxLength": 1048576,
+                      "type": "string"
+                    },
+                    "reporting_currency": {
+                      "format": "uuid",
+                      "not": {
+                        "const": "00000000-0000-0000-0000-000000000000"
+                      },
+                      "type": "string"
+                    },
+                    "unit_catalog": {
+                      "format": "uuid",
+                      "not": {
+                        "const": "00000000-0000-0000-0000-000000000000"
+                      },
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "household_timezone",
+                    "reporting_currency",
+                    "unit_catalog",
+                    "currencies",
+                    "dataset_policy",
+                    "date_conversion_policy"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "kind",
+                "value"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "kind": {
+                  "const": "DeclareCurrency"
+                },
+                "value": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "unit": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "exponent": {
+                          "maximum": 18,
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "id": {
+                          "format": "uuid",
+                          "not": {
+                            "const": "00000000-0000-0000-0000-000000000000"
+                          },
+                          "type": "string"
+                        },
+                        "kind": {
+                          "enum": [
+                            "Currency",
+                            "Security",
+                            "Analytical"
+                          ],
+                          "type": "string"
+                        },
+                        "native_code": {
+                          "pattern": "^[A-Z0-9]{1,16}$",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "exponent",
+                        "native_code",
+                        "kind"
+                      ],
+                      "type": "object"
+                    },
+                    "unit_catalog": {
+                      "format": "uuid",
+                      "not": {
+                        "const": "00000000-0000-0000-0000-000000000000"
+                      },
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "unit_catalog",
+                    "unit"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "kind",
+                "value"
+              ],
+              "type": "object"
             }
           ]
         },
@@ -161738,6 +161903,171 @@
                         "value"
                       ],
                       "type": "object"
+                    },
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "kind": {
+                          "const": "DefineDataset"
+                        },
+                        "value": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "currencies": {
+                              "items": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "exponent": {
+                                    "maximum": 18,
+                                    "minimum": 0,
+                                    "type": "integer"
+                                  },
+                                  "id": {
+                                    "format": "uuid",
+                                    "not": {
+                                      "const": "00000000-0000-0000-0000-000000000000"
+                                    },
+                                    "type": "string"
+                                  },
+                                  "kind": {
+                                    "enum": [
+                                      "Currency",
+                                      "Security",
+                                      "Analytical"
+                                    ],
+                                    "type": "string"
+                                  },
+                                  "native_code": {
+                                    "pattern": "^[A-Z0-9]{1,16}$",
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "exponent",
+                                  "native_code",
+                                  "kind"
+                                ],
+                                "type": "object"
+                              },
+                              "maxItems": 16384,
+                              "type": "array"
+                            },
+                            "dataset_policy": {
+                              "format": "uuid",
+                              "not": {
+                                "const": "00000000-0000-0000-0000-000000000000"
+                              },
+                              "type": "string"
+                            },
+                            "date_conversion_policy": {
+                              "format": "uuid",
+                              "not": {
+                                "const": "00000000-0000-0000-0000-000000000000"
+                              },
+                              "type": "string"
+                            },
+                            "household_timezone": {
+                              "maxLength": 1048576,
+                              "type": "string"
+                            },
+                            "reporting_currency": {
+                              "format": "uuid",
+                              "not": {
+                                "const": "00000000-0000-0000-0000-000000000000"
+                              },
+                              "type": "string"
+                            },
+                            "unit_catalog": {
+                              "format": "uuid",
+                              "not": {
+                                "const": "00000000-0000-0000-0000-000000000000"
+                              },
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "household_timezone",
+                            "reporting_currency",
+                            "unit_catalog",
+                            "currencies",
+                            "dataset_policy",
+                            "date_conversion_policy"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "kind",
+                        "value"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "kind": {
+                          "const": "DeclareCurrency"
+                        },
+                        "value": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "unit": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "exponent": {
+                                  "maximum": 18,
+                                  "minimum": 0,
+                                  "type": "integer"
+                                },
+                                "id": {
+                                  "format": "uuid",
+                                  "not": {
+                                    "const": "00000000-0000-0000-0000-000000000000"
+                                  },
+                                  "type": "string"
+                                },
+                                "kind": {
+                                  "enum": [
+                                    "Currency",
+                                    "Security",
+                                    "Analytical"
+                                  ],
+                                  "type": "string"
+                                },
+                                "native_code": {
+                                  "pattern": "^[A-Z0-9]{1,16}$",
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "id",
+                                "exponent",
+                                "native_code",
+                                "kind"
+                              ],
+                              "type": "object"
+                            },
+                            "unit_catalog": {
+                              "format": "uuid",
+                              "not": {
+                                "const": "00000000-0000-0000-0000-000000000000"
+                              },
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "unit_catalog",
+                            "unit"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "kind",
+                        "value"
+                      ],
+                      "type": "object"
                     }
                   ]
                 },
@@ -194632,6 +194962,171 @@
                                 "prior_version",
                                 "reads",
                                 "proposals"
+                              ],
+                              "type": "object"
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "value"
+                          ],
+                          "type": "object"
+                        },
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "kind": {
+                              "const": "DefineDataset"
+                            },
+                            "value": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "currencies": {
+                                  "items": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "exponent": {
+                                        "maximum": 18,
+                                        "minimum": 0,
+                                        "type": "integer"
+                                      },
+                                      "id": {
+                                        "format": "uuid",
+                                        "not": {
+                                          "const": "00000000-0000-0000-0000-000000000000"
+                                        },
+                                        "type": "string"
+                                      },
+                                      "kind": {
+                                        "enum": [
+                                          "Currency",
+                                          "Security",
+                                          "Analytical"
+                                        ],
+                                        "type": "string"
+                                      },
+                                      "native_code": {
+                                        "pattern": "^[A-Z0-9]{1,16}$",
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "id",
+                                      "exponent",
+                                      "native_code",
+                                      "kind"
+                                    ],
+                                    "type": "object"
+                                  },
+                                  "maxItems": 16384,
+                                  "type": "array"
+                                },
+                                "dataset_policy": {
+                                  "format": "uuid",
+                                  "not": {
+                                    "const": "00000000-0000-0000-0000-000000000000"
+                                  },
+                                  "type": "string"
+                                },
+                                "date_conversion_policy": {
+                                  "format": "uuid",
+                                  "not": {
+                                    "const": "00000000-0000-0000-0000-000000000000"
+                                  },
+                                  "type": "string"
+                                },
+                                "household_timezone": {
+                                  "maxLength": 1048576,
+                                  "type": "string"
+                                },
+                                "reporting_currency": {
+                                  "format": "uuid",
+                                  "not": {
+                                    "const": "00000000-0000-0000-0000-000000000000"
+                                  },
+                                  "type": "string"
+                                },
+                                "unit_catalog": {
+                                  "format": "uuid",
+                                  "not": {
+                                    "const": "00000000-0000-0000-0000-000000000000"
+                                  },
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "household_timezone",
+                                "reporting_currency",
+                                "unit_catalog",
+                                "currencies",
+                                "dataset_policy",
+                                "date_conversion_policy"
+                              ],
+                              "type": "object"
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "value"
+                          ],
+                          "type": "object"
+                        },
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "kind": {
+                              "const": "DeclareCurrency"
+                            },
+                            "value": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "unit": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "exponent": {
+                                      "maximum": 18,
+                                      "minimum": 0,
+                                      "type": "integer"
+                                    },
+                                    "id": {
+                                      "format": "uuid",
+                                      "not": {
+                                        "const": "00000000-0000-0000-0000-000000000000"
+                                      },
+                                      "type": "string"
+                                    },
+                                    "kind": {
+                                      "enum": [
+                                        "Currency",
+                                        "Security",
+                                        "Analytical"
+                                      ],
+                                      "type": "string"
+                                    },
+                                    "native_code": {
+                                      "pattern": "^[A-Z0-9]{1,16}$",
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "id",
+                                    "exponent",
+                                    "native_code",
+                                    "kind"
+                                  ],
+                                  "type": "object"
+                                },
+                                "unit_catalog": {
+                                  "format": "uuid",
+                                  "not": {
+                                    "const": "00000000-0000-0000-0000-000000000000"
+                                  },
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "unit_catalog",
+                                "unit"
                               ],
                               "type": "object"
                             }

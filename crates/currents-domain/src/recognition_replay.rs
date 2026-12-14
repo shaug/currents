@@ -2,6 +2,7 @@
 use crate::{
     agent_access::AgentAccessEngine,
     catalog::CatalogEngine,
+    dataset::{DatasetEngine, define_request},
     investments::{InvestmentEngine, quantity::declaration_in},
     policy::{PolicyEngine, request_of},
     recognition::{RecognitionEngine, restore},
@@ -12,6 +13,7 @@ use currents_types::{
     errors::EngineError,
     evidence::RelationshipKind,
     ledger::{AccountComponentV1, UnitKind},
+    policy::DeclareCurrencyV1,
     recognition::CatalogRequestV1,
     records::AuthoritativeRecordV1,
     results::{AccountingIntent, DecisionPlan, DomainCommitV1, NoEffectV1},
@@ -49,6 +51,12 @@ pub(crate) fn validate_transition(
     {
         return Err(EngineError::refused("command_result.effects.invalidations"));
     }
+    // Synthetic history and test planners write a dataset definition and
+    // currency catalogs without the setup commands, so replay derives a setup
+    // plan only for a commit a command wrote, which holds its decision.
+    let commanded = !commit.decisions.is_empty();
+    let defines =
+        (commit.records.iter()).any(|record| matches!(record, AuthoritativeRecordV1::Dataset(_)));
     let mut emitted = Vec::new();
     for record in &commit.records {
         // Each check reads its input from the next projection into an owned
@@ -118,6 +126,34 @@ pub(crate) fn validate_transition(
                 transition.prior(),
                 security,
             )?),
+            // A dataset's setup is its first commit.
+            AuthoritativeRecordV1::Dataset(definition) if commanded => {
+                let request = define_request(&commit.records, definition)?;
+                Some(DatasetEngine::define(
+                    transition.prior(),
+                    definition.id,
+                    &request,
+                )?)
+            }
+            // A catalog of one currency that a command wrote after setup
+            // declares that currency.
+            AuthoritativeRecordV1::UnitCatalog(catalog)
+                if commanded
+                    && !defines
+                    && crate::policy::dataset(transition.prior()).is_ok()
+                    && (catalog.units.iter()).all(|unit| unit.kind == UnitKind::Currency) =>
+            {
+                let [unit] = catalog.units.as_slice() else {
+                    return Err(EngineError::refused("records").naming(catalog.id));
+                };
+                Some(DatasetEngine::declare_currency(
+                    transition.prior(),
+                    &DeclareCurrencyV1 {
+                        unit_catalog: catalog.id,
+                        unit: unit.clone(),
+                    },
+                )?)
+            }
             AuthoritativeRecordV1::Position(position) => Some(InvestmentEngine::declare_position(
                 transition.prior(),
                 position,

@@ -587,6 +587,26 @@ pub(crate) const GATES: &[Gate] = &[
         ],
     ),
     Gate::suites(
+        "CUR-038",
+        &[
+            "crates/currents-domain/src/audit_trail.rs",
+            "crates/currents-domain/src/dataset.rs",
+            "crates/currents-domain/src/recognition_replay.rs",
+            "crates/currents-protocol/src/v1.rs",
+            "crates/currents-protocol/tests/route_commands.rs",
+            "crates/currents-service/src/planner.rs",
+            "crates/currents-service/tests/dataset_setup.rs",
+            "crates/currents-types/src/policy.rs",
+            "docs/cli.md",
+            "docs/planning/contracts.md",
+            "docs/technical-design.md",
+            "fixtures/contracts/v1/curated.json",
+            "fixtures/contracts/v1/operations.json",
+            "fixtures/contracts/v1/specified-commands.json",
+            "schemas/v1/contracts.json",
+        ],
+    ),
+    Gate::suites(
         "CUR-039",
         &[
             "crates/currents-storage/src/archive.rs",
@@ -2061,6 +2081,25 @@ pub(crate) const SUITES: &[Suite] = &[
         "review_and_history",
         "cur_037_",
         &["cur_037_leg_values"],
+    ),
+    Suite::exact(
+        "CUR-038",
+        "currents-service",
+        "dataset_setup",
+        "cur_038_",
+        &[
+            "cur_038_dataset_setup",
+            "cur_038_dataset_setup_refusals",
+            "cur_038_dataset_setup_replay",
+            "cur_038_declare_currency",
+        ],
+    ),
+    Suite::exact(
+        "CUR-038",
+        "currents-protocol",
+        "route_commands",
+        "cur_038_",
+        &["cur_038_wire_vectors_round_trip"],
     ),
     // The native evidence refuses a macOS entry that lacks a CUR-039 test.
     Suite::exact(

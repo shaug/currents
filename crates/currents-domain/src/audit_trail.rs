@@ -479,8 +479,10 @@ impl AuditTrail {
                 // recognitions and the disposal bases and lot transfers after
                 // it, which the trail does not record.
                 R::SplitCorrection(_) => return false,
-                // Only genesis declares the dataset, its policy and its date
-                // conversion policies, and the audits read them.
+                // Only the first commit declares the dataset, its policy and
+                // its date conversion policies, and the audits read them. No
+                // adoption precedes the first commit.
+                R::Dataset(_) | R::DatasetPolicy(_) | R::DateConversionPolicy(_) if prior == 0 => {}
                 R::Dataset(_) | R::DatasetPolicy(_) | R::DateConversionPolicy(_) => return false,
                 // The domain planner writes no alias record, so the trail
                 // does not decide whether one can change an earlier

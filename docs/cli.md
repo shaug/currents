@@ -61,6 +61,38 @@ answer, `submit` neither reconnects nor submits again. It exits 75 and names
 `currents result` with the dataset, the command ID and the digest the preview
 answered.
 
+### Setting up a dataset
+
+A new dataset needs its setup before any account. This body sets up a
+dataset in Los Angeles that reports in USD and also uses EUR; `dataset_id`
+names the dataset being set up, and every other ID is new:
+
+```json
+{
+  "protocol_version": 1,
+  "dataset_id": "00000000-0000-0000-0000-000000000001",
+  "command_id": "00000000-0000-0000-0000-000000000002",
+  "expected_head": "0",
+  "operation": {
+    "kind": "DefineDataset",
+    "value": {
+      "household_timezone": "America/Los_Angeles",
+      "reporting_currency": "00000000-0000-0000-0000-000000000011",
+      "unit_catalog": "00000000-0000-0000-0000-000000000010",
+      "currencies": [
+        {"id": "00000000-0000-0000-0000-000000000011", "exponent": 2, "native_code": "USD", "kind": "Currency"},
+        {"id": "00000000-0000-0000-0000-000000000012", "exponent": 2, "native_code": "EUR", "kind": "Currency"}
+      ],
+      "dataset_policy": "00000000-0000-0000-0000-000000000013",
+      "date_conversion_policy": "00000000-0000-0000-0000-000000000014"
+    }
+  }
+}
+```
+
+A `DeclareCurrency` body adds one more currency later, with its own
+`unit_catalog` ID and a `unit` like those above.
+
 ## Output
 
 With `--json`, each run prints one JSON object,

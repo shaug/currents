@@ -291,6 +291,7 @@ Validation order: authenticate and authorize; check protocol and dataset; return
 | `EvaluateReconciliation`, `ConfirmReconciliation`, `DisputeReconciliation` | Evaluate pinned predicate; confirmation rechecks dependency digest and records exact scope; a dispute records the owner's reason. |
 | `SetCommitment`, `SetScenario`, `SetForecastAssumption`, `SetOccurrenceMatch`, `SaveForecast` | Planning-only durable changes; cannot append accounting postings. |
 | `ProposeOrganization` | Record an agent's party, category or tag proposal for legs on accounts its session reads. It sets no value, so it commits without an owner approval; the owner adopts it with an approved organization change. |
+| `DefineDataset`, `DeclareCurrency` | Set up a new dataset in its first commit: the household timezone, the reporting currency and the currencies it uses, with fixed civil-date rules. Declare one more currency after setup. |
 | `SetAgentAccess` | Record the owner's grant to the MCP bridge: the accounts it reads and whether it may propose. It needs an owner approval, and it revokes every open bridge session. |
 | `Export`, `Verify`, `Rebuild`, `Migrate` | Privileged maintenance operations with explicit destination, coherent basis, and recovery state. |
 | `QueryPosition`, `QueryHistory`, `Explain`, `QueryReview`, `QueryClaim`, `QueryReport`, `QuerySuggestions`, `RunForecast`, `CompareForecast` | Read-only outputs with basis/coverage/freshness; running a forecast is transient until explicitly saved, and comparing a saved forecast writes nothing. |

@@ -4,7 +4,8 @@
 //! reinvestment and security revision commands and the investment queries,
 //! CUR-023 currency exchanges, CUR-024 manual observations and loan
 //! payments, CUR-019 organization changes, rules and rule grants, and CUR-016
-//! recognition corrections and segment replacements.
+//! recognition corrections and segment replacements, and CUR-038 dataset setup
+//! and currency declarations.
 #[path = "../../currents-domain/tests/support/refusal.rs"]
 mod refusal;
 use currents_protocol::{
@@ -238,6 +239,29 @@ const CUR_016: [Vector; 4] = [
     ),
 ];
 
+const CUR_038: [Vector; 4] = [
+    (
+        "specified-commands.json",
+        "DefineDataset",
+        "e515bd98bca3fa1d6711c123328fddda1db1d759f7854fd93c4424cb7354b04f",
+    ),
+    (
+        "specified-commands.json",
+        "DeclareCurrency",
+        "c04f86d5d03108e7c97748d01fc681d88b89ee192bdcb4328bcbd5bc3f8cdbb3",
+    ),
+    (
+        "operations.json",
+        "DefineDataset",
+        "86e8dae844b3a6af83ec9fd43ee9f664ed5ba0b5b7fc2c8c34e80f66dad5192e",
+    ),
+    (
+        "operations.json",
+        "DeclareCurrency",
+        "1fa5cf340c5cd32d69bcc466223759cafaa71db5ecadb8d71c105d6f00b0cde1",
+    ),
+];
+
 fn fixture(name: &str) -> Value {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/contracts/v1");
     serde_json::from_slice(&std::fs::read(path.join(name)).unwrap()).unwrap()
@@ -329,6 +353,11 @@ fn cur_016_route_wire_vectors() {
 
 /// Each vector decodes, re-encodes to its canonical bytes, has its recorded
 /// digest and satisfies the schema, which refuses it with a nil ID.
+#[test]
+fn cur_038_wire_vectors_round_trip() {
+    round_trip(&CUR_038);
+}
+
 fn round_trip(vectors: &[Vector]) {
     let schema: Value =
         serde_json::from_slice(include_bytes!("../../../schemas/v1/contracts.json")).unwrap();

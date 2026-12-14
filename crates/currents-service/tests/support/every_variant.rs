@@ -498,7 +498,8 @@ impl EveryVariant {
         self.import(ImportEvidence::new(capture).unwrap()).await;
     }
 
-    /// The `cur_023` exchange of 100.00 USD for 90.00 EUR, and a rates file.
+    /// The `cur_023` exchange of 100.00 USD for 90.00 EUR, a rates file and
+    /// the owner's declaration of GBP.
     async fn currencies(&mut self) {
         use AccountClass::*;
         self.declare([
@@ -534,6 +535,7 @@ impl EveryVariant {
         let input = BoundedEvidence::new("rates.json", rates.to_vec(), context(7500, 4));
         let capture = FileParser::parse_rates(input.unwrap(), profile).unwrap();
         self.import(ImportEvidence::new(capture).unwrap()).await;
+        self.golden("DeclareCurrency").await;
     }
 
     /// The `cur_024` manual observation of half-owned house 5100, and the

@@ -13,6 +13,8 @@ pub mod policy;
 
 pub mod agent_access;
 
+pub mod dataset;
+
 mod recognition_replay;
 
 pub mod audit_trail;
