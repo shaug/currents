@@ -3,8 +3,8 @@
 //! to replay. All input is synthetic.
 use currents_acquisition::{capture::BoundedEvidence, parse::FileParser};
 use currents_protocol::{
-    ExplainQueryV1, OperationV1, PositionQueryV1, QueryV1, ReportQueryV1, RequestV1, ReviewQueryV1,
-    encode_request,
+    AuthorizationEnvelope, CommandBodyV1, ExplainQueryV1, OperationV1, PositionQueryV1,
+    ProtocolVersion, QueryV1, ReportQueryV1, RequestV1, ReviewQueryV1, encode_request,
 };
 // The lifecycle support names the service crate this way.
 use currents_service::{self as service_api, DomainPlanner, ImportEvidence};
@@ -17,7 +17,10 @@ use currents_types::{
         SourceIdentityV1,
     },
     ids::{ComponentId, Fraction, LegId, Seconds},
-    ledger::{AccountClass, InterpretationV1, UnitDefinition, UnitKind},
+    ledger::{
+        AccountClass, CorrectionChangeV1, CorrectionRequestV1, CorrectionV1, InterpretationV1,
+        UnitDefinition, UnitKind,
+    },
     manual::ManualPositionV1,
     organization::{
         CategoryPortionV1, LegValueRequestV1, LegValueV1, OrganizationChangeV1,
@@ -39,7 +42,7 @@ use currents_types::{
 };
 use fixture::TermsMut;
 use serde_json::{Value, json};
-use std::{path::Path, sync::Arc};
+use std::{path::Path, sync::Arc, sync::atomic::Ordering::SeqCst};
 
 #[path = "../../currents-domain/tests/support/associations.rs"]
 #[allow(dead_code)]
@@ -74,13 +77,16 @@ const HARBOR: u32 = 601;
 const CAFE_ALIAS: u32 = 602;
 const GIFTS: u32 = 620;
 /// The review journey's legs: observation `n`, adopted by `n + 100` with
-/// leg `n + 101`.
+/// leg `n + 101`. `REVISED` is the provider's revision of `CAFE`, and
+/// `MARK` is the app's flag command.
 const NEW: u32 = 3000;
 const TWIN_A: u32 = 3010;
 const TWIN_B: u32 = 3020;
 const LARGE: u32 = 3030;
 const CAFE: u32 = 3040;
 const OLD: u32 = 3050;
+const REVISED: u32 = 3060;
+const MARK: u32 = 3500;
 
 /// Account `n`, named `name`, with its one component `n + 1` in `unit`,
 /// whose balances carry the original IDs `aliases` name on their connections.
@@ -319,23 +325,10 @@ async fn position_journey(path: &Path) -> Vec<Value> {
     submit(&mut f, 40_013, OperationV1::SetDatasetPolicy(policy)).await;
 
     let mut pairs = vec![];
-    let first = DirectoryRequestV1 { page_cursor: None };
-    exchange(&f, &mut pairs, RequestV1::Directory(first)).await;
-    let page = &pairs[0]["response"]["value"];
-    let components: Vec<ComponentId> = (page["entries"].as_array().unwrap().iter())
-        .filter(|entry| entry["kind"] == "Component")
-        .map(|entry| serde_json::from_value(entry["value"]["component_id"].clone()).unwrap())
-        .collect();
-    let basis = read_basis(page);
-    let scope = AccountScope {
-        accounts: vec![],
-        components: components.clone(),
-    };
-    let query = QueryV1::QueryPosition(PositionQueryV1 {
-        basis: basis.clone(),
-        scope,
-    });
-    exchange(&f, &mut pairs, RequestV1::Query(query)).await;
+    let page = directory(&f, &mut pairs).await;
+    let basis = read_basis(&page);
+    exchange(&f, &mut pairs, positions(&basis, &page)).await;
+    let components = listed_components(&page);
     for component in components {
         let basis = basis.clone();
         let query = QueryV1::Explain(ExplainQueryV1 { basis, component });
@@ -543,6 +536,37 @@ fn read_basis(page: &Value) -> ReadBasis {
     .unwrap()
 }
 
+/// The components a `Directory` answer's `page` lists, in its order.
+fn listed_components(page: &Value) -> Vec<ComponentId> {
+    (page["entries"].as_array().unwrap().iter())
+        .filter(|entry| entry["kind"] == "Component")
+        .map(|entry| serde_json::from_value(entry["value"]["component_id"].clone()).unwrap())
+        .collect()
+}
+
+/// The app's position query at `basis` of every component `page` lists.
+fn positions(basis: &ReadBasis, page: &Value) -> RequestV1 {
+    let scope = AccountScope {
+        accounts: vec![],
+        components: listed_components(page),
+    };
+    let basis = basis.clone();
+    RequestV1::Query(QueryV1::QueryPosition(PositionQueryV1 { basis, scope }))
+}
+
+/// The app's `Directory` request, and its answer's page.
+async fn directory(f: &support::Fixture, pairs: &mut Vec<Value>) -> Value {
+    let first = DirectoryRequestV1 { page_cursor: None };
+    exchange(f, pairs, RequestV1::Directory(first)).await;
+    pairs.last().unwrap()["response"]["value"].clone()
+}
+
+/// The inbox query at `basis` through `filter`.
+fn inbox(basis: &ReadBasis, filter: ReviewFilterV1) -> RequestV1 {
+    let basis = basis.clone();
+    RequestV1::Query(QueryV1::QueryReview(ReviewQueryV1 { basis, filter }))
+}
+
 /// Adoption `n + 100` of observation `n`'s `dollars` on checking against
 /// dining on `day`.
 fn spent(n: u32, dollars: i128, day: &str) -> ActivityRequestV1 {
@@ -577,11 +601,13 @@ fn owned(field: OrganizationFieldV1, leg: LegId, value: LegValueV1) -> LegValueR
     }
 }
 
-/// The review journey: six legs on checking, one of them flagged, and the
-/// app's inbox query through each filter. The owner names Harbor Books,
-/// Dining and Gifts on the new counterparty's leg. The cafe leg's
-/// description matches Corner Cafe's alias. Two legs of 42 dollars look
-/// like duplicates, and one of 250 is over the threshold.
+/// The review journey: six legs on checking, one of them flagged, the
+/// app's inbox query through each filter, its flag of one more leg through
+/// the helper with the reads around it, and the inbox after a correction
+/// changes one amount. The owner names Harbor Books, Dining and Gifts on
+/// the new counterparty's leg. The cafe leg's description matches Corner
+/// Cafe's alias. Two legs of 42 dollars look like duplicates, and one of
+/// 250 is over the threshold.
 async fn review_journey(path: &Path) -> Vec<Value> {
     let legs = [
         (NEW, -30, "2026-11-02"),
@@ -590,6 +616,7 @@ async fn review_journey(path: &Path) -> Vec<Value> {
         (LARGE, -250, "2026-11-05"),
         (CAFE, -12, "2026-11-03"),
         (OLD, -8, "2026-11-01"),
+        (REVISED, -15, "2026-11-03"),
     ];
     let texts = legs.map(|(n, ..)| format!("synthetic movement {n}"));
     let evidence: Vec<RetainedEvidence> = (legs.iter().zip(&texts))
@@ -610,7 +637,12 @@ async fn review_journey(path: &Path) -> Vec<Value> {
         path,
         &evidence,
         |n, observation, _| {
-            if n == CAFE {
+            if n == REVISED {
+                observation.revision = RevisionV1::first(fixture::id(CAFE))
+                    .after(fixture::id(CAFE))
+                    .unwrap();
+            }
+            if n == CAFE || n == REVISED {
                 observation.reported_fields.push(description.clone());
             }
         },
@@ -628,7 +660,7 @@ async fn review_journey(path: &Path) -> Vec<Value> {
     for (n, request) in (40_000..).zip([checking, dining]) {
         submit(&mut f, n, OperationV1::SetAccountCatalog(request)).await;
     }
-    for (n, &(leg, dollars, day)) in (40_010..).zip(&legs) {
+    for (n, &(leg, dollars, day)) in (40_010..).zip(&legs[..6]) {
         let adoption = OperationV1::AdoptActivity(spent(leg, dollars, day));
         submit(&mut f, n, adoption).await;
     }
@@ -674,17 +706,18 @@ async fn review_journey(path: &Path) -> Vec<Value> {
         values,
     };
     submit(&mut f, 40_021, OperationV1::SetOrganization(values)).await;
-    let flag = OperationV1::SetReviewDisposition(ReviewDispositionV1 {
-        targets: vec![fixture::id::<LegId>(OLD + 101).into()],
-        disposition: ReviewDisposition::Flagged,
-        reason: "Synthetic: unknown merchant".into(),
-    });
-    submit(&mut f, 40_022, flag).await;
+    let flag = |n: u32, reason: &str| {
+        OperationV1::SetReviewDisposition(ReviewDispositionV1 {
+            targets: vec![fixture::id::<LegId>(n + 101).into()],
+            disposition: ReviewDisposition::Flagged,
+            reason: reason.into(),
+        })
+    };
+    submit(&mut f, 40_022, flag(OLD, "Synthetic: unknown merchant")).await;
 
     let mut pairs = vec![];
-    let first = DirectoryRequestV1 { page_cursor: None };
-    exchange(&f, &mut pairs, RequestV1::Directory(first)).await;
-    let basis = read_basis(&pairs[0]["response"]["value"]);
+    let page = directory(&f, &mut pairs).await;
+    let basis = read_basis(&page);
     let every = ReviewFilterV1 {
         targets: vec![],
         dispositions: vec![],
@@ -710,14 +743,63 @@ async fn review_journey(path: &Path) -> Vec<Value> {
         },
         ReviewFilterV1 {
             dispositions: vec![ReviewDisposition::Flagged],
-            ..every
+            ..every.clone()
         },
     ];
-    for filter in filters {
-        let basis = basis.clone();
-        let query = QueryV1::QueryReview(ReviewQueryV1 { basis, filter });
-        exchange(&f, &mut pairs, RequestV1::Query(query)).await;
+    for filter in filters.clone() {
+        exchange(&f, &mut pairs, inbox(&basis, filter)).await;
     }
+
+    // The app reads the positions, flags the large leg through the helper,
+    // and reads the directory, the inbox and the positions at the new head.
+    f.host.every_record.store(true, SeqCst);
+    f.host.helper.store(true, SeqCst);
+    exchange(&f, &mut pairs, positions(&basis, &page)).await;
+    let body = CommandBodyV1 {
+        protocol_version: ProtocolVersion,
+        dataset_id: support::id(1000),
+        command_id: fixture::id(MARK),
+        expected_head: basis.through_commit,
+        operation: flag(LARGE, "Synthetic: larger than usual"),
+    };
+    exchange(&f, &mut pairs, RequestV1::Preview(body.clone())).await;
+    let authorization = AuthorizationEnvelope {
+        session: f.ctx().session,
+        capability: String::new(),
+        approval: Some("helper".into()),
+    };
+    let submitted = RequestV1::Submit {
+        body,
+        authorization,
+    };
+    exchange(&f, &mut pairs, submitted).await;
+    let page = directory(&f, &mut pairs).await;
+    let flagged = read_basis(&page);
+    assert_eq!(flagged.through_commit.0, basis.through_commit.0 + 1);
+    exchange(&f, &mut pairs, inbox(&flagged, every.clone())).await;
+    exchange(&f, &mut pairs, positions(&flagged, &page)).await;
+    // A Debug app that flags under a filter reads the inbox again through
+    // it.
+    for filter in filters.into_iter().skip(1) {
+        exchange(&f, &mut pairs, inbox(&flagged, filter)).await;
+    }
+
+    // The provider revises the cafe's 12 dollars to 15, a correction adopts
+    // the revision with a new leg, and the app reads the inbox again.
+    let replacing = spent(REVISED, -15, "2026-11-03");
+    let correction = CorrectionRequestV1 {
+        revision: fixture::id(3300),
+        correction: CorrectionV1 {
+            active_recognition: fixture::id(CAFE + 103),
+            replacement: vec![fixture::recognized(&replacing)],
+            remapping: vec![],
+            reason: "Synthetic: the provider revised the amount".into(),
+        },
+        change: CorrectionChangeV1::Legs(Box::new(replacing)),
+    };
+    submit(&mut f, 40_023, OperationV1::CorrectRecognition(correction)).await;
+    let corrected = read_basis(&directory(&f, &mut pairs).await);
+    exchange(&f, &mut pairs, inbox(&corrected, every)).await;
     pairs
 }
 

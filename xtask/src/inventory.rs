@@ -527,6 +527,7 @@ pub(crate) const GATES: &[Gate] = &[
             "crates/currents-service/src/service.rs",
             "crates/currents-service/tests/directory.rs",
             "crates/currents-service/tests/native_journeys.rs",
+            "crates/currents-service/tests/support/lifecycle.rs",
             "crates/currents-types/src/organization.rs",
             "crates/currents-types/src/queries.rs",
             "fixtures/contracts/v1/curated.json",
