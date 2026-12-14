@@ -15,8 +15,7 @@
 //! recomputes the adoption for the legs the commit names against the prior
 //! commit and accepts exactly it.
 use crate::organization::{
-    OrganizationTierV1, ResolvedFieldV1, Resolver, adoptable, first_version, next_revision,
-    resolved, revised,
+    ResolvedFieldV1, Resolver, adoptable, first_version, next_revision, resolved, revised,
 };
 use crate::reconciliation::derived_id;
 use crate::replay::{Overlay, both, written};
@@ -27,7 +26,8 @@ use currents_types::{
     ledger::FinancialLegV1,
     organization::{
         AssignedValueV1, OrganizationAssignmentV1, OrganizationFieldV1, OrganizationSourceV1,
-        OverrideActionV1, RuleDefinitionV1, RuleGrantV1, RuleScopeV1, RuleSourceV1, ValueChangeV1,
+        OrganizationTierV1, OverrideActionV1, RuleDefinitionV1, RuleGrantV1, RuleScopeV1,
+        RuleSourceV1, ValueChangeV1,
     },
     records::AuthoritativeRecordV1,
     results::{AccountingIntent, DecisionPlan, NoEffectV1},

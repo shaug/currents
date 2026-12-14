@@ -386,27 +386,18 @@ fn passes(
 }
 
 /// The register's item for `leg` listing `amount`: the records behind its
-/// resolved party, category and tags, sorted, and the observation versions
-/// its allocations name, as recorded, in allocation order.
+/// resolved party, category and tags, sorted, the observation versions its
+/// allocations name, as recorded, in allocation order, and its values. A
+/// split's `values.category` lists every portion, whatever `amount` lists.
 fn item(
     resolver: &Resolver<'_>,
     leg: &FinancialLegV1,
     amount: Amount,
 ) -> Result<HistoryItemV1, EngineError> {
-    let mut organization = BTreeSet::new();
-    for field in [
-        OrganizationFieldV1::Party,
-        OrganizationFieldV1::Category,
-        OrganizationFieldV1::Tag,
-    ] {
-        match resolver.resolve(leg.id, field)? {
-            ResolvedFieldV1::Known { sources, .. }
-            | ResolvedFieldV1::Conflict { sources, .. }
-            | ResolvedFieldV1::Tags { sources, .. }
-            | ResolvedFieldV1::Split { sources, .. } => organization.extend(sources),
-            ResolvedFieldV1::Unknown => {}
-        }
-    }
+    let fields = resolver.fields(leg.id)?;
+    let organization: BTreeSet<RecordId> = (fields.iter())
+        .flat_map(|field| field.sources().iter().copied())
+        .collect();
     Ok(HistoryItemV1 {
         leg: leg.id,
         account: leg.account_id,
@@ -419,6 +410,7 @@ fn item(
             .iter()
             .map(|a| RecordId::from(a.observation))
             .collect(),
+        values: resolver.values(leg.id, fields)?,
     })
 }
 

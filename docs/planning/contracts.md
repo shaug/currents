@@ -925,9 +925,13 @@ Unreviewed(UnreviewedActivityV1)`.
   no review record names. A record that names the leg's event or recognition
   does not cover the leg, and a pending leg with no recognition is not
   listed. `UnreviewedActivityV1 { leg:LegId, account:AccountId,
-  amount:Amount, effective:TemporalValue, posting:TemporalValue }` copies the
-  leg's fields. The item's one target is its leg and its disposition is
-  `Unreviewed`, and it passes the filter by the same rule as a record.
+  amount:Amount, effective:TemporalValue, posting:TemporalValue,
+  values:LegValuesV1 }` copies the leg's fields and holds the leg's values,
+  equal to a register item's `values`. The item's one target is its leg and
+  its disposition is `Unreviewed`, and it passes the filter by the same rule
+  as a record. The query resolves values only for the unreviewed items on
+  its page and for the one item after them, whose size decides where the
+  page ends.
 
 Three leg tests narrow the inbox. Each one that is set keeps only live legs
 that pass it, and a leg passes the filter when it passes every test that is
@@ -987,15 +991,24 @@ that names no account, or no first version of a party, category or tag, fails
 with `InvalidReference` naming the field and the ID.
 
 Each `HistoryItemV1 { leg, account, amount, effective, posting, organization,
-evidence }` holds a `Known` amount: the leg's movement, or under a
+evidence, values }` holds a `Known` amount: the leg's movement, or under a
 `categories` filter, for a split, the exact signed sum of its portions under
 the named categories. Tags never split an amount. `organization` lists the
 records behind the leg's resolved party, category and tags, sorted and
 without repeats. `evidence` lists the observation versions the leg's
-allocations name, as recorded, in allocation order. Dated legs sort by civil
-date, then leg ID, and unknown-date legs follow in leg ID order. The two
-groups form one listing that the paging rules below page, so one page holds
-at most 500 legs across `items` and `unknown_date_bucket`.
+allocations name, as recorded, in allocation order. `values` is
+`LegValuesV1 { party:ResolvedValueV1, category:ResolvedValueV1,
+tags:ResolvedValueV1, description:SourceValue<String> }`: the leg's party,
+category and tags as C10's `OrganizationEngine::resolve` resolves them, and
+the `description` reported field of the latest version of the leg's first
+allocation's observation. The description is `Missing` when the leg has no
+allocation or that version reports no description, `Deleted` when that
+version is a tombstone, and otherwise the field's own value. Under a
+`categories` filter, a split's `values.category` still lists every portion.
+Dated legs sort by civil date, then leg ID, and unknown-date legs follow in
+leg ID order. The two groups form one listing that the paging rules below
+page, so one page holds at most 500 legs across `items` and
+`unknown_date_bucket`.
 
 The first page lists one `IncompleteBucketV1 { accounts:[account],
 scope:dates, missing_inputs:[IncompleteCoverage] }` for each filtered
@@ -2268,7 +2281,10 @@ OrganizationEngine::owner_assignment(&Resolver,leg,field)->Option<&OrganizationA
 OrganizationEngine::owner_value(&Resolver,leg,field)->Option<OwnerValue { record, version, value:AssignedValueV1 }>
 OrganizationTierV1 = Owner | AccountRule | DatasetRule | Provider
 ResolvedFieldV1 = Known { tier, value:OrganizationValueV1, sources:Vec<RecordId> } | Conflict { tier, sources:Vec<RecordId> } | Tags { tier, tags:Vec<OrganizationId>, sources } | Split { tier, portions:Vec<CategoryPortionV1>, sources } | Unknown
+ResolvedValueV1 = Known { tier, value:OrganizationValueV1 } | Conflict { tier } | Tags { tier, tags:Vec<OrganizationId> } | Split { tier, portions:Vec<CategoryPortionV1> } | Unknown
+LegValuesV1 { party:ResolvedValueV1, category:ResolvedValueV1, tags:ResolvedValueV1, description:SourceValue<String> }
 OrganizationEngine::resolve(&Resolver,leg,field)->Result<ResolvedFieldV1,EngineError>
+OrganizationEngine::values(&Resolver,leg)->Result<LegValuesV1,EngineError>
 OrganizationEngine::provider(&Resolver,leg,field)->Result<ResolvedFieldV1,EngineError>
 SelectionV1 { legs:Vec<LegId>, totals:Vec<Amount> }
 OrganizationEngine::select(state,definition)->Result<SelectionV1,EngineError>
@@ -2380,6 +2396,11 @@ the source. A `Definition` resolves to `Known` with a `Reference` to it, a
 tag set to `Tags`, and a split to `Split` with its portions. A cleared value
 leaves the field to the next tier. It refuses an ID that is not a
 `FinancialLeg`.
+
+`ResolvedValueV1` is the wire form of `ResolvedFieldV1`: the same value
+without its `sources`, which a register item's `organization` lists. `values`
+gives a leg's `LegValuesV1` for C09's register and review items: its party,
+category and tags as `resolve` gives them, and its description.
 
 `provider` gives the provider tier alone, which an owner value hides but
 never changes. Each observation a leg's allocations bind is read at its latest

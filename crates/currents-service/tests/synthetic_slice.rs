@@ -10,6 +10,7 @@ mod refusal;
 mod support;
 use currents_accounting::AccountingAdapter;
 use currents_cipher::{CipherProfileV1, DatasetKey};
+use currents_domain::organization::OrganizationEngine;
 use currents_domain::recognition::RecognitionEngine;
 use currents_planning::calendar::CalendarEngine;
 use currents_protocol::{
@@ -143,6 +144,7 @@ impl CommandPlanner for Planner {
             return Err(EngineError::version());
         }
         RecognitionEngine::audit(state)?;
+        let resolver = OrganizationEngine::resolver(state);
         let mut items = Vec::new();
         for record in state.records().values() {
             if let AuthoritativeRecordV1::Recognition(recognition) = record {
@@ -167,6 +169,7 @@ impl CommandPlanner for Planner {
                             .iter()
                             .map(|a| a.observation.into())
                             .collect(),
+                        values: OrganizationEngine::values(&resolver, leg.id)?,
                     });
                 }
             }

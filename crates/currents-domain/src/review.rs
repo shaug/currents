@@ -4,7 +4,7 @@
 //! them by the filter's leg tests.
 use crate::activity_predicate::civil_date;
 use crate::dependencies::{current_index, live};
-use crate::organization::{OrganizationEngine, ResolvedFieldV1};
+use crate::organization::{OrganizationEngine, ResolvedFieldV1, Resolver};
 use crate::paging::{Listing, Pager};
 use crate::position::leg_shown;
 use currents_types::{
@@ -87,7 +87,10 @@ impl ReviewEngine {
     /// listed as unreviewed activity and sorts by its ID. On a tie, records
     /// come first, in review ID order. A target passes the filter when
     /// `targets` and `dispositions` select it and, when the filter sets a
-    /// leg test, it is a live leg that passes every test it sets.
+    /// leg test, it is a live leg that passes every test it sets. An
+    /// unreviewed item holds its leg's values, which the query resolves
+    /// only for the legs it pages, so a long inbox resolves no leg past the
+    /// one after its page.
     pub fn query(
         state: &DomainState,
         basis: &ReadBasis,
@@ -129,7 +132,8 @@ impl ReviewEngine {
             .filter(|leg| visible.is_none_or(|visible| visible.contains(&leg.account_id)))
             .filter(|leg| live(state, reversed, leg))
             .collect();
-        let passing = passing(state, &legs, filter)?;
+        let resolver = OrganizationEngine::resolver(state);
+        let passing = passing(&resolver, &legs, filter)?;
         let targets: BTreeSet<_> = filter.targets.iter().collect();
         let selected = |target: &RecordId, disposition: ReviewDisposition| {
             (targets.is_empty() || targets.contains(target))
@@ -160,7 +164,7 @@ impl ReviewEngine {
             .filter(|(_, _, selected)| *selected)
             .map(|(smallest, review, _)| {
                 let key = (smallest, false, Some(review.id));
-                (key, ReviewItemV1::Recorded(review.clone()))
+                (key, Entry::Recorded(review))
             });
         let unreviewed = legs
             .iter()
@@ -168,22 +172,35 @@ impl ReviewEngine {
                 let target = RecordId::from(leg.id);
                 !governing.contains_key(&target) && selected(&target, ReviewDisposition::Unreviewed)
             })
-            .map(|leg| {
-                let key = (leg.id.into(), true, None);
-                let item = UnreviewedActivityV1 {
-                    leg: leg.id,
-                    account: leg.account_id,
-                    amount: leg.movement,
-                    effective: leg.effective.clone(),
-                    posting: leg.posting.clone(),
-                };
-                (key, ReviewItemV1::Unreviewed(item))
-            });
-        let mut items: Vec<(Key, ReviewItemV1)> = recorded
+            .map(|leg| ((leg.id.into(), true, None), Entry::Unreviewed(leg)));
+        let mut entries: Vec<(Key, Entry)> = recorded
             .chain(unreviewed)
             .filter(|(key, _)| after.is_none_or(|after| *key > after))
             .collect();
-        items.sort_by_key(|(key, _)| *key);
+        entries.sort_by_key(|(key, _)| *key);
+        // The pager reads each item's size, values included, before it
+        // takes it, so it reads the items of the page and the one after.
+        let mut failed = None;
+        let items = entries.into_iter().map_while(|(key, entry)| {
+            let item = match entry {
+                Entry::Recorded(review) => ReviewItemV1::Recorded(review.clone()),
+                Entry::Unreviewed(leg) => match OrganizationEngine::values(&resolver, leg.id) {
+                    Ok(values) => ReviewItemV1::Unreviewed(Box::new(UnreviewedActivityV1 {
+                        leg: leg.id,
+                        account: leg.account_id,
+                        amount: leg.movement,
+                        effective: leg.effective.clone(),
+                        posting: leg.posting.clone(),
+                        values,
+                    })),
+                    Err(error) => {
+                        failed = Some(error);
+                        return None;
+                    }
+                },
+            };
+            Some((key, item))
+        });
         let mut listed = 0;
         let (page, next_cursor) = pager.page(
             items,
@@ -198,6 +215,9 @@ impl ReviewEngine {
                 listed <= PAGE_TARGETS
             },
         )?;
+        if let Some(error) = failed {
+            return Err(error);
+        }
         Ok(ReviewResponseV1 {
             items: page.into_iter().map(|(_, item)| item).collect(),
             next_cursor,
@@ -231,16 +251,23 @@ fn governing_of<'s>(
 /// and a record's review ID.
 type Key = (RecordId, bool, Option<ReviewId>);
 
+/// An inbox item before paging: a governing record, or a live leg that no
+/// record names.
+enum Entry<'s> {
+    Recorded(&'s ReviewRecordV1),
+    Unreviewed(&'s FinancialLegV1),
+}
+
 /// The live legs among `legs` that pass every leg test `filter` sets, or
 /// `None` when it sets none.
 fn passing(
-    state: &DomainState,
+    resolver: &Resolver<'_>,
     legs: &[&FinancialLegV1],
     filter: &ReviewFilterV1,
 ) -> Result<Option<BTreeSet<RecordId>>, EngineError> {
     let mut tests = Vec::new();
     if filter.new_counterparty {
-        tests.push(first_of_party(state, legs)?);
+        tests.push(first_of_party(resolver, legs)?);
     }
     if let Some(min) = &filter.min_amount {
         let large = legs
@@ -276,16 +303,15 @@ fn at_least(movement: &Amount, threshold: &Amount) -> bool {
 /// leg ID breaking a tie. A leg whose party is unknown, in conflict or
 /// text, or whose effective date is not a civil date, takes no part.
 fn first_of_party(
-    state: &DomainState,
+    resolver: &Resolver<'_>,
     legs: &[&FinancialLegV1],
 ) -> Result<BTreeSet<RecordId>, EngineError> {
-    let resolver = OrganizationEngine::resolver(state);
     let mut first = BTreeMap::<OrganizationId, (_, _)>::new();
     for leg in legs {
         let Some(day) = civil_date(DateBasis::Effective, &leg.effective, &leg.posting) else {
             continue;
         };
-        let party = OrganizationEngine::resolve(&resolver, leg.id, OrganizationFieldV1::Party)?;
+        let party = OrganizationEngine::resolve(resolver, leg.id, OrganizationFieldV1::Party)?;
         if let ResolvedFieldV1::Known {
             value: OrganizationValueV1::Reference(party),
             ..

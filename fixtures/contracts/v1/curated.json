@@ -1410,6 +1410,102 @@
     }
   },
   "query_outputs": {
+    "history": {
+      "balances": [],
+      "basis": {
+        "dataset_id": "00000000-0000-0000-0000-000000000001",
+        "effective_scope": {
+          "basis": "Effective",
+          "end": "2026-11-09",
+          "start": "2026-11-09"
+        },
+        "evaluation_instant": "2026-11-09T12:00:00Z",
+        "query_semantics_version": 1,
+        "selection_policy_version": 1,
+        "through_commit": "1",
+        "unit_catalog_version": 1
+      },
+      "incomplete_buckets": [],
+      "items": [
+        {
+          "account": "00000000-0000-0000-0000-000000000012",
+          "amount": {
+            "state": "Known",
+            "value": {
+              "coefficient": "-100",
+              "scale": 0,
+              "unit_id": "00000000-0000-0000-0000-000000000001"
+            }
+          },
+          "effective": {
+            "civil": "2026-11-09",
+            "kind": "Date",
+            "original_text": "2026-11-09"
+          },
+          "evidence": [
+            "00000000-0000-0000-0000-000000000013"
+          ],
+          "leg": "00000000-0000-0000-0000-000000000011",
+          "organization": [
+            "00000000-0000-0000-0000-000000000013",
+            "00000000-0000-0000-0000-000000000015",
+            "00000000-0000-0000-0000-000000000016"
+          ],
+          "posting": {
+            "civil": "2026-11-09",
+            "kind": "Date",
+            "original_text": "2026-11-09"
+          },
+          "values": {
+            "category": {
+              "kind": "Split",
+              "value": {
+                "portions": [
+                  {
+                    "amount": {
+                      "coefficient": "-60",
+                      "scale": 0,
+                      "unit_id": "00000000-0000-0000-0000-000000000001"
+                    },
+                    "category": "00000000-0000-0000-0000-000000000018"
+                  },
+                  {
+                    "amount": {
+                      "coefficient": "-40",
+                      "scale": 0,
+                      "unit_id": "00000000-0000-0000-0000-000000000001"
+                    },
+                    "category": "00000000-0000-0000-0000-000000000019"
+                  }
+                ],
+                "tier": "Owner"
+              }
+            },
+            "description": {
+              "state": "Known",
+              "value": "CORNER MARKET"
+            },
+            "party": {
+              "kind": "Known",
+              "value": {
+                "tier": "Provider",
+                "value": {
+                  "kind": "Reference",
+                  "value": "00000000-0000-0000-0000-000000000014"
+                }
+              }
+            },
+            "tags": {
+              "kind": "Unknown"
+            }
+          }
+        }
+      ],
+      "manual_observations": [],
+      "next_cursor": null,
+      "ownership_effects": [],
+      "unknown_date_bucket": []
+    },
     "position_assertion": {
       "amount": {
         "coefficient": "94125",
