@@ -133,8 +133,8 @@ private actor PagedPositionLink: OwnerLink {
     }
     let positionBasis: NSDictionary = try journeyValue(pairs[1]["request"], "value.value.basis")
     let lastSent = { () async throws -> NSDictionary in
-        let request = try #require(await link.requests.last)
-        return try #require(JSONSerialization.jsonObject(with: request) as? NSDictionary)
+        let request = await link.requests.last
+        return try #require(JSONSerialization.jsonObject(with: #require(request)) as? NSDictionary)
     }
 
     // Opening a component sends `Explain` for it at the position's basis.
