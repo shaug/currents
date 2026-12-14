@@ -8,6 +8,10 @@ import Foundation
 public actor FixtureLink: OwnerLink {
     private let pairs: [(request: NSDictionary, response: Data)]
     private let id = UUID()
+    /// The first query's evaluation instant and effective end, so a Debug
+    /// app sends its queries again.
+    public nonisolated let instant: Date?
+    public nonisolated let end: CivilDate?
 
     /// The requests sent so far, in order.
     public private(set) var requests: [Data] = []
@@ -23,6 +27,9 @@ public actor FixtureLink: OwnerLink {
             }
             return (request, try JSONSerialization.data(withJSONObject: response))
         }
+        let basis = pairs.lazy.compactMap { $0.request.value(forKeyPath: "value.value.basis") as? NSDictionary }.first
+        instant = (basis?["evaluation_instant"] as? String).flatMap { try? Date($0, strategy: .iso8601) }
+        end = (basis?.value(forKeyPath: "effective_scope.end") as? String).flatMap(CivilDate.init(text:))
     }
 
     public func connect() -> UUID { id }

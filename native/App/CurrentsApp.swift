@@ -3,16 +3,17 @@ import CurrentsTransport
 import SwiftUI
 
 /// The Mac app: one window that shows the owner's status, the accounts it
-/// reads, their positions and the evidence behind each, and the review
-/// inbox, and a sheet for each change it makes. It reaches the owner only
-/// through `XPCClient` as the `app` kind, and it restores no window content
-/// at launch.
+/// reads, their positions and the evidence behind each, the review inbox
+/// and the register, and a sheet for each change it makes. It reaches the
+/// owner only through `XPCClient` as the `app` kind, and it restores no
+/// window content at launch.
 @main
 struct CurrentsApp: App {
     @State private var model: OwnerStatusModel
     @State private var directory: DirectoryModel
     @State private var commands: CommandFlow
     @State private var review: ReviewModel
+    @State private var register: HistoryModel
     @State private var positions: PositionModel
     @State private var explanation: ExplanationModel
     @State private var selection: Sidebar?
@@ -24,10 +25,20 @@ struct CurrentsApp: App {
         _model = State(initialValue: OwnerStatusModel(
             registration: OwnerRegistration(service: SystemAgentService()), link: link
         ))
-        let read = ReadClient(link: link)
+        var read = ReadClient(link: link)
+        var today = Self.today
+        #if DEBUG
+        // A fixture answers only the requests it recorded, so the app sends
+        // them at the fixture's instant and date.
+        if let fixture = link as? FixtureLink, let instant = fixture.instant {
+            read = ReadClient(link: link, clock: { instant })
+            today = fixture.end ?? today
+        }
+        #endif
         let directory = DirectoryModel(read: read)
         _directory = State(initialValue: directory)
         _review = State(initialValue: ReviewModel(read: read, directory: directory, settings: .standard))
+        _register = State(initialValue: HistoryModel(read: read, directory: directory, today: today))
         _positions = State(initialValue: PositionModel(read: read, directory: directory))
         _explanation = State(initialValue: ExplanationModel(read: read))
         _commands = State(initialValue: CommandFlow(read: read, link: link, launcher: Self.launcher(for: link)))
@@ -85,7 +96,7 @@ struct CurrentsApp: App {
         }
     }
 
-    /// The accounts, and the review inbox.
+    /// The accounts, the review inbox and the register.
     private var sidebar: some View {
         List(selection: $selection) {
             Section("Accounts") {
@@ -98,14 +109,25 @@ struct CurrentsApp: App {
             Section("Review") {
                 Text("Inbox").tag(Sidebar.review)
             }
+            Section("Register") {
+                Text("Register").tag(Sidebar.register)
+            }
         }
     }
 
-    /// The review inbox when the sidebar selects it, and otherwise the
-    /// owner's status, the directory's reading and the positions.
+    /// The review inbox or the register when the sidebar selects it, and
+    /// otherwise the owner's status, the directory's reading and the
+    /// positions.
     @ViewBuilder private var detail: some View {
         if selection == .review {
             ReviewView(model: review, units: directory.reading.value?.units ?? [], today: Self.today)
+        } else if selection == .register {
+            RegisterView(model: register) { action in
+                Task {
+                    await read(after: action)
+                    await register.load()
+                }
+            }
         } else {
             VStack(spacing: 16) {
                 OwnerStatusView(model: model)
@@ -160,10 +182,10 @@ struct CurrentsApp: App {
     }
 }
 
-/// What the sidebar selects: an account or the review inbox.
+/// What the sidebar selects: an account, the review inbox or the register.
 private enum Sidebar: Hashable {
     case account(UUID)
-    case review
+    case review, register
 }
 
 #if DEBUG

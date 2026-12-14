@@ -104,25 +104,11 @@ public final class ReviewModel {
                     names?.accounts.first { $0.id == leg.account }?.displayName ?? leg.account.uuidString.lowercased(),
                     unit.map { AmountText.render(leg.amount, unit: $0) } ?? "\(leg.amount.coefficient) at scale \(leg.amount.scale)",
                     "effective \(leg.effective.text)", "posted \(leg.posting.text)",
-                    "party " + name(values.party, names?.parties), "category " + name(values.category, names?.categories),
-                    "tags " + name(values.tags, names?.tags), values.description.known.map { "description \($0)" } ?? "no description"
+                    "party " + values.party.words(names?.parties), "category " + values.category.words(names?.categories),
+                    "tags " + values.tags.words(names?.tags), values.description.known.map { "description \($0)" } ?? "no description"
                 ]
                 return ReviewRow(id: leg.leg, targets: [leg.leg], text: "Unreviewed; " + words.joined(separator: "; "))
             }
-        }
-    }
-
-    /// A field's words: the directory's names, the provider's text, or
-    /// "Conflict", "Split" or "Unknown".
-    private static func name(_ value: ResolvedValueV1, _ listed: [DirectoryOrganization]?) -> String {
-        let named = { (id: UUID) in listed?.first { $0.id == id }?.text ?? id.uuidString.lowercased() }
-        return switch value {
-        case .reference(let id): named(id)
-        case .text(let text): text
-        case .tags(let ids): ids.map(named).joined(separator: ", ")
-        case .conflict: "Conflict"
-        case .split: "Split"
-        case .unknown: "Unknown"
         }
     }
 }
