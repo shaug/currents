@@ -328,6 +328,190 @@ async fn position_journey(path: &Path) -> Vec<Value> {
     pairs
 }
 
+/// The register journey: legs on checking and savings, one with no posting
+/// date, one split between Dining and Groceries, and two tagged Gifts. Each
+/// leg's counter posting goes to a dining expense account. A November
+/// receipt covers both accounts' source on both date bases, and no source
+/// covers the expense account. The app reads the directory, then the
+/// register through each filter at the directory's commit.
+async fn register_journey(path: &Path) -> Vec<Value> {
+    use currents_protocol::HistoryQueryV1;
+    use currents_types::{
+        evidence::{CoverageStatus, CoverageV1, ReportedFieldV1},
+        ids::LegId,
+        organization::{
+            CategoryPortionV1, LegValueRequestV1, LegValueV1, OrganizationFieldV1::*,
+            OverrideActionV1, ValueChangeV1,
+        },
+        queries::{HistoryFilterV1, HistoryListingV1},
+        time::TemporalValue,
+    };
+    const GROCERIES: u32 = 611;
+    const GIFTS: u32 = 620;
+    // Observation `n`'s leg `n + 101`: its account, dollars and effective
+    // day. `UNPOSTED` has no posting date, and `SPLIT` is split.
+    const UNPOSTED: u32 = 4010;
+    const SPLIT: u32 = 4020;
+    let legs = [
+        (4000, 10, -30, "2026-11-02"),
+        (UNPOSTED, 10, -42, "2026-11-05"),
+        (SPLIT, 10, -100, "2026-11-08"),
+        (4030, 20, -50, "2026-11-10"),
+        (4040, 20, -20, "2026-11-12"),
+    ];
+    let texts = legs.map(|(n, ..)| format!("synthetic purchase {n}"));
+    let evidence: Vec<RetainedEvidence> = (legs.iter().zip(&texts))
+        .map(|(&(n, _, value, day), text)| RetainedEvidence {
+            n,
+            value,
+            day,
+            kind: ObservationKind::Movement,
+            text,
+        })
+        .collect();
+    let describe =
+        |n: u32, observation: &mut currents_types::evidence::ObservationVersionV1, _: &mut _| {
+            observation.reported_fields.push(ReportedFieldV1 {
+                name: "description".into(),
+                value: SourceValue::Known(format!("SYNTHETIC SHOP {n}")),
+            });
+        };
+    let (mut f, _) =
+        bootstrap_genesis(path, &evidence, describe, Arc::new(DomainPlanner), &[]).await;
+    let checking = account(10, USD, "Synthetic checking", &[(102, "fixture-only")]);
+    let savings = account(20, USD, "Synthetic savings", &[(102, "savings-1")]);
+    let mut dining = account(50, USD, "Synthetic dining", &[]);
+    dining.catalog.account_class = AccountClass::Expense;
+    dining.origin = AccountOriginV1::Internal(InternalAccountV1 {
+        role: ControlRoleV1::ExpenseFlow,
+        created_at: fixture::date("2026-01-01"),
+    });
+    for (n, request) in (40_000..).zip([checking, savings, dining]) {
+        submit(&mut f, n, OperationV1::SetAccountCatalog(request)).await;
+    }
+    let day = |day: &str| match fixture::date(day) {
+        TemporalValue::Date { civil, .. } => civil,
+        _ => unreachable!(),
+    };
+    let november = |basis| DateScope {
+        start: Some(day("2026-11-01")),
+        end: Some(day("2026-11-30")),
+        basis,
+    };
+    let complete = [DateBasis::Effective, DateBasis::Posting].map(|basis| CoverageV1 {
+        scope: november(basis),
+        status: CoverageStatus::Complete,
+    });
+    publish_csv_covering(&mut f, 5000, "1", "2026-11-01", complete.to_vec()).await;
+    for (serial, &(n, account, dollars, on)) in (40_010..).zip(&legs) {
+        let binding = SourceFacetBindingV1 {
+            observation: fixture::id(n),
+            parse_product: fixture::id(n + 1),
+            facet: fixture::id(900),
+            amount: fixture::amount(dollars),
+        };
+        let mut request = fixture::posted(binding, n + 100, 50);
+        let on = fixture::date(on);
+        let leg = &mut request.legs[0].leg;
+        leg.account_id = fixture::id(account);
+        leg.effective = on.clone();
+        leg.posting = if n == UNPOSTED {
+            TemporalValue::Unknown {
+                original_text: "pending".into(),
+            }
+        } else {
+            on.clone()
+        };
+        let terms = fixture::TermsMut::terms_mut(&mut request);
+        terms.bookkeeping_date = on.clone();
+        terms.postings[0].account_id = fixture::id(account);
+        for posting in &mut terms.postings {
+            (posting.effective, posting.posting) = (on.clone(), on.clone());
+        }
+        submit(&mut f, serial, OperationV1::AdoptActivity(request)).await;
+    }
+    let top = |n, text| definition(n, OrganizationKindV1::Category { parent: None }, text);
+    let records = vec![
+        definition(PARTY, OrganizationKindV1::Party, "Corner Cafe"),
+        top(CATEGORY, "Dining"),
+        top(GROCERIES, "Groceries"),
+        definition(GIFTS, OrganizationKindV1::Tag { parent: None }, "Gifts"),
+    ];
+    let organize = OrganizationChangeV1 {
+        records,
+        values: vec![],
+    };
+    submit(&mut f, 40_020, OperationV1::SetOrganization(organize)).await;
+    let set = |field, legs: &[u32], value| LegValueRequestV1 {
+        field,
+        legs: legs.iter().map(|n| fixture::id::<LegId>(n + 101)).collect(),
+        change: ValueChangeV1::Set {
+            value,
+            action: OverrideActionV1::Replace,
+        },
+        adopts: None,
+    };
+    let portion = |category: u32, dollars| CategoryPortionV1 {
+        category: fixture::id(category),
+        amount: fixture::amount(dollars),
+    };
+    let named = |n| LegValueV1::Definition(fixture::id(n));
+    let split = LegValueV1::Amounts(vec![portion(CATEGORY, -60), portion(GROCERIES, -40)]);
+    let gifts = LegValueV1::Tags(vec![fixture::id(GIFTS)]);
+    let values = vec![
+        set(Party, &[4000, 4040], named(PARTY)),
+        set(Category, &[4000, UNPOSTED], named(CATEGORY)),
+        set(Category, &[SPLIT], split),
+        set(Tag, &[4000, 4030], gifts),
+    ];
+    let values = OrganizationChangeV1 {
+        records: vec![],
+        values,
+    };
+    submit(&mut f, 40_021, OperationV1::SetOrganization(values)).await;
+
+    // The app's session reads every account.
+    f.host
+        .every_account
+        .store(true, std::sync::atomic::Ordering::SeqCst);
+    let mut pairs = vec![];
+    let first = DirectoryRequestV1 { page_cursor: None };
+    exchange(&f, &mut pairs, RequestV1::Directory(first)).await;
+    let basis = read_basis(&pairs[0]["response"]["value"]);
+    let legs = |accounts: &[u32], categories: &[u32], tags: &[u32], dates| HistoryFilterV1 {
+        listing: HistoryListingV1::Legs,
+        accounts: accounts.iter().map(|&n| fixture::id(n)).collect(),
+        components: vec![],
+        parties: vec![],
+        categories: categories.iter().map(|&n| fixture::id(n)).collect(),
+        tags: tags.iter().map(|&n| fixture::id(n)).collect(),
+        dates,
+        page_cursor: None,
+    };
+    let effective = || november(DateBasis::Effective);
+    let late = DateScope {
+        start: Some(day("2026-11-20")),
+        ..effective()
+    };
+    // The last two read the expense account, which no source covers, and
+    // checking late in November, which holds no leg.
+    let filters = [
+        legs(&[], &[], &[], effective()),
+        legs(&[10], &[], &[], effective()),
+        legs(&[], &[CATEGORY], &[], effective()),
+        legs(&[], &[], &[GIFTS], effective()),
+        legs(&[], &[], &[], november(DateBasis::Posting)),
+        legs(&[50], &[], &[], effective()),
+        legs(&[10], &[], &[], late),
+    ];
+    for filter in filters {
+        let basis = basis.clone();
+        let query = QueryV1::QueryHistory(HistoryQueryV1 { basis, filter });
+        exchange(&f, &mut pairs, RequestV1::Query(query)).await;
+    }
+    pairs
+}
+
 /// The basis the app sends on 15 November at noon UTC, with the dataset,
 /// commit and versions `page` names.
 fn read_basis(page: &Value) -> ReadBasis {
@@ -623,6 +807,10 @@ async fn cur_037_native_fixtures() {
         (
             "review-journey.json",
             review_journey(&dir.path().join("review.db")).await,
+        ),
+        (
+            "history-journey.json",
+            register_journey(&dir.path().join("register.db")).await,
         ),
     ];
     let committed = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/native/v1");

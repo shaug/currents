@@ -37,7 +37,7 @@ public actor FixtureLink: OwnerLink {
         id = sessions.first.flatMap(UUID.init(uuidString:)) ?? UUID()
         let basis = pairs.lazy.compactMap { $0.request.value(forKeyPath: "value.value.basis") as? NSDictionary }.first
         instant = (basis?["evaluation_instant"] as? String).flatMap { try? Date($0, strategy: .iso8601) }
-        end = (basis?.value(forKeyPath: "effective_scope.end") as? String).flatMap { try? JSONDecoder().decode(CivilDate.self, from: Data("\"\($0)\"".utf8)) }
+        end = (basis?.value(forKeyPath: "effective_scope.end") as? String).flatMap(CivilDate.init(text:))
         commands = pairs.filter { $0.request["kind"] as? String == "Preview" }
             .compactMap { ($0.request.value(forKeyPath: "value.command_id") as? String).flatMap(UUID.init(uuidString:)) }
     }
