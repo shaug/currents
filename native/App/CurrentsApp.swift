@@ -3,14 +3,15 @@ import CurrentsTransport
 import SwiftUI
 
 /// The Mac app: one window that shows the owner's status, the accounts it
-/// reads and the register, and a sheet for each change it makes. It reaches the owner only
-/// through `XPCClient` as the `app` kind, and it restores no window content
-/// at launch.
+/// reads, the review inbox and the register, and a sheet for each change it makes. It
+/// reaches the owner only through `XPCClient` as the `app` kind, and it
+/// restores no window content at launch.
 @main
 struct CurrentsApp: App {
     @State private var model: OwnerStatusModel
     @State private var directory: DirectoryModel
     @State private var commands: CommandFlow
+    @State private var review: ReviewModel
     @State private var register: HistoryModel
     @State private var selection: Sidebar?
 
@@ -19,9 +20,8 @@ struct CurrentsApp: App {
         _model = State(initialValue: OwnerStatusModel(
             registration: OwnerRegistration(service: SystemAgentService()), link: link
         ))
-        let day = Calendar.current.dateComponents([.year, .month, .day], from: Date())
-        var today = CivilDate(year: day.year ?? 1970, month: day.month ?? 1, day: day.day ?? 1)
         var read = ReadClient(link: link)
+        var today = Self.today
         #if DEBUG
         // A fixture answers only the requests it recorded, so the app sends
         // them at the fixture's instant and date.
@@ -32,6 +32,7 @@ struct CurrentsApp: App {
         #endif
         let directory = DirectoryModel(read: read)
         _directory = State(initialValue: directory)
+        _review = State(initialValue: ReviewModel(read: read, directory: directory, settings: .standard))
         _register = State(initialValue: HistoryModel(read: read, directory: directory, today: today))
         _commands = State(initialValue: CommandFlow(read: read, link: link, launcher: Self.launcher(for: link)))
     }
@@ -62,34 +63,7 @@ struct CurrentsApp: App {
 
     var body: some Scene {
         Window("Currents", id: "main") {
-            NavigationSplitView {
-                List(selection: $selection) {
-                    Section("Accounts") {
-                        ForEach(directory.reading.value?.accounts ?? []) { account in
-                            Text(account.displayName)
-                                .accessibilityLabel(account.displayName)
-                                .tag(Sidebar.account(account.id))
-                        }
-                    }
-                    Section("Register") {
-                        Text("Register").tag(Sidebar.register)
-                    }
-                }
-            } detail: {
-                if selection == .register {
-                    RegisterView(model: register) { action in
-                        Task {
-                            await read(after: action)
-                            await register.load()
-                        }
-                    }
-                } else {
-                    VStack(spacing: 16) {
-                        OwnerStatusView(model: model)
-                        ReadingStateView(reading: directory.reading) { action in Task { await read(after: action) } }
-                    }
-                }
-            }
+            NavigationSplitView { sidebar } detail: { detail }
             .task {
                 await model.refresh()
                 await directory.load()
@@ -113,6 +87,51 @@ struct CurrentsApp: App {
         }
     }
 
+    /// The accounts, the review inbox and the register.
+    private var sidebar: some View {
+        List(selection: $selection) {
+            Section("Accounts") {
+                ForEach(directory.reading.value?.accounts ?? []) { account in
+                    Text(account.displayName)
+                        .accessibilityLabel(account.displayName)
+                        .tag(Sidebar.account(account.id))
+                }
+            }
+            Section("Review") {
+                Text("Inbox").tag(Sidebar.review)
+            }
+            Section("Register") {
+                Text("Register").tag(Sidebar.register)
+            }
+        }
+    }
+
+    /// The review inbox or the register when the sidebar selects it, and
+    /// otherwise the owner's status and the directory's reading.
+    @ViewBuilder private var detail: some View {
+        if selection == .review {
+            ReviewView(model: review, units: directory.reading.value?.units ?? [], today: Self.today)
+        } else if selection == .register {
+            RegisterView(model: register) { action in
+                Task {
+                    await read(after: action)
+                    await register.load()
+                }
+            }
+        } else {
+            VStack(spacing: 16) {
+                OwnerStatusView(model: model)
+                ReadingStateView(reading: directory.reading) { action in Task { await read(after: action) } }
+            }
+        }
+    }
+
+    /// Today in the owner's calendar, where the inbox's effective scope ends.
+    private static var today: CivilDate {
+        let day = Calendar.current.dateComponents([.year, .month, .day], from: Date())
+        return CivilDate(year: day.year ?? 1970, month: day.month ?? 1, day: day.day ?? 1)
+    }
+
     /// Unlocks or reconnects as `action` asks, then reads the directory again.
     private func read(after action: ReadingAction) async {
         switch action {
@@ -124,10 +143,10 @@ struct CurrentsApp: App {
     }
 }
 
-/// What the sidebar selects: an account or the register.
+/// What the sidebar selects: an account, the review inbox or the register.
 private enum Sidebar: Hashable {
     case account(UUID)
-    case register
+    case review, register
 }
 
 #if DEBUG

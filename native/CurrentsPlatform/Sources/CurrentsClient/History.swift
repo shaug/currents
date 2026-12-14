@@ -172,6 +172,7 @@ public final class HistoryModel {
         return switch value {
         case .reference(let id): named(id)
         case .text(let text): text
+        case .tags(let ids): ids.map(named).joined(separator: ", ")
         case .conflict: "Conflict"
         case .split: "Split"
         case .unknown: "Unknown"

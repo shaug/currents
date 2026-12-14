@@ -55,7 +55,7 @@ tests` JSON, rejects missing/skipped/failed or duplicate test cases, and require
 `cur_039_exit_statuses()`, `cur_039_app_quit()`, `cur_039_cli_bundle()`,
 `cur_040_agent_scope()`, `cur_037_read_parity()`, `cur_037_4()`,
 `cur_037_capability_renewal()`, `cur_037_3()`, `cur_037_helper_launch()`,
-`cur_037_1()` and `cur_037_history_register()`. The
+`cur_037_1()`, `cur_037_2()` and `cur_037_history_register()`. The
 `CurrentsSynthetic` plan turns on Address
 Sanitizer for every test it runs. A macOS entry without exactly one
 `rust_build` receipt that has those arguments and exit 0 fails evaluation. The
@@ -216,6 +216,12 @@ records. It checks `PositionModel`'s queries and their one basis, each row's
 selected amount, the household row, the stale, conflict, unknown opening and
 rate freshness words, and that past 256 components the household row shows no
 total. It opens no dataset.
+`cur_037_2()` in `native/Tests/ReviewJourneyTests.swift` replays
+`fixtures/native/v1/review-journey.json`, which `cur_037_native_fixtures`
+records. It checks that `ReviewModel`'s rows list the inbox items in order,
+each leg with its account, amount, dates, party, category, tags and
+description and each record with its disposition and reason, and that each
+filter sends the recorded filter and lists its answer. It opens no dataset.
 `cur_037_history_register()` in `native/Tests/HistoryJourneyTests.swift`
 replays `fixtures/native/v1/history-journey.json`, which
 `cur_037_native_fixtures` records. It checks that `HistoryModel`'s rows list

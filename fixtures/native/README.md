@@ -9,6 +9,7 @@ without opening a dataset.
 | File | Journey |
 | --- | --- |
 | `v1/directory.json` | Two USD accounts, one EUR account, one party and one category, and the first `Directory` request |
+| `v1/review-journey.json` | Six legs on checking, one of them flagged, and the inbox query through each filter |
 | `v1/history-journey.json` | Legs on checking and savings, one with no posting date, one split between two categories and two with a tag, a November receipt that covers both accounts and none for the expense account, and the register through seven filters |
 
 The Rust test `cur_037_native_fixtures` in

@@ -3,27 +3,34 @@
 //! to replay. All input is synthetic.
 use currents_acquisition::{capture::BoundedEvidence, parse::FileParser};
 use currents_protocol::{
-    ExplainQueryV1, OperationV1, PositionQueryV1, QueryV1, RequestV1, encode_request,
+    ExplainQueryV1, OperationV1, PositionQueryV1, QueryV1, RequestV1, ReviewQueryV1, encode_request,
 };
 // The lifecycle support names the service crate this way.
 use currents_service::{self as service_api, DomainPlanner, ImportEvidence};
 use currents_types::{
+    amount::Amount,
     evidence::{
         BalanceFacetKindV1, BalanceKindV1, ImportContext, ImportRowIds, ObservationKind,
-        RatesProfile, SourceAliasV1, SourceIdentityV1,
+        RatesProfile, ReportedFieldV1, SourceAliasV1, SourceIdentityV1,
     },
-    ids::{ComponentId, Fraction, Seconds},
+    ids::{ComponentId, Fraction, LegId, Seconds},
     ledger::{AccountClass, UnitDefinition, UnitKind},
     manual::ManualPositionV1,
-    organization::{OrganizationChangeV1, OrganizationKindV1, OrganizationRecordV1},
+    organization::{
+        LegValueRequestV1, LegValueV1, OrganizationChangeV1, OrganizationFieldV1,
+        OrganizationKindV1, OrganizationRecordV1, OverrideActionV1, ValueChangeV1,
+    },
     policy::{FreshnessSourceV1, FreshnessThresholdV1, PolicyChangeV1, SetDatasetPolicyV1},
-    queries::{AccountScope, DirectoryRequestV1},
+    queries::{AccountScope, DirectoryRequestV1, ReviewFilterV1},
+    recognition::ActivityRequestV1,
     recognition::{
         AccountOriginV1, CatalogRequestV1, ControlRoleV1, InternalAccountV1, SourceFacetBindingV1,
     },
-    records::RevisionV1,
+    records::{ReviewDisposition, RevisionV1},
+    requests::ReviewDispositionV1,
     time::{DateBasis, DateScope, ReadBasis, SourceValue},
 };
+use fixture::TermsMut;
 use serde_json::{Value, json};
 use std::{path::Path, sync::Arc};
 
@@ -49,6 +56,21 @@ const RATES: u32 = 803;
 /// The card's purchase observation and its adoption.
 const PURCHASE: u32 = 250;
 const ADOPTION: u32 = 300;
+/// The review journey's checking and dining accounts, its second party,
+/// the alias that names the first, and its tag.
+const CHECKING: u32 = 10;
+const DINING: u32 = 50;
+const HARBOR: u32 = 601;
+const CAFE_ALIAS: u32 = 602;
+const GIFTS: u32 = 620;
+/// The review journey's legs: observation `n`, adopted by `n + 100` with
+/// leg `n + 101`.
+const NEW: u32 = 3000;
+const TWIN_A: u32 = 3010;
+const TWIN_B: u32 = 3020;
+const LARGE: u32 = 3030;
+const CAFE: u32 = 3040;
+const OLD: u32 = 3050;
 
 /// Account `n`, named `name`, with its one component `n + 1` in `unit`,
 /// whose balances carry the original IDs `aliases` name on their connections.
@@ -511,6 +533,184 @@ fn read_basis(page: &Value) -> ReadBasis {
     .unwrap()
 }
 
+/// Adoption `n + 100` of observation `n`'s `dollars` on checking against
+/// dining on `day`.
+fn spent(n: u32, dollars: i128, day: &str) -> ActivityRequestV1 {
+    let binding = SourceFacetBindingV1 {
+        observation: fixture::id(n),
+        parse_product: fixture::id(n + 1),
+        facet: fixture::id(900),
+        amount: fixture::amount(dollars),
+    };
+    let mut request = fixture::posted(binding, n + 100, DINING);
+    let day = fixture::date(day);
+    let leg = &mut request.legs[0].leg;
+    (leg.effective, leg.posting) = (day.clone(), day.clone());
+    let terms = request.terms_mut();
+    terms.bookkeeping_date = day.clone();
+    for posting in &mut terms.postings {
+        (posting.effective, posting.posting) = (day.clone(), day.clone());
+    }
+    request
+}
+
+/// The owner's `value` for `field` on leg `leg`.
+fn owned(field: OrganizationFieldV1, leg: LegId, value: LegValueV1) -> LegValueRequestV1 {
+    LegValueRequestV1 {
+        field,
+        legs: vec![leg],
+        change: ValueChangeV1::Set {
+            value,
+            action: OverrideActionV1::Replace,
+        },
+        adopts: None,
+    }
+}
+
+/// The review journey: six legs on checking, one of them flagged, and the
+/// app's inbox query through each filter. The owner names Harbor Books,
+/// Dining and Gifts on the new counterparty's leg. The cafe leg's
+/// description matches Corner Cafe's alias. Two legs of 42 dollars look
+/// like duplicates, and one of 250 is over the threshold.
+async fn review_journey(path: &Path) -> Vec<Value> {
+    let legs = [
+        (NEW, -30, "2026-11-02"),
+        (TWIN_A, -42, "2026-11-10"),
+        (TWIN_B, -42, "2026-11-12"),
+        (LARGE, -250, "2026-11-05"),
+        (CAFE, -12, "2026-11-03"),
+        (OLD, -8, "2026-11-01"),
+    ];
+    let texts = legs.map(|(n, ..)| format!("synthetic movement {n}"));
+    let evidence: Vec<RetainedEvidence> = (legs.iter().zip(&texts))
+        .map(|(&(n, value, day), text)| RetainedEvidence {
+            n,
+            value,
+            day,
+            kind: ObservationKind::Movement,
+            text,
+        })
+        .collect();
+    // The cafe's source reports the alias's text as its description.
+    let description = ReportedFieldV1 {
+        name: "description".into(),
+        value: SourceValue::Known("CORNER CAFE".into()),
+    };
+    let (mut f, _) = bootstrap_genesis(
+        path,
+        &evidence,
+        |n, observation, _| {
+            if n == CAFE {
+                observation.reported_fields.push(description.clone());
+            }
+        },
+        Arc::new(DomainPlanner),
+        &[],
+    )
+    .await;
+    let mut dining = account(DINING, USD, "Synthetic dining", &[]);
+    dining.catalog.account_class = AccountClass::Expense;
+    dining.origin = AccountOriginV1::Internal(InternalAccountV1 {
+        role: ControlRoleV1::ExpenseFlow,
+        created_at: fixture::date("2026-01-01"),
+    });
+    let checking = account(CHECKING, USD, "Synthetic checking", &[]);
+    for (n, request) in (40_000..).zip([checking, dining]) {
+        submit(&mut f, n, OperationV1::SetAccountCatalog(request)).await;
+    }
+    for (n, &(leg, dollars, day)) in (40_010..).zip(&legs) {
+        let adoption = OperationV1::AdoptActivity(spent(leg, dollars, day));
+        submit(&mut f, n, adoption).await;
+    }
+    let alias = OrganizationKindV1::Alias {
+        party: fixture::id(PARTY),
+    };
+    let records = vec![
+        definition(PARTY, OrganizationKindV1::Party, "Corner Cafe"),
+        definition(HARBOR, OrganizationKindV1::Party, "Harbor Books"),
+        definition(CAFE_ALIAS, alias, "CORNER CAFE"),
+        definition(
+            CATEGORY,
+            OrganizationKindV1::Category { parent: None },
+            "Dining",
+        ),
+        definition(GIFTS, OrganizationKindV1::Tag { parent: None }, "Gifts"),
+    ];
+    let organize = OrganizationChangeV1 {
+        records,
+        values: vec![],
+    };
+    submit(&mut f, 40_020, OperationV1::SetOrganization(organize)).await;
+    let new = fixture::id::<LegId>(NEW + 101);
+    let values = vec![
+        owned(
+            OrganizationFieldV1::Party,
+            new,
+            LegValueV1::Definition(fixture::id(HARBOR)),
+        ),
+        owned(
+            OrganizationFieldV1::Category,
+            new,
+            LegValueV1::Definition(fixture::id(CATEGORY)),
+        ),
+        owned(
+            OrganizationFieldV1::Tag,
+            new,
+            LegValueV1::Tags(vec![fixture::id(GIFTS)]),
+        ),
+    ];
+    let values = OrganizationChangeV1 {
+        records: vec![],
+        values,
+    };
+    submit(&mut f, 40_021, OperationV1::SetOrganization(values)).await;
+    let flag = OperationV1::SetReviewDisposition(ReviewDispositionV1 {
+        targets: vec![fixture::id::<LegId>(OLD + 101).into()],
+        disposition: ReviewDisposition::Flagged,
+        reason: "Synthetic: unknown merchant".into(),
+    });
+    submit(&mut f, 40_022, flag).await;
+
+    let mut pairs = vec![];
+    let first = DirectoryRequestV1 { page_cursor: None };
+    exchange(&f, &mut pairs, RequestV1::Directory(first)).await;
+    let basis = read_basis(&pairs[0]["response"]["value"]);
+    let every = ReviewFilterV1 {
+        targets: vec![],
+        dispositions: vec![],
+        new_counterparty: false,
+        min_amount: None,
+        suspected_duplicate: false,
+        page_cursor: None,
+    };
+    let threshold = Amount::new(100, 0, fixture::id(USD)).unwrap();
+    let filters = [
+        every.clone(),
+        ReviewFilterV1 {
+            new_counterparty: true,
+            ..every.clone()
+        },
+        ReviewFilterV1 {
+            suspected_duplicate: true,
+            ..every.clone()
+        },
+        ReviewFilterV1 {
+            min_amount: Some(threshold),
+            ..every.clone()
+        },
+        ReviewFilterV1 {
+            dispositions: vec![ReviewDisposition::Flagged],
+            ..every
+        },
+    ];
+    for filter in filters {
+        let basis = basis.clone();
+        let query = QueryV1::QueryReview(ReviewQueryV1 { basis, filter });
+        exchange(&f, &mut pairs, RequestV1::Query(query)).await;
+    }
+    pairs
+}
+
 /// Each journey's recorded pairs equal its committed fixture byte for byte.
 /// With `CURRENTS_NATIVE_FIXTURE_OUTPUT` set to a folder, the test also
 /// writes each recorded file there for review.
@@ -525,6 +725,10 @@ async fn cur_037_native_fixtures() {
         (
             "position-journey.json",
             position_journey(&dir.path().join("position.db")).await,
+        ),
+        (
+            "review-journey.json",
+            review_journey(&dir.path().join("review.db")).await,
         ),
         (
             "history-journey.json",
