@@ -27,7 +27,7 @@ The [constitution](docs/constitution.md) governs every design. Four of its princ
 | `currents-service` | Command admission, planning, commit and replay. |
 | `currents-planning` | Portable calendar and commitment planning. |
 | `currents-acquisition` | Bounded synthetic evidence acquisition. |
-| `currents-verify` | Offline verifier for synthetic fixtures. |
+| `currents-verify` | Offline archive verifier. |
 | `currents-ffi` | Swift bridge. |
 | `currents-cli` | Command-line client. |
 | `currents-mcp` | MCP server. |

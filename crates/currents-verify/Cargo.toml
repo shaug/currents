@@ -12,7 +12,9 @@ currents-service.workspace = true
 currents-storage.workspace = true
 currents-cipher.workspace = true
 currents-types.workspace = true
+rustix = { workspace = true, features = ["termios"] }
 tokio.workspace = true
+zeroize.workspace = true
 
 [dev-dependencies]
 currents-accounting = { workspace = true, features = ["synthetic-test-fixtures"] }

@@ -78,25 +78,28 @@ x86_64 at the same source candidate and fixture hashes. Current/MSRV and predece
 regressions remain separate gates. No production or signed-native readiness is
 implied by synthetic replay.
 
-## Synthetic command-line verifier
+## Command-line verifier
 
-`currents-verify --synthetic ARCHIVE DESTINATION` verifies a full archive
-offline and rebuilds its dataset at DESTINATION. It uses the public fixture key:
-32 bytes of `0x61`, with an archive key ID of 16 bytes of `0x61`. This is
-deliberately public test material, not a way to encrypt private financial data.
-There is no production mode or key argument/environment input.
+`currents-verify ARCHIVE` verifies an owner's full archive offline, on macOS or
+Linux, with no network, Mac app or owner process. The owner types the recovery
+key's 64 hex digits on standard input. The verifier never reads a key from an
+argument, a file or the environment, and it writes no copy of the dataset.
 
-The verifier runs three steps:
+The verifier runs four steps:
 
-1. **read** checks the arguments, requires ARCHIVE to be a readable regular
-   file and not a symlink, and requires DESTINATION to be a new path that is
-   not a symlink and not ARCHIVE, with no `-wal` or `-shm` file beside it. It
-   reserves DESTINATION without overwriting anything.
-2. **decrypt** opens ARCHIVE in archive read mode with the fixed key and the v1
-   cipher profile, then closes it. This step checks only the key and profile.
-3. **verify** creates the dataset store at DESTINATION and calls
-   `ArchiveCoordinator::verify_into`, which checks the archive's schema,
-   bounds, relations and digests and replays its history into the store.
+1. **read** checks that the one argument, ARCHIVE, is a readable regular file
+   and not a symlink. It runs before the verifier reads standard input.
+2. **key** reads one line from standard input. On a terminal it prints
+   `Recovery key: ` on stderr and turns echo off until the line ends. It
+   ignores ASCII spaces and requires 64 hex digits in either case, so the
+   digits may be typed in groups of four. The secret stays in a zeroizing
+   buffer, and the verifier drops it before it prints a result.
+3. **decrypt** reads the key ID from the archive's manifest with
+   `ArchiveContainer::key_id` and builds the recovery key from the typed
+   secret and that ID. A wrong key fails here.
+4. **verify** calls `ArchiveCoordinator::verify_full`, which checks the
+   archive's schema, bounds, relations and digests and replays its history
+   into a store under a random key in a scratch directory that it removes.
 
 A failed step prints one line on stderr and the verifier exits nonzero:
 
@@ -104,11 +107,11 @@ A failed step prints one line on stderr and the verifier exits nonzero:
 currents-verify: <step>: <ErrorClass>, next action <SafeNextAction>
 ```
 
-The class and action are the error's variant names. Every read failure is
-`InvalidReference, next action CorrectInput`; a wrong key or altered archive
-content is `IntegrityFailure, next action Recover`. A failed run removes
-DESTINATION and its `-wal` and `-shm` files, so it leaves no DESTINATION. The
-verifier never changes ARCHIVE or any file that existed before it ran.
+The class and action are the error's variant names. Every read or key failure
+is `InvalidReference, next action CorrectInput`; a wrong key or altered archive
+content is `IntegrityFailure, next action Recover`. The verifier never prints
+the typed digits, and it never changes ARCHIVE or any file that existed before
+it ran.
 
 Success prints one line on stdout and the verifier exits 0:
 
@@ -120,8 +123,9 @@ The kind is its variant name, such as `Full`. The counts are decimal and the
 hashes are lowercase hex. The output holds no record content.
 
 `fixtures/archive/v1/synthetic-full.cur` is one such archive, exported on macOS
-arm64 from a synthetic history. Its test copies that one file and requires the
-success line macOS printed for it, so each platform's CI run compares the
+arm64 from a synthetic history under a public fixture key: 32 bytes of `0x61`,
+with a key ID of 16 bytes of `0x61`. Its test types that key and requires the
+success line macOS printed for the file, so each platform's CI run compares the
 verifier's output for the same file.
 
 Replay moves one projection over each commit in place. It writes the commit's
