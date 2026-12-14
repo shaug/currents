@@ -668,6 +668,19 @@ fn cur_040_proposal_scope() {
     committed(&result(agent, 56, digest), 56, 8);
     let blind = bind(service, AGENT, 3, agent_scope(json!({"Only": []})));
     unauthorized(result(blind, 56, digest));
+
+    // A session that does not read has no readable account, even when its
+    // accounts are Every.
+    let unread = json!({
+        "reads": false, "accounts": "Every", "operations": {"Only": ["ProposeOrganization"]},
+        "approves": false,
+    });
+    let unread = bind(service, AGENT, 4, unread);
+    let hidden = send(unread, previewing(proposal(68, 8, LEG_A, category(LEG_A))));
+    let missing = send(unread, previewing(proposal(69, 8, 999, category(999))));
+    assert_eq!(missing, error(EngineError::refused("legs").naming(leg)));
+    let renamed = hidden.to_string().replace(&id(LEG_A), &id(999));
+    assert_eq!(serde_json::from_str::<Value>(&renamed).unwrap(), missing);
     finish(service);
 }
 
