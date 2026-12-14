@@ -14,7 +14,7 @@ private func fixture(_ name: String) -> URL {
 }
 
 /// The output a probe query reads.
-private struct Probe: QueryOutput, Equatable {
+private struct PositionProbe: QueryOutput, Equatable {
     static let kind = "Position"
     let amount: Amount
 }
@@ -81,7 +81,7 @@ private struct Probe: QueryOutput, Equatable {
 
     // The fixture holds no query, so the link answers `failed(1)`, and the
     // reading keeps only the earlier commit.
-    let probe = ReadQuery<Probe>(kind: "QueryPosition", fields: ["scope": ["kind": "All"]])
+    let probe = ReadQuery<PositionProbe>(kind: "QueryPosition", fields: ["scope": ["kind": "All"]])
     let failed = await read.query(probe, effectiveEnd: CivilDate(year: 2026, month: 11, day: 30))
     #expect(failed == .notCurrent(.unreadable, lastCommit: 5))
     let all = await link.requests
