@@ -117,6 +117,13 @@ private actor PagedPositionLink: OwnerLink {
     #expect(try row("Synthetic euro account").text.contains("Rate 1.10 USD per EUR observed 2026-11-10. Fresh within 30 days"))
 }
 
+/// The last request `link` received, parsed.
+@MainActor private func lastRequest(_ link: FixtureLink) async throws -> NSDictionary {
+    let requests = await link.requests
+    let request = try #require(requests.last)
+    return try #require(JSONSerialization.jsonObject(with: request) as? NSDictionary)
+}
+
 @MainActor @Test func cur_037_1_evidence() async throws {
     let (pairs, link) = try positionJourney()
     let read = ReadClient(link: link, clock: { Date(timeIntervalSince1970: 1_794_744_000) })
@@ -132,17 +139,12 @@ private actor PagedPositionLink: OwnerLink {
         return id
     }
     let positionBasis: NSDictionary = try journeyValue(pairs[1]["request"], "value.value.basis")
-    let lastSent = { () async throws -> NSDictionary in
-        let requests = await link.requests
-        let request = try #require(requests.last)
-        return try #require(JSONSerialization.jsonObject(with: request) as? NSDictionary)
-    }
 
     // Opening a component sends `Explain` for it at the position's basis.
     let explanation = ExplanationModel(read: read)
     let joint = try component("Synthetic joint account")
     await explanation.load(component: joint, at: basis)
-    var sent = try await lastSent()
+    var sent = try await lastRequest(link)
     #expect(try journeyValue(sent, "value.kind") as String == "Explain")
     #expect(try journeyValue(sent, "value.value.component") as String == joint.uuidString.lowercased())
     #expect(try journeyValue(sent, "value.value.basis") as NSDictionary == positionBasis)
@@ -162,7 +164,7 @@ private actor PagedPositionLink: OwnerLink {
     // `labels` edge, and the evidence view's groups put the policy under it.
     let savings = try component("Synthetic savings")
     await explanation.load(component: savings, at: basis)
-    sent = try await lastSent()
+    sent = try await lastRequest(link)
     #expect(try journeyValue(sent, "value.value.component") as String == savings.uuidString.lowercased())
     #expect(try journeyValue(sent, "value.value.basis") as NSDictionary == positionBasis)
     let stale = try #require(explanation.reading.value)
