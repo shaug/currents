@@ -80,10 +80,7 @@ public final class CommandFlow {
         guard state == .approving, self.command?.id == command.id else { return }
         guard outcome == .approved else { return state = .unapproved(outcome) }
         state = .sending
-        let authorization = #"{"session":"\#(text(session))","capability":"","approval":"helper"}"#
-        let submit = Data(#"{"kind":"Submit","value":{"body":"#.utf8) + command.body
-            + Data(#","authorization":\#(authorization)}}"#.utf8)
-        switch await link.send(submit).decoded(as: Never.self) {
+        switch await link.send(approvedSubmit(body: command.body, session: session)).decoded(as: Never.self) {
         case .success(.result(let result)):
             settle(result)
         case .success(.error(let refusal)) where refusal.errorClass == .staleBasis:

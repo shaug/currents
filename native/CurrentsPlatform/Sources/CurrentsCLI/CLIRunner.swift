@@ -122,11 +122,9 @@ public struct CLIRunner: Sendable {
         case .failed(let status): (.unavailable, "the approval helper did not run: it ended with status \(status)")
         }
         if let unapproved { return report.emit(unapproved.outcome, response: preview, unapproved.message) }
-        let authorization = #"{"session":"\#(session.uuidString.lowercased())","capability":"","approval":"helper"}"#
-        let request = Data(#"{"kind":"Submit","value":{"body":"#.utf8) + input + Data(#","authorization":\#(authorization)}}"#.utf8)
         // A session that dropped after the preview is gone for good, so the
         // run neither reconnects nor submits again.
-        let submitted = await client.send(request)
+        let submitted = await client.send(approvedSubmit(body: input, session: session))
         return describe(submitted == .disconnected ? .connectionLost : submitted,
                         (dataset, id.uuidString.lowercased(), digest), report, preview: preview)
     }

@@ -21,6 +21,14 @@ public enum HelperOutcome: Equatable, Sendable {
     }
 }
 
+/// The `Submit` of command `body` on `session`, which previewed it, after
+/// the helper approved that preview. The approval text `helper` grants
+/// nothing; the approval the helper recorded admits the command.
+public func approvedSubmit(body: Data, session: UUID) -> Data {
+    let authorization = #"{"session":"\#(session.uuidString.lowercased())","capability":"","approval":"helper"}"#
+    return Data(#"{"kind":"Submit","value":{"body":"#.utf8) + body + Data(#","authorization":\#(authorization)}}"#.utf8)
+}
+
 /// Asks the owner to approve the preview that `session` made of `command`.
 /// `CommandFlow` and the CLI's `submit` submit only after it answers
 /// `approved`.
