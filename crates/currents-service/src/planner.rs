@@ -2,6 +2,7 @@
 //! engine. It plans from typed state only; host authority and activation stay
 //! with their owners.
 use crate::{CommandPlan, CommandPlanner, ImportEvidence, ReadScope};
+use currents_domain::agent_access::AgentAccessEngine;
 use currents_domain::audit_trail::AuditTrail;
 use currents_domain::catalog::CatalogEngine;
 use currents_domain::correction::CorrectionEngine;
@@ -247,6 +248,10 @@ impl CommandPlanner for DomainPlanner {
                     }
                 }
                 (plan, Policy, None)
+            }
+            // The owner's grant to the MCP bridge changes no accounting.
+            OperationV1::SetAgentAccess(request) => {
+                (AgentAccessEngine::set(state, request)?, Policy, None)
             }
             OperationV1::EvaluateReconciliation(request) => (
                 ReconciliationEngine::record(state, request)?,

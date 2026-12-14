@@ -3,8 +3,8 @@ use crate::schema::Schema;
 use crate::{
     dto,
     ids::{
-        AccountId, ComponentId, ConnectionId, DatasetId, DatasetPolicyId, DatePolicyId, Fraction,
-        PolicyRevisionId, Seconds, UnitCatalogId, UnitId,
+        AccountId, AgentAccessId, ComponentId, ConnectionId, DatasetId, DatasetPolicyId,
+        DatePolicyId, Fraction, PolicyRevisionId, Seconds, UnitCatalogId, UnitId,
     },
     records::RevisionV1,
     time::{DateScope, ReadBasis, SourceValue},
@@ -84,3 +84,31 @@ impl<T: Schema> Schema for PolicySettingV1<T> {
     }
 }
 dto!(GoverningPolicyV1 { ownership_perimeter:PolicySettingV1<Vec<OwnershipV1>>, source_priority:PolicySettingV1<Vec<ConnectionId>>, freshness_thresholds:PolicySettingV1<Vec<FreshnessThresholdV1>>, reporting_currency:PolicySettingV1<UnitId> });
+/// The accounts the owner lets the MCP bridge read: none, or the accounts
+/// the list names.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(tag = "kind", content = "value", deny_unknown_fields)]
+pub enum AgentReadsV1 {
+    Off,
+    Accounts(Vec<AccountId>),
+}
+impl Schema for AgentReadsV1 {
+    fn schema() -> serde_json::Value {
+        use crate::schema::{bare, variant};
+        serde_json::json!({"oneOf":[bare("Off"), variant("Accounts", Vec::<AccountId>::schema())]})
+    }
+}
+impl crate::walk::Walk for AgentReadsV1 {
+    fn walk(&self, walker: &mut dyn crate::walk::Walker) {
+        if let Self::Accounts(accounts) = self {
+            accounts.walk(walker);
+        }
+    }
+}
+// The owner's grant to the MCP bridge: the accounts it reads and whether it
+// records organization proposals. A dataset holds one grant at a time; each
+// version replaces the one `prior_version` names.
+dto!(AgentAccessV1 { id:AgentAccessId, version:u32, prior_version:Option<u32>, reads:AgentReadsV1, proposals:bool });
+// The owner's request for the grant after version `prior_version`, or the
+// first grant when it is null.
+dto!(SetAgentAccessV1 { prior_version:Option<u32>, reads:AgentReadsV1, proposals:bool });

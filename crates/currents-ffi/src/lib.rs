@@ -281,8 +281,10 @@ pub extern "C" fn currents_host_schedule_v1(
 }
 
 /// Binds a session on `service` from the JSON `HostSessionV1` in `context`,
-/// a client identity the host has verified and the scope it grants, and
-/// writes the session's handle to `out_session`. The session's capability
+/// a client identity the host has verified and the scope it grants, or
+/// `Agent` for the scope the owner's current agent grant names at the
+/// verified head, and writes the session's handle to `out_session`. A commit
+/// that changes the grant revokes every `Agent` session. The session's capability
 /// expires an hour after the bind. A context that adds a field, or names a
 /// session ID bound before, answers `InvalidArgument`. Every request on the
 /// session runs with this identity and scope; no request can choose its
@@ -322,10 +324,14 @@ pub unsafe extern "C" fn currents_bind_session_v1(
         let Some(open) = SERVICES.with(service, Arc::clone) else {
             return Status::InvalidHandle;
         };
-        if !open
-            .grants
-            .bind(host.clone(), open.dataset.marker().instance_id)
-        {
+        // The owner's agent grant is read at the verified head.
+        let agent = || {
+            (open.runtime)
+                .block_on(open.dataset.service().agent_scope())
+                .ok()
+        };
+        let instance = open.dataset.marker().instance_id;
+        if !open.grants.bind(host.clone(), instance, agent) {
             return Status::InvalidArgument;
         }
         let id = host.session;

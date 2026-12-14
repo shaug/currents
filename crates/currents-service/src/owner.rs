@@ -10,6 +10,7 @@ use currents_storage::{
 use currents_types::{
     errors::EngineError,
     ids::{AccountId, ClientId, CommandId, DatasetId, Digest, GrantId, InstanceId, SessionId},
+    policy::{AgentAccessV1, AgentReadsV1},
     time::{
         DateBasis, DateScope, OffsetDateTime, QUERY_SEMANTICS_VERSION, ReadBasis,
         SELECTION_POLICY_VERSION,
@@ -61,7 +62,17 @@ pub struct HostSessionV1 {
     pub authenticated_client: ClientId,
     pub session: SessionId,
     pub grant_id: GrantId,
-    pub scope: SessionScopeV1,
+    pub scope: HostScopeV1,
+}
+
+/// The scope a host binds a session with: `Agent`, which the bind replaces
+/// with the scope the owner's current agent grant names, or a scope the host
+/// states.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Deserialize)]
+pub enum HostScopeV1 {
+    Agent,
+    #[serde(untagged)]
+    Stated(SessionScopeV1),
 }
 
 /// What a session may send: queries when `reads` is set, over the accounts
@@ -75,6 +86,29 @@ pub struct SessionScopeV1 {
     pub accounts: AccountsV1,
     pub operations: OperationScopeV1,
     pub approves: bool,
+}
+
+impl SessionScopeV1 {
+    /// The scope `grant` names: its accounts when it reads any, and only
+    /// `ProposeOrganization` when it allows proposals. Without a grant the
+    /// scope reads and sends nothing. It never approves.
+    pub fn agent(grant: Option<&AgentAccessV1>) -> Self {
+        let accounts = match grant.map(|grant| &grant.reads) {
+            Some(AgentReadsV1::Accounts(accounts)) => Some(accounts.clone()),
+            Some(AgentReadsV1::Off) | None => None,
+        };
+        let proposals = grant.is_some_and(|grant| grant.proposals);
+        Self {
+            reads: accounts.is_some(),
+            accounts: AccountsV1::Only(accounts.unwrap_or_default()),
+            operations: OperationScopeV1::Only(
+                (proposals.then(|| "ProposeOrganization".to_owned()))
+                    .into_iter()
+                    .collect(),
+            ),
+            approves: false,
+        }
+    }
 }
 
 /// The accounts a session reads. A session limited to `Only` reads the

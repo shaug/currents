@@ -50,6 +50,9 @@ impl HostGrants for ScopedHost {
     fn revoke_sessions(&self, d: DatasetId, i: InstanceId) {
         self.0.revoke_sessions(d, i);
     }
+    fn revoke_agent_sessions(&self) {
+        self.0.revoke_agent_sessions();
+    }
     fn authenticate(
         &self,
         c: &RequestContext,

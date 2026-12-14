@@ -91,7 +91,7 @@ fn manual_component(state: &DomainState, source: ComponentId) -> Result<bool, En
         ))
 }
 
-fn declared_accounts(state: &DomainState) -> BTreeSet<AccountId> {
+pub(crate) fn declared_accounts(state: &DomainState) -> BTreeSet<AccountId> {
     state
         .records()
         .of::<AccountComponentV1>()

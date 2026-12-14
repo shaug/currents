@@ -1,8 +1,9 @@
 //! CUR-036: each session the owner host binds holds a capability that lists
 //! what it may send and expires an hour after the bind, and a command's
 //! result goes only to the client that submitted it. CUR-040: a session reads
-//! only the accounts its capability names, and an agent session records
-//! organization proposals for legs on those accounts without an approval.
+//! only the accounts its capability names, an agent session records
+//! organization proposals for legs on those accounts without an approval, and
+//! a session bound with `Agent` holds the scope of the owner's current grant.
 //! Each test opens one synthetic dataset under a temporary `Library/Application
 //! Support` directory and sends its requests through the C ABI.
 #[path = "support/abi.rs"]
@@ -558,6 +559,22 @@ fn propose(agent: u64, on: u64, n: u64, head: u64) -> Value {
     answer
 }
 
+/// Checks that `session`'s preview of command `n` at `head`, a proposal for
+/// `leg`, gets the refusal that command `n + 1`, a proposal for missing leg
+/// 999, gets, apart from the leg it names, and returns that refusal.
+fn refused_as_missing(session: u64, n: u64, head: u64, leg: u64) -> Value {
+    let hidden = send(session, previewing(proposal(n, head, leg, category(leg))));
+    let missing = send(
+        session,
+        previewing(proposal(n + 1, head, 999, category(999))),
+    );
+    let named = fixture::id::<currents_types::ids::LegId>(999);
+    assert_eq!(missing, error(EngineError::refused("legs").naming(named)));
+    let renamed = hidden.to_string().replace(&id(leg), &id(999));
+    assert_eq!(serde_json::from_str::<Value>(&renamed).unwrap(), missing);
+    missing
+}
+
 #[test]
 fn cur_040_2() {
     let _serial = serial();
@@ -618,12 +635,7 @@ fn cur_040_proposal_scope() {
 
     // A leg on hidden account B gets the refusal a leg that does not exist
     // gets, which names the leg for a session that reads every account too.
-    let hidden = send(agent, previewing(proposal(53, 7, LEG_B, category(LEG_B))));
-    let missing = send(agent, previewing(proposal(54, 7, 999, category(999))));
-    let leg = fixture::id::<currents_types::ids::LegId>(999);
-    assert_eq!(missing, error(EngineError::refused("legs").naming(leg)));
-    let renamed = hidden.to_string().replace(&id(LEG_B), &id(999));
-    assert_eq!(serde_json::from_str::<Value>(&renamed).unwrap(), missing);
+    let missing = refused_as_missing(agent, 53, 7, LEG_B);
     let every = send(app, previewing(proposal(57, 7, 999, category(999))));
     assert_eq!(every, missing);
 
@@ -666,5 +678,100 @@ fn cur_040_proposal_scope() {
     committed(&result(agent, 56, digest), 56, 8);
     let blind = bind(service, AGENT, 3, agent_scope(json!({"Only": []})));
     unauthorized(result(blind, 56, digest));
+
+    // A session that does not read has no readable account, even when its
+    // accounts are Every.
+    let unread = json!({
+        "reads": false, "accounts": "Every", "operations": {"Only": ["ProposeOrganization"]},
+        "approves": false,
+    });
+    refused_as_missing(bind(service, AGENT, 4, unread), 68, 8, LEG_A);
+    finish(service);
+}
+
+/// Command `n` at `head`: the owner's agent grant after version `prior`
+/// that reads `reads` and allows proposals when `proposals` is set.
+fn access(n: u64, head: u64, prior: Option<u32>, reads: Value, proposals: bool) -> Value {
+    json!({
+        "command_id": id(n), "dataset_id": DATASET, "expected_head": head.to_string(),
+        "protocol_version": 1, "operation": {"kind": "SetAgentAccess", "value": {
+            "prior_version": prior, "reads": reads, "proposals": proposals,
+        }},
+    })
+}
+
+/// The grant's read list of `accounts`.
+fn reading(accounts: &[u32]) -> Value {
+    let accounts: Vec<Value> = accounts.iter().map(|n| account_id(*n)).collect();
+    json!({"kind": "Accounts", "value": accounts})
+}
+
+/// Commits `body`, command `n` previewed on the app's session 1, as commit
+/// `seq`.
+fn grant(app: u64, n: u64, body: Value, seq: u64) {
+    let answer = send(app, previewing(body.clone()));
+    assert_eq!(answer["kind"], "Preview", "{answer}");
+    committed(&send_bytes(app, &submitting(body, 1, "synthetic")), n, seq);
+}
+
+#[test]
+fn cur_040_agent_grant() {
+    let _serial = serial();
+    let home = Home::new();
+    let (service, app) = defined(&home);
+    // Without a grant, an agent session reads and proposes nothing.
+    let none = bind(service, AGENT, 2, json!("Agent"));
+    unauthorized(send(none, query(7, "2026-11-09T12:00:00Z")));
+    unauthorized(send(none, previewing(cited(50, 7))));
+
+    // The owner's grant needs an approval like any owner command.
+    let body = access(60, 7, None, reading(&[A]), true);
+    let answer = send(app, previewing(body.clone()));
+    assert_eq!(answer["kind"], "Preview", "{answer}");
+    unauthorized(send_bytes(app, &unapproved(body.clone(), 1)));
+    committed(&send_bytes(app, &submitting(body, 1, "synthetic")), 60, 8);
+
+    // A new agent session reads A's legs and proposes for one, and it
+    // cannot change its own grant.
+    let agent = bind(service, AGENT, 3, json!("Agent"));
+    assert_eq!(listed(agent, 8), [account_id(A)]);
+    propose(agent, 3, 61, 8);
+    let regrant = access(62, 9, Some(1), reading(&[A, B]), true);
+    unauthorized(send(agent, previewing(regrant)));
+    finish(service);
+}
+
+#[test]
+fn cur_040_grant_change() {
+    let _serial = serial();
+    let home = Home::new();
+    let (service, app) = defined(&home);
+    grant(app, 60, access(60, 7, None, reading(&[A, B]), true), 8);
+    let agent = bind(service, AGENT, 2, json!("Agent"));
+    let body = proposal(63, 8, LEG_B, category(LEG_B));
+    assert_eq!(send(agent, previewing(body.clone()))["kind"], "Preview");
+    let answer = send_bytes(agent, &unapproved(body, 2));
+    committed(&answer, 63, 9);
+    let digest = &answer["value"]["digest"];
+
+    // A new grant revokes the agent's session, and the app's stays bound.
+    grant(app, 64, access(64, 9, Some(1), reading(&[A]), true), 10);
+    unauthorized(send(agent, query(10, "2026-11-09T12:00:00Z")));
+    assert_eq!(listed(app, 10), [account_id(A), account_id(B)]);
+    let renewed = bind(service, AGENT, 3, json!("Agent"));
+    assert_eq!(listed(renewed, 10), [account_id(A)]);
+    unauthorized(result(renewed, 63, digest));
+
+    // A grant that reads nothing and allows proposals leaves no readable
+    // leg: a leg on A gets the refusal a leg that does not exist gets.
+    grant(
+        app,
+        65,
+        access(65, 10, Some(2), json!({"kind": "Off"}), true),
+        11,
+    );
+    let blind = bind(service, AGENT, 4, json!("Agent"));
+    unauthorized(send(blind, query(11, "2026-11-09T12:00:00Z")));
+    refused_as_missing(blind, 66, 11, LEG_A);
     finish(service);
 }

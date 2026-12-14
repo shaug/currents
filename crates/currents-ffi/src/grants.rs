@@ -9,12 +9,16 @@ use currents_protocol::{
 };
 use currents_service::{
     AccountsV1, ApprovalChallenge, ApprovalLookupV1, ApprovalV1, ClientId, CommandId, DatasetId,
-    EngineError, ErrorClass, GrantId, HostGrants, HostSessionV1, InstanceId, OffsetDateTime,
-    PendingApprovalV1, ReadScope, ResultAccess, SafeNextAction, SessionId, SessionScopeV1,
+    EngineError, ErrorClass, GrantId, HostGrants, HostScopeV1, HostSessionV1, InstanceId,
+    OffsetDateTime, PendingApprovalV1, ReadScope, ResultAccess, SafeNextAction, SessionId,
+    SessionScopeV1,
 };
 use std::{
     collections::BTreeMap,
-    sync::{Arc, Mutex, MutexGuard, PoisonError},
+    sync::{
+        Arc, Mutex, MutexGuard, PoisonError,
+        atomic::{AtomicU64, Ordering},
+    },
     time::Duration,
 };
 
@@ -30,6 +34,8 @@ struct Capability {
     session: SessionId,
     grant: GrantId,
     scope: SessionScopeV1,
+    /// Whether the bind gave the session the owner's agent grant.
+    agent: bool,
     expiry: OffsetDateTime,
     revoked: bool,
 }
@@ -62,6 +68,10 @@ pub(crate) struct SessionGrants {
     sessions: Mutex<BTreeMap<SessionId, Capability>>,
     /// The last challenge published for each session and command.
     challenges: Mutex<BTreeMap<(SessionId, CommandId), Published>>,
+    /// How many commits changed the agent grant. It changes only under the
+    /// sessions lock, where a bind checks that it did not change while the
+    /// bind read the grant.
+    grant_changes: AtomicU64,
     #[cfg(feature = "synthetic-test-fixtures")]
     synthetic: Option<Synthetic>,
 }
@@ -114,6 +124,7 @@ impl SessionGrants {
             clock,
             sessions: Mutex::new(BTreeMap::new()),
             challenges: Mutex::new(BTreeMap::new()),
+            grant_changes: AtomicU64::new(0),
             #[cfg(feature = "synthetic-test-fixtures")]
             synthetic: None,
         }
@@ -134,31 +145,52 @@ impl SessionGrants {
     }
 
     /// Binds `session` on `instance` with a capability that expires
-    /// `CAPABILITY_LIFETIME` after the clock's time now. Refuses a session
-    /// ID bound before, even a revoked one, and an expiry past the clock's
-    /// range.
-    pub(crate) fn bind(&self, session: HostSessionV1, instance: InstanceId) -> bool {
+    /// `CAPABILITY_LIFETIME` after the clock's time now. A session bound with
+    /// `Agent` holds the scope `agent` reads from the owner's current grant,
+    /// read again when a grant change raced the read. Refuses a session ID
+    /// bound before, even a revoked one, a failed read and an expiry past the
+    /// clock's range.
+    pub(crate) fn bind(
+        &self,
+        session: HostSessionV1,
+        instance: InstanceId,
+        agent: impl Fn() -> Option<SessionScopeV1>,
+    ) -> bool {
         let now = self.clock.now();
         let lifetime = CAPABILITY_LIFETIME.try_into().ok();
         let Some(expiry) = lifetime.and_then(|lifetime| now.checked_add(lifetime)) else {
             return false;
         };
-        let mut sessions = locked(&self.sessions);
-        if sessions.contains_key(&session.session) {
-            return false;
+        loop {
+            let seen = self.grant_changes.load(Ordering::SeqCst);
+            let (scope, agent) = match &session.scope {
+                HostScopeV1::Stated(scope) => (scope.clone(), false),
+                HostScopeV1::Agent => match agent() {
+                    Some(scope) => (scope, true),
+                    None => return false,
+                },
+            };
+            let mut sessions = locked(&self.sessions);
+            if agent && self.grant_changes.load(Ordering::SeqCst) != seen {
+                continue;
+            }
+            if sessions.contains_key(&session.session) {
+                return false;
+            }
+            let capability = Capability {
+                client: session.authenticated_client,
+                dataset: self.dataset,
+                instance,
+                session: session.session,
+                grant: session.grant_id,
+                scope,
+                agent,
+                expiry,
+                revoked: false,
+            };
+            sessions.insert(capability.session, capability);
+            return true;
         }
-        let capability = Capability {
-            client: session.authenticated_client,
-            dataset: self.dataset,
-            instance,
-            session: session.session,
-            grant: session.grant_id,
-            scope: session.scope,
-            expiry,
-            revoked: false,
-        };
-        sessions.insert(capability.session, capability);
-        true
     }
 
     /// Revokes `session`.
@@ -282,6 +314,14 @@ impl HostGrants for SessionGrants {
         }
         locked(&self.challenges).clear();
     }
+    /// Revokes every session bound with the agent grant.
+    fn revoke_agent_sessions(&self) {
+        let mut sessions = locked(&self.sessions);
+        self.grant_changes.fetch_add(1, Ordering::SeqCst);
+        for capability in sessions.values_mut().filter(|capability| capability.agent) {
+            capability.revoked = true;
+        }
+    }
     /// Reads the capability bound to the session, never the request's
     /// capability text, and admits it until `now` reaches its expiry.
     fn authenticate(
@@ -368,10 +408,12 @@ impl HostGrants for SessionGrants {
     fn authorize_query(&self, ctx: &RequestContext, _: &QueryV1) -> Result<(), EngineError> {
         self.admits(ctx, |capability| capability.scope.reads)
     }
-    /// The accounts the session's capability names.
+    /// The accounts the session's capability names, or none when it does
+    /// not read.
     fn read_scope(&self, ctx: &RequestContext) -> Result<ReadScope, EngineError> {
         match locked(&self.sessions).get(&ctx.session) {
             Some(capability) if !capability.revoked => Ok(match &capability.scope.accounts {
+                _ if !capability.scope.reads => ReadScope::Accounts(Default::default()),
                 AccountsV1::Every => ReadScope::Every,
                 AccountsV1::Only(accounts) => {
                     ReadScope::Accounts(accounts.iter().copied().collect())
@@ -433,7 +475,7 @@ mod tests {
             grant_id: host.grant_id,
             instance_id: id!(5),
         };
-        assert!(grants.bind(host, ctx.instance_id));
+        assert!(grants.bind(host, ctx.instance_id, || None));
         ctx
     }
 
