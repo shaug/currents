@@ -140,7 +140,7 @@ public actor XPCClient {
     }
 
     /// Asks the owner to make the user's one dataset and open it. The owner
-    /// refuses every client but the app. Throws `ownerNotTrusted` or
+    /// refuses every client but the app, and answers `refused`. Throws `ownerNotTrusted` or
     /// `unavailable` as `connect()` does, and holds no connection after.
     public func create() async throws -> SetupCode {
         try await setup { proxy, reply in proxy.create(reply: reply) }
@@ -148,7 +148,7 @@ public actor XPCClient {
 
     /// Asks the owner to load the dataset's key, after the user
     /// authenticates for `reason`, and open the dataset. The owner refuses
-    /// every client but the app. Throws as `create()` does.
+    /// every client but the app and the CLI. Throws as `create()` does.
     public func unlock(reason: String) async throws -> SetupCode {
         try await setup { proxy, reply in proxy.unlock(reason: reason, reply: reply) }
     }

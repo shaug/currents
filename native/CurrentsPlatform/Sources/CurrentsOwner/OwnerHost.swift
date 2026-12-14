@@ -44,6 +44,9 @@ public actor OwnerHost {
     /// Tests only: runs in each accepted call after the `stopping` check and
     /// before the coordinator call.
     var afterAccept: (@Sendable () async -> Void)?
+    /// Tests only: when set, `unlock` takes this key ID in place of the one
+    /// the `CURRENT` marker names, so a fake engine's dataset unlocks.
+    var activeKey: UUID?
     /// Whether a `shutdown()` call waits for accepted calls to return.
     var waitsForAccepted: Bool { !drained.isEmpty }
 
@@ -118,7 +121,7 @@ public actor OwnerHost {
         defer { finish() }
         guard let bytes = try? Data(contentsOf: Self.record(in: support)),
               let record = try? JSONDecoder().decode(OwnerRecord.self, from: bytes),
-              let keyID = try activeKeyID(applicationSupport: support, datasetID: record.datasetID)
+              let keyID = try activeKey ?? activeKeyID(applicationSupport: support, datasetID: record.datasetID)
         else { throw OwnerError.noDataset }
         let location = DatasetLocation(applicationSupport: support, datasetID: record.datasetID, keyID: keyID)
         try await coordinator.unlock(location, reason: reason)
