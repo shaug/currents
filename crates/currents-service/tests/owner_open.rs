@@ -52,6 +52,7 @@ fn refused<T>() -> Result<T, EngineError> {
 }
 impl HostGrants for Refuse {
     fn revoke_sessions(&self, _: DatasetId, _: InstanceId) {}
+    fn revoke_agent_sessions(&self) {}
     fn authenticate(
         &self,
         _: &RequestContext,

@@ -592,6 +592,7 @@ pub(crate) const GATES: &[Gate] = &[
     Gate::suites(
         "CUR-040",
         &[
+            "crates/currents-domain/src/agent_access.rs",
             "crates/currents-domain/src/history.rs",
             "crates/currents-domain/src/reports.rs",
             "crates/currents-ffi/src/grants.rs",
@@ -604,8 +605,10 @@ pub(crate) const GATES: &[Gate] = &[
             "crates/currents-service/tests/read_scope.rs",
             "crates/currents-service/tests/support/every_variant.rs",
             "native/CurrentsPlatform/Sources/CurrentsEngine/EngineActor.swift",
+            "native/CurrentsPlatform/Sources/CurrentsOwner/OwnerService.swift",
             "docs/planning/contracts.md",
             "docs/security/agent-access.md",
+            "docs/security/process-trust.md",
             "docs/technical-design.md",
         ],
     ),
@@ -2035,9 +2038,19 @@ pub(crate) const SUITES: &[Suite] = &[
         "cur_040_",
         &[
             "cur_040_2",
+            "cur_040_agent_grant",
+            "cur_040_grant_change",
             "cur_040_proposal_scope",
             "cur_040_read_scope_abi",
         ],
+    ),
+    // The native evidence refuses a macOS entry that lacks a CUR-040 test.
+    Suite::exact(
+        "CUR-040",
+        "xtask",
+        "xtask",
+        "cur_040_",
+        &["native::tests::cur_040_native_report"],
     ),
     Suite::exact(
         "CUR-040",

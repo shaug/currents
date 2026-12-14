@@ -193,7 +193,9 @@ Each client kind holds one scope:
 
 - `app` and `cli` read and send every command.
 - `importer` reads nothing, stages evidence and sends only `PublishImport`.
-- `mcp` reads and sends nothing through `send`.
+- `mcp` holds the scope of the owner's current agent grant
+  ([agent access](agent-access.md#the-owners-grant)). Without a grant it
+  reads and sends nothing.
 - `authorizationHelper` reads and sends nothing, and only it approves
   commands.
 

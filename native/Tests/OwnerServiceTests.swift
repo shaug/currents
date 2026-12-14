@@ -48,7 +48,8 @@ private final class RecordingTrust: PeerTrust {
 }
 
 /// An engine that records the session calls the owner makes for clients,
-/// each request's bytes, each close and the number of opens, over the real
+/// each client session's scope, each request's bytes, each close and the
+/// number of opens, over the real
 /// engine when it has one. Without one, its sessions answer the answer a test
 /// sets or an empty `Query`, `pendingApproval` answers `pending`, and
 /// `approve` answers true. XPCClientTests, OwnerApprovalTests and CLITests use
@@ -71,6 +72,7 @@ actor Recorder: DatasetEngine, SessionEngine {
 
     let real: EngineActor?
     private(set) var events: [Event] = []
+    private(set) var scopes: [UUID: SessionScope] = [:]
     private(set) var pending: Data? = canned
     private(set) var requests: [Data] = []
     private(set) var opens = 0
@@ -90,6 +92,7 @@ actor Recorder: DatasetEngine, SessionEngine {
         // The coordinator's own session has no client kind's ID.
         if ClientKind.allCases.contains(where: { $0.clientID == host.client }) {
             events.append(.bind(client: host.client, session: host.session))
+            scopes[host.session] = host.scope
         }
         return session
     }
@@ -452,6 +455,19 @@ private func response(_ answer: (code: Int, bytes: Data)?) throws -> (kind: Stri
     #expect(try await session(owner, as: .authorizationHelper).client.send(query) == nil)
     let app = try await session(owner, as: .app).client
     #expect(try response(await app.send(query)).kind == "Query")
+    #expect(await owner.service.coordinator.lock(reason: .explicit) == .fullyLocked)
+}
+
+// CUR-040: the MCP bridge binds with the owner's agent grant, which the
+// engine resolves, and the app binds with the owner's scope.
+@Test func cur_040_agent_scope() async throws {
+    let owner = try await ServiceOwner(trust: Trust())
+    let mcp = try await session(owner, as: .mcp).session
+    let app = try await session(owner, as: .app).session
+    let scopes = await owner.engine.scopes
+    #expect(scopes[mcp] == .agent)
+    #expect(SessionScope.agent.json as? String == "Agent")
+    #expect(scopes[app] == .owner)
     #expect(await owner.service.coordinator.lock(reason: .explicit) == .fullyLocked)
 }
 

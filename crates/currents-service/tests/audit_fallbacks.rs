@@ -43,7 +43,8 @@ use currents_types::{
         ForecastMonthsV1, ForecastRequestV1, PlanningAmountsV1, ScenarioV1, StartingInclusionV1,
     },
     policy::{
-        FreshnessSourceV1, FreshnessThresholdV1, OwnershipV1, PolicyChangeV1, SetDatasetPolicyV1,
+        AgentReadsV1, FreshnessSourceV1, FreshnessThresholdV1, OwnershipV1, PolicyChangeV1,
+        SetAgentAccessV1, SetDatasetPolicyV1,
     },
     queries::{
         AccountScope, HistoryFilterV1, HistoryListingV1, RefundDatingV1, ReportKindV1,
@@ -1051,6 +1052,13 @@ async fn only_named_cases_run_the_full_audit() {
     .await;
     let head = w.f.state().through();
     w.sample("SetDatasetPolicy@head", freshness(head)).await;
+    let grant = SetAgentAccessV1 {
+        prior_version: None,
+        reads: AgentReadsV1::Off,
+        proposals: true,
+    };
+    w.sample("SetAgentAccess@head", OperationV1::SetAgentAccess(grant))
+        .await;
     w.sample("SetForecastAssumption@head", assumption()).await;
     w.sample("SetScenario@head", scenario(head)).await;
 

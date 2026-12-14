@@ -1174,5 +1174,20 @@
       "retired_lot_transfers": [],
       "retired_recognitions": []
     }
+  },
+  {
+    "kind": "AgentAccess",
+    "value": {
+      "id": "00000000-0000-0000-0000-000000000001",
+      "prior_version": null,
+      "proposals": true,
+      "reads": {
+        "kind": "Accounts",
+        "value": [
+          "00000000-0000-0000-0000-000000000001"
+        ]
+      },
+      "version": 1
+    }
   }
 ]

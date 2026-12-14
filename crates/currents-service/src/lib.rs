@@ -56,8 +56,9 @@ pub use backup::BackupCoordinator;
 
 mod owner;
 pub use owner::{
-    AccountsV1, ApprovalLookupV1, ApprovalV1, HostSessionV1, OpenMode, OperationScopeV1,
-    OwnerDataset, OwnerKeyIdV1, OwnerOpenV1, PendingApprovalV1, SessionScopeV1, SystemClock,
+    AccountsV1, ApprovalLookupV1, ApprovalV1, HostScopeV1, HostSessionV1, OpenMode,
+    OperationScopeV1, OwnerDataset, OwnerKeyIdV1, OwnerOpenV1, PendingApprovalV1, SessionScopeV1,
+    SystemClock,
 };
 // The owner host's FFI may depend only on this crate and the protocol, so
 // it names the keys it opens and backs up with and the types `HostGrants`

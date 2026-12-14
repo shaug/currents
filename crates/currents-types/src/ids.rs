@@ -120,6 +120,7 @@ ids!(
     LoanPaymentId,
     LotTransferId,
     SplitCorrectionId,
+    AgentAccessId,
     // Parts of records, and things outside the dataset.
     /// One fact a parse product reports, by its lineage key.
     FacetId,
@@ -446,4 +447,5 @@ records!(
     LoanPaymentId,
     LotTransferId,
     SplitCorrectionId,
+    AgentAccessId,
 );

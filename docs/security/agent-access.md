@@ -4,6 +4,31 @@ An agent reads the household through a session whose capability limits what
 it sees. Contracts C03 and C14 in
 [the planning contracts](../planning/contracts.md#c14) state the interfaces.
 
+## The owner's grant
+
+The owner chooses what the MCP bridge may read and propose with a
+`SetAgentAccess` command. Like any owner command, it needs the authorization
+helper's approval. It records an `AgentAccess` record with `reads`, either
+`Off` or `Accounts` naming accounts the catalog declares, and `proposals`, a
+bool. A dataset holds one grant at a time. Each grant's `prior_version` must
+name the latest grant's version, or be null for the first.
+
+The host binds every `mcp` session with the scope `Agent`, and the bind gives
+the session the scope of the current grant at the verified head:
+
+- `reads` true with `Only` the grant's accounts, or `reads` false when the
+  grant reads `Off` or no grant exists;
+- only `ProposeOrganization` when `proposals` is true, and no operation
+  otherwise;
+- no approvals.
+
+A dataset with no grant gives the bridge nothing. A commit that records a new
+grant revokes every session bound with `Agent`, so each open bridge session
+answers `unauthorized` with next action `authenticate` until it reconnects
+and gets the new scope. Sessions of every other kind stay bound. The bridge
+cannot change its own grant, because its scope never lists
+`SetAgentAccess`.
+
 ## Read scopes
 
 A read scope names accounts and nothing else. A capability's
@@ -39,7 +64,9 @@ effect. It changes no party, category or tag. The owner adopts it with a
 `SetOrganization` change whose `adopts` names it, and that change needs the
 authorization helper's approval like any other.
 
-The accounts a session reads limit what it may propose:
+The accounts a session reads limit what it may propose. A session whose
+scope does not read has no readable accounts, so each leg it proposes for
+gets the refusal a missing leg gets.
 
 - Preview refuses a leg on an account the session cannot read with the
   same refusal as a missing leg: `refused("legs")` naming the UUID the

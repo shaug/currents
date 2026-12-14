@@ -136,6 +136,7 @@ impl HostGrants for Host {
         self.revoked.store(true, Ordering::SeqCst);
         self.revocation.notify_waiters();
     }
+    fn revoke_agent_sessions(&self) {}
     fn authenticate(
         &self,
         ctx: &RequestContext,

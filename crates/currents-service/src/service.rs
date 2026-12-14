@@ -6,6 +6,7 @@ use crate::{
     verified_prefix::{Basis, Verified, refused},
 };
 use currents_domain::{
+    agent_access::AgentAccessEngine,
     audit_trail::AuditTrail,
     directory::DirectoryEngine,
     paging::{Listing, Pager},
@@ -1318,6 +1319,10 @@ impl Service {
             corrections: vec![],
             supersedes: vec![],
         };
+        // A command that changes the agent grant revokes the sessions bound
+        // with the old one whatever its outcome; the bridge reconnects.
+        let regrants = (plan.decision_plan.records.iter())
+            .any(|record| matches!(record, AuthoritativeRecordV1::AgentAccess(_)));
         let store = self.inner.store.read().await;
         let writer = store
             .as_ref()
@@ -1362,6 +1367,11 @@ impl Service {
             )
             .await;
         let checked = basis.checked;
+        // The projection stays locked until this returns, so no bind reads
+        // the new grant before the revocation.
+        if regrants {
+            self.inner.host.revoke_agent_sessions();
+        }
         // The tip a snapshot of the projection would end at, when this
         // commit takes the record count to or past a multiple of `EVERY`.
         let (answer, snapshot) = {
@@ -1742,6 +1752,14 @@ impl Service {
         response.processed_head = prefix.through;
         encode_answer(&response)?;
         Ok(response)
+    }
+    /// The scope the owner's current agent grant names at the verified
+    /// head, which a session bound with `Agent` holds.
+    pub async fn agent_scope(&self) -> Result<crate::SessionScopeV1, EngineError> {
+        self.catch_up().await?;
+        let grant = |verified: &Verified| AgentAccessEngine::current(&verified.state).cloned();
+        let grant = self.with_verified_projection(grant).await?;
+        Ok(crate::SessionScopeV1::agent(grant.as_ref()))
     }
     /// Answers a `Directory` (C03) from the state at the head, or at the
     /// commit `page_cursor` records, so a commit between pages moves no

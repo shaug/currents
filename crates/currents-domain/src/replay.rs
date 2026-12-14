@@ -111,6 +111,7 @@ fn apply_with(
             | AuthoritativeRecordV1::DateConversionPolicy(_)
             | AuthoritativeRecordV1::DatasetPolicy(_)
             | AuthoritativeRecordV1::DatasetPolicyRevision(_)
+            | AuthoritativeRecordV1::AgentAccess(_)
             | AuthoritativeRecordV1::UnitCatalog(_)
             | AuthoritativeRecordV1::AccountComponent(_)
             | AuthoritativeRecordV1::AccountAlias(_)
