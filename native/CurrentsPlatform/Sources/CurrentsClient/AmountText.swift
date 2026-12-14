@@ -9,12 +9,13 @@ public enum AmountText {
     /// it kept, the sign in front and the unit's code after.
     public static func render(_ amount: Amount, unit: DirectoryUnit) -> String {
         let places = max(amount.scale, unit.exponent)
-        var digits = amount.coefficient.drop { $0 == "-" } + String(repeating: "0", count: places - amount.scale)
+        let sign = amount.coefficient.hasPrefix("-") ? "-" : ""
+        var digits = String(amount.coefficient.dropFirst(sign.count)) + String(repeating: "0", count: places - amount.scale)
         if digits.count <= places {
             digits = String(repeating: "0", count: places + 1 - digits.count) + digits
         }
-        let point = digits.index(digits.endIndex, offsetBy: -places)
-        let number = places == 0 ? digits : digits[..<point] + "." + digits[point...]
-        return (amount.coefficient.hasPrefix("-") ? "-" : "") + number + " " + unit.nativeCode
+        let whole = String(digits.dropLast(places))
+        let number = places == 0 ? whole : whole + "." + String(digits.suffix(places))
+        return sign + number + " " + unit.nativeCode
     }
 }

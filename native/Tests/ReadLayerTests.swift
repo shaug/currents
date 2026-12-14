@@ -30,23 +30,36 @@ private struct Probe: QueryOutput, Equatable {
         Issue.record("reading \(model.reading)")
         return
     }
-    #expect(health == [.healthy] && basis.throughCommit == 5 && basis.effectiveScope.end == nil)
+    #expect(health == [.healthy])
+    #expect(basis.throughCommit == 5)
+    #expect(basis.effectiveScope.end == nil)
 
     // The fixture's answer lists one component per account, so each
     // account's name and unit code are its component's.
     let pairs = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [NSDictionary])
     let response = try #require(pairs.first?["response"] as? NSDictionary)
     let entries = try #require(response.value(forKeyPath: "value.entries") as? [NSDictionary])
-    let values = entries.compactMap { $0["value"] as? NSDictionary }
-    let codes = Dictionary(uniqueKeysWithValues: values.compactMap { value in
-        (value["native_code"] as? String).map { (value["unit_id"] as? String ?? "", $0) }
-    })
-    let components = values.filter { $0["display_name"] != nil }
-    #expect(components.count == 3)
-    #expect(directory.accounts.map(\.displayName) == components.map { $0["display_name"] as? String ?? "" })
-    #expect(directory.accounts.map { $0.components.map(\.unitCode) }
-        == components.map { [codes[$0["unit_id"] as? String ?? ""] ?? ""] })
-    #expect(directory.parties.map(\.text) == ["Corner Cafe"] && directory.categories.map(\.text) == ["Dining"])
+    var codes: [String: String] = [:]
+    var names: [String] = []
+    var units: [[String]] = []
+    for entry in entries {
+        guard let value = entry["value"] as? NSDictionary, let unit = value["unit_id"] as? String else { continue }
+        if let code = value["native_code"] as? String {
+            codes[unit] = code
+        } else if let name = value["display_name"] as? String {
+            names.append(name)
+            units.append([codes[unit] ?? "?"])
+        }
+    }
+    #expect(names.count == 3)
+    let listedNames: [String] = directory.accounts.map(\.displayName)
+    let listedUnits: [[String]] = directory.accounts.map { account in account.components.map(\.unitCode) }
+    #expect(listedNames == names)
+    #expect(listedUnits == units)
+    let parties: [String] = directory.parties.map(\.text)
+    let categories: [String] = directory.categories.map(\.text)
+    #expect(parties == ["Corner Cafe"])
+    #expect(categories == ["Dining"])
 
     let requests = pairs.compactMap { $0["request"] as? NSDictionary }
     let sent = await link.requests
@@ -71,6 +84,7 @@ private struct Probe: QueryOutput, Equatable {
     let probe = ReadQuery<Probe>(kind: "QueryPosition", fields: ["scope": ["kind": "All"]])
     let failed = await read.query(probe, effectiveEnd: CivilDate(year: 2026, month: 11, day: 30))
     #expect(failed == .notCurrent(.unreadable, lastCommit: 5))
-    #expect(await link.requests.count == sent.count + 1)
+    let all = await link.requests
+    #expect(all.count == sent.count + 1)
 }
 #endif

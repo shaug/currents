@@ -69,11 +69,18 @@ public struct ReadBasis: Equatable, Sendable {
         [
             "dataset_id": datasetID.uuidString.lowercased(), "through_commit": String(throughCommit),
             "effective_scope": [
-                "start": effectiveScope.start.json, "end": effectiveScope.end.json, "basis": effectiveScope.basis
+                "start": Self.json(effectiveScope.start), "end": Self.json(effectiveScope.end),
+                "basis": effectiveScope.basis
             ],
             "evaluation_instant": evaluationInstant, "query_semantics_version": querySemanticsVersion,
             "selection_policy_version": selectionPolicyVersion, "unit_catalog_version": unitCatalogVersion
         ]
+    }
+
+    /// The date's text, or null.
+    private static func json(_ date: CivilDate?) -> Any {
+        if let date { return date.text }
+        return NSNull()
     }
 }
 
@@ -125,14 +132,6 @@ public struct CivilDate: Decodable, Hashable, Sendable {
 
     /// The date as the engine writes it.
     public var text: String { String(format: "%04d-%02d-%02d", year, month, day) }
-}
-
-extension CivilDate? {
-    /// The date's text, or null.
-    var json: Any {
-        guard let self else { return NSNull() }
-        return self.text
-    }
 }
 
 /// An exact amount, `coefficient × 10^-scale` in one unit. The coefficient

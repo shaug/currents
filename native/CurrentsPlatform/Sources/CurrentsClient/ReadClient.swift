@@ -76,7 +76,8 @@ public actor ReadClient {
     /// code leaves local history intact, historical when its basis is
     /// before `processedHead`, and current otherwise.
     private func reading<Value>(_ value: Value, basis: ReadBasis, processedHead: UInt64, health: [Health]) -> Reading<Value> {
-        guard health.allSatisfy([.healthy, .sourcePartial, .sourceStale].contains) else {
+        let intact: Set<Health> = [.healthy, .sourcePartial, .sourceStale]
+        guard health.allSatisfy(intact.contains) else {
             return .notCurrent(.unreadable, lastCommit: lastCommit)
         }
         lastCommit = basis.throughCommit
