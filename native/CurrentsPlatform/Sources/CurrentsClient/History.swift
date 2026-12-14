@@ -62,6 +62,8 @@ public final class HistoryModel {
     @ObservationIgnored private let today: CivilDate
     /// The filter and basis of the first page.
     @ObservationIgnored private var first: (filter: RegisterFilter, basis: ReadBasis)?
+    /// Counts loads, so an answer to an earlier load or page shows nothing.
+    @ObservationIgnored private var generation = 0
 
     /// A register whose reads' effective scope ends on `today`.
     public init(read: ReadClient, directory: DirectoryModel, today: CivilDate) {
@@ -70,16 +72,21 @@ public final class HistoryModel {
 
     /// Reads the first page through the filter at the directory's head.
     public func load() async {
+        generation += 1
+        let (filter, current) = (filter, generation)
         if directory.reading.value == nil { await directory.load() }
-        let filter = filter
-        show(await read.query(Self.query(filter, cursor: nil), effectiveEnd: today), filter: filter, after: nil)
+        let reading = await read.query(Self.query(filter, cursor: nil), effectiveEnd: today)
+        if current == generation { show(reading, filter: filter, after: nil) }
     }
 
     /// Reads the page after the last one, through the first page's filter
-    /// and at its basis, and adds its rows.
+    /// and at its basis, and adds its rows unless a load or another page
+    /// came first.
     public func nextPage() async {
         guard let first, let cursor = nextCursor, let shown = reading.value else { return }
-        show(await read.query(Self.query(first.filter, cursor: cursor), at: first.basis), filter: first.filter, after: shown)
+        let current = generation
+        let reading = await read.query(Self.query(first.filter, cursor: cursor), at: first.basis)
+        if current == generation, cursor == nextCursor { show(reading, filter: first.filter, after: shown) }
     }
 
     /// The directory's names of `kind` that contain `text`, ignoring case,

@@ -4,9 +4,10 @@ import SwiftUI
 /// The register: a searchable picker for each filter field, the date range
 /// and its basis, the ranges no source covers, a table of dated legs and
 /// then the "Unknown date" group, "Load more" while a page remains, and the
-/// reading's state.
+/// reading's state, whose action `perform` takes.
 struct RegisterView: View {
     @Bindable var model: HistoryModel
+    let perform: (ReadingAction) -> Void
     @State private var selection: Set<RegisterRow.ID> = []
     @State private var start = ""
     @State private var end = ""
@@ -54,7 +55,7 @@ struct RegisterView: View {
             if model.nextCursor != nil {
                 Button("Load more") { Task { await model.nextPage() } }
             }
-            ReadingStateView(reading: model.reading) { _ in Task { await model.load() } }
+            ReadingStateView(reading: model.reading, perform: perform)
         }
         .padding()
         .task(id: model.filter) { await model.load() }

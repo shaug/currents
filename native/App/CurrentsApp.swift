@@ -77,7 +77,12 @@ struct CurrentsApp: App {
                 }
             } detail: {
                 if selection == .register {
-                    RegisterView(model: register)
+                    RegisterView(model: register) { action in
+                        Task {
+                            await read(after: action)
+                            await register.load()
+                        }
+                    }
                 } else {
                     VStack(spacing: 16) {
                         OwnerStatusView(model: model)
