@@ -2,16 +2,20 @@ import CurrentsClient
 import CurrentsTransport
 import SwiftUI
 
-/// The Mac app: one window that shows the owner's status and the accounts
-/// it reads, and a sheet for each change it makes. It reaches the owner only
-/// through `XPCClient` as the `app` kind, and it restores no window content
-/// at launch.
+/// The Mac app: one window that shows the owner's status, the accounts it
+/// reads, their positions and the evidence behind each, and a sheet for each
+/// change it makes. It reaches the owner only through `XPCClient` as the
+/// `app` kind, and it restores no window content at launch.
 @main
 struct CurrentsApp: App {
     @State private var model: OwnerStatusModel
     @State private var directory: DirectoryModel
     @State private var commands: CommandFlow
+    @State private var positions: PositionModel
+    @State private var explanation: ExplanationModel
     @State private var selection: Directory.Account.ID?
+    /// The row whose evidence the detail shows, and the basis it read at.
+    @State private var opened: (row: PositionRow, basis: ReadBasis)?
 
     init() {
         let link = Self.link()
@@ -19,7 +23,10 @@ struct CurrentsApp: App {
             registration: OwnerRegistration(service: SystemAgentService()), link: link
         ))
         let read = ReadClient(link: link)
-        _directory = State(initialValue: DirectoryModel(read: read))
+        let directory = DirectoryModel(read: read)
+        _directory = State(initialValue: directory)
+        _positions = State(initialValue: PositionModel(read: read, directory: directory))
+        _explanation = State(initialValue: ExplanationModel(read: read))
         _commands = State(initialValue: CommandFlow(read: read, link: link, launcher: Self.launcher(for: link)))
     }
 
@@ -62,11 +69,14 @@ struct CurrentsApp: App {
                 VStack(spacing: 16) {
                     OwnerStatusView(model: model)
                     ReadingStateView(reading: directory.reading) { action in Task { await read(after: action) } }
+                    positionsOrEvidence
                 }
             }
+            .onChange(of: selection) { opened = nil }
             .task {
                 await model.refresh()
                 await directory.load()
+                await positions.load(effectiveEnd: .today)
             }
             .sheet(isPresented: Binding { commands.state != .idle } set: { if !$0 { commands.cancel() } }) {
                 ApprovalSheet(flow: commands, directory: directory.reading.value)
@@ -81,20 +91,47 @@ struct CurrentsApp: App {
                 }
             }
             CommandGroup(before: .toolbar) {
-                Button("Refresh") { Task { await directory.load() } }
+                Button("Refresh") { Task { await read(after: .refresh) } }
                     .keyboardShortcut("r")
             }
         }
     }
 
-    /// Unlocks or reconnects as `action` asks, then reads the directory again.
+    /// The opened row's evidence, or else the selected account's positions.
+    @ViewBuilder private var positionsOrEvidence: some View {
+        if let opened, let component = opened.row.component {
+            EvidenceView(model: explanation, row: opened.row) { self.opened = nil } perform: { action in
+                Task {
+                    guard action == .retry else { return await read(after: action) }
+                    await explanation.load(component: component, at: opened.basis)
+                }
+            }
+        } else {
+            let account = directory.reading.value?.accounts.first { $0.id == selection }
+            PositionView(model: positions, account: account) { row in open(row) } perform: { action in
+                Task { await read(after: action) }
+            }
+        }
+    }
+
+    /// Unlocks or reconnects as `action` asks, closes any evidence, then
+    /// reads the directory and the positions again.
     private func read(after action: ReadingAction) async {
         switch action {
         case .unlock: await model.unlock()
         case .retry: await model.retry()
         case .refresh: break
         }
+        opened = nil
         await directory.load()
+        await positions.load(effectiveEnd: .today)
+    }
+
+    /// Shows `row`'s evidence, read at the basis of the positions it is in.
+    private func open(_ row: PositionRow) {
+        guard let component = row.component, let basis = positions.reading.basis else { return }
+        opened = (row, basis)
+        Task { await explanation.load(component: component, at: basis) }
     }
 }
 

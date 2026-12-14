@@ -54,8 +54,8 @@ tests` JSON, rejects missing/skipped/failed or duplicate test cases, and require
 `cur_037_directory_wire()`, `cur_037_directory_engine()`, `cur_039_4()`,
 `cur_039_exit_statuses()`, `cur_039_app_quit()`, `cur_039_cli_bundle()`,
 `cur_040_agent_scope()`, `cur_037_read_parity()`, `cur_037_4()`,
-`cur_037_capability_renewal()`, `cur_037_3()`, `cur_037_helper_launch()` and
-`cur_037_1()`. The
+`cur_037_capability_renewal()`, `cur_037_3()`, `cur_037_helper_launch()`,
+`cur_037_1()` and `cur_037_1_evidence()`. The
 `CurrentsSynthetic` plan turns on Address
 Sanitizer for every test it runs. A macOS entry without exactly one
 `rust_build` receipt that has those arguments and exit 0 fails evaluation. The
@@ -215,7 +215,11 @@ Neither test opens a dataset.
 records. It checks `PositionModel`'s queries and their one basis, each row's
 selected amount, the household row, the stale, conflict, unknown opening and
 rate freshness words, and that past 256 components the household row shows no
-total. It opens no dataset.
+total. `cur_037_1_evidence()` replays the same file through `ExplanationModel`.
+It checks that opening a component sends `Explain` for it at the positions'
+basis, that the conflicting component's explanation holds both balances and a
+`conflicts_with` edge, and that the stale component's explanation holds the
+policy node and its `labels` edge. Neither test opens a dataset.
 None of these tests proves a real Keychain, LocalAuthentication, signing
 identity, launch by launchd or registration with macOS.
 `CurrentsPlatform`, `CurrentsClient`, the CurrentsApp and CurrentsOwner
