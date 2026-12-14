@@ -12,6 +12,9 @@ public struct ReadQuery<Output: QueryOutput>: Sendable {
     }
 }
 
+/// An owner's decoded answer, or why it gave none.
+private typealias Answer<Query: Decodable> = Result<Response<Query>, NotCurrent>
+
 /// The app's one path to the owner's answers. Every view reads through it,
 /// and each read answers a `Reading`.
 public actor ReadClient {
@@ -33,8 +36,10 @@ public actor ReadClient {
         var entries: [DirectoryEntry] = []
         var cursor: String?
         repeat {
-            guard case .directory(let next) = await exchange(DirectoryRequest.encoded(pageCursor: cursor), as: Never.self)
-            else { return .notCurrent(.unreadable, lastCommit: lastCommit) }
+            let answer = await exchange(DirectoryRequest.encoded(pageCursor: cursor), as: Never.self)
+            guard case .success(.directory(let next)) = answer else {
+                return .notCurrent(reason(answer), lastCommit: lastCommit)
+            }
             entries += next.entries
             cursor = next.nextCursor
             page = next
@@ -46,39 +51,86 @@ public actor ReadClient {
         return reading(directory, basis: basis(page, end: nil), processedHead: page.processedHead, health: health)
     }
 
-    /// Sends `query` once, at a basis built from the directory's dataset,
-    /// commit and versions, an effective scope that ends on `effectiveEnd`
-    /// and the clock's instant. It reads the directory first when it has
-    /// none.
+    /// Sends `query` at a basis built from the directory's dataset, commit
+    /// and versions, an effective scope that ends on `effectiveEnd` and the
+    /// clock's instant. It reads the directory first when it has none. A
+    /// `stale_basis` refusal makes it read the directory again and send the
+    /// query once more at the new head.
     public func query<Output>(_ query: ReadQuery<Output>, effectiveEnd: CivilDate) async -> Reading<Output> {
         if page == nil, case .notCurrent(let reason, _) = await directory() {
             return .notCurrent(reason, lastCommit: lastCommit)
         }
-        guard let page else { return .notCurrent(.unreadable, lastCommit: lastCommit) }
+        var answer = await send(query, effectiveEnd: effectiveEnd)
+        if case .success(.error(let refusal)) = answer, refusal.errorClass == .staleBasis {
+            if case .notCurrent(let reason, _) = await directory() {
+                return .notCurrent(reason, lastCommit: lastCommit)
+            }
+            answer = await send(query, effectiveEnd: effectiveEnd)
+        }
+        guard case .success(.query(let response)) = answer else {
+            return .notCurrent(reason(answer), lastCommit: lastCommit)
+        }
+        return reading(response.output, basis: response.basis, processedHead: response.processedHead, health: response.health)
+    }
+
+    /// Sends `query` once at the current page's basis.
+    private func send<Output>(_ query: ReadQuery<Output>, effectiveEnd: CivilDate) async -> Answer<QueryResponse<Output>> {
+        guard let page else { return .failure(.unreadable) }
         var fields: [String: Any] = query.fields
         fields["basis"] = basis(page, end: effectiveEnd).json
         let request: [String: Any] = ["kind": "Query", "value": ["kind": query.kind, "value": fields]]
         let bytes = (try? JSONSerialization.data(withJSONObject: request)) ?? Data()
-        guard case .query(let answer) = await exchange(bytes, as: QueryResponse<Output>.self) else {
-            return .notCurrent(.unreadable, lastCommit: lastCommit)
+        return await exchange(bytes, as: QueryResponse<Output>.self)
+    }
+
+    /// Sends `request` and decodes its answer, or gives the reason there is
+    /// none. A refusal of class `unauthorized` with next action
+    /// `authenticate` makes the client connect once and send `request` once
+    /// more.
+    private func exchange<Query: Decodable>(_ request: Data, as: Query.Type) async -> Answer<Query> {
+        var renewed = false
+        while true {
+            let answer: Response<Query>
+            switch await link.send(request) {
+            case .response(let bytes):
+                guard let decoded = try? JSONDecoder().decode(Response<Query>.self, from: bytes) else {
+                    return .failure(.unreadable)
+                }
+                answer = decoded
+            case .locked: return .failure(.locked)
+            case .connectionLost: return .failure(.offline(.connectionLost))
+            case .disconnected: return .failure(.offline(.disconnected))
+            case .resultUnknown: return .failure(.resultUnknown)
+            case .failed(let status): return .failure(.failed(status))
+            }
+            guard !renewed, case .error(let refusal) = answer, refusal.errorClass == .unauthorized,
+                  refusal.nextAction == .authenticate
+            else { return .success(answer) }
+            renewed = true
+            do {
+                _ = try await link.connect()
+            } catch {
+                return .failure(error as? XPCClientError == .locked ? .locked : .offline(.disconnected))
+            }
         }
-        return reading(answer.output, basis: answer.basis, processedHead: answer.processedHead, health: answer.health)
     }
 
-    /// Sends `request` once and decodes its answer, or nil when the owner
-    /// sent none or it does not decode.
-    private func exchange<Query: Decodable>(_ request: Data, as: Query.Type) async -> Response<Query>? {
-        guard case .response(let bytes) = await link.send(request) else { return nil }
-        return try? JSONDecoder().decode(Response<Query>.self, from: bytes)
+    /// Why `answer` gives no reading: its failure, its refusal's reason, or
+    /// `unreadable` for an answer of another kind.
+    private func reason<Query>(_ answer: Answer<Query>) -> NotCurrent {
+        switch answer {
+        case .failure(let reason): reason
+        case .success(.error(let refusal)): NotCurrent(refusal)
+        case .success: .unreadable
+        }
     }
 
-    /// The reading of a decoded answer: not current unless every health
-    /// code leaves local history intact, historical when its basis is
-    /// before `processedHead`, and current otherwise.
+    /// The reading of a decoded answer: not current when its health says
+    /// so, historical when its basis is before `processedHead`, and current
+    /// otherwise.
     private func reading<Value>(_ value: Value, basis: ReadBasis, processedHead: UInt64, health: [Health]) -> Reading<Value> {
-        let intact: Set<Health> = [.healthy, .sourcePartial, .sourceStale]
-        guard health.allSatisfy(intact.contains) else {
-            return .notCurrent(.unreadable, lastCommit: lastCommit)
+        if let reason = NotCurrent(health) {
+            return .notCurrent(reason, lastCommit: lastCommit)
         }
         lastCommit = basis.throughCommit
         if basis.throughCommit < processedHead {
