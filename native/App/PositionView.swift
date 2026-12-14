@@ -1,5 +1,4 @@
 import CurrentsClient
-import Foundation
 import SwiftUI
 
 /// The selected account's position rows and the household row. Return or a
@@ -33,13 +32,5 @@ struct PositionView: View {
     private var rows: [PositionRow] {
         let components = Set(account?.components.map(\.id) ?? [])
         return (model.reading.value ?? []).filter { row in row.component.map(components.contains) ?? true }
-    }
-}
-
-extension CivilDate {
-    /// Today in the Mac's calendar and time zone.
-    static var today: CivilDate {
-        let today = Calendar.current.dateComponents([.year, .month, .day], from: Date())
-        return CivilDate(year: today.year ?? 1970, month: today.month ?? 1, day: today.day ?? 1)
     }
 }
