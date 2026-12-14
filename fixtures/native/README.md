@@ -9,6 +9,7 @@ without opening a dataset.
 | File | Journey |
 | --- | --- |
 | `v1/directory.json` | Two USD accounts, one EUR account, one party and one category, and the first `Directory` request |
+| `v1/review-journey.json` | Six legs on checking, one of them flagged, and the inbox query through each filter |
 
 The Rust test `cur_037_native_fixtures` in
 `crates/currents-service/tests/native_journeys.rs` records each journey and

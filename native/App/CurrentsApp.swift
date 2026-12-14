@@ -2,16 +2,17 @@ import CurrentsClient
 import CurrentsTransport
 import SwiftUI
 
-/// The Mac app: one window that shows the owner's status and the accounts
-/// it reads, and a sheet for each change it makes. It reaches the owner only
-/// through `XPCClient` as the `app` kind, and it restores no window content
-/// at launch.
+/// The Mac app: one window that shows the owner's status, the accounts it
+/// reads and the review inbox, and a sheet for each change it makes. It
+/// reaches the owner only through `XPCClient` as the `app` kind, and it
+/// restores no window content at launch.
 @main
 struct CurrentsApp: App {
     @State private var model: OwnerStatusModel
     @State private var directory: DirectoryModel
     @State private var commands: CommandFlow
-    @State private var selection: Directory.Account.ID?
+    @State private var review: ReviewModel
+    @State private var selection: Sidebar?
 
     init() {
         let link = Self.link()
@@ -19,7 +20,9 @@ struct CurrentsApp: App {
             registration: OwnerRegistration(service: SystemAgentService()), link: link
         ))
         let read = ReadClient(link: link)
-        _directory = State(initialValue: DirectoryModel(read: read))
+        let directory = DirectoryModel(read: read)
+        _directory = State(initialValue: directory)
+        _review = State(initialValue: ReviewModel(read: read, directory: directory, settings: .standard))
         _commands = State(initialValue: CommandFlow(read: read, link: link, launcher: Self.launcher(for: link)))
     }
 
@@ -49,21 +52,7 @@ struct CurrentsApp: App {
 
     var body: some Scene {
         Window("Currents", id: "main") {
-            NavigationSplitView {
-                List(selection: $selection) {
-                    Section("Accounts") {
-                        ForEach(directory.reading.value?.accounts ?? []) { account in
-                            Text(account.displayName)
-                                .accessibilityLabel(account.displayName)
-                        }
-                    }
-                }
-            } detail: {
-                VStack(spacing: 16) {
-                    OwnerStatusView(model: model)
-                    ReadingStateView(reading: directory.reading) { action in Task { await read(after: action) } }
-                }
-            }
+            NavigationSplitView { sidebar } detail: { detail }
             .task {
                 await model.refresh()
                 await directory.load()
@@ -87,6 +76,41 @@ struct CurrentsApp: App {
         }
     }
 
+    /// The accounts, and the review inbox.
+    private var sidebar: some View {
+        List(selection: $selection) {
+            Section("Accounts") {
+                ForEach(directory.reading.value?.accounts ?? []) { account in
+                    Text(account.displayName)
+                        .accessibilityLabel(account.displayName)
+                        .tag(Sidebar.account(account.id))
+                }
+            }
+            Section("Review") {
+                Text("Inbox").tag(Sidebar.review)
+            }
+        }
+    }
+
+    /// The review inbox when the sidebar selects it, and otherwise the
+    /// owner's status and the directory's reading.
+    @ViewBuilder private var detail: some View {
+        if selection == .review {
+            ReviewView(model: review, units: directory.reading.value?.units ?? [], today: Self.today)
+        } else {
+            VStack(spacing: 16) {
+                OwnerStatusView(model: model)
+                ReadingStateView(reading: directory.reading) { action in Task { await read(after: action) } }
+            }
+        }
+    }
+
+    /// Today in the owner's calendar, where the inbox's effective scope ends.
+    private static var today: CivilDate {
+        let day = Calendar.current.dateComponents([.year, .month, .day], from: Date())
+        return CivilDate(year: day.year ?? 1970, month: day.month ?? 1, day: day.day ?? 1)
+    }
+
     /// Unlocks or reconnects as `action` asks, then reads the directory again.
     private func read(after action: ReadingAction) async {
         switch action {
@@ -96,6 +120,12 @@ struct CurrentsApp: App {
         }
         await directory.load()
     }
+}
+
+/// What the sidebar selects: an account or the review inbox.
+private enum Sidebar: Hashable {
+    case account(UUID)
+    case review
 }
 
 #if DEBUG

@@ -522,3 +522,95 @@ public struct Seconds: Decodable, Equatable, Sendable {
         self.value = value
     }
 }
+
+/// One page of the review inbox and the next page's cursor, nil on the
+/// last.
+public struct ReviewResponseV1: QueryOutput {
+    public static let kind = "Review"
+    public let items: [ReviewItemV1]
+    public let nextCursor: String?
+
+    private enum CodingKeys: String, CodingKey { case items, nextCursor = "next_cursor" }
+}
+
+/// One inbox item: the review record that governs its targets, or a live
+/// leg that no record names.
+public enum ReviewItemV1: Decodable, Sendable {
+    case recorded(ReviewRecordV1)
+    case unreviewed(UnreviewedActivityV1)
+
+    private enum Key: String, CodingKey { case kind, value }
+
+    public init(from decoder: any Decoder) throws {
+        let item = try decoder.container(keyedBy: Key.self)
+        switch try item.decode(String.self, forKey: .kind) {
+        case "Recorded": self = .recorded(try item.decode(ReviewRecordV1.self, forKey: .value))
+        case "Unreviewed": self = .unreviewed(try item.decode(UnreviewedActivityV1.self, forKey: .value))
+        default: throw DecodingError.dataCorruptedError(forKey: .kind, in: item, debugDescription: "unknown item")
+        }
+    }
+}
+
+/// A review state the owner sets on records.
+public enum ReviewDisposition: String, CaseIterable, Decodable, Sendable {
+    case unreviewed = "Unreviewed", reviewed = "Reviewed", flagged = "Flagged", resolved = "Resolved"
+}
+
+/// A review record: its targets, its disposition and the owner's reason.
+public struct ReviewRecordV1: Decodable, Sendable {
+    public let id: UUID
+    public let targets: [UUID]
+    public let disposition: ReviewDisposition
+    public let reason: String
+}
+
+/// A live leg that no review record names, with its own account, amount,
+/// dates and values.
+public struct UnreviewedActivityV1: Decodable, Sendable {
+    public let leg: UUID
+    public let account: UUID
+    public let amount: Amount
+    public let effective: TemporalValue
+    public let posting: TemporalValue
+    public let values: LegValuesV1
+}
+
+/// A leg's resolved party, category and tags, and the description its
+/// source reported.
+public struct LegValuesV1: Decodable, Sendable {
+    public let party: ResolvedValueV1
+    public let category: ResolvedValueV1
+    public let tags: ResolvedValueV1
+    public let description: SourceValue<String>
+}
+
+/// A leg's value for one field, without the tier that gave it.
+public enum ResolvedValueV1: Decodable, Equatable, Sendable {
+    /// A party's or category's ID.
+    case reference(UUID)
+    /// The provider's text.
+    case text(String)
+    case tags([UUID])
+    case conflict, split, unknown
+
+    private enum Key: String, CodingKey { case kind, value, tags }
+
+    public init(from decoder: any Decoder) throws {
+        let resolved = try decoder.container(keyedBy: Key.self)
+        switch try resolved.decode(String.self, forKey: .kind) {
+        case "Known":
+            let known = try resolved.nestedContainer(keyedBy: Key.self, forKey: .value)
+            let value = try known.nestedContainer(keyedBy: Key.self, forKey: .value)
+            switch try value.decode(String.self, forKey: .kind) {
+            case "Reference": self = .reference(try value.decode(UUID.self, forKey: .value))
+            case "Text": self = .text(try value.decode(String.self, forKey: .value))
+            default: throw DecodingError.dataCorruptedError(forKey: .kind, in: value, debugDescription: "unknown value")
+            }
+        case "Tags": self = .tags(try resolved.nestedContainer(keyedBy: Key.self, forKey: .value).decode([UUID].self, forKey: .tags))
+        case "Conflict": self = .conflict
+        case "Split": self = .split
+        case "Unknown": self = .unknown
+        default: throw DecodingError.dataCorruptedError(forKey: .kind, in: resolved, debugDescription: "unknown kind")
+        }
+    }
+}
