@@ -4133,10 +4133,9 @@ Private bounded C functions are `currents_transfer_encode_v1(payload,len,key,key
 
 ### CUR-011 implementation clarification
 
-The synthetic headless verifier may construct host-private `DatasetKey` and
-`CipherProfileV1` through an explicit dependency on `currents-cipher`; it still
-cannot use SQLx/sys, native accounting, network or Apple APIs. The documented
-public fixture key is never private-data encryption. C06 integration tests may
+The headless verifier may build a `RecoveryKey` from the owner's typed secret
+through an explicit dependency on `currents-cipher`; it still cannot use
+SQLx/sys, native accounting, network or Apple APIs. C06 integration tests may
 use dev-only storage→service/domain edges; production storage remains service-free.
 
 C06 `DomainState.domain_digest` records exact accepted prefix continuity beside
