@@ -66,6 +66,11 @@
           }
         },
         {
+          "name": "TEMPORARY: print collector failure (remove before merge)",
+          "if": "${{ failure() }}",
+          "run": "python3 - <<'PY'\nimport glob, json, re\nfor p in sorted(glob.glob(\"target/native-canonical/*.stdout.json\")):\n    try:\n        print(p, json.load(open(p)).get(\"evidence\", {}).get(\"error\"))\n    except Exception as e:\n        print(p, \"unreadable\", e)\nfor p in sorted(glob.glob(\"target/native-canonical/*.stderr.log\")):\n    print(p, open(p).read()[-3000:])\npattern = re.compile(r\"error:|warning: unable|✘|failed|Expectation|Issue recorded|\\*\\* .* FAILED\")\nfor p in sorted(glob.glob(\"target/qualification/native-*/evidence.json\")):\n    entry = json.load(open(p))\n    print(\"==\", p, entry.get(\"role\"))\n    rust = entry.get(\"commands\", {}).get(\"rust_build\", {})\n    print(\"rust_build exit\", rust.get(\"exit\"))\n    if rust.get(\"exit\") not in (0, None):\n        print(str(rust.get(\"stderr\", \"\"))[-3000:])\n    for run in entry.get(\"runs\", []):\n        build = run.get(\"build\", {})\n        print(\"--\", run.get(\"configuration\"), \"exit\", build.get(\"exit\"))\n        text = str(build.get(\"stdout\", \"\")) + \"\\n\" + str(build.get(\"stderr\", \"\"))\n        hits = [line for line in text.splitlines() if pattern.search(line) or \"issue\" in line or \"Test case\" in line or \"cur_0\" in line]\n        print(\"\\n\".join(hits[-150:]))\n        if build.get(\"exit\") not in (0, None):\n            print(text[-6000:])\nPY"
+        },
+        {
           "name": "Preserve raw observations even on failure",
           "if": "${{ always() }}",
           "uses": "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9",
