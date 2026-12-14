@@ -226,7 +226,8 @@ private func object(_ data: Data) -> NSDictionary? {
         try page("c1"), try page(NSNull()),
     ])
     let pagedRead = ReadClient(link: scripted, clock: { instant })
-    let paged = ReviewModel(read: pagedRead, directory: DirectoryModel(read: pagedRead), flow: flow, settings: settings)
+    let pagedFlow = CommandFlow(read: pagedRead, link: scripted, launcher: helper)
+    let paged = ReviewModel(read: pagedRead, directory: DirectoryModel(read: pagedRead), flow: pagedFlow, settings: settings)
     await paged.load(effectiveEnd: end)
     #expect(paged.nextCursor == "c1")
     await paged.nextPage()
@@ -235,5 +236,15 @@ private func object(_ data: Data) -> NSDictionary? {
     #expect(pages[2].value(forKeyPath: "value.value.filter.page_cursor") as? String == "c1")
     #expect(pages[2].value(forKeyPath: "value.value.basis") as? NSDictionary == pages[1].value(forKeyPath: "value.value.basis") as? NSDictionary)
     #expect(paged.reading.value?.count == 2 * ids(1).count)
+
+    // Both pages list the flagged record, so the selection names its leg
+    // twice; the mark's `Preview` names it once.
+    let record = try #require(paged.reading.value?.first { $0.text.hasPrefix("Flagged;") })
+    paged.selection = [record.id]
+    await paged.mark(.resolved, reason: "Synthetic: resolved")
+    let preview = await scripted.sent.last.flatMap(object)
+    #expect(preview?["kind"] as? String == "Preview")
+    #expect(preview?.value(forKeyPath: "value.operation.value.targets") as? [String] == record.targets.map { $0.uuidString.lowercased() })
+    #expect(record.targets.count == 1)
 }
 #endif

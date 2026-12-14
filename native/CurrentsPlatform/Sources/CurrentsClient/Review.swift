@@ -82,14 +82,16 @@ public final class ReviewModel {
         show(await read.query(inbox(cursor: cursor), at: basis), after: rows)
     }
 
-    /// Previews `disposition` with `reason` on the selected rows' targets.
-    /// A reason over 1,024 bytes sends nothing.
+    /// Previews `disposition` with `reason` on the selected rows' targets,
+    /// each once in the order the rows name them, since the engine refuses
+    /// a repeated target. A reason over 1,024 bytes sends nothing.
     public func mark(_ disposition: ReviewDisposition, reason: String) async {
         let bytes = reason.utf8.count
         guard bytes <= 1_024 else {
             return refusal = "A reason holds at most 1,024 bytes; this one holds \(bytes.formatted())."
         }
-        let targets = (reading.value ?? []).filter { selection.contains($0.id) }.flatMap(\.targets)
+        var seen = Set<UUID>()
+        let targets = (reading.value ?? []).filter { selection.contains($0.id) }.flatMap(\.targets).filter { seen.insert($0).inserted }
         guard !targets.isEmpty else { return refusal = "Select the items to mark." }
         refusal = nil
         let operation: [String: Any] = ["kind": "SetReviewDisposition", "value": [
