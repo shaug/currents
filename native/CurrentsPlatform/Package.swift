@@ -58,7 +58,7 @@ let package = Package(
             linkerSettings: [.linkedFramework("LocalAuthentication")]
         ),
         .target(name: "CurrentsClient", dependencies: ["CurrentsTransport"]),
-        .target(name: "CurrentsCLI", dependencies: ["CurrentsTransport"]),
+        .target(name: "CurrentsCLI", dependencies: ["CurrentsClient", "CurrentsTransport"]),
         .target(
             name: "CurrentsOwner",
             dependencies: ["CurrentsEngine", "CurrentsTransport"],
