@@ -101,6 +101,10 @@ pub(super) const MACOS_TESTS: &[&str] = &[
     "cur_037_app_bundle()",
     "cur_037_directory_wire()",
     "cur_037_directory_engine()",
+    "cur_039_4()",
+    "cur_039_exit_statuses()",
+    "cur_039_app_quit()",
+    "cur_039_cli_bundle()",
 ];
 
 pub(super) fn linux_build_args(target: &str) -> Vec<&str> {

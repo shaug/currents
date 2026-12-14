@@ -759,6 +759,11 @@ mod tests {
         refuses_each_missing("cur_037_");
     }
 
+    #[test]
+    fn cur_039_native_report() {
+        refuses_each_missing("cur_039_");
+    }
+
     fn with_ios_runtime(evidence: &[Value], version: &str) -> Vec<Value> {
         let mut evidence = evidence.to_vec();
         for run in evidence[2]["runs"].as_array_mut().unwrap() {

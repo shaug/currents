@@ -14,15 +14,24 @@ import Testing
 private let dataset = "00000000-0000-0000-0000-000003400004"
 private let reason = "Open the synthetic dataset"
 
+/// Each kind's synthetic signing identifier.
+private func identifier(_ kind: ClientKind) -> String { "org.currents.synthetic.\(kind.rawValue)" }
+
+/// The code-signing check with a team ID and every kind's identifier.
+private let signing = CodeSigningPeerTrust(
+    teamID: "SYNTHETIC", identifiers: Dictionary(uniqueKeysWithValues: ClientKind.allCases.map { ($0, identifier($0)) })
+)
+
 /// Admits every peer the owner checks and counts the bootstrap connections,
-/// admits `create` and `unlock` when `app` is set, and admits the first
-/// `owners` owner connections a client checks.
+/// admits `create` and `unlock` as `CodeSigningPeerTrust` would for a peer
+/// signed as `signed`, and admits the first `owners` owner connections a
+/// client checks.
 private final class Checks: PeerTrust {
     private let owners: Int
-    private let app: Bool
+    private let signed: ClientKind
     private let counts = Mutex((bootstraps: 0, owners: 0))
 
-    init(owners: Int = .max, app: Bool = true) { (self.owners, self.app) = (owners, app) }
+    init(owners: Int = .max, signed: ClientKind = .app) { (self.owners, self.signed) = (owners, signed) }
 
     var bootstraps: Int { counts.withLock { $0.bootstraps } }
 
@@ -33,7 +42,9 @@ private final class Checks: PeerTrust {
 
     func admits(_ connection: NSXPCConnection, as client: ClientKind) -> Bool { true }
 
-    func admitsSetup(_ connection: NSXPCConnection) -> Bool { app }
+    func admitsSetup(_ connection: NSXPCConnection, for call: SetupCall) -> Bool {
+        signing.setupRequirement(for: call)?.contains("\"\(identifier(signed))\"") == true
+    }
 
     func admitsOwner(_ connection: NSXPCConnection) -> Bool {
         counts.withLock { counts in
@@ -111,8 +122,8 @@ private final class Address: Sendable {
 /// An `OwnerHost` over an in-memory Keychain, started under a temporary
 /// `Library/Application Support` and listening on an anonymous bootstrap
 /// listener. An owner made `after` another shares its directory and
-/// Keychain, as the owner does after a restart.
-private final class HostOwner: @unchecked Sendable {
+/// Keychain, as the owner does after a restart. CLITests uses it too.
+final class HostOwner: @unchecked Sendable {
     let keychain: MemoryKeychain
     let home: URL
     let support: URL
@@ -287,25 +298,47 @@ private func value(of answer: OwnerAnswer, kind: String) throws -> [String: Any]
 }
 
 @Test func cur_035_client_unlock_kind() async throws {
-    // The owner's check takes each peer for a client other than the app.
-    let checks = Checks(app: false)
+    // Each owner's check stands for a peer signed as one kind.
     let engine = FakeEngine()
-    let owner = try await HostOwner(trust: checks, engine: engine)
-    for kind in [ClientKind.cli, .mcp] {
-        #expect(try await owner.client(kind, trust: checks).create() == .refused)
-        #expect(try await owner.client(kind, trust: checks).unlock(reason: reason) == .refused)
-    }
+    let owner = try await HostOwner(trust: Checks(signed: .cli), engine: engine)
+    let cli = owner.client(.cli, trust: Checks())
+    #expect(try await cli.create() == .refused)
     #expect(!FileManager.default.fileExists(atPath: owner.record.path))
-    #expect(await engine.opens == 0)
-
-    // A dataset the owner made stays locked.
-    try await owner.host.create()
-    _ = await owner.host.coordinator.lock(reason: .explicit)
-    for kind in [ClientKind.cli, .mcp] {
-        #expect(try await owner.client(kind, trust: checks).unlock(reason: reason) == .refused)
-    }
-    #expect(await engine.opens == 1)
-    #expect(await owner.host.coordinator.openDataset == nil)
+    try await owner.host.makeLocked()
+    #expect(try await cli.unlock(reason: reason) == .ok)
+    #expect(await owner.host.coordinator.openDataset != nil)
+    #expect(await engine.opens == 2)
     await owner.host.shutdown()
+
+    let refusing = FakeEngine()
+    let mcpOwner = try await HostOwner(trust: Checks(signed: .mcp), engine: refusing)
+    let mcp = mcpOwner.client(.mcp, trust: Checks())
+    #expect(try await mcp.create() == .refused)
+    #expect(try await mcp.unlock(reason: reason) == .refused)
+    #expect(!FileManager.default.fileExists(atPath: mcpOwner.record.path))
+    #expect(await refusing.opens == 0)
+    await mcpOwner.host.shutdown()
+
+    // The real check names the app for `create`, and the app or the CLI for
+    // `unlock`.
+    let unlock = try #require(signing.setupRequirement(for: .unlock))
+    let create = try #require(signing.setupRequirement(for: .create))
+    for kind in ClientKind.allCases {
+        #expect(unlock.contains("\"\(identifier(kind))\"") == [.app, .cli].contains(kind), "\(kind)")
+        #expect(create.contains("\"\(identifier(kind))\"") == (kind == .app), "\(kind)")
+    }
+    let unsigned = CodeSigningPeerTrust(teamID: nil, identifiers: signing.identifiers)
+    #expect(unsigned.setupRequirement(for: .unlock) == nil)
+    #expect(unsigned.setupRequirement(for: .create) == nil)
+}
+
+extension OwnerHost {
+    /// Creates the dataset, locks it, and has `unlock` take its key ID, so
+    /// a fake engine's dataset unlocks. CLITests uses it too.
+    func makeLocked() async throws {
+        try await create()
+        activeKey = await coordinator.openDataset?.location.keyID
+        _ = await coordinator.lock(reason: .explicit)
+    }
 }
 #endif

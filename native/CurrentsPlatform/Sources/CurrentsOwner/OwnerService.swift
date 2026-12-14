@@ -254,12 +254,12 @@ private final class Bootstrap: NSObject, OwnerBootstrap, Sendable {
     }
 
     func create(reply: @escaping @Sendable (Int) -> Void) {
-        let admitted = NSXPCConnection.current().map(service.trust.admitsSetup) == true
+        let admitted = NSXPCConnection.current().map { service.trust.admitsSetup($0, for: .create) } == true
         Task { [service] in reply(await service.setup(admitted) { try await $0.create() }.rawValue) }
     }
 
     func unlock(reason: String, reply: @escaping @Sendable (Int) -> Void) {
-        let admitted = NSXPCConnection.current().map(service.trust.admitsSetup) == true
+        let admitted = NSXPCConnection.current().map { service.trust.admitsSetup($0, for: .unlock) } == true
         Task { [service] in reply(await service.setup(admitted) { try await $0.unlock(reason: reason) }.rawValue) }
     }
 }

@@ -171,17 +171,23 @@ private func mode(_ url: URL) throws -> Int? {
     #expect(FileManager.default.isExecutableFile(atPath: executable.path))
 }
 
-/// Runs `executable` with `arguments` and no input, and answers its exit
-/// status and standard output, or nil when it still runs after ten seconds.
-private func exited(_ executable: URL, _ arguments: [String]) throws -> (status: Int32, output: Data)? {
+/// Runs `executable` with `arguments` and `input`, or no input, and answers
+/// its exit status and standard output, or nil when it still runs after ten
+/// seconds.
+private func exited(_ executable: URL, _ arguments: [String], input: Data? = nil) throws -> (status: Int32, output: Data)? {
     let child = Process()
     let output = Pipe()
+    let stdin = Pipe()
     child.executableURL = executable
     child.arguments = arguments
-    child.standardInput = FileHandle.nullDevice
+    child.standardInput = input == nil ? FileHandle.nullDevice : stdin
     child.standardOutput = output
     child.standardError = FileHandle.nullDevice
     try child.run()
+    if let input {
+        stdin.fileHandleForWriting.write(input)
+        try stdin.fileHandleForWriting.close()
+    }
     let deadline = Date.now.addingTimeInterval(10)
     while child.isRunning, Date.now < deadline { Thread.sleep(forTimeInterval: 0.05) }
     guard !child.isRunning else {
@@ -209,5 +215,22 @@ private func exited(_ executable: URL, _ arguments: [String]) throws -> (status:
     let refused = try #require(try exited(helper, ["--session", ids[0], "--command", ids[1]]))
     #expect(refused.status == EX_UNAVAILABLE)
     #expect(refused.output.isEmpty)
+}
+
+// CUR-039: the bundled `currents` command. The synthetic build has no team
+// ID, so it refuses every owner before it sends a message.
+@Test func cur_039_cli_bundle() throws {
+    let products = try #require(ProcessInfo.processInfo.environment["CURRENTS_BUILT_PRODUCTS_DIR"])
+    let app = URL(fileURLWithPath: products).appendingPathComponent("CurrentsApp.app")
+    let cli = app.appendingPathComponent("Contents/MacOS/currents").standardizedFileURL
+    #expect(FileManager.default.isExecutableFile(atPath: cli.path))
+
+    let usage = try #require(try exited(cli, []))
+    #expect(usage.status == EX_USAGE)
+    #expect(usage.output.isEmpty)
+    #expect(try #require(try exited(cli, ["query"], input: Data("{}".utf8))).status == EX_UNAVAILABLE)
+    let names = try xcrun(["nm", "-j", cli.path]).split(separator: "\n")
+    #expect(!names.isEmpty)
+    #expect(!names.contains { $0.hasPrefix("_currents_") })
 }
 #endif

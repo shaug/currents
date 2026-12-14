@@ -192,8 +192,8 @@ private final class Link: OwnerLink {
 }
 
 /// Runs `xcrun` with `arguments` and returns its standard output, after
-/// checking that it exits 0.
-private func xcrun(_ arguments: [String]) throws -> String {
+/// checking that it exits 0. OwnerHostTests uses it too.
+func xcrun(_ arguments: [String]) throws -> String {
     let child = Process()
     let output = Pipe()
     child.executableURL = URL(fileURLWithPath: "/usr/bin/xcrun")
