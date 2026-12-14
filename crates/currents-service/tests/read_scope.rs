@@ -15,7 +15,7 @@ use currents_types::{
     associations::{AssociationRequestV1, AssociationRevisionV1, RelationshipSourceRowV1},
     errors::{EngineError, ErrorClass, SafeNextAction},
     evidence::{ObservationKind, RelationshipKind},
-    ids::{AccountId, CommitSeq, ComponentId, Fraction, RecordId},
+    ids::{AccountId, CommitSeq, ComponentId, Fraction, Id, RecordId},
     manual::ManualPositionV1,
     queries::{
         AccountScope, AggregateV1, DirectoryEntryV1, DirectoryRequestV1, HistoryFilterV1,
@@ -341,10 +341,10 @@ fn names_nothing_on_b(json: &str) {
     }
 }
 
-/// The error of `query`, which names `account`, without that account.
-async fn naming(f: &Fixture, query: QueryV1, account: AccountId) -> EngineError {
-    let mut error = refuses(answer(f, query).await, "accounts");
-    let named = RecordId::new(account.uuid()).unwrap();
+/// The refusal of `query` on `field`, which names `id`, without that ID.
+async fn naming(f: &Fixture, query: QueryV1, field: &'static str, id: impl Id) -> EngineError {
+    let mut error = refuses(answer(f, query).await, field);
+    let named = RecordId::new(id.uuid()).unwrap();
     assert_eq!(std::mem::take(&mut error.affected_scope), [named]);
     error
 }
@@ -399,12 +399,17 @@ async fn cur_040_1() {
     // Naming B is naming an account that does not exist.
     let f = &sets[0];
     let random: AccountId = fixture::id(987_654);
-    let hidden = naming(f, history(f, vec![fixture::id(B)]), fixture::id(B)).await;
-    assert_eq!(hidden, naming(f, history(f, vec![random]), random).await);
+    let b: AccountId = fixture::id(B);
+    let legs = |account| history(f, vec![account]);
+    let hidden = naming(f, legs(b), "accounts", b).await;
+    assert_eq!(hidden, naming(f, legs(random), "accounts", random).await);
 
     let cash = |accounts| report(f, kinds()[2], accounts);
-    let hidden = naming(f, cash(vec![fixture::id(B)]), fixture::id(B)).await;
-    assert_eq!(hidden, naming(f, cash(vec![random]), random).await);
+    let hidden = naming(f, cash(vec![b]), "accounts", b).await;
+    assert_eq!(
+        hidden,
+        naming(f, cash(vec![random]), "accounts", random).await
+    );
 
     // Every query kind that does not read by account is refused.
     let unauthorized = EngineError {
@@ -562,18 +567,6 @@ fn inbox(output: QueryOutputV1) -> ReviewResponseV1 {
     page
 }
 
-/// The refusal of `query`, which names `id`, without that ID.
-async fn refusal_naming(
-    f: &Fixture,
-    query: QueryV1,
-    field: &'static str,
-    id: RecordId,
-) -> EngineError {
-    let mut error = refuses(answer(f, query).await, field);
-    assert_eq!(std::mem::take(&mut error.affected_scope), [id]);
-    error
-}
-
 #[tokio::test]
 async fn cur_040_1_positions() {
     let dir = tempfile::tempdir().unwrap();
@@ -615,8 +608,8 @@ async fn cur_040_1_positions() {
                 _ => listing(f, HistoryListingV1::ManualObservations, components),
             }
         };
-        let hidden = refusal_naming(f, query(B + 1), field, fixture::id(B + 1)).await;
-        let missing = refusal_naming(f, query(random), field, fixture::id(random)).await;
+        let hidden = naming(f, query(B + 1), field, fixture::id::<ComponentId>(B + 1)).await;
+        let missing = naming(f, query(random), field, fixture::id::<ComponentId>(random)).await;
         assert_eq!(hidden, missing);
     }
 }

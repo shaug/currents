@@ -419,15 +419,17 @@ enum Count {
 /// represents its parts. A total that does not count is represented by its
 /// parts when every part is in the household and counts. Otherwise the parts
 /// that count still count, and the total and its other parts are omitted
-/// with `overlap_unresolved`. A part in `hidden` is no part.
+/// with `overlap_unresolved`. A part on an account outside `visible` is no
+/// part.
 fn resolve_overlaps(
+    state: &DomainState,
     counts: &mut BTreeMap<ComponentId, Count>,
     roots: &[&AccountComponentV1],
-    hidden: &BTreeSet<ComponentId>,
+    visible: Option<&BTreeSet<AccountId>>,
 ) {
     for total in roots {
         let parts: Vec<&ComponentId> = (total.overlapping_components.iter())
-            .filter(|p| !hidden.contains(p))
+            .filter(|p| crate::position::shown(state, visible, **p))
             .collect();
         if parts.is_empty() {
             continue;
@@ -998,11 +1000,6 @@ pub(crate) fn aggregate(
     found: Vec<(ComponentId, Found)>,
     visible: Option<&BTreeSet<AccountId>>,
 ) -> Result<Household, EngineError> {
-    let shown = crate::position::visible_components(state, visible);
-    let hidden: BTreeSet<ComponentId> = (state.records().of::<AccountComponentV1>())
-        .map(|c| c.id)
-        .filter(|c| !shown.contains(c))
-        .collect();
     let heads = transfer_heads(state, visible);
     let perimeter = perimeter(&governing.ownership_perimeter);
     let currency = reporting_currency(state, &governing.reporting_currency)?;
@@ -1068,7 +1065,7 @@ pub(crate) fn aggregate(
     // Without a share or a reporting currency nothing counts, so no total
     // and its parts can both count, and each keeps its own reason.
     if currency.is_some() && !matches!(perimeter, Perimeter::Unknown) {
-        resolve_overlaps(&mut counts, &roots, &hidden);
+        resolve_overlaps(state, &mut counts, &roots, visible);
     }
     let mut known = currency.map(Money::zero);
     let mut omitted = Vec::new();
