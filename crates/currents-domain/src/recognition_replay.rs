@@ -55,8 +55,6 @@ pub(crate) fn validate_transition(
     // currency catalogs without the setup commands, so replay derives a setup
     // plan only for a commit a command wrote, which holds its decision.
     let commanded = !commit.decisions.is_empty();
-    let defines =
-        (commit.records.iter()).any(|record| matches!(record, AuthoritativeRecordV1::Dataset(_)));
     let mut emitted = Vec::new();
     for record in &commit.records {
         // Each check reads its input from the next projection into an owned
@@ -136,10 +134,10 @@ pub(crate) fn validate_transition(
                 )?)
             }
             // A catalog of one currency that a command wrote after setup
-            // declares that currency.
+            // declares that currency. Setup's own catalog has no dataset
+            // before it.
             AuthoritativeRecordV1::UnitCatalog(catalog)
                 if commanded
-                    && !defines
                     && crate::policy::dataset(transition.prior()).is_ok()
                     && (catalog.units.iter()).all(|unit| unit.kind == UnitKind::Currency) =>
             {

@@ -106,30 +106,7 @@ impl DatasetEngine {
             return Err(EngineError::refused("unit.kind"));
         }
         unit.validate()?;
-        for catalog in state.records().of::<UnitCatalogV1>() {
-            if catalog
-                .units
-                .iter()
-                .any(|old| old.id == unit.id || old.native_code == unit.native_code)
-            {
-                return Err(EngineError::refused("unit").naming(catalog.id));
-            }
-        }
-        if state.records().contains_key(&request.unit_catalog.into()) {
-            return Err(EngineError::refused("unit_catalog").naming(request.unit_catalog));
-        }
-        Ok(DecisionPlan {
-            records: vec![AuthoritativeRecordV1::UnitCatalog(UnitCatalogV1 {
-                id: request.unit_catalog,
-                revision: RevisionV1::first(request.unit_catalog),
-                units: vec![unit.clone()],
-            })],
-            invalidations: vec![],
-            accounting: AccountingIntent::MetadataDeclaration(MetadataDeclarationV1 {
-                accounts: vec![],
-                units: vec![unit.clone()],
-            }),
-        })
+        crate::catalog::new_unit(state, request.unit_catalog, unit)
     }
 }
 
