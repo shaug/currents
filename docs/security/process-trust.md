@@ -300,6 +300,20 @@ nothing to standard output, and its exit status names the outcome:
 The synthetic build's Info.plist sets neither key, so the helper refuses every
 owner, sends nothing, shows nothing and exits 69.
 
+The app makes each durable change through `CommandFlow`
+(`native/CurrentsPlatform/Sources/CurrentsClient/CommandFlow.swift`). It
+previews the command, and on Approve `BundledHelper` launches the app's own
+`Contents/MacOS/currents-approve` with the app's session and the command's ID.
+The flow submits the previewed body unchanged only after the helper exits 0,
+with the approval text `helper`, which grants nothing; any other status ends
+the flow and sends nothing. A second press sends nothing more. After a lost
+answer the flow reconnects and asks `GetCommandResult` under the same command
+ID, and only `DefinitelyNotCommitted` frees it for a new preview. A
+`stale_basis` refusal needs a new preview under a new command ID and a new
+approval. The flow stores nothing, so a relaunched app sends nothing. A Debug
+build over a fixture file approves without the helper, because the fixture has
+no owner for the helper to reach.
+
 ### Reconnection and retries
 
 `XPCClient.connect()` drops any session it holds, runs a new bootstrap and

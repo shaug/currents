@@ -3,12 +3,14 @@ import CurrentsTransport
 import SwiftUI
 
 /// The Mac app: one window that shows the owner's status and the accounts
-/// it reads. It reaches the owner only through `XPCClient` as the `app`
-/// kind, and it restores no window content at launch.
+/// it reads, and a sheet for each change it makes. It reaches the owner only
+/// through `XPCClient` as the `app` kind, and it restores no window content
+/// at launch.
 @main
 struct CurrentsApp: App {
     @State private var model: OwnerStatusModel
     @State private var directory: DirectoryModel
+    @State private var commands: CommandFlow
     @State private var selection: Directory.Account.ID?
 
     init() {
@@ -16,7 +18,19 @@ struct CurrentsApp: App {
         _model = State(initialValue: OwnerStatusModel(
             registration: OwnerRegistration(service: SystemAgentService()), link: link
         ))
-        _directory = State(initialValue: DirectoryModel(read: ReadClient(link: link)))
+        let read = ReadClient(link: link)
+        _directory = State(initialValue: DirectoryModel(read: read))
+        _commands = State(initialValue: CommandFlow(read: read, link: link, launcher: Self.launcher(for: link)))
+    }
+
+    /// The bundled authorization helper. Over a `FixtureLink`, which has no
+    /// owner for the helper to reach, a launcher that approves every preview
+    /// without running the helper.
+    private static func launcher(for link: any OwnerLink) -> any ApprovalLauncher {
+        #if DEBUG
+        if link is FixtureLink { return FixtureApproval() }
+        #endif
+        return BundledHelper()
     }
 
     /// The owner's `XPCClient`. A Debug build launched with
@@ -54,6 +68,9 @@ struct CurrentsApp: App {
                 await model.refresh()
                 await directory.load()
             }
+            .sheet(isPresented: Binding { commands.state != .idle } set: { if !$0 { commands.cancel() } }) {
+                ApprovalSheet(flow: commands, directory: directory.reading.value)
+            }
         }
         .restorationBehavior(.disabled)
         .commands {
@@ -80,3 +97,10 @@ struct CurrentsApp: App {
         await directory.load()
     }
 }
+
+#if DEBUG
+/// Approves every preview without running the helper.
+private struct FixtureApproval: ApprovalLauncher {
+    func run(session: UUID, command: UUID) async -> HelperOutcome { .approved }
+}
+#endif

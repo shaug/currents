@@ -53,8 +53,8 @@ tests` JSON, rejects missing/skipped/failed or duplicate test cases, and require
 `cur_037_owner_states()`, `cur_037_app_bundle()`,
 `cur_037_directory_wire()`, `cur_037_directory_engine()`, `cur_039_4()`,
 `cur_039_exit_statuses()`, `cur_039_app_quit()`, `cur_039_cli_bundle()` and
-`cur_037_read_parity()`, `cur_037_4()` and
-`cur_037_capability_renewal()`. The
+`cur_037_read_parity()`, `cur_037_4()`, `cur_037_capability_renewal()`,
+`cur_037_3()` and `cur_037_helper_launch()`. The
 `CurrentsSynthetic` plan turns on Address
 Sanitizer for every test it runs. A macOS entry without exactly one
 `rust_build` receipt that has those arguments and exit 0 fails evaluation. The
@@ -200,6 +200,13 @@ connect once and send the same query once more, that a second such refusal
 gives `refused` with no third send, and that a `stale_basis` refusal makes it
 read the directory once and query once at the new head. Neither test opens a
 dataset.
+`cur_037_3()` in `native/Tests/CommandFlowTests.swift` drives `CommandFlow`
+over a fake `OwnerLink` and a fake `ApprovalLauncher`, and checks each rule
+`docs/security/process-trust.md` gives the flow. `cur_037_helper_launch()` runs
+the built CurrentsApp's `currents-approve` through `BundledHelper` with two
+synthetic UUIDs. It answers `ownerUnavailable` within ten seconds, because the
+synthetic build trusts no owner, and a `CommandFlow` over it sends no `Submit`.
+Neither test opens a dataset.
 None of these tests proves a real Keychain, LocalAuthentication, signing
 identity, launch by launchd or registration with macOS.
 `CurrentsPlatform`, `CurrentsClient`, the CurrentsApp and CurrentsOwner

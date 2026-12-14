@@ -1,0 +1,59 @@
+import Foundation
+
+/// How a run of the authorization helper ended.
+public enum HelperOutcome: Equatable, Sendable {
+    case approved, declined, notAuthenticated, noPending, ownerUnavailable
+    /// Any other exit status, such as 64 (`EX_USAGE`), or -1 when the
+    /// helper did not start.
+    case failed(Int32)
+
+    /// The outcome `currents-approve`'s exit status names.
+    init(status: Int32) {
+        self = switch status {
+        case 0: .approved
+        case 1: .declined
+        case 2: .notAuthenticated
+        case 3: .noPending
+        case EX_UNAVAILABLE: .ownerUnavailable
+        default: .failed(status)
+        }
+    }
+}
+
+/// Asks the owner to approve the preview that `session` made of `command`.
+/// `CommandFlow` submits only after it answers `approved`.
+public protocol ApprovalLauncher: Sendable {
+    func run(session: UUID, command: UUID) async -> HelperOutcome
+}
+
+/// The app's bundled `currents-approve`, which shows the owner the preview
+/// and asks them to authenticate.
+public struct BundledHelper: ApprovalLauncher {
+    public let executable: URL
+
+    /// The helper at `Contents/MacOS/currents-approve` in `app`.
+    public init(app: URL = Bundle.main.bundleURL) {
+        executable = app.appendingPathComponent("Contents/MacOS/currents-approve")
+    }
+
+    /// Runs the helper as `currents-approve --session <UUID> --command
+    /// <UUID>` with no input or output, waits for it to exit, and answers
+    /// the outcome its exit status names.
+    public func run(session: UUID, command: UUID) async -> HelperOutcome {
+        let child = Process()
+        child.executableURL = executable
+        child.arguments = ["--session", session.uuidString.lowercased(), "--command", command.uuidString.lowercased()]
+        child.standardInput = FileHandle.nullDevice
+        child.standardOutput = FileHandle.nullDevice
+        child.standardError = FileHandle.nullDevice
+        return await withCheckedContinuation { continuation in
+            child.terminationHandler = { continuation.resume(returning: HelperOutcome(status: $0.terminationStatus)) }
+            do {
+                try child.run()
+            } catch {
+                child.terminationHandler = nil
+                continuation.resume(returning: .failed(-1))
+            }
+        }
+    }
+}
