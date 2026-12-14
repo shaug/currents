@@ -50,8 +50,9 @@ const RATES: u32 = 803;
 const PURCHASE: u32 = 250;
 const ADOPTION: u32 = 300;
 
-/// Account `n`, named `name`, with its one component `n + 1` in `unit`.
-fn account(n: u32, unit: u32, name: &str) -> CatalogRequestV1 {
+/// Account `n`, named `name`, with its one component `n + 1` in `unit`,
+/// whose balances carry the original IDs `aliases` name on their connections.
+fn account(n: u32, unit: u32, name: &str, aliases: &[(u32, &str)]) -> CatalogRequestV1 {
     let mut request = fixture::catalog();
     request.revision_id = fixture::id(n + 2);
     request.catalog.component_id = fixture::id(n + 1);
@@ -59,6 +60,16 @@ fn account(n: u32, unit: u32, name: &str) -> CatalogRequestV1 {
     request.catalog.unit_id = fixture::id(unit);
     request.catalog.account_class = AccountClass::Asset;
     request.catalog.display_name = name.into();
+    request.catalog.aliases = (aliases.iter())
+        .map(|&(connection, original_id)| SourceAliasV1 {
+            source: SourceIdentityV1 {
+                source: "synthetic".into(),
+                connection_id: fixture::id(connection),
+                device_id: None,
+            },
+            original_id: original_id.into(),
+        })
+        .collect();
     request.ownership.account_id = request.catalog.account_id;
     request.origin = AccountOriginV1::External;
     request
@@ -92,9 +103,9 @@ async fn directory_journey(path: &Path) -> Vec<Value> {
     let (mut f, _) =
         bootstrap_genesis(path, &[], |_, _, _| {}, Arc::new(DomainPlanner), &[eur]).await;
     for (n, request) in (40_000..).zip([
-        account(10, USD, "Synthetic checking"),
-        account(20, USD, "Synthetic savings"),
-        account(60, EUR, "Synthetic euro account"),
+        account(10, USD, "Synthetic checking", &[]),
+        account(20, USD, "Synthetic savings", &[]),
+        account(60, EUR, "Synthetic euro account", &[]),
     ]) {
         submit(&mut f, n, OperationV1::SetAccountCatalog(request)).await;
     }
@@ -126,23 +137,6 @@ fn currency(n: u32, code: &str) -> UnitDefinition {
         native_code: code.into(),
         kind: UnitKind::Currency,
     }
-}
-
-/// Account `n`'s component `n + 1`, whose balances carry the original IDs
-/// `aliases` name on their connections.
-fn aliased(n: u32, name: &str, aliases: &[(u32, &str)]) -> CatalogRequestV1 {
-    let mut request = account(n, USD, name);
-    request.catalog.aliases = (aliases.iter())
-        .map(|&(connection, original_id)| SourceAliasV1 {
-            source: SourceIdentityV1 {
-                source: "synthetic".into(),
-                connection_id: fixture::id(connection),
-                device_id: None,
-            },
-            original_id: original_id.into(),
-        })
-        .collect();
-    request
 }
 
 /// The position journey: a fresh posted balance on checking, a stale one on
@@ -198,22 +192,23 @@ async fn position_journey(path: &Path) -> Vec<Value> {
     f.host
         .every_record
         .store(true, std::sync::atomic::Ordering::SeqCst);
-    let mut dining = account(50, USD, "Synthetic dining");
+    let mut dining = account(50, USD, "Synthetic dining", &[]);
     dining.catalog.account_class = AccountClass::Expense;
     dining.origin = AccountOriginV1::Internal(InternalAccountV1 {
         role: ControlRoleV1::ExpenseFlow,
         created_at: fixture::date("2026-01-01"),
     });
     for (n, request) in (40_000..).zip([
-        account(10, USD, "Synthetic card"),
-        aliased(20, "Synthetic checking", &[(S1, "checking-1")]),
-        aliased(30, "Synthetic savings", &[(S2, "savings-1")]),
-        aliased(
+        account(10, USD, "Synthetic card", &[]),
+        account(20, USD, "Synthetic checking", &[(S1, "checking-1")]),
+        account(30, USD, "Synthetic savings", &[(S2, "savings-1")]),
+        account(
             40,
+            USD,
             "Synthetic joint account",
             &[(S1, "joint-1"), (S2, "joint-2")],
         ),
-        account(60, EUR, "Synthetic euro account"),
+        account(60, EUR, "Synthetic euro account", &[]),
         dining,
     ]) {
         submit(&mut f, n, OperationV1::SetAccountCatalog(request)).await;

@@ -312,34 +312,25 @@ extension KeyedDecodingContainer {
     }
 }
 
-// The `PositionResponseV1` parts the app shows. A
-// struct decodes only the fields it names; its enums and tagged unions throw
-// on a value they do not know.
+// The `PositionResponseV1` parts the app shows. A struct decodes only the
+// fields it names; its enums and tagged unions throw on a value they do not
+// know.
 
 /// A `PositionResponseV1`, which a `QueryPosition` answers.
 public struct PositionV1: QueryOutput {
     public static let kind = "Position"
 
     /// A balance the engine selected or found in conflict, or the latest of
-    /// another kind.
+    /// another kind, or one of the owner's manual observations, which has no
+    /// kind.
     public struct Assertion: Decodable, Sendable {
         public let id: UUID
         public let component: UUID
         public let amount: Amount
-        public let kind: String
+        public let kind: String?
         public let asOf: TemporalValue
 
         private enum CodingKeys: String, CodingKey { case id, component, amount, kind, asOf = "as_of" }
-    }
-
-    /// One of the owner's manual observations.
-    public struct ManualAssertion: Decodable, Sendable {
-        public let id: UUID
-        public let component: UUID
-        public let amount: Amount
-        public let asOf: TemporalValue
-
-        private enum CodingKeys: String, CodingKey { case id, component, amount, asOf = "as_of" }
     }
 
     /// The count and net of a component's live legs.
@@ -411,7 +402,7 @@ public struct PositionV1: QueryOutput {
     }
 
     public let assertions: [Assertion]
-    public let manualAssertions: [ManualAssertion]
+    public let manualAssertions: [Assertion]
     public let movements: [Movements]
     public let anchoredBalance: [Anchored]
     public let selectedBasis: [UUID]

@@ -20,6 +20,45 @@ private func journeyValue<T>(_ object: Any?, _ path: String) throws -> T {
     try #require((object as? NSDictionary)?.value(forKeyPath: path) as? T)
 }
 
+/// An owner link whose directory lists 257 components and whose every query
+/// answers an empty position with an exact aggregate.
+private actor PagedPositionLink: OwnerLink {
+    private(set) var sent: [Data] = []
+    func connect() -> UUID { UUID() }
+    var session: UUID? { nil }
+    func create() -> SetupCode { .ok }
+    func unlock(reason: String) -> SetupCode { .ok }
+
+    func send(_ request: Data) -> OwnerAnswer {
+        sent.append(request)
+        let id = { (n: Int) in String(format: "00000000-0000-0000-0000-%012d", n) }
+        let basis = #""dataset_id": "\#(id(1000))", "through_commit": "1", "query_semantics_version": 1, "selection_policy_version": 1, "unit_catalog_version": 1"#
+        let entries = [#"{"kind": "Unit", "value": {"exponent": 2, "kind": "Currency", "native_code": "USD", "unit_id": "\#(id(1))"}}"#] + (1 ... 257).map {
+            #"{"kind": "Component", "value": {"account_class": "Asset", "account_id": "\#(id($0))", "component_id": "\#(id($0))", "display_name": "Synthetic \#($0)", "lifecycle": "Open", "unit_id": "\#(id(1))"}}"#
+        }
+        let lists = ["assertions", "manual_assertions", "movements", "anchored_balance", "selected_basis", "pending", "freshness", "coverage", "discrepancies", "missing_inputs", "conversions"]
+        let directory = #"{"kind": "Directory", "value": {\#(basis), "entries": [\#(entries.joined(separator: ","))], "health": ["healthy"], "next_cursor": null, "processed_head": "1"}}"#
+        let position = #"{"kind": "Query", "value": {"processed_head": "1", "health": ["healthy"], "basis": {\#(basis), "effective_scope": {"start": null, "end": "2026-11-15", "basis": "Effective"}, "evaluation_instant": "2026-11-15T12:00:00Z"}, "output": {"kind": "Position", "value": {\#(lists.map { "\"\($0)\": []" }.joined(separator: ", ")), "aggregate": {"kind": "Exact", "value": {"coefficient": "1", "scale": 0, "unit_id": "\#(id(1))"}}}}}}"#
+        let kind = (try? JSONSerialization.jsonObject(with: request) as? NSDictionary)?["kind"] as? String
+        return .response(Data((kind == "Directory" ? directory : position).utf8))
+    }
+}
+
+/// Past 256 components the model sends two queries at one basis and writes
+/// one household row with no total.
+@MainActor private func pagedHousehold() async throws {
+    let link = PagedPositionLink()
+    let read = ReadClient(link: link, clock: { Date(timeIntervalSince1970: 1_794_744_000) })
+    let positions = PositionModel(read: read, directory: DirectoryModel(read: read))
+    await positions.load(effectiveEnd: CivilDate(year: 2026, month: 11, day: 15))
+    let rows = try #require(positions.reading.value)
+    #expect(rows.count == 1 && rows[0].component == nil && rows[0].text.hasPrefix("Household total not shown"))
+    let queries = try await link.sent.dropFirst().map { try #require(JSONSerialization.jsonObject(with: $0) as? NSDictionary) }
+    let scopes: [[String]] = try queries.map { try journeyValue($0, "value.value.scope.components") }
+    let bases: [NSDictionary] = try queries.map { try journeyValue($0, "value.value.basis") }
+    #expect(scopes.map(\.count) == [256, 1] && Set(bases).count == 1)
+}
+
 @MainActor @Test func cur_037_1() async throws {
     let (pairs, link) = try positionJourney()
     let noon: @Sendable () -> Date = { Date(timeIntervalSince1970: 1_794_744_000) }
@@ -39,6 +78,7 @@ private func journeyValue<T>(_ object: Any?, _ path: String) throws -> T {
     #expect(scopes.joined().map { $0.uppercased() } == components.map(\.id.uuidString))
     let bases: [NSDictionary] = try sent.dropFirst().map { try journeyValue($0, "value.value.basis") }
     #expect(Set(bases).count == 1)
+    try await pagedHousehold()
 
     // Each row's amount is the amount the answer selects, written by
     // `AmountText`.

@@ -210,15 +210,12 @@ the built CurrentsApp's `currents-approve` through `BundledHelper` with two
 synthetic UUIDs. It answers `ownerUnavailable` within ten seconds, because the
 synthetic build trusts no owner, and a `CommandFlow` over it sends no `Submit`.
 Neither test opens a dataset.
-`cur_037_1()` in `native/Tests/PositionJourneyTests.swift` reads positions
-over a `FixtureLink` that replays `fixtures/native/v1/position-journey.json`,
-which `cur_037_native_fixtures` also records. It checks that `PositionModel`
-sends the directory request and then position queries at one basis whose
-scopes name every component once, that each row's amount is `AmountText` of
-the amount the answer selects, and that the household row names its kind, its
-known amount and each omitted component. The stale, conflicting, unopened and
-EUR components' rows say "Stale" with the threshold, "Conflict" with both
-amounts, "Unknown opening", and the rate's freshness. It opens no dataset.
+`cur_037_1()` in `native/Tests/PositionJourneyTests.swift` replays
+`fixtures/native/v1/position-journey.json`, which `cur_037_native_fixtures`
+records. It checks `PositionModel`'s queries and their one basis, each row's
+selected amount, the household row, the stale, conflict, unknown opening and
+rate freshness words, and that past 256 components the household row shows no
+total. It opens no dataset.
 None of these tests proves a real Keychain, LocalAuthentication, signing
 identity, launch by launchd or registration with macOS.
 `CurrentsPlatform`, `CurrentsClient`, the CurrentsApp and CurrentsOwner

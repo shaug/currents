@@ -31,8 +31,8 @@ public final class PositionModel {
 
     /// Reads the position of every component the directory lists, at most
     /// 256 to a query, every query at the first one's basis. It reads the
-    /// directory first when it holds none. Each page adds a row per
-    /// component and one for its aggregate.
+    /// directory first when it holds none. It writes a row per component
+    /// and one for the household.
     public func load(effectiveEnd: CivilDate) async {
         if directory.reading.value == nil { await directory.load() }
         guard let names = directory.reading.value else {
@@ -55,7 +55,7 @@ public final class PositionModel {
             }
             last = page.map { pages + [$0] }
         }
-        reading = last.map { $0.flatMap { PositionRow.rows($0, names) } }
+        reading = last.map { PositionRow.rows($0, names) }
     }
 }
 
@@ -80,14 +80,21 @@ extension Reading {
 }
 
 extension PositionRow {
-    /// One row for each component `page` names, in the directory's order,
-    /// then one for its aggregate.
-    static func rows(_ page: PositionV1, _ names: Directory) -> [PositionRow] {
+    /// One row for each component `pages` name, in the directory's order,
+    /// then one for the household. Each page's aggregate covers only its own
+    /// components, so the household row shows an aggregate only when one page
+    /// names every component.
+    static func rows(_ pages: [PositionV1], _ names: Directory) -> [PositionRow] {
+        guard let page = pages.first else { return [] }
         let words = Words(units: names.units)
         let components = names.accounts.flatMap(\.components)
-        let scope = Set(page.movements.map(\.component))
-        let rows = components.filter { scope.contains($0.id) }.map { component in
-            row(component, page, words)
+        let rows = pages.flatMap { page in
+            let scope = Set(page.movements.map(\.component))
+            return components.filter { scope.contains($0.id) }.map { row($0, page, words) }
+        }
+        guard pages.count == 1 else {
+            let text = "Household total not shown. Its \(components.count) components take \(pages.count) queries, and each query's aggregate covers only its own components"
+            return rows + [PositionRow(component: nil, amount: nil, text: text)]
         }
         let name = { (id: UUID) in components.first { $0.id == id }?.displayName ?? "an unlisted component" }
         var aggregate = switch page.aggregate {
@@ -113,8 +120,7 @@ extension PositionRow {
         let selected = Set(page.selectedBasis)
         let balances = page.assertions.filter { $0.component == id && $0.kind == "Posted" }
         let manual = page.manualAssertions.filter { $0.component == id }
-        let chosen = balances.filter { selected.contains($0.id) }.map { ($0.id, $0.amount, $0.asOf) }
-            + manual.filter { selected.contains($0.id) }.map { ($0.id, $0.amount, $0.asOf) }
+        let chosen = (balances + manual).filter { selected.contains($0.id) }.map { ($0.id, $0.amount, $0.asOf) }
         var parts = [component.displayName]
         let amount = chosen.first.map { words.amount($0.1) }
         if let amount, let first = chosen.first {
