@@ -4,11 +4,13 @@ import SwiftUI
 
 /// A report: its kind, accounts, range, date basis and refund dating; a
 /// table of its rows, then its rows without a date; its incomplete ranges,
-/// its disclosure and the reading's state.
+/// its disclosure and the reading's state and action.
 struct ReportsView: View {
     @Bindable var model: ReportModel
     let accounts: [Directory.Account]
     let today: CivilDate
+    /// Runs the reading's action and reads the report again.
+    let perform: (ReadingAction) -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -51,7 +53,7 @@ struct ReportsView: View {
             }
             Button("Load more") { Task { await model.nextPage() } }
                 .disabled(page?.nextCursor == nil)
-            ReadingStateView(reading: model.reading) { _ in Task { await model.load(effectiveEnd: today) } }
+            ReadingStateView(reading: model.reading, perform: perform)
         }
         .padding()
         .task(id: choices) { await model.load(effectiveEnd: today) }

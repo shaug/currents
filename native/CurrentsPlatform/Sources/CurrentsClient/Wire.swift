@@ -644,6 +644,55 @@ public enum ResolvedValueV1: Decodable, Equatable, Sendable {
     }
 }
 
+extension ResolvedValueV1 {
+    /// The value's words: its names in `listed`, the provider's text, or
+    /// "Conflict", "Split" or "Unknown".
+    func words(_ listed: [DirectoryOrganization]?) -> String {
+        let named = { (id: UUID) in listed?.first { $0.id == id }?.text ?? id.uuidString.lowercased() }
+        return switch self {
+        case .reference(let id): named(id)
+        case .text(let text): text
+        case .tags(let ids): ids.map(named).joined(separator: ", ")
+        case .conflict: "Conflict"
+        case .split: "Split"
+        case .unknown: "Unknown"
+        }
+    }
+}
+
+/// One page of the register: a `HistoryResponseV1` of the `Legs` listing.
+/// It decodes only the lists that listing fills.
+public struct HistoryResponseV1: QueryOutput {
+    public static let kind = "History"
+    public let items: [HistoryItemV1]
+    public let unknownDateBucket: [HistoryItemV1]
+    public let incompleteBuckets: [IncompleteBucketV1]
+    public let nextCursor: String?
+
+    private enum CodingKeys: String, CodingKey {
+        case items, unknownDateBucket = "unknown_date_bucket", incompleteBuckets = "incomplete_buckets"
+        case nextCursor = "next_cursor"
+    }
+}
+
+/// One leg the register lists: its account, the amount the engine gives,
+/// its dates, the observation versions behind it and its values.
+public struct HistoryItemV1: Decodable, Sendable {
+    public let leg: UUID
+    public let account: UUID
+    public let amount: SourceValue<Amount>
+    public let effective: TemporalValue
+    public let posting: TemporalValue
+    public let evidence: [UUID]
+    public let values: LegValuesV1
+}
+
+/// An account whose range on the filter's date basis no source covers.
+public struct IncompleteBucketV1: Decodable, Sendable {
+    public let accounts: [UUID]
+    public let scope: DateScope
+}
+
 /// One page of a `ReportResponseV1`, which a `QueryReport` answers: its
 /// rows, its rows without a date, the ranges its sources do not cover and
 /// the next page's cursor, nil on the last.
@@ -663,16 +712,10 @@ public struct ReportResponseV1: QueryOutput {
         private enum CodingKeys: String, CodingKey { case accounts, dateBasis = "date_basis", refunds, amounts }
     }
 
-    /// A range of read accounts that the sources do not cover.
-    public struct IncompleteBucket: Decodable, Sendable {
-        public let accounts: [UUID]
-        public let scope: DateScope
-    }
-
     public let disclosure: Disclosure
     public let rows: [ReportRowV1]
     public let unknownDate: [ReportRowV1]
-    public let incompleteBuckets: [IncompleteBucket]
+    public let incompleteBuckets: [IncompleteBucketV1]
     public let nextCursor: String?
 
     private enum CodingKeys: String, CodingKey {

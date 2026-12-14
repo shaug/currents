@@ -53,6 +53,8 @@ public final class ReportModel {
 
     @ObservationIgnored private let read: ReadClient
     @ObservationIgnored private let directory: DirectoryModel
+    /// Counts loads, so an answer that a later load overtook shows nothing.
+    @ObservationIgnored private var generation = 0
 
     public init(read: ReadClient, directory: DirectoryModel) {
         (self.read, self.directory) = (read, directory)
@@ -62,20 +64,22 @@ public final class ReportModel {
     /// effective scope that ends on `effectiveEnd`. It reads the directory
     /// first when it holds none, for the rows' names.
     public func load(effectiveEnd: CivilDate) async {
+        generation += 1
+        let (current, kind, query) = (generation, kind, report(cursor: nil))
         if directory.reading.value == nil { await directory.load() }
         let names = directory.reading.value
-        let page = await read.query(report(cursor: nil), effectiveEnd: effectiveEnd)
-        reading = page.map { ReportPage(first: $0, kind: kind, names: names) }
+        let page = await read.query(query, effectiveEnd: effectiveEnd)
+        if current == generation { reading = page.map { ReportPage(first: $0, kind: kind, names: names) } }
     }
 
     /// Reads the page after the last one at the first page's basis and
     /// appends its rows and rows without a date. It does nothing after the
-    /// last page.
+    /// last page, and shows nothing when a load or page overtook it.
     public func nextPage() async {
         guard let shown = reading.value, let cursor = shown.nextCursor, let basis = reading.basis else { return }
-        let names = directory.reading.value
+        let (current, names) = (generation, directory.reading.value)
         let page = await read.query(report(cursor: cursor), at: basis)
-        reading = page.map { shown.appending($0, names: names) }
+        if current == generation, reading.value == shown { reading = page.map { shown.appending($0, names: names) } }
     }
 
     /// The `QueryReport` of the owner's choices. The accounts go in the
