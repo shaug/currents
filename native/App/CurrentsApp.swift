@@ -2,8 +2,8 @@ import CurrentsClient
 import CurrentsTransport
 import SwiftUI
 
-/// The Mac app: one window that shows the owner's status and the accounts
-/// it reads, and a sheet for each change it makes. It reaches the owner only
+/// The Mac app: one window that shows the owner's status, the accounts it
+/// reads and the register, and a sheet for each change it makes. It reaches the owner only
 /// through `XPCClient` as the `app` kind, and it restores no window content
 /// at launch.
 @main
@@ -11,15 +11,28 @@ struct CurrentsApp: App {
     @State private var model: OwnerStatusModel
     @State private var directory: DirectoryModel
     @State private var commands: CommandFlow
-    @State private var selection: Directory.Account.ID?
+    @State private var register: HistoryModel
+    @State private var selection: Sidebar?
 
     init() {
         let link = Self.link()
         _model = State(initialValue: OwnerStatusModel(
             registration: OwnerRegistration(service: SystemAgentService()), link: link
         ))
-        let read = ReadClient(link: link)
-        _directory = State(initialValue: DirectoryModel(read: read))
+        let day = Calendar.current.dateComponents([.year, .month, .day], from: Date())
+        var today = CivilDate(year: day.year ?? 1970, month: day.month ?? 1, day: day.day ?? 1)
+        var read = ReadClient(link: link)
+        #if DEBUG
+        // A fixture answers only the requests it recorded, so the app sends
+        // them at the fixture's instant and date.
+        if let fixture = link as? FixtureLink, let instant = fixture.instant {
+            read = ReadClient(link: link, clock: { instant })
+            today = fixture.end ?? today
+        }
+        #endif
+        let directory = DirectoryModel(read: read)
+        _directory = State(initialValue: directory)
+        _register = State(initialValue: HistoryModel(read: read, directory: directory, today: today))
         _commands = State(initialValue: CommandFlow(read: read, link: link, launcher: Self.launcher(for: link)))
     }
 
@@ -55,13 +68,21 @@ struct CurrentsApp: App {
                         ForEach(directory.reading.value?.accounts ?? []) { account in
                             Text(account.displayName)
                                 .accessibilityLabel(account.displayName)
+                                .tag(Sidebar.account(account.id))
                         }
+                    }
+                    Section("Register") {
+                        Text("Register").tag(Sidebar.register)
                     }
                 }
             } detail: {
-                VStack(spacing: 16) {
-                    OwnerStatusView(model: model)
-                    ReadingStateView(reading: directory.reading) { action in Task { await read(after: action) } }
+                if selection == .register {
+                    RegisterView(model: register)
+                } else {
+                    VStack(spacing: 16) {
+                        OwnerStatusView(model: model)
+                        ReadingStateView(reading: directory.reading) { action in Task { await read(after: action) } }
+                    }
                 }
             }
             .task {
@@ -96,6 +117,12 @@ struct CurrentsApp: App {
         }
         await directory.load()
     }
+}
+
+/// What the sidebar selects: an account or the register.
+private enum Sidebar: Hashable {
+    case account(UUID)
+    case register
 }
 
 #if DEBUG

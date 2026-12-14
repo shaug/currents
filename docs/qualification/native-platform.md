@@ -54,8 +54,8 @@ tests` JSON, rejects missing/skipped/failed or duplicate test cases, and require
 `cur_037_directory_wire()`, `cur_037_directory_engine()`, `cur_039_4()`,
 `cur_039_exit_statuses()`, `cur_039_app_quit()`, `cur_039_cli_bundle()`,
 `cur_040_agent_scope()`, `cur_037_read_parity()`, `cur_037_4()`,
-`cur_037_capability_renewal()`, `cur_037_3()`, `cur_037_helper_launch()` and
-`cur_037_1()`. The
+`cur_037_capability_renewal()`, `cur_037_3()`, `cur_037_helper_launch()`,
+`cur_037_1()` and `cur_037_history_register()`. The
 `CurrentsSynthetic` plan turns on Address
 Sanitizer for every test it runs. A macOS entry without exactly one
 `rust_build` receipt that has those arguments and exit 0 fails evaluation. The
@@ -216,6 +216,14 @@ records. It checks `PositionModel`'s queries and their one basis, each row's
 selected amount, the household row, the stale, conflict, unknown opening and
 rate freshness words, and that past 256 components the household row shows no
 total. It opens no dataset.
+`cur_037_history_register()` in `native/Tests/HistoryJourneyTests.swift`
+replays `fixtures/native/v1/history-journey.json`, which
+`cur_037_native_fixtures` records. It checks that `HistoryModel`'s rows list
+each recorded answer's items in order with their words, the split leg's
+portion under the category filter, the unposted leg under "Unknown date" on
+the posting basis, the incomplete row and both empty states, and the category
+search. Over a scripted link, `nextPage()` keeps the first page's filter and
+basis after the directory's head moves. It opens no dataset.
 None of these tests proves a real Keychain, LocalAuthentication, signing
 identity, launch by launchd or registration with macOS.
 `CurrentsPlatform`, `CurrentsClient`, the CurrentsApp and CurrentsOwner

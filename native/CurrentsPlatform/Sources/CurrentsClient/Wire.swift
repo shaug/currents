@@ -522,3 +522,73 @@ public struct Seconds: Decodable, Equatable, Sendable {
         self.value = value
     }
 }
+
+/// One page of the register: a `HistoryResponseV1` of the `Legs` listing.
+/// It decodes only the lists that listing fills.
+public struct HistoryResponseV1: QueryOutput {
+    public static let kind = "History"
+    public let items: [HistoryItemV1]
+    public let unknownDateBucket: [HistoryItemV1]
+    public let incompleteBuckets: [IncompleteBucketV1]
+    public let nextCursor: String?
+
+    private enum CodingKeys: String, CodingKey {
+        case items, unknownDateBucket = "unknown_date_bucket", incompleteBuckets = "incomplete_buckets"
+        case nextCursor = "next_cursor"
+    }
+}
+
+/// One leg the register lists: its account, the amount the engine gives,
+/// its dates, the observation versions behind it and its values.
+public struct HistoryItemV1: Decodable, Sendable {
+    public let leg: UUID
+    public let account: UUID
+    public let amount: SourceValue<Amount>
+    public let effective: TemporalValue
+    public let posting: TemporalValue
+    public let evidence: [UUID]
+    public let values: LegValuesV1
+}
+
+/// An account whose range on the filter's date basis no source covers.
+public struct IncompleteBucketV1: Decodable, Sendable {
+    public let accounts: [UUID]
+    public let scope: DateScope
+}
+
+/// A leg's resolved party and category, and the description its source
+/// reported.
+public struct LegValuesV1: Decodable, Sendable {
+    public let party: ResolvedValueV1
+    public let category: ResolvedValueV1
+    public let description: SourceValue<String>
+}
+
+/// A leg's party or category, without the tier that gave it.
+public enum ResolvedValueV1: Decodable, Equatable, Sendable {
+    /// A party's or category's ID.
+    case reference(UUID)
+    /// The provider's text.
+    case text(String)
+    case conflict, split, unknown
+
+    private enum Key: String, CodingKey { case kind, value }
+
+    public init(from decoder: any Decoder) throws {
+        let resolved = try decoder.container(keyedBy: Key.self)
+        switch try resolved.decode(String.self, forKey: .kind) {
+        case "Known":
+            let known = try resolved.nestedContainer(keyedBy: Key.self, forKey: .value)
+            let value = try known.nestedContainer(keyedBy: Key.self, forKey: .value)
+            switch try value.decode(String.self, forKey: .kind) {
+            case "Reference": self = .reference(try value.decode(UUID.self, forKey: .value))
+            case "Text": self = .text(try value.decode(String.self, forKey: .value))
+            default: throw DecodingError.dataCorruptedError(forKey: .kind, in: value, debugDescription: "unknown value")
+            }
+        case "Conflict": self = .conflict
+        case "Split": self = .split
+        case "Unknown": self = .unknown
+        default: throw DecodingError.dataCorruptedError(forKey: .kind, in: resolved, debugDescription: "unknown kind")
+        }
+    }
+}
