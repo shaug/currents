@@ -302,6 +302,20 @@ fn security_samples(w: &mut World, seca: UnitDefinition) -> Pin<Box<dyn Future<O
     })
 }
 
+/// Plans a dataset's setup over an empty dataset, the only state it plans
+/// over, and previews a currency declared after setup.
+fn setup_samples(w: &mut World) -> Pin<Box<dyn Future<Output = ()> + '_>> {
+    Box::pin(async move {
+        let native = NativeHead {
+            checkpoint: Digest([0; 32]),
+        };
+        let empty = DomainState::new(AccountingIndex::empty(native));
+        w.plan_over("DefineDataset@empty", golden("DefineDataset"), empty);
+        w.sample("DeclareCurrency@head", golden("DeclareCurrency"))
+            .await;
+    })
+}
+
 /// Previews the owner's agent grant.
 fn grant_sample(w: &mut World) -> Pin<Box<dyn Future<Output = ()> + '_>> {
     Box::pin(async move {
@@ -1016,15 +1030,7 @@ async fn only_named_cases_run_the_full_audit() {
         legs: vec![duplicates[1].event.legs[0]],
     });
     w.plan("AdoptRuleValues@head", adoption);
-    // A dataset's setup plans only over an empty dataset, and a currency
-    // only after setup.
-    let native = NativeHead {
-        checkpoint: Digest([0; 32]),
-    };
-    let empty = DomainState::new(AccountingIndex::empty(native));
-    w.plan_over("DefineDataset@empty", golden("DefineDataset"), empty);
-    w.sample("DeclareCurrency@head", golden("DeclareCurrency"))
-        .await;
+    setup_samples(&mut w).await;
 
     // An identity correction of the second duplicate's recognition, and an
     // opening of savings account B with a replacement that backfills one
