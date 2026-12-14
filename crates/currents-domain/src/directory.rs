@@ -13,7 +13,7 @@ use currents_types::{
     queries::{DirectoryComponentV1, DirectoryEntryV1, DirectoryOrganizationV1, DirectoryUnitV1},
     state::DomainState,
 };
-use serde_json::{Value, json};
+use serde_json::Value;
 use std::collections::BTreeMap;
 use uuid::Uuid;
 
@@ -32,20 +32,7 @@ impl DirectoryEngine {
         cursor: Option<&str>,
     ) -> Result<(Vec<DirectoryEntryV1>, Option<String>), EngineError> {
         let pager = Pager::at(Listing::Directory, state.through(), &Value::Null)?;
-        let after: Option<Key> = pager
-            .after(cursor)?
-            .map(serde_json::from_value)
-            .transpose()
-            .map_err(|_| EngineError::refused("page_cursor"))?;
-        let mut entries = Self::entries(state)?;
-        entries.retain(|(key, _)| after.is_none_or(|after| *key > after));
-        let (page, next) = pager.page(
-            entries,
-            |(key, _)| json!(key),
-            |(_, entry)| serde_json::to_vec(entry).map_or(usize::MAX, |bytes| bytes.len()),
-            |_| true,
-        )?;
-        Ok((page.into_iter().map(|(_, entry)| entry).collect(), next))
+        crate::history::paged(&pager, cursor, Self::entries(state)?)
     }
 
     /// The current version of the unit catalog the dataset names, or 1
@@ -57,7 +44,7 @@ impl DirectoryEngine {
             .map_or(1, |catalog| catalog.revision.version)
     }
 
-    /// Every entry with its key, in key order: each unit once, each
+    /// Every entry with its key: each unit once, each
     /// component at its current catalog revision, and each party, category
     /// and tag at its current revision.
     fn entries(state: &DomainState) -> Result<Vec<(Key, DirectoryEntryV1)>, EngineError> {
@@ -115,7 +102,6 @@ impl DirectoryEngine {
             let key = (2, first.id.uuid());
             entries.push((key, DirectoryEntryV1::Organization(definition)));
         }
-        entries.sort_by_key(|(key, _)| *key);
         Ok(entries)
     }
 }

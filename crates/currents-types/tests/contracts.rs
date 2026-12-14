@@ -276,7 +276,7 @@ fn strict_bounds() {
     );
     let requests: Vec<currents_protocol::RequestV1> =
         decode(fixture("requests.json").as_bytes()).unwrap();
-    assert_eq!(requests.len(), 6);
+    assert_eq!(requests.len(), 7);
     let mut missing = dtos["CommandResultV1"].clone();
     missing.as_object_mut().unwrap().remove("commit");
     refuses(

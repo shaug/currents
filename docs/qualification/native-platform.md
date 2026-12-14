@@ -50,6 +50,7 @@ tests` JSON, rejects missing/skipped/failed or duplicate test cases, and require
 `cur_036_lock_before_handshake()`, `cur_036_client_scopes()`,
 `cur_036_host_session_renewal()`, `cur_036_helper_approval()`,
 `cur_036_helper_refusals()`, `cur_036_helper_bundle()`,
+`cur_037_owner_states()`, `cur_037_app_bundle()`,
 `cur_037_directory_wire()` and `cur_037_directory_engine()`. The
 `CurrentsSynthetic` plan turns on Address
 Sanitizer for every test it runs. A macOS entry without exactly one
@@ -65,11 +66,14 @@ is supplied to the evidence aggregator; it cannot certify shipping today.
 ## Fixtures and boundaries
 
 The checked-in project exposes CurrentsApp, CurrentsOwner, CurrentsCapture and
-CurrentsPlatformTests schemes. Minimal app/owner fixtures are synthetic `.app`
-bundles whose executables exercise the Swift actor and private C-header
-roundtrip. CurrentsApp also holds the owner process `currentsd` in
-`Contents/MacOS` and its LaunchAgent plist in `Contents/Library/LaunchAgents`,
-but nothing registers or starts it. The fixtures implement no C14 financial ABI.
+CurrentsPlatformTests schemes. CurrentsApp is the SwiftUI Mac app
+(`native/App/`): one window that shows the owner's status, built on the
+macOS-only `CurrentsClient` library. It also holds the owner process
+`currentsd` in `Contents/MacOS` and its LaunchAgent plist in
+`Contents/Library/LaunchAgents`, which it registers only when the owner presses
+Set Up. CurrentsOwner is a synthetic `.app` fixture whose executable exercises
+the Swift actor and private C-header roundtrip. Neither implements the C14
+financial ABI.
 The Swift package uses Swift 6 with strict concurrency, macOS 15.0 and iOS 18.0
 minimums. CurrentsCapture uses the separate capture synthetic plan; no signed
 production or financial acquisition operation is invoked.
@@ -153,10 +157,22 @@ gets no reply.
 built CurrentsApp's `currents-approve`. With no arguments it exits 64, and
 with two synthetic UUIDs it exits 69 within ten seconds, because the synthetic
 build's trust refuses every owner. Neither run writes to standard output.
+`cur_037_owner_states()` in `native/Tests/ClientStatusTests.swift` drives
+`CurrentsClient`'s `OwnerStatusModel` over a fake `OwnerLink` and the
+synthetic agent service. It checks the status each registration state and
+each `XPCClientError` gives, that only an enabled registration connects, that
+unlock, create and Set Up each call the owner once per action, and that a
+locked status stays locked for five seconds until a retry.
+`cur_037_app_bundle()` reads the built CurrentsApp: its executable exports and
+imports no `currents_` symbol and links neither CoreSpotlight, QuickLookUI nor
+QuickLookThumbnailing, its Info.plist has no `NSUserActivityTypes` or
+`NSServices`, it has no `Contents/PlugIns`, and it still holds `currentsd` and
+the LaunchAgent plist. The tests never open the app's window; the owner
+checks it by hand.
 None of these tests proves a real Keychain, LocalAuthentication, signing
 identity, launch by launchd or registration with macOS.
-`CurrentsPlatform`, the app fixtures' own executables and the iOS targets link
-no Rust.
+`CurrentsPlatform`, `CurrentsClient`, the CurrentsApp and CurrentsOwner
+executables and the iOS targets link no Rust.
 
 `CurrentsProductionQualification` is a distinct plan with an explicit failing
 prerequisite assertion. It is not an empty successful plan and does not substitute
