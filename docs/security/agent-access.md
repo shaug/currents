@@ -18,7 +18,9 @@ those accounts:
 - A filter or position scope that names a hidden account or component gets
   the same refusal as one that names an account or component that does not
   exist. A history or report filter gets `refused("accounts")` naming the
-  UUID the caller sent, and a position scope gets `refused("scope")`.
+  UUID the caller sent. A position scope that names a hidden account gets
+  `refused("scope")`, and one that names a hidden component gets
+  `refused("component_id")` naming that component.
 - A transfer or refund link with a leg on a hidden account is not a transfer
   or link for this reader. Its visible leg counts as an ordinary leg with no
   counterpart, so a transfer to a hidden account reads as money leaving. The
@@ -28,13 +30,11 @@ those accounts:
   brokerage total has no part on a hidden account, and an alias that a
   hidden component declares binds nothing.
 - The review inbox lists the live legs on visible accounts and the review
-  records that name no hidden account and no leg, component or observation
-  on one. An observation is on a hidden account when a leg there allocates
-  it or an alias of a component there binds it. A
-  hidden review record reads as one that does not exist, so a visible leg
-  it governs reads as the latest visible record says, or as unreviewed.
-  A `targets` filter that names a hidden record answers as one that names
-  a record that does not exist.
+  records whose targets are all legs on visible accounts. A review of any
+  other record reads as one that does not exist, so a visible leg it
+  governs reads as the latest listed record says, or as unreviewed. A
+  `targets` filter that names a hidden record answers as one that names a
+  record that does not exist.
 - The directory lists the components on visible accounts. Units, parties,
   categories and tags belong to the household, so it lists them for every
   session.

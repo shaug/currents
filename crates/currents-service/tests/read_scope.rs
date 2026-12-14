@@ -61,8 +61,9 @@ const B: u32 = 60;
 /// that component's catalog revision, and its manual observation.
 const ON_B: [u32; 10] = [B, 341, 3002, 240, 340, 343, 3011, B + 1, B + 2, 5203];
 /// The commands that record the reviews: of A's −40 leg, of A's 25 leg
-/// and B's leg, of B's leg alone, and of the observation of B's leg.
-const REVIEWS: [u128; 4] = [43_000, 43_001, 43_002, 43_003];
+/// and B's leg, of B's leg alone, of the observation of B's leg, and of the
+/// observation of A's −40 leg.
+const REVIEWS: [u128; 5] = [43_000, 43_001, 43_002, 43_003, 43_004];
 
 /// The review record command `n` records.
 fn review_id(n: u128) -> RecordId {
@@ -71,7 +72,7 @@ fn review_id(n: u128) -> RecordId {
 
 /// Every record on B, and the reviews that name B's leg or its observation.
 fn on_b() -> Vec<RecordId> {
-    let reviews = REVIEWS[1..].iter().map(|n| review_id(*n));
+    let reviews = REVIEWS[1..4].iter().map(|n| review_id(*n));
     ON_B.map(fixture::id).into_iter().chain(reviews).collect()
 }
 
@@ -81,7 +82,7 @@ fn on_b() -> Vec<RecordId> {
 /// B's leg, and a transfer of 100 from A to B on November 2. A's manual
 /// observations say 1,000 on November 1 and 900 on November 3, and B's,
 /// which the household holds half of, says 500 or 700 on November 1. The
-/// four reviews of `REVIEWS` follow. B's own leg, observation and reviews
+/// five reviews of `REVIEWS` follow. B's own leg, observation and reviews
 /// differ by variant.
 async fn dataset(path: &Path, variant: usize) -> Fixture {
     let text = ["synthetic payee one", "synthetic payee two"][variant];
@@ -197,6 +198,7 @@ async fn dataset(path: &Path, variant: usize) -> Fixture {
         (vec![321, 341], "synthetic pair"),
         (vec![341], note),
         (vec![240], note),
+        (vec![200], "synthetic source"),
     ];
     for (n, (targets, reason)) in REVIEWS.into_iter().zip(reviews) {
         let review = ReviewDispositionV1 {
@@ -626,7 +628,8 @@ async fn cur_040_1_review() {
 
     // The inbox lists the review of A's −40 leg, and A's other legs as
     // unreviewed: the review that also names B's leg reads as one that does
-    // not exist.
+    // not exist. A review of a record other than a visible leg, such as the
+    // observation of A's −40 leg, is not listed.
     let page = inbox(same_on_both(&sets, |f| review(f, vec![])).await);
     let items: Vec<(RecordId, bool)> = (page.items.iter())
         .map(|item| match item {
@@ -644,7 +647,7 @@ async fn cur_040_1_review() {
     assert_eq!(items, expected);
     assert_eq!(page.next_cursor, None);
 
-    // Naming B's leg or its observation, or a review that names one,
+    // Naming B's leg or its observation, or a review that is not listed,
     // answers as naming a random record.
     let f = &sets[0];
     let random = answer(f, review(f, vec![fixture::id(987_654)])).await;
@@ -747,8 +750,8 @@ async fn cur_040_positions_every() {
                 ReviewItemV1::Unreviewed(_) => None,
             })
             .collect();
-        // They sort by the smallest target each governs: B's observation,
-        // then A's two legs, then B's leg.
-        assert_eq!(recorded, [3, 0, 1, 2].map(|i| review_id(REVIEWS[i])));
+        // They sort by the smallest target each governs: A's observation,
+        // B's observation, A's two legs, then B's leg.
+        assert_eq!(recorded, [4, 3, 0, 1, 2].map(|i| review_id(REVIEWS[i])));
     }
 }

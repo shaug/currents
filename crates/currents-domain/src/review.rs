@@ -4,14 +4,12 @@
 //! them by the filter's leg tests.
 use crate::activity_predicate::civil_date;
 use crate::dependencies::{current_index, live};
-use crate::dependents::Named;
 use crate::organization::{OrganizationEngine, ResolvedFieldV1};
 use crate::paging::{Listing, Pager};
-use crate::position::aliases;
 use currents_types::{
     amount::Amount,
     errors::EngineError,
-    ids::{AccountId, ComponentId, OrganizationId, RecordId, ReviewId, UnitId},
+    ids::{AccountId, OrganizationId, RecordId, ReviewId, UnitId},
     ledger::FinancialLegV1,
     organization::{OrganizationFieldV1, OrganizationValueV1},
     queries::{ReviewFilterV1, ReviewItemV1, ReviewResponseV1, UnreviewedActivityV1},
@@ -98,9 +96,9 @@ impl ReviewEngine {
     }
 
     /// `query` as if the household held only the accounts `visible` holds,
-    /// when it is given: it lists the live legs on those accounts, and a
-    /// review record with a target on another account reads as one that
-    /// does not exist.
+    /// when it is given: it lists the live legs on those accounts and the
+    /// review records whose targets are all such legs, and any other review
+    /// record reads as one that does not exist.
     pub fn query_visible(
         state: &DomainState,
         basis: &ReadBasis,
@@ -144,7 +142,7 @@ impl ReviewEngine {
             state,
             reviews.filter(|review| {
                 visible.is_none_or(|visible| {
-                    (review.targets.iter()).all(|target| !hidden(state, visible, *target))
+                    (review.targets.iter()).all(|target| visible_leg(state, visible, *target))
                 })
             }),
         );
@@ -225,36 +223,12 @@ fn governing_of<'s>(
         .collect()
 }
 
-/// Whether record `id` is on an account outside `visible`: it names such
-/// an account, or it or a record it names is a leg or component on one, or
-/// an observation that a leg on one allocates or an alias of a component on
-/// one binds.
-fn hidden(state: &DomainState, visible: &BTreeSet<AccountId>, id: RecordId) -> bool {
-    let records = state.records();
-    let Some(record) = records.get(&id) else {
-        return false;
-    };
-    let named = Named::of(record);
-    let outside = |account: &AccountId| !visible.contains(account);
-    let on_outside = |component: &ComponentId| {
-        records
-            .find(*component)
-            .is_some_and(|c| outside(&c.account_id))
-    };
-    named.accounts.iter().any(outside)
-        || named.records.iter().any(|id| match records.get(id) {
-            Some(AuthoritativeRecordV1::FinancialLeg(leg)) => outside(&leg.account_id),
-            Some(AuthoritativeRecordV1::AccountComponent(c)) => outside(&c.account_id),
-            Some(AuthoritativeRecordV1::ObservationVersion(o)) => {
-                records.allocating(o.id).any(|leg| outside(&leg.account_id))
-                    || aliases(state, None).into_iter().any(|(alias, component)| {
-                        on_outside(&component)
-                            && alias.source == o.source
-                            && o.original_ids.contains(&alias.original_id)
-                    })
-            }
-            _ => false,
-        })
+/// Whether record `id` is a leg on an account `visible` holds.
+fn visible_leg(state: &DomainState, visible: &BTreeSet<AccountId>, id: RecordId) -> bool {
+    matches!(
+        state.records().get(&id),
+        Some(AuthoritativeRecordV1::FinancialLeg(leg)) if visible.contains(&leg.account_id)
+    )
 }
 
 /// An inbox item's sort key: its target, whether it is unreviewed activity,
