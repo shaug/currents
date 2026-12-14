@@ -4,28 +4,34 @@
 use currents_acquisition::{capture::BoundedEvidence, parse::FileParser};
 use currents_protocol::{
     AuthorizationEnvelope, CommandBodyV1, ExplainQueryV1, OperationV1, PositionQueryV1,
-    ProtocolVersion, QueryV1, RequestV1, ReviewQueryV1, encode_request,
+    ProtocolVersion, QueryV1, ReportQueryV1, RequestV1, ReviewQueryV1, encode_request,
 };
 // The lifecycle support names the service crate this way.
 use currents_service::{self as service_api, DomainPlanner, ImportEvidence};
 use currents_types::{
     amount::Amount,
+    associations::{AssociationRequestV1, AssociationRevisionV1, RelationshipSourceRowV1},
     evidence::{
-        BalanceFacetKindV1, BalanceKindV1, ImportContext, ImportRowIds, ObservationKind,
-        RatesProfile, ReportedFieldV1, SourceAliasV1, SourceIdentityV1,
+        BalanceFacetKindV1, BalanceKindV1, CoverageStatus, CoverageV1, ImportContext, ImportRowIds,
+        ObservationKind, RatesProfile, RelationshipKind, ReportedFieldV1, SourceAliasV1,
+        SourceIdentityV1,
     },
     ids::{ComponentId, Fraction, LegId, Seconds},
     ledger::{
-        AccountClass, CorrectionChangeV1, CorrectionRequestV1, CorrectionV1, UnitDefinition,
-        UnitKind,
+        AccountClass, CorrectionChangeV1, CorrectionRequestV1, CorrectionV1, InterpretationV1,
+        UnitDefinition, UnitKind,
     },
     manual::ManualPositionV1,
     organization::{
-        LegValueRequestV1, LegValueV1, OrganizationChangeV1, OrganizationFieldV1,
-        OrganizationKindV1, OrganizationRecordV1, OverrideActionV1, ValueChangeV1,
+        CategoryPortionV1, LegValueRequestV1, LegValueV1, OrganizationChangeV1,
+        OrganizationFieldV1, OrganizationKindV1, OrganizationRecordV1, OverrideActionV1,
+        ValueChangeV1,
     },
     policy::{FreshnessSourceV1, FreshnessThresholdV1, PolicyChangeV1, SetDatasetPolicyV1},
-    queries::{AccountScope, DirectoryRequestV1, ReviewFilterV1},
+    queries::{
+        AccountScope, DirectoryRequestV1, RefundDatingV1, ReportKindV1, ReportRequestV1,
+        ReviewFilterV1,
+    },
     recognition::ActivityRequestV1,
     recognition::{
         AccountOriginV1, CatalogRequestV1, ControlRoleV1, InternalAccountV1, SourceFacetBindingV1,
@@ -38,6 +44,9 @@ use fixture::TermsMut;
 use serde_json::{Value, json};
 use std::{path::Path, sync::Arc, sync::atomic::Ordering::SeqCst};
 
+#[path = "../../currents-domain/tests/support/associations.rs"]
+#[allow(dead_code)]
+mod association_fixtures;
 #[path = "../../currents-domain/tests/support/recognition.rs"]
 #[allow(dead_code)]
 mod fixture;
@@ -794,6 +803,260 @@ async fn review_journey(path: &Path) -> Vec<Value> {
     pairs
 }
 
+/// The report journey's accounts beside checking and its dining account.
+const SAVINGS: u32 = 60;
+const EURO: u32 = 90;
+const FEES: u32 = 30;
+const CLEARING: u32 = 80;
+const EURO_DINING: u32 = 95;
+/// The report journey's parties, their shared alias and its categories.
+const SHARED: u32 = 603;
+const GROCERIES: u32 = 611;
+const HOUSEHOLD: u32 = 612;
+/// The report journey's legs: observation `n`, adopted by `n + 100` with
+/// leg `n + 101`.
+const PURCHASE_80: u32 = 3100;
+const REFUND_30: u32 = 3110;
+const SPLIT_100: u32 = 3120;
+const EURO_25: u32 = 3130;
+const CONFLICTED: u32 = 3140;
+const UNPOSTED: u32 = 3150;
+
+/// Internal account `n`, named `name`, in `unit`, of `class` and `role`.
+fn internal(
+    n: u32,
+    unit: u32,
+    name: &str,
+    class: AccountClass,
+    role: ControlRoleV1,
+) -> CatalogRequestV1 {
+    let mut request = account(n, unit, name, &[]);
+    request.catalog.account_class = class;
+    request.origin = AccountOriginV1::Internal(InternalAccountV1 {
+        role,
+        created_at: fixture::date("2026-01-01"),
+    });
+    request
+}
+
+/// `spent`, in euros on the euro account against its dining account.
+fn spent_in_euros(n: u32, euros: i128, day: &str) -> ActivityRequestV1 {
+    let mut request = spent(n, euros, day);
+    let amount = Amount::new(euros, 0, fixture::id(EUR)).unwrap();
+    let adopted = &mut request.legs[0];
+    (adopted.leg.account_id, adopted.leg.movement) = (fixture::id(EURO), amount);
+    adopted.leg.allocations[0].amount = amount;
+    adopted.sources[0].amount = amount;
+    let postings = &mut request.terms_mut().postings;
+    (postings[0].account_id, postings[0].amount) = (fixture::id(EURO), amount);
+    (postings[1].account_id, postings[1].amount) =
+        (fixture::id(EURO_DINING), amount.checked_neg().unwrap());
+    request
+}
+
+/// S2's transfer with its 400-dollar receipt left out: 600 dollars from
+/// checking to savings on 1 and 3 November, and a separate 10-dollar fee on
+/// checking, which its source reports.
+async fn transfer(f: &mut support::Fixture) {
+    let (_, mut request) = association_fixtures::transfer_request();
+    let mut rows: Vec<RelationshipSourceRowV1> = serde_json::from_slice(include_bytes!(
+        "../../../fixtures/journeys/s2/relationship-source.json"
+    ))
+    .unwrap();
+    rows.remove(2);
+    rows[0].facets[0].amount = "-600".into();
+    publish_relationship_rows(f, 1500, rows).await;
+    request.legs.remove(2);
+    request.recognitions.remove(2);
+    request.revision.captured_allocations.remove(2);
+    let out = fixture::amount(-600);
+    request.legs[0].movement = out;
+    request.recognitions[0].postings[0].amount = out;
+    request.recognitions[0].postings[1].amount = out.checked_neg().unwrap();
+    request.revision.captured_allocations[0].allocated = out;
+    request.events[0].legs = request.legs.iter().map(|l| l.id).collect();
+    request.revision.legs = request.events[0].legs.clone();
+    request.revision.recognitions = request.recognitions.iter().map(|r| r.id).collect();
+    submit(f, 40_030, OperationV1::AssociateLegs(request)).await;
+}
+
+/// The report journey, September to November, whose source covers
+/// September and October. On
+/// checking: an 80-dollar Corner Cafe purchase and its 30-dollar refund,
+/// which names no party; a 100-dollar Harbor Books purchase split between
+/// Groceries and Household; a purchase whose description is both parties'
+/// alias; one with no posting date; and the transfer to savings and its fee.
+/// On the euro account: a Corner Cafe purchase. The app reads the directory
+/// and four reports of the three named accounts.
+async fn report_journey(path: &Path) -> Vec<Value> {
+    let legs = [
+        (PURCHASE_80, -80, "2026-09-05"),
+        (REFUND_30, 30, "2026-10-07"),
+        (SPLIT_100, -100, "2026-10-12"),
+        (EURO_25, -25, "2026-09-20"),
+        (CONFLICTED, -24, "2026-11-04"),
+        (UNPOSTED, -15, "2026-10-20"),
+    ];
+    let texts = legs.map(|(n, ..)| format!("synthetic movement {n}"));
+    let evidence: Vec<RetainedEvidence> = (legs.iter().zip(&texts))
+        .map(|(&(n, value, day), text)| RetainedEvidence {
+            n,
+            value,
+            day,
+            kind: ObservationKind::Movement,
+            text,
+        })
+        .collect();
+    let shared = ReportedFieldV1 {
+        name: "description".into(),
+        value: SourceValue::Known("SHARED".into()),
+    };
+    let (mut f, _) = bootstrap_genesis(
+        path,
+        &evidence,
+        |n, observation, product| match n {
+            CONFLICTED => observation.reported_fields.push(shared.clone()),
+            EURO_25 => {
+                let euros = Amount::new(-25, 0, fixture::id(EUR)).unwrap();
+                product.product.facets[0].amount = SourceValue::Known(euros);
+            }
+            _ => {}
+        },
+        Arc::new(DomainPlanner),
+        &[currency(EUR, "EUR")],
+    )
+    .await;
+    // The app's grant reads the accounts the reports name.
+    f.host
+        .every_account
+        .store(true, std::sync::atomic::Ordering::SeqCst);
+    let (expense, flow) = (AccountClass::Expense, ControlRoleV1::ExpenseFlow);
+    let (asset, clearing) = (AccountClass::Asset, ControlRoleV1::Clearing);
+    for (n, request) in (40_000..).zip([
+        account(CHECKING, USD, "Synthetic checking", &[(102, "checking-1")]),
+        account(SAVINGS, USD, "Synthetic savings", &[(102, "savings-1")]),
+        account(EURO, EUR, "Synthetic euro account", &[(102, "euro-1")]),
+        internal(DINING, USD, "Synthetic dining", expense, flow),
+        internal(FEES, USD, "Synthetic fees", expense, flow),
+        internal(EURO_DINING, EUR, "Synthetic euro dining", expense, flow),
+        internal(CLEARING, USD, "Synthetic clearing", asset, clearing),
+    ]) {
+        submit(&mut f, n, OperationV1::SetAccountCatalog(request)).await;
+    }
+    for (n, &(leg, value, day)) in (40_010..).zip(&legs) {
+        let mut adoption = match leg {
+            EURO_25 => spent_in_euros(leg, value, day),
+            _ => spent(leg, value, day),
+        };
+        if leg == UNPOSTED {
+            let unknown = json!({"kind": "Unknown", "original_text": "not yet posted"});
+            adoption.legs[0].leg.posting = serde_json::from_value(unknown).unwrap();
+        }
+        submit(&mut f, n, OperationV1::AdoptActivity(adoption)).await;
+    }
+    // The accounts' source covers September and October, not November.
+    let covered = |basis| CoverageV1 {
+        scope: serde_json::from_value(json!(
+            {"start": "2026-09-01", "end": "2026-10-31", "basis": basis}
+        ))
+        .unwrap(),
+        status: CoverageStatus::Complete,
+    };
+    let coverage = vec![covered("Effective"), covered("Posting")];
+    publish_csv_covering(&mut f, 5100, "1", "2026-10-31", coverage).await;
+    transfer(&mut f).await;
+    let link = AssociationRequestV1 {
+        revision: AssociationRevisionV1 {
+            id: fixture::id(9100),
+            revision: RevisionV1::first(fixture::id(9100)),
+            kind: RelationshipKind::Refund,
+            legs: vec![fixture::id(PURCHASE_80 + 101), fixture::id(REFUND_30 + 101)],
+            allocations: vec![],
+            captured_allocations: vec![],
+            recognitions: vec![],
+            residuals: vec![],
+            superseded_adoptions: vec![],
+            survivor: None,
+            retired_recognitions: vec![],
+            interpretation: InterpretationV1 {
+                evidence: vec![fixture::id(PURCHASE_80)],
+                ..fixture::interpretation()
+            },
+            governing_policy: spent(PURCHASE_80, -80, "2026-09-05").governing_policy,
+        },
+        events: vec![],
+        legs: vec![],
+        recognitions: vec![],
+        remapping: vec![],
+    };
+    submit(&mut f, 40_031, OperationV1::AssociateLegs(link)).await;
+    let alias = |party| OrganizationKindV1::Alias {
+        party: fixture::id(party),
+    };
+    let category = OrganizationKindV1::Category { parent: None };
+    let records = vec![
+        definition(PARTY, OrganizationKindV1::Party, "Corner Cafe"),
+        definition(HARBOR, OrganizationKindV1::Party, "Harbor Books"),
+        definition(CAFE_ALIAS, alias(PARTY), "SHARED"),
+        definition(SHARED, alias(HARBOR), "SHARED"),
+        definition(GROCERIES, category.clone(), "Groceries"),
+        definition(HOUSEHOLD, category, "Household"),
+    ];
+    let organize = OrganizationChangeV1 {
+        records,
+        values: vec![],
+    };
+    submit(&mut f, 40_040, OperationV1::SetOrganization(organize)).await;
+    let leg = |n: u32| fixture::id::<LegId>(n + 101);
+    let named = |field, n, id| owned(field, leg(n), LegValueV1::Definition(fixture::id(id)));
+    let (party, category) = (OrganizationFieldV1::Party, OrganizationFieldV1::Category);
+    let portion = |category, dollars| CategoryPortionV1 {
+        category: fixture::id(category),
+        amount: fixture::amount(dollars),
+    };
+    let split = LegValueV1::Amounts(vec![portion(GROCERIES, -60), portion(HOUSEHOLD, -40)]);
+    let values = vec![
+        named(party, PURCHASE_80, PARTY),
+        named(party, EURO_25, PARTY),
+        named(party, SPLIT_100, HARBOR),
+        named(category, PURCHASE_80, GROCERIES),
+        owned(category, leg(SPLIT_100), split),
+    ];
+    let values = OrganizationChangeV1 {
+        records: vec![],
+        values,
+    };
+    submit(&mut f, 40_041, OperationV1::SetOrganization(values)).await;
+
+    let mut pairs = vec![];
+    let first = DirectoryRequestV1 { page_cursor: None };
+    exchange(&f, &mut pairs, RequestV1::Directory(first)).await;
+    let basis = read_basis(&pairs[0]["response"]["value"]);
+    let report = |kind, date_basis, refunds| ReportRequestV1 {
+        kind,
+        accounts: [CHECKING, SAVINGS, EURO].map(fixture::id).to_vec(),
+        dates: serde_json::from_value(json!(
+            {"start": "2026-09-01", "end": "2026-11-30", "basis": date_basis}
+        ))
+        .unwrap(),
+        refunds,
+        page_cursor: None,
+    };
+    let (effective, actual) = ("Effective", RefundDatingV1::ActualDate);
+    let restated = RefundDatingV1::Restated;
+    for request in [
+        report(ReportKindV1::SpendingByParty, effective, actual),
+        report(ReportKindV1::SpendingByParty, effective, restated),
+        report(ReportKindV1::SpendingByCategory, "Posting", actual),
+        report(ReportKindV1::CashFlowByAccount, effective, actual),
+    ] {
+        let basis = basis.clone();
+        let query = QueryV1::QueryReport(ReportQueryV1 { basis, request });
+        exchange(&f, &mut pairs, RequestV1::Query(query)).await;
+    }
+    pairs
+}
+
 /// Each journey's recorded pairs equal its committed fixture byte for byte.
 /// With `CURRENTS_NATIVE_FIXTURE_OUTPUT` set to a folder, the test also
 /// writes each recorded file there for review.
@@ -816,6 +1079,10 @@ async fn cur_037_native_fixtures() {
         (
             "history-journey.json",
             register_journey(&dir.path().join("register.db")).await,
+        ),
+        (
+            "report-journey.json",
+            report_journey(&dir.path().join("report.db")).await,
         ),
     ];
     let committed = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/native/v1");
