@@ -30,46 +30,39 @@ public struct HostSession: Equatable, Sendable {
     }
 }
 
-/// What a bound session may send: queries when `reads` is set, over the
-/// accounts whose UUIDs `accounts` lists, or every account when it is nil,
-/// and the commands whose `OperationV1` kind `operations` lists, or every
-/// command when it is nil. Only a session with `approves` may read and
-/// approve another session's pending command. `SessionScope.agent` instead
-/// asks the engine for the scope the owner's current agent grant names.
-public struct SessionScope: Equatable, Sendable {
-    public var reads: Bool
-    public var accounts: [String]?
-    public var operations: [String]?
-    public var approves: Bool
-    /// Whether the engine resolves the scope from the owner's agent grant.
-    private var agentGrant = false
+/// What a bound session may send. A `stated` scope sends queries when
+/// `reads` is set, over the accounts whose UUIDs `accounts` lists, or every
+/// account when it is nil, and the commands whose `OperationV1` kind
+/// `operations` lists, or every command when it is nil. Only a session with
+/// `approves` may read and approve another session's pending command.
+/// `agent` asks the engine for the scope the owner's current agent grant
+/// names when it binds the session; without a grant it reads and sends
+/// nothing.
+public enum SessionScope: Equatable, Sendable {
+    case stated(reads: Bool, accounts: [String]?, operations: [String]?, approves: Bool)
+    case agent
 
     public init(
         reads: Bool, accounts: [String]? = nil, operations: [String]?, approves: Bool = false
     ) {
-        (self.reads, self.accounts) = (reads, accounts)
-        (self.operations, self.approves) = (operations, approves)
+        self = .stated(reads: reads, accounts: accounts, operations: operations, approves: approves)
     }
 
     /// Every query and every command, which the owner's own sessions hold.
     public static let owner = SessionScope(reads: true, operations: nil)
 
-    /// The scope the owner's current agent grant names when the engine binds
-    /// the session. Without a grant it reads and sends nothing.
-    public static let agent = {
-        var scope = SessionScope(reads: false, operations: [])
-        scope.agentGrant = true
-        return scope
-    }()
-
     /// The scope as `HostSessionV1` names it.
     var json: Any {
-        if agentGrant { return "Agent" }
-        let accounts: Any = accounts.map { ["Only": $0] } ?? "Every"
-        let operations: Any = operations.map { ["Only": $0] } ?? "Every"
-        return [
-            "reads": reads, "accounts": accounts, "operations": operations, "approves": approves,
-        ]
+        switch self {
+        case .agent:
+            return "Agent"
+        case let .stated(reads, accounts, operations, approves):
+            let accounts: Any = accounts.map { ["Only": $0] } ?? "Every"
+            let operations: Any = operations.map { ["Only": $0] } ?? "Every"
+            return [
+                "reads": reads, "accounts": accounts, "operations": operations, "approves": approves,
+            ]
+        }
     }
 }
 
