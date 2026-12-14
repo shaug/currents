@@ -54,7 +54,7 @@ tests` JSON, rejects missing/skipped/failed or duplicate test cases, and require
 `cur_037_directory_wire()`, `cur_037_directory_engine()`, `cur_039_4()`,
 `cur_039_exit_statuses()`, `cur_039_app_quit()`, `cur_039_cli_bundle()` and
 `cur_037_read_parity()`, `cur_037_4()`, `cur_037_capability_renewal()`,
-`cur_037_3()` and `cur_037_helper_launch()`. The
+`cur_037_3()`, `cur_037_helper_launch()` and `cur_037_1()`. The
 `CurrentsSynthetic` plan turns on Address
 Sanitizer for every test it runs. A macOS entry without exactly one
 `rust_build` receipt that has those arguments and exit 0 fails evaluation. The
@@ -207,6 +207,15 @@ the built CurrentsApp's `currents-approve` through `BundledHelper` with two
 synthetic UUIDs. It answers `ownerUnavailable` within ten seconds, because the
 synthetic build trusts no owner, and a `CommandFlow` over it sends no `Submit`.
 Neither test opens a dataset.
+`cur_037_1()` in `native/Tests/PositionJourneyTests.swift` reads positions
+over a `FixtureLink` that replays `fixtures/native/v1/position-journey.json`,
+which `cur_037_native_fixtures` also records. It checks that `PositionModel`
+sends the directory request and then position queries at one basis whose
+scopes name every component once, that each row's amount is `AmountText` of
+the amount the answer selects, and that the household row names its kind, its
+known amount and each omitted component. The stale, conflicting, unopened and
+EUR components' rows say "Stale" with the threshold, "Conflict" with both
+amounts, "Unknown opening", and the rate's freshness. It opens no dataset.
 None of these tests proves a real Keychain, LocalAuthentication, signing
 identity, launch by launchd or registration with macOS.
 `CurrentsPlatform`, `CurrentsClient`, the CurrentsApp and CurrentsOwner
