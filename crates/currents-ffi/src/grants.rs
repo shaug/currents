@@ -8,9 +8,9 @@ use currents_protocol::{
     AuthorizationEnvelope, CommandBodyV1, PreviewV1, QueryV1, RequestContext, TrustedClock,
 };
 use currents_service::{
-    ApprovalChallenge, ApprovalLookupV1, ApprovalV1, ClientId, CommandId, DatasetId, EngineError,
-    ErrorClass, GrantId, HostGrants, HostSessionV1, InstanceId, OffsetDateTime, PendingApprovalV1,
-    ResultAccess, SafeNextAction, SessionId, SessionScopeV1,
+    AccountsV1, ApprovalChallenge, ApprovalLookupV1, ApprovalV1, ClientId, CommandId, DatasetId,
+    EngineError, ErrorClass, GrantId, HostGrants, HostSessionV1, InstanceId, OffsetDateTime,
+    PendingApprovalV1, ReadScope, ResultAccess, SafeNextAction, SessionId, SessionScopeV1,
 };
 use std::{
     collections::BTreeMap,
@@ -89,7 +89,7 @@ struct Synthetic {
 }
 
 /// The refusal of a request no bound session authorizes.
-fn unauthorized() -> Result<(), EngineError> {
+fn unauthorized<T>() -> Result<T, EngineError> {
     Err(EngineError {
         class: ErrorClass::Unauthorized,
         affected_scope: vec![],
@@ -368,6 +368,18 @@ impl HostGrants for SessionGrants {
     fn authorize_query(&self, ctx: &RequestContext, _: &QueryV1) -> Result<(), EngineError> {
         self.admits(ctx, |capability| capability.scope.reads)
     }
+    /// The accounts the session's capability names.
+    fn read_scope(&self, ctx: &RequestContext) -> Result<ReadScope, EngineError> {
+        match locked(&self.sessions).get(&ctx.session) {
+            Some(capability) if !capability.revoked => Ok(match &capability.scope.accounts {
+                AccountsV1::Every => ReadScope::Every,
+                AccountsV1::Only(accounts) => {
+                    ReadScope::Accounts(accounts.iter().copied().collect())
+                }
+            }),
+            _ => unauthorized(),
+        }
+    }
     fn authorize_directory(&self, ctx: &RequestContext) -> Result<(), EngineError> {
         self.admits(ctx, |capability| capability.scope.reads)
     }
@@ -455,8 +467,9 @@ mod tests {
 
     #[test]
     fn cur_034_production_refuses_approval() {
-        let (grants, ctx) =
-            grants(json!({"reads": true, "operations": "Every", "approves": false}));
+        let (grants, ctx) = grants(
+            json!({"reads": true, "accounts": "Every", "operations": "Every", "approves": false}),
+        );
         let challenge = challenge(&ctx);
         grants.publish_challenge(&challenge).unwrap();
         grants
@@ -469,14 +482,15 @@ mod tests {
 
     #[test]
     fn cur_036_production_needs_helper() {
-        let (grants, ctx) =
-            grants(json!({"reads": true, "operations": "Every", "approves": false}));
+        let (grants, ctx) = grants(
+            json!({"reads": true, "accounts": "Every", "operations": "Every", "approves": false}),
+        );
         let helper = bind(
             &grants,
             7,
             8,
             json!({
-                "reads": false, "operations": {"Only": []}, "approves": true,
+                "reads": false, "accounts": "Every", "operations": {"Only": []}, "approves": true,
             }),
         );
         let challenge = challenge(&ctx);

@@ -13,7 +13,9 @@ use currents_protocol::{
     SuggestionQueryV1, UnrealizedQueryV1, ValuationQueryV1, decode,
 };
 // The lifecycle support names the service crate this way.
-use currents_service::{self as service_api, CommandPlanner, DomainPlanner, ImportEvidence};
+use currents_service::{
+    self as service_api, CommandPlanner, DomainPlanner, ImportEvidence, ReadScope,
+};
 use currents_types::{
     associations::{
         AssociationRequestV1, AssociationRevisionV1, FacetAllocationModeV1,
@@ -1184,7 +1186,9 @@ async fn only_named_cases_run_the_full_audit() {
                     .err(),
                 Err(_) => {
                     let query = decode::<QueryV1>(&bytes).unwrap();
-                    DomainPlanner.query(&query, &state, &trail).err()
+                    DomainPlanner
+                        .query(&query, &ReadScope::Every, &state, &trail)
+                        .err()
                 }
             };
             let class = refused.map(|e| e.class);

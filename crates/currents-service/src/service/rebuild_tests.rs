@@ -46,10 +46,11 @@ impl CommandPlanner for Refusing {
     fn query(
         &self,
         query: &QueryV1,
+        scope: &crate::ReadScope,
         state: &DomainState,
         trail: &AuditTrail,
     ) -> Result<QueryResponseV1, EngineError> {
-        Planner.query(query, state, trail)
+        Planner.query(query, scope, state, trail)
     }
 }
 

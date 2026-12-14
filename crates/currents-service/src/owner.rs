@@ -9,7 +9,7 @@ use currents_storage::{
 };
 use currents_types::{
     errors::EngineError,
-    ids::{ClientId, CommandId, DatasetId, Digest, GrantId, InstanceId, SessionId},
+    ids::{AccountId, ClientId, CommandId, DatasetId, Digest, GrantId, InstanceId, SessionId},
     time::{
         DateBasis, DateScope, OffsetDateTime, QUERY_SEMANTICS_VERSION, ReadBasis,
         SELECTION_POLICY_VERSION,
@@ -64,16 +64,27 @@ pub struct HostSessionV1 {
     pub scope: SessionScopeV1,
 }
 
-/// What a session may send: queries when `reads` is set, and the commands
-/// `operations` lists. Only a session with `approves` may read and approve
-/// another session's pending command. A scope that adds a field fails to
-/// decode.
+/// What a session may send: queries when `reads` is set, over the accounts
+/// `accounts` names, and the commands `operations` lists. Only a session
+/// with `approves` may read and approve another session's pending command.
+/// A scope that adds a field fails to decode.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SessionScopeV1 {
     pub reads: bool,
+    pub accounts: AccountsV1,
     pub operations: OperationScopeV1,
     pub approves: bool,
+}
+
+/// The accounts a session reads. A session limited to `Only` reads the
+/// household as if it held only those accounts.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Deserialize)]
+pub enum AccountsV1 {
+    /// Every account.
+    Every,
+    /// Only the accounts the list names.
+    Only(Vec<AccountId>),
 }
 
 /// The authorization helper's request for the challenge the service

@@ -6,7 +6,8 @@ use currents_protocol::{
     AuthorizationEnvelope, CommandBodyV1, PreviewV1, QueryV1, RequestContext, decode,
 };
 use currents_service::{
-    ApprovalChallenge, HostGrants, OpenMode, OwnerDataset, OwnerOpenV1, ResultAccess, SystemClock,
+    ApprovalChallenge, HostGrants, OpenMode, OwnerDataset, OwnerOpenV1, ReadScope, ResultAccess,
+    SystemClock,
 };
 use currents_storage::{DatasetKey, KeyId};
 use currents_types::{
@@ -40,7 +41,7 @@ fn key_id() -> KeyId {
 
 /// A host that refuses every request.
 struct Refuse;
-fn refused() -> Result<(), EngineError> {
+fn refused<T>() -> Result<T, EngineError> {
     Err(EngineError {
         class: ErrorClass::Unauthorized,
         affected_scope: vec![],
@@ -82,6 +83,9 @@ impl HostGrants for Refuse {
         refused()
     }
     fn authorize_query(&self, _: &RequestContext, _: &QueryV1) -> Result<(), EngineError> {
+        refused()
+    }
+    fn read_scope(&self, _: &RequestContext) -> Result<ReadScope, EngineError> {
         refused()
     }
     fn authorize_staging(&self, _: &RequestContext) -> Result<(), EngineError> {
