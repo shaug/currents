@@ -1,0 +1,18 @@
+import CurrentsTransport
+import Foundation
+
+/// The calls the app makes to the owner. `XPCClient` makes them; tests pass
+/// a fake.
+public protocol OwnerLink: Sendable {
+    /// Connects and returns a new session, or throws an `XPCClientError`.
+    func connect() async throws -> UUID
+    /// Sends one JSON `RequestV1` on the current session.
+    func send(_ request: Data) async -> OwnerAnswer
+    /// Asks the owner to make the user's one dataset and open it.
+    func create() async throws -> SetupCode
+    /// Asks the owner to open the dataset after the user authenticates for
+    /// `reason`.
+    func unlock(reason: String) async throws -> SetupCode
+}
+
+extension XPCClient: OwnerLink {}

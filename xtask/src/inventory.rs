@@ -511,6 +511,25 @@ pub(crate) const GATES: &[Gate] = &[
             "docs/security/process-trust.md",
         ],
     ),
+    Gate::suites(
+        "CUR-037",
+        &[
+            "native/App/CurrentsApp.swift",
+            "native/App/OwnerStatusView.swift",
+            "native/CurrentsPlatform/Package.swift",
+            "native/CurrentsPlatform/Sources/CurrentsClient/OwnerLink.swift",
+            "native/CurrentsPlatform/Sources/CurrentsClient/OwnerStatusModel.swift",
+            "native/Currents.xcodeproj/project.pbxproj",
+            "native/Tests/ClientStatusTests.swift",
+            "native/Tests/OwnerRegistrationTests.swift",
+            "native/Tests/PlatformBundleTests.swift",
+            "xtask/src/native.rs",
+            "xtask/src/native/evidence.rs",
+            "docs/planning/contracts.md",
+            "docs/qualification/native-platform.md",
+            "docs/security/process-trust.md",
+        ],
+    ),
     Gate::suites("CUR-044", &[]),
     Gate::suites(
         "CUR-049",
@@ -1878,6 +1897,14 @@ pub(crate) const SUITES: &[Suite] = &[
         "currents_ffi",
         "cur_036_",
         &["grants::tests::cur_036_production_needs_helper"],
+    ),
+    // The native evidence refuses a macOS entry that lacks a CUR-037 test.
+    Suite::exact(
+        "CUR-037",
+        "xtask",
+        "xtask",
+        "cur_037_",
+        &["native::tests::cur_037_native_report"],
     ),
     Suite::exact(
         "CUR-044",
