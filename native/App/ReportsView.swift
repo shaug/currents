@@ -3,8 +3,9 @@ import CurrentsTransport
 import SwiftUI
 
 /// A report: its kind, accounts, range, date basis and refund dating; a
-/// table of its rows, then its rows without a date; its incomplete ranges,
-/// its disclosure and the reading's state and action.
+/// trend's months; a table of its rows, then its rows without a date and a
+/// trend's summaries; its incomplete ranges, its disclosure and the
+/// reading's state and action. A trend's range is a pair of whole months.
 struct ReportsView: View {
     @Bindable var model: ReportModel
     let accounts: [Directory.Account]
@@ -26,8 +27,13 @@ struct ReportsView: View {
                 }
             }
             HStack {
-                DatePicker("From", selection: day(\.start), displayedComponents: .date)
-                DatePicker("To", selection: day(\.end), displayedComponents: .date)
+                if model.kind.isTrend {
+                    MonthPicker(label: "From", date: $model.start, edge: \.firstOfMonth)
+                    MonthPicker(label: "To", date: $model.end, edge: \.lastOfMonth)
+                } else {
+                    DatePicker("From", selection: day(\.start), displayedComponents: .date)
+                    DatePicker("To", selection: day(\.end), displayedComponents: .date)
+                }
                 ForEach(accounts) { account in
                     Toggle(account.displayName, isOn: Binding {
                         model.accounts.contains(account.id)
@@ -37,6 +43,9 @@ struct ReportsView: View {
                 }
             }
             let page = model.reading.value
+            if let months = page?.months, !months.isEmpty {
+                HStack { ForEach(months, id: \.self) { Text($0).accessibilityLabel($0) } }
+            }
             Table(page?.rows ?? []) {
                 TableColumn("Row") { row in Text(row.text).accessibilityLabel(row.text) }
             }
@@ -44,6 +53,12 @@ struct ReportsView: View {
                 Text("Rows without a date")
                 Table(undated) {
                     TableColumn("Row") { row in Text(row.text).accessibilityLabel(row.text) }
+                }
+            }
+            if let summaries = page?.summaries, !summaries.isEmpty {
+                Text("Over complete months")
+                Table(summaries) {
+                    TableColumn("Summary") { row in Text(row.text).accessibilityLabel(row.text) }
                 }
             }
             ForEach(page?.incomplete ?? [], id: \.self) { Text($0).accessibilityLabel($0) }
@@ -76,12 +91,33 @@ struct ReportsView: View {
     }
 }
 
+/// A whole month: a month and a year, which set `date` to the month's
+/// `edge`, its first or last day.
+private struct MonthPicker: View {
+    let label: String
+    @Binding var date: CivilDate
+    let edge: (CivilDate) -> CivilDate
+
+    var body: some View {
+        Picker(label, selection: Binding { date.month } set: { date = edge(CivilDate(year: date.year, month: $0, day: 1)) }) {
+            ForEach(1...12, id: \.self) { Text(Calendar.current.monthSymbols[$0 - 1]).tag($0) }
+        }
+        Stepper(value: Binding { date.year } set: { date = edge(CivilDate(year: $0, month: date.month, day: 1)) }) {
+            Text(String(date.year))
+        }
+        .accessibilityLabel("\(label) year")
+    }
+}
+
 extension ReportKind {
     var title: String {
         switch self {
         case .spendingByParty: "Spending by party"
         case .spendingByCategory: "Spending by category"
         case .cashFlowByAccount: "Cash flow by account"
+        case .partyTrend: "Monthly trend by party"
+        case .categoryTrend: "Monthly trend by category"
+        case .accountTrend: "Monthly trend by account"
         }
     }
 }

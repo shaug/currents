@@ -58,8 +58,8 @@ tests` JSON, rejects missing/skipped/failed or duplicate test cases, and require
 `cur_040_mcp_bundle()`, `cur_037_read_parity()`, `cur_037_4()`,
 `cur_037_capability_renewal()`, `cur_037_3()`, `cur_037_helper_launch()`,
 `cur_037_1()`, `cur_037_1_evidence()`, `cur_037_2()`, `cur_037_2_mark()`,
-`cur_037_history_register()`, `cur_037_history_reports()` and
-`cur_037_report_paging()`. The
+`cur_037_history_register()`, `cur_037_history_reports()`,
+`cur_037_report_paging()` and `cur_037_history_trends()`. The
 `CurrentsSynthetic` plan turns on Address
 Sanitizer for every test it runs. A macOS entry without exactly one
 `rust_build` receipt that has those arguments and exit 0 fails evaluation. The
@@ -282,7 +282,15 @@ sends each recorded party, category and cash flow report, that each row names
 its group, unit, amounts and leg count in order, and that each disclosure names
 the accounts, date basis, amount basis and refund dating.
 `cur_037_report_paging()` checks over a fake link that the next page sends the
-cursor at the first page's basis and appends its rows. Neither opens a dataset.
+cursor at the first page's basis and appends its rows.
+`cur_037_history_trends()` replays the same fixture's monthly trends. It
+checks that each trend's rows list the fixture's rows with their months, that
+exactly the months no source covers read "Incomplete", and that each summary
+holds the fixture's median and mean or reads "No complete month". It also
+checks that a trend from January to March sends their first and last days,
+that the account trend offers no restated refund dating, and over a fake link
+that the next page appends its summaries and keeps the first page's months.
+None of the three opens a dataset.
 None of these tests proves a real Keychain, LocalAuthentication, signing
 identity, launch by launchd or registration with macOS.
 `CurrentsPlatform`, `CurrentsClient`, the CurrentsApp and CurrentsOwner
