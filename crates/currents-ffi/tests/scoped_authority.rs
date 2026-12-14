@@ -601,7 +601,7 @@ fn cur_040_2() {
 fn cur_040_proposal_scope() {
     let _serial = serial();
     let home = Home::new();
-    let (service, _) = defined(&home);
+    let (service, app) = defined(&home);
     let agent = bind(
         service,
         AGENT,
@@ -610,13 +610,15 @@ fn cur_040_proposal_scope() {
     );
 
     // A leg on hidden account B gets the refusal a leg that does not exist
-    // gets.
+    // gets, which names the leg for a session that reads every account too.
     let hidden = send(agent, previewing(proposal(53, 7, LEG_B, category(LEG_B))));
     let missing = send(agent, previewing(proposal(54, 7, 999, category(999))));
     let leg = fixture::id::<currents_types::ids::LegId>(999);
     assert_eq!(missing, error(EngineError::refused("legs").naming(leg)));
     let renamed = hidden.to_string().replace(&id(LEG_B), &id(999));
     assert_eq!(serde_json::from_str::<Value>(&renamed).unwrap(), missing);
+    let every = send(app, previewing(proposal(57, 7, 999, category(999))));
+    assert_eq!(every, missing);
 
     // A producer output that names a grant gets the engine's refusal.
     let grant = json!({"kind": "Grant", "value": id(900)});

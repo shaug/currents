@@ -138,15 +138,15 @@ fn internal(body: &CommandBodyV1) -> Result<(), EngineError> {
 fn proposes(body: &CommandBodyV1) -> bool {
     matches!(body.operation, OperationV1::ProposeOrganization(_))
 }
-/// Refuses a leg that a session reading `scope` cannot read with the
-/// refusal a leg that does not exist gets: `legs`, naming the ID sent.
+/// Refuses a leg the state lacks, and a leg on an account outside `scope`,
+/// with the same refusal: `legs`, naming the ID sent.
 fn readable(state: &DomainState, scope: &ReadScope, legs: &[LegId]) -> Result<(), EngineError> {
-    let ReadScope::Accounts(accounts) = scope else {
-        return Ok(());
-    };
     for leg in legs {
-        let found = state.records().find(*leg);
-        if !found.is_some_and(|found| accounts.contains(&found.account_id)) {
+        let visible = state.records().find(*leg).is_some_and(|found| match scope {
+            ReadScope::Every => true,
+            ReadScope::Accounts(accounts) => accounts.contains(&found.account_id),
+        });
+        if !visible {
             return Err(EngineError::refused("legs").naming(*leg));
         }
     }
