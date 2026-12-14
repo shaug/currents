@@ -135,7 +135,7 @@ fn every_response_vector_round_trips() {
     assert_eq!(schema("ResponseV1"), ResponseV1::schema());
     assert_eq!(
         round_trip::<ResponseV1>("responses.json"),
-        ["Preview", "Result", "Query", "Staged", "Error"]
+        ["Preview", "Result", "Query", "Staged", "Error", "Directory"]
     );
 }
 
@@ -162,7 +162,8 @@ fn every_request_vector_encodes_to_its_canonical_bytes() {
             "Query",
             "GetCommandResult",
             "Cancel",
-            "StageEvidence"
+            "StageEvidence",
+            "Directory"
         ]
     );
 }
@@ -272,7 +273,7 @@ fn cur_029_7_vectors() {
     }
     assert_eq!(
         round_trip::<ResponseV1>("responses.json"),
-        ["Preview", "Result", "Query", "Staged", "Error"]
+        ["Preview", "Result", "Query", "Staged", "Error", "Directory"]
     );
 }
 

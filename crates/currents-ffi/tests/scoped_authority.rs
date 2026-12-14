@@ -365,5 +365,67 @@ fn cur_040_read_scope_abi() {
     let added = context(CLI, 4, reader(json!({"Only": [a], "fields": []})));
     let (status, _) = c::bind(service, &serde_json::to_vec(&added).unwrap());
     assert_eq!(status, Status::InvalidArgument);
+
+    // The directory names accounts of every kind, so a session that reads
+    // only some accounts gets none.
+    unauthorized(send(
+        only,
+        json!({"kind": "Directory", "value": {"page_cursor": null}}),
+    ));
+    assert_eq!(
+        send(
+            every,
+            json!({"kind": "Directory", "value": {"page_cursor": null}})
+        )["kind"],
+        "Directory"
+    );
+    finish(service);
+}
+
+/// A `Directory` request for the page after `cursor`.
+fn directory(cursor: Option<&str>) -> Value {
+    json!({"kind": "Directory", "value": {"page_cursor": cursor}})
+}
+
+/// A history query whose basis takes its dataset, commit and versions from
+/// the `Directory` answer `page`.
+fn query_from(page: &Value) -> Value {
+    let mut request = query(0, "2026-11-09T12:00:00Z");
+    let basis = &mut request["value"]["value"]["basis"];
+    for field in [
+        "dataset_id",
+        "through_commit",
+        "query_semantics_version",
+        "selection_policy_version",
+        "unit_catalog_version",
+    ] {
+        basis[field] = page[field].clone();
+    }
+    request
+}
+
+#[test]
+fn cur_037_directory_scope() {
+    let _serial = serial();
+    let home = Home::new();
+    let service = home.open("Create");
+    let app = bind(service, APP, 1, full());
+    let answer = send(app, directory(None));
+    assert_eq!(answer["kind"], "Directory", "{answer}");
+    assert_eq!(answer["value"]["dataset_id"], DATASET, "{answer}");
+    let queried = send(app, query_from(&answer["value"]));
+    assert_eq!(queried["kind"], "Query", "{queried}");
+
+    let imports = json!({"reads": false, "accounts": "Every", "operations": {"Only": ["PublishImport"]}, "approves": false});
+    let nothing =
+        json!({"reads": false, "accounts": "Every", "operations": {"Only": []}, "approves": false});
+    unauthorized(send(bind(service, IMPORTER, 2, imports), directory(None)));
+    unauthorized(send(bind(service, 803, 3, nothing), directory(None)));
+
+    assert_eq!(advance_clock(service, LIFETIME), Status::Ok);
+    unauthorized(send(app, directory(None)));
+    let renewed = bind(service, APP, 4, full());
+    let answer = send(renewed, directory(None));
+    assert_eq!(answer["kind"], "Directory", "{answer}");
     finish(service);
 }

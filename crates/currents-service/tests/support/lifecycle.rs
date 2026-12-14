@@ -281,6 +281,13 @@ impl HostGrants for Host {
     fn authorize_staging(&self, _: &RequestContext) -> Result<(), EngineError> {
         Ok(())
     }
+    /// The grant reads the directory unless it is unrelated.
+    fn authorize_directory(&self, _: &RequestContext) -> Result<(), EngineError> {
+        if self.unrelated.load(Ordering::SeqCst) {
+            return Err(unauthorized());
+        }
+        Ok(())
+    }
 }
 pub struct Planner;
 impl CommandPlanner for Planner {

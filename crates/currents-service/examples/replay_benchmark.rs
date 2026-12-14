@@ -2162,6 +2162,9 @@ impl HostGrants for Owner {
     fn authorize_staging(&self, _: &RequestContext) -> Result<(), EngineError> {
         Ok(())
     }
+    fn authorize_directory(&self, _: &RequestContext) -> Result<(), EngineError> {
+        Ok(())
+    }
 }
 
 /// A trusted clock that reads one instant.

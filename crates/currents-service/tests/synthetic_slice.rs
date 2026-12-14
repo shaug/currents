@@ -104,6 +104,9 @@ impl HostGrants for ScopedHost {
     fn authorize_staging(&self, c: &RequestContext) -> Result<(), EngineError> {
         self.0.authorize_staging(c)
     }
+    fn authorize_directory(&self, c: &RequestContext) -> Result<(), EngineError> {
+        self.0.authorize_directory(c)
+    }
 }
 
 /// The domain planner, with a synthetic history query beside it.

@@ -5,7 +5,12 @@ use crate::{
     commands::*,
     verified_prefix::{Basis, Verified, refused},
 };
-use currents_domain::{audit_trail::AuditTrail, rules::RuleEvaluator};
+use currents_domain::{
+    audit_trail::AuditTrail,
+    directory::DirectoryEngine,
+    paging::{Listing, Pager},
+    rules::RuleEvaluator,
+};
 use currents_planning::{calendar::CalendarEngine, forecast::ForecastEngine};
 use currents_protocol::{
     AuthorizationEnvelope, CanonicalLimits, CommandBodyV1, MAX_MESSAGE_BYTES, MaintenanceRequestV1,
@@ -28,11 +33,11 @@ use currents_types::{
     ledger::AuthorityKind,
     organization::RuleAdoptionRequestV1,
     planning::{ForecastRequestV1, ForecastRunV1, OccurrenceStatusV1},
-    queries::HistoryListingV1,
+    queries::{DirectoryRequestV1, DirectoryV1, HistoryListingV1},
     records::{AuthoritativeRecordV1, DecisionEnvelopeV1},
     results::{CommandResultV1, CommandState, DomainCommitV1, NativeHead, RuleRunV1},
     state::DomainState,
-    time::{OffsetDateTime, RecordedInstant},
+    time::{OffsetDateTime, QUERY_SEMANTICS_VERSION, RecordedInstant, SELECTION_POLICY_VERSION},
 };
 use sha2::{Digest as _, Sha256};
 use std::{
@@ -1635,6 +1640,49 @@ impl Service {
         response.processed_head = prefix.through;
         encode_answer(&response)?;
         Ok(response)
+    }
+    /// Answers a `Directory` (C03) from the state at the head, or at the
+    /// commit `page_cursor` records, so a commit between pages moves no
+    /// page. A cursor that does not decode, that another listing issued or
+    /// whose commit is past the head is refused on `page_cursor`.
+    pub async fn directory(
+        &self,
+        ctx: RequestContext,
+        request: DirectoryRequestV1,
+    ) -> Result<DirectoryV1, EngineError> {
+        self.authenticate(&ctx, None)?;
+        self.inner.host.authorize_directory(&ctx)?;
+        let cursor = request.page_cursor.as_deref();
+        let commit = cursor
+            .map(|cursor| Pager::basis_of(Listing::Directory, cursor))
+            .transpose()?;
+        self.catch_up().await?;
+        self.basis()?;
+        let read = |verified: &Verified| {
+            let head = verified.state.through();
+            let through = commit.unwrap_or(head);
+            if through.0 > head.0 {
+                return Err(EngineError::refused("page_cursor"));
+            }
+            at_basis(verified, through, |state, _| {
+                let (entries, next_cursor) = DirectoryEngine::page(state, cursor)?;
+                Ok(DirectoryV1 {
+                    dataset_id: self.inner.dataset,
+                    processed_head: head,
+                    through_commit: through,
+                    query_semantics_version: QUERY_SEMANTICS_VERSION,
+                    selection_policy_version: SELECTION_POLICY_VERSION,
+                    unit_catalog_version: DirectoryEngine::unit_catalog_version(state),
+                    health: vec![],
+                    entries,
+                    next_cursor,
+                })
+            })
+        };
+        let mut directory = self.with_verified_projection(read).await??;
+        directory.health = vec![self.replay_health()?];
+        encode_answer(&directory)?;
+        Ok(directory)
     }
     /// Answers one C13 host maintenance request. `Export` writes a full
     /// archive at the head its basis names, and `Verify` replays an archive

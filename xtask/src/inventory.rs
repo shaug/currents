@@ -514,6 +514,17 @@ pub(crate) const GATES: &[Gate] = &[
     Gate::suites(
         "CUR-037",
         &[
+            "crates/currents-domain/src/directory.rs",
+            "crates/currents-domain/src/paging.rs",
+            "crates/currents-ffi/src/grants.rs",
+            "crates/currents-ffi/tests/scoped_authority.rs",
+            "crates/currents-protocol/src/v1.rs",
+            "crates/currents-service/src/commands.rs",
+            "crates/currents-service/src/service.rs",
+            "crates/currents-service/tests/directory.rs",
+            "crates/currents-types/src/queries.rs",
+            "fixtures/contracts/v1/requests.json",
+            "fixtures/contracts/v1/responses.json",
             "native/App/CurrentsApp.swift",
             "native/App/OwnerStatusView.swift",
             "native/CurrentsPlatform/Package.swift",
@@ -1936,6 +1947,20 @@ pub(crate) const SUITES: &[Suite] = &[
         "xtask",
         "cur_037_",
         &["native::tests::cur_037_native_report"],
+    ),
+    Suite::exact(
+        "CUR-037",
+        "currents-service",
+        "directory",
+        "",
+        &["cur_037_directory", "cur_037_directory_pages"],
+    ),
+    Suite::exact(
+        "CUR-037",
+        "currents-ffi",
+        "scoped_authority",
+        "cur_037_",
+        &["cur_037_directory_scope"],
     ),
     Suite::exact(
         "CUR-039",

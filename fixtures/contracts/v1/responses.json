@@ -121,5 +121,19 @@
       "field": null,
       "next_action": "authenticate"
     }
+  },
+  {
+    "kind": "Directory",
+    "value": {
+      "dataset_id": "00000000-0000-0000-0000-000000000001",
+      "entries": [],
+      "health": [],
+      "next_cursor": null,
+      "processed_head": "1",
+      "query_semantics_version": 1,
+      "selection_policy_version": 1,
+      "through_commit": "1",
+      "unit_catalog_version": 1
+    }
   }
 ]

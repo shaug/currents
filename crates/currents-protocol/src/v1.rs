@@ -24,8 +24,9 @@ use currents_types::{
     },
     policy::SetDatasetPolicyV1,
     queries::{
-        AccountScope, ExplanationV1, HistoryFilterV1, HistoryResponseV1, PositionResponseV1,
-        ReportRequestV1, ReportResponseV1, ReviewFilterV1, ReviewResponseV1,
+        AccountScope, DirectoryRequestV1, DirectoryV1, ExplanationV1, HistoryFilterV1,
+        HistoryResponseV1, PositionResponseV1, ReportRequestV1, ReportResponseV1, ReviewFilterV1,
+        ReviewResponseV1,
     },
     recognition::{ActivityRequestV1, CatalogRequestV1, PendingExpiryV1},
     reconciliation::{
@@ -110,6 +111,7 @@ pub enum RequestV1 {
         digest: Digest,
     },
     StageEvidence(EvidenceChunkV1),
+    Directory(DirectoryRequestV1),
 }
 /// The canonical bytes of `request`, which a client sends to the service.
 pub fn encode_request(request: &RequestV1) -> Result<Vec<u8>, EngineError> {
@@ -137,6 +139,7 @@ enum WireRequest<'a> {
         digest: Digest,
     },
     StageEvidence(&'a EvidenceChunkV1),
+    Directory(&'a DirectoryRequestV1),
 }
 #[derive(Serialize)]
 struct WireAuthorization<'a> {
@@ -179,6 +182,7 @@ impl<'a> From<&'a RequestV1> for WireRequest<'a> {
                 digest: *digest,
             },
             RequestV1::StageEvidence(chunk) => Self::StageEvidence(chunk),
+            RequestV1::Directory(request) => Self::Directory(request),
         }
     }
 }
@@ -273,9 +277,10 @@ dto!(SuggestionsV1 { recurrence:Vec<RecurrenceProposalV1>, variable_rates:Vec<Va
 tagged!(QueryOutputV1 { Position(PositionResponseV1), History(HistoryResponseV1), Explanation(ExplanationV1), Review(ReviewResponseV1), Forecast(ForecastRunV1), ForecastComparison(ForecastComparisonV1), Claim(ClaimReadV1), Report(ReportResponseV1), Suggestions(SuggestionsV1), Valuation(AccountValuationV1), Allocation(AllocationV1), ReportedValues(Vec<ReportedValueV1>), Lots(Vec<LotV1>), Unrealized(UnrealizedV1) });
 dto!(QueryResponseV1 { processed_head:CommitSeq, basis:ReadBasis, health:Vec<Health>, output:QueryOutputV1 });
 // The answer to one `RequestV1`: `Preview` answers a preview, `Result` a
-// submit, result lookup or cancel, `Query` a query and `Staged` an evidence
-// chunk. `Error` answers any request the owner refused.
-tagged!(ResponseV1 { Preview(PreviewV1), Result(CommandResultV1), Query(QueryResponseV1), Staged(StagedEvidenceV1), Error(EngineError) });
+// submit, result lookup or cancel, `Query` a query, `Staged` an evidence
+// chunk and `Directory` a directory request. `Error` answers any request the
+// owner refused.
+tagged!(ResponseV1 { Preview(PreviewV1), Result(CommandResultV1), Query(QueryResponseV1), Staged(StagedEvidenceV1), Error(EngineError), Directory(DirectoryV1) });
 /// The most evidence bytes one chunk carries. Their hexadecimal text, twice
 /// as long, leaves room for the rest of a 1 MiB message.
 pub const MAX_EVIDENCE_CHUNK_BYTES: usize = 256 * 1024;
@@ -468,7 +473,8 @@ impl Schema for RequestV1 {
             variant("Query",QueryV1::schema()),
             variant("GetCommandResult",json!({"type":"object","additionalProperties":false,"required":["dataset_id","command_id","digest"],"properties":{"dataset_id":DatasetId::schema(),"command_id":CommandId::schema(),"digest":Digest::schema()}})),
             variant("Cancel",json!({"type":"object","additionalProperties":false,"required":["dataset_id","command_id","digest"],"properties":{"dataset_id":DatasetId::schema(),"command_id":CommandId::schema(),"digest":Digest::schema()}})),
-            variant("StageEvidence",EvidenceChunkV1::schema())
+            variant("StageEvidence",EvidenceChunkV1::schema()),
+            variant("Directory",DirectoryRequestV1::schema())
         ]})
     }
 }

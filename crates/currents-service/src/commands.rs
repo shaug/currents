@@ -202,6 +202,8 @@ pub trait HostGrants: Send + Sync {
     /// The accounts the session's queries read. The service asks after
     /// `authorize_query` admits the query.
     fn read_scope(&self, ctx: &RequestContext) -> Result<ReadScope, EngineError>;
+    /// Admit a `Directory` request on this session.
+    fn authorize_directory(&self, ctx: &RequestContext) -> Result<(), EngineError>;
     /// Admit staging an evidence chunk on this session.
     fn authorize_staging(&self, ctx: &RequestContext) -> Result<(), EngineError>;
 }

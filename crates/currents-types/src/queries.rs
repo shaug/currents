@@ -4,13 +4,16 @@ use crate::schema::Schema;
 use crate::{
     amount::Amount,
     choices, codes, dto,
+    errors::Health,
     evidence::{BalanceKindV1, CoverageV1, SourceIdentityV1},
     ids::{
-        AccountId, AssociationId, ClaimId, ComponentId, Fraction, LegId, ManualObservationId,
-        ObservationId, OrganizationId, PositionId, ReceiptId, RecognitionId, RecordId, Seconds,
-        UnitId,
+        AccountId, AssociationId, ClaimId, CommitSeq, ComponentId, DatasetId, Fraction, LegId,
+        ManualObservationId, ObservationId, OrganizationId, PositionId, ReceiptId, RecognitionId,
+        RecordId, Seconds, UnitId,
     },
+    ledger::{AccountClass, Lifecycle, UnitKind},
     measure::{Money, Quantity, Rate},
+    organization::OrganizationFieldV1,
     planning::CivilDateV1,
     reconciliation::ClaimReasonV1,
     records::{ReviewDisposition, ReviewRecordV1},
@@ -321,3 +324,30 @@ dto!(ExplanationEdgeV1 {
     relationship: ExplanationRelationshipV1
 });
 dto!(ExplanationV1 { basis:ReadBasis, roots:Vec<RecordId>, nodes:Vec<ExplanationNodeV1>, edges:Vec<ExplanationEdgeV1> });
+// A `Directory` request (C03): the first page, or the page after the one
+// whose `next_cursor` is `page_cursor`.
+dto!(DirectoryRequestV1 { page_cursor:Option<String> });
+dto!(DirectoryUnitV1 {
+    unit_id: UnitId,
+    native_code: String,
+    exponent: u8,
+    kind: UnitKind
+});
+// An account component at its current catalog revision.
+dto!(DirectoryComponentV1 {
+    component_id: ComponentId,
+    account_id: AccountId,
+    display_name: String,
+    account_class: AccountClass,
+    unit_id: UnitId,
+    lifecycle: Lifecycle
+});
+// A party, category or tag at its current revision. `id` and `parent` name
+// first versions, as leg values and filters do.
+dto!(DirectoryOrganizationV1 { id:OrganizationId, field:OrganizationFieldV1, text:String, parent:Option<OrganizationId> });
+tagged!(DirectoryEntryV1 { Unit(DirectoryUnitV1), Component(DirectoryComponentV1), Organization(DirectoryOrganizationV1) });
+// One page of the directory (C03): what a client needs to build a
+// `ReadBasis` and to show names. `through_commit` is the commit the page
+// read and `processed_head` the service's head. Units come first, then
+// components, then organization definitions, each in ID order (C09).
+dto!(DirectoryV1 { dataset_id:DatasetId, processed_head:CommitSeq, through_commit:CommitSeq, query_semantics_version:u32, selection_policy_version:u32, unit_catalog_version:u32, health:Vec<Health>, entries:Vec<DirectoryEntryV1>, next_cursor:Option<String> });
