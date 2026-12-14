@@ -28,9 +28,10 @@ impl CommandPlanner for Counting {
     fn query(
         &self,
         query: &currents_protocol::QueryV1,
+        scope: &currents_service::ReadScope,
         state: &DomainState,
         trail: &AuditTrail,
     ) -> Result<currents_protocol::QueryResponseV1, EngineError> {
-        DomainPlanner.query(query, state, trail)
+        DomainPlanner.query(query, scope, state, trail)
     }
 }

@@ -1,7 +1,7 @@
 //! The command planner that routes each supported `OperationV1` to its domain
 //! engine. It plans from typed state only; host authority and activation stay
 //! with their owners.
-use crate::{CommandPlan, CommandPlanner, ImportEvidence};
+use crate::{CommandPlan, CommandPlanner, ImportEvidence, ReadScope};
 use currents_domain::audit_trail::AuditTrail;
 use currents_domain::catalog::CatalogEngine;
 use currents_domain::correction::CorrectionEngine;
@@ -467,13 +467,20 @@ impl CommandPlanner for DomainPlanner {
     /// `state` and its trail, and review, claim, report, suggestion and
     /// investment queries from `state`. The engines refuse a basis other
     /// than its commit; the investment engines read no basis, so the
-    /// planner refuses one here.
+    /// planner refuses one here. Under `ReadScope::Accounts` the history
+    /// and report engines read only those accounts; the service admits no
+    /// other query kind under it.
     fn query(
         &self,
         query: &QueryV1,
+        scope: &ReadScope,
         state: &DomainState,
         trail: &AuditTrail,
     ) -> Result<QueryResponseV1, EngineError> {
+        let visible = match scope {
+            ReadScope::Every => None,
+            ReadScope::Accounts(accounts) => Some(accounts),
+        };
         let output = match query {
             QueryV1::QueryPosition(position) => QueryOutputV1::Position(
                 PositionEngine::query_traced(state, &position.basis, &position.scope, Some(trail))?,
@@ -490,6 +497,7 @@ impl CommandPlanner for DomainPlanner {
                 state,
                 &history.basis,
                 &history.filter,
+                visible,
                 Some(trail),
             )?),
             QueryV1::QueryReview(review) => {
@@ -498,9 +506,12 @@ impl CommandPlanner for DomainPlanner {
             QueryV1::QueryClaim(read) => {
                 QueryOutputV1::Claim(ReconciliationEngine::read(state, &read.basis, read.claim)?)
             }
-            QueryV1::QueryReport(report) => {
-                QueryOutputV1::Report(ReportEngine::query(state, &report.basis, &report.request)?)
-            }
+            QueryV1::QueryReport(report) => QueryOutputV1::Report(ReportEngine::query_visible(
+                state,
+                &report.basis,
+                &report.request,
+                visible,
+            )?),
             QueryV1::QuerySuggestions(query) => {
                 let key = crate::replay::active_keys(state);
                 let inputs = suggestion_inputs::gather(state, &query.basis, query.account, &key)?;

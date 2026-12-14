@@ -27,8 +27,15 @@ pub(crate) fn linking(state: &DomainState) -> Vec<AssociationRevisionV1> {
 
 /// Each refund leg of a `linking` family, mapped to its purchase leg.
 pub fn linked(state: &DomainState) -> BTreeMap<LegId, LegId> {
+    links(linking(state))
+}
+
+/// Each refund leg of `families`, mapped to its family's purchase leg.
+pub(crate) fn links(
+    families: impl IntoIterator<Item = AssociationRevisionV1>,
+) -> BTreeMap<LegId, LegId> {
     let mut links = BTreeMap::new();
-    for family in linking(state) {
+    for family in families {
         if let Some((purchase, refunds)) = family.legs.split_first() {
             links.extend(refunds.iter().map(|refund| (*refund, *purchase)));
         }

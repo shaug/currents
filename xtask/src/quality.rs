@@ -1288,6 +1288,12 @@ const SOURCELESS: &[(&str, &str, &str)] = &[
         "Turns on the bundled SQLCipher build of the SQLite library that SQLx links.",
     ),
     (
+        "currents-ffi",
+        "currents-domain",
+        "The scoped_authority test includes currents-domain's support/recognition.rs, which \
+         declares the fixture's accounts through currents-domain's CatalogEngine.",
+    ),
+    (
         "currents-domain",
         "currents-cipher",
         "The currents-accounting dev-dependency pulls in libsqlite3-sys through SQLx, and \

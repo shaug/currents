@@ -13,7 +13,7 @@ use crate::refunds;
 use currents_types::{
     amount::Amount,
     errors::EngineError,
-    ids::{AccountId, UnitId},
+    ids::{AccountId, LegId, UnitId},
     ledger::FinancialLegV1,
     organization::{OrganizationFieldV1, OrganizationValueV1},
     planning::CivilDateV1,
@@ -64,6 +64,19 @@ impl ReportEngine {
         basis: &ReadBasis,
         request: &ReportRequestV1,
     ) -> Result<ReportResponseV1, EngineError> {
+        Self::query_visible(state, basis, request, None)
+    }
+
+    /// `query` as if the household held only the accounts `visible` holds,
+    /// when it is given: the catalog is `catalog`'s, and a transfer or a
+    /// refund link with a leg on another account is not one, so its
+    /// visible legs count as ordinary activity.
+    pub fn query_visible(
+        state: &DomainState,
+        basis: &ReadBasis,
+        request: &ReportRequestV1,
+        visible: Option<&BTreeSet<AccountId>>,
+    ) -> Result<ReportResponseV1, EngineError> {
         if basis.through_commit != state.through() {
             return Err(dependencies::stale());
         }
@@ -83,7 +96,7 @@ impl ReportEngine {
         }
         let trend = matches!(request.kind, ReportKindV1::MonthlyTrend(_));
         let months = if trend { months(start, end)? } else { vec![] };
-        let catalog = catalog(state, &request.accounts)?;
+        let catalog = catalog(state, visible, &request.accounts)?;
         let accounts: BTreeSet<AccountId> = if request.accounts.is_empty() {
             catalog
         } else {
@@ -95,18 +108,26 @@ impl ReportEngine {
         };
         let pager = Pager::new(Listing::Report, basis, &json!(unpaged))?;
 
+        let records = state.records();
+        let shown = |id: &LegId| {
+            visible.is_none_or(|visible| {
+                (records.find(*id)).is_some_and(|leg| visible.contains(&leg.account_id))
+            })
+        };
         let mut transfers = BTreeSet::new();
         if grouping != ReportGroupingV1::Account {
             for head in transfer_heads(state) {
-                transfers.extend(moving_legs(state, &head)?.into_iter().map(|leg| leg.id));
+                if head.legs.iter().all(shown) {
+                    transfers.extend(moving_legs(state, &head)?.into_iter().map(|leg| leg.id));
+                }
             }
         }
         let links = if restated {
-            refunds::linked(state)
+            let families = refunds::linking(state).into_iter();
+            refunds::links(families.filter(|family| family.legs.iter().all(shown)))
         } else {
             BTreeMap::new()
         };
-        let records = state.records();
         let reversed = &current_index(state)?.reversed;
         let resolver = Resolver::new(records.into());
         let mut rows: BTreeMap<Key, ReportRowV1> = BTreeMap::new();

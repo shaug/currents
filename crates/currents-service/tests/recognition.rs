@@ -534,11 +534,12 @@ impl CommandPlanner for Audited {
     fn query(
         &self,
         query: &currents_protocol::QueryV1,
+        scope: &currents_service::ReadScope,
         state: &DomainState,
         trail: &AuditTrail,
     ) -> Result<currents_protocol::QueryResponseV1, EngineError> {
         assert_eq!(Some(trail), AuditTrail::verified(state).ok().as_ref());
-        DomainPlanner.query(query, state, trail)
+        DomainPlanner.query(query, scope, state, trail)
     }
 }
 
@@ -638,6 +639,7 @@ impl CommandPlanner for Traced {
     fn query(
         &self,
         query: &currents_protocol::QueryV1,
+        scope: &currents_service::ReadScope,
         state: &DomainState,
         trail: &AuditTrail,
     ) -> Result<currents_protocol::QueryResponseV1, EngineError> {
@@ -655,7 +657,7 @@ impl CommandPlanner for Traced {
             ids(RecognitionEngine::pending_traced(&forged, Some(trail)).unwrap()),
             ids(RecognitionEngine::pending(state).unwrap())
         );
-        DomainPlanner.query(query, state, trail)
+        DomainPlanner.query(query, scope, state, trail)
     }
 }
 

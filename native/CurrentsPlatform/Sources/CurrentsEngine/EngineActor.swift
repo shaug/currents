@@ -30,17 +30,22 @@ public struct HostSession: Equatable, Sendable {
     }
 }
 
-/// What a bound session may send: queries when `reads` is set, and the
-/// commands whose `OperationV1` kind `operations` lists, or every command
-/// when it is nil. Only a session with `approves` may read and approve
-/// another session's pending command.
+/// What a bound session may send: queries when `reads` is set, over the
+/// accounts whose UUIDs `accounts` lists, or every account when it is nil,
+/// and the commands whose `OperationV1` kind `operations` lists, or every
+/// command when it is nil. Only a session with `approves` may read and
+/// approve another session's pending command.
 public struct SessionScope: Equatable, Sendable {
     public var reads: Bool
+    public var accounts: [String]?
     public var operations: [String]?
     public var approves: Bool
 
-    public init(reads: Bool, operations: [String]?, approves: Bool = false) {
-        (self.reads, self.operations, self.approves) = (reads, operations, approves)
+    public init(
+        reads: Bool, accounts: [String]? = nil, operations: [String]?, approves: Bool = false
+    ) {
+        (self.reads, self.accounts) = (reads, accounts)
+        (self.operations, self.approves) = (operations, approves)
     }
 
     /// Every query and every command, which the owner's own sessions hold.
@@ -48,8 +53,11 @@ public struct SessionScope: Equatable, Sendable {
 
     /// The scope as `HostSessionV1` names it.
     var json: [String: Any] {
+        let accounts: Any = accounts.map { ["Only": $0] } ?? "Every"
         let operations: Any = operations.map { ["Only": $0] } ?? "Every"
-        return ["reads": reads, "operations": operations, "approves": approves]
+        return [
+            "reads": reads, "accounts": accounts, "operations": operations, "approves": approves,
+        ]
     }
 }
 
