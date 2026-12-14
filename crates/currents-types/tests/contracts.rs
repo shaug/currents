@@ -207,6 +207,17 @@ fn strict_bounds() {
     }
     let h: currents_types::queries::HistoryResponseV1 =
         decode(&serde_json::to_vec(&outputs["history"]).unwrap()).unwrap();
+    // A register item holds its leg's resolved values and description.
+    let values = &h.items[0].values;
+    assert_eq!(
+        values.description,
+        SourceValue::Known("CORNER MARKET".into())
+    );
+    assert!(matches!(
+        values.category,
+        currents_types::organization::ResolvedValueV1::Split { ref portions, .. } if portions.len() == 2
+    ));
+    assert_eq!(serde_json::to_value(&h).unwrap(), outputs["history"]);
     assert!(h.unknown_date_bucket.is_empty());
     assert!(h.incomplete_buckets.is_empty());
     let e: currents_types::queries::ExplanationV1 =
