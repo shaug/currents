@@ -10,10 +10,11 @@ import Testing
 
 // CUR-039: the `currents` command's runner. In-process anonymous listeners
 // stand in for `com.currents.owner`, fake engines stand in for the Rust
-// engine, except in `cur_039_3()`, and a synthetic agent service stands in
-// for `SMAppService`. Fake launchers, the in-process `ApprovalHelper` and the
-// synthetic build's `currents-approve` stand in for the helper's window. No
-// test reads standard input or shows a window. All data is synthetic.
+// engine, except in `cur_039_3()` and `cur_039_1()`, and a synthetic agent
+// service stands in for `SMAppService`. Fake launchers, the in-process
+// `ApprovalHelper` and the synthetic build's `currents-approve` stand in for
+// the helper's window. No test reads standard input or shows a window. All
+// data is synthetic.
 
 private let dataset = "00000000-0000-0000-0000-000003900001"
 private let command = "00000000-0000-0000-0000-000003900002"
@@ -204,6 +205,124 @@ private func value(_ envelope: [String: Any], _ key: String = "value") -> [Strin
     try Data("#!/bin/sh\nkill -HUP $$\n".utf8).write(to: hangsUp)
     try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: hangsUp.path)
     #expect(await BundledHelper(executable: hangsUp).run(session: UUID(), command: UUID()) == .failed(128 + SIGHUP))
+    #expect(await owner.service.coordinator.lock(reason: .explicit) == .fullyLocked)
+}
+
+/// The `--json` line of a run whose outcome is `outcome` and whose
+/// `response` holds `answer`.
+private func cliParityLine(_ outcome: String, _ answer: Data) -> Data {
+    Data(#"{"cli":1,"outcome":"\#(outcome)","response":"#.utf8) + answer + Data(#","owner":null}"#.utf8) + Data("\n".utf8)
+}
+
+/// The bytes of a response, or none for any other answer.
+private func cliParityBytes(_ answer: OwnerAnswer) -> Data {
+    guard case .response(let bytes) = answer else { return Data() }
+    return bytes
+}
+
+/// The directory page `currents directory` prints.
+private func cliParityDirectory(_ owner: ServiceOwner) async -> [String: Any] {
+    let run = await runner(owner.bootstrap).run(["directory", "--json"])
+    #expect(run.status == 0)
+    return value(value(object(run.stdout), "response"))
+}
+
+/// Command `n` on `dataset` at `head`, as the JSON text `submit` reads.
+private func cliParityCommand(_ n: Int, dataset: String, head: String, _ operation: [String: Any]) throws -> String {
+    let body: [String: Any] = [
+        "protocol_version": 1, "dataset_id": dataset, "command_id": id(n), "expected_head": head, "operation": operation
+    ]
+    return String(decoding: try json(body), as: UTF8.self)
+}
+
+/// The synthetic USD unit and the new account.
+private let cliParityUSD = id(3911)
+private let cliParityAccount = id(3920)
+
+/// A dataset in Los Angeles that reports in USD.
+private func cliParitySetup() -> [String: Any] {
+    [
+        "kind": "DefineDataset",
+        "value": [
+            "household_timezone": "America/Los_Angeles", "reporting_currency": cliParityUSD, "unit_catalog": id(3910),
+            "currencies": [["id": cliParityUSD, "exponent": 2, "native_code": "USD", "kind": "Currency"]],
+            "dataset_policy": id(3913), "date_conversion_policy": id(3914)
+        ]
+    ]
+}
+
+/// An external USD asset account with no opening balance.
+private func cliParityCreation() -> [String: Any] {
+    [
+        "kind": "SetAccountCatalog",
+        "value": [
+            "catalog": [
+                "account_class": "Asset", "account_id": cliParityAccount, "aliases": [String](), "component_id": id(3921),
+                "display_name": "Synthetic account", "lifecycle": "Open", "normal_sign": "Debit", "unit_id": cliParityUSD
+            ],
+            "origin": ["kind": "External"], "overlaps": [String](),
+            "ownership": ["account_id": cliParityAccount, "share": ["denominator": "1", "numerator": "1"]],
+            "prior_revision": NSNull(), "revision_id": id(3922)
+        ]
+    ]
+}
+
+// The CLI's answers are the owner's answers, byte for byte, over the Rust
+// engine and one dataset that the CLI sets up with `DefineDataset`. Each
+// case sends the request the CLI sent on a raw `cli` client of the same
+// owner and compares the CLI's `response` with its answer.
+@Test func cur_039_1() async throws {
+    let owner = try await ServiceOwner(trust: AdmitAll(), real: true)
+    let cli = xpc(owner.bootstrap)
+    _ = try await cli.connect()
+    let helper = ApprovalHelper(client: xpc(owner.bootstrap, .authorizationHelper), presenter: Accepts(), authenticator: Accepts())
+    let approving = Launcher { session, command in
+        await helper.run(session: session, command: command) == .approved ? .approved : .declined
+    }
+    let empty = await cliParityDirectory(owner)
+    let datasetID = try #require(empty["dataset_id"] as? String)
+    let setup = try cliParityCommand(3901, dataset: datasetID, head: try #require(empty["processed_head"] as? String), cliParitySetup())
+    let defined = await runner(owner.bootstrap, input: setup, launcher: approving).run(["submit", "--json"])
+    #expect(defined.status == 0)
+    #expect(value(value(object(defined.stdout), "response"))["state"] as? String == "Committed")
+
+    // The CLI creates the account at the head the directory names.
+    let before = try #require(await cliParityDirectory(owner)["processed_head"] as? String)
+    let creation = try cliParityCommand(3902, dataset: datasetID, head: before, cliParityCreation())
+    let created = await runner(owner.bootstrap, input: creation, launcher: approving).run(["submit", "--json"])
+    #expect(created.status == 0)
+    let digest = try #require(value(value(object(created.stdout), "response"))["digest"] as? String)
+
+    // `result` for the creation answers it committed.
+    let lookup = ["dataset_id": datasetID, "command_id": id(3902), "digest": digest]
+    let result = await runner(owner.bootstrap).run(["result", "--json", "--dataset", datasetID, "--command", id(3902), "--digest", digest])
+    let committed = cliParityBytes(await cli.send(try json(["kind": "GetCommandResult", "value": lookup])))
+    #expect(result.stdout == cliParityLine("response", committed))
+    #expect(result.status == 0)
+    #expect(value(object(committed))["state"] as? String == "Committed")
+
+    // A preview of the creation at the head before it is stale.
+    let preview = await runner(owner.bootstrap, input: creation).run(["preview", "--json"])
+    let stale = cliParityBytes(await cli.send(Data(#"{"kind":"Preview","value":\#(creation)}"#.utf8)))
+    #expect(preview.stdout == cliParityLine("refused", stale))
+    #expect(preview.status == 1)
+    #expect(object(stale)["kind"] as? String == "Error" && value(object(stale))["class"] as? String == "stale_basis")
+
+    // The household position of the new account leaves out its unknown
+    // opening.
+    let page = await cliParityDirectory(owner)
+    let names = ["dataset_id", "through_commit", "query_semantics_version", "selection_policy_version", "unit_catalog_version"]
+    var basis = page.filter { names.contains($0.key) }
+    basis["effective_scope"] = ["start": NSNull(), "end": "2026-11-15", "basis": "Effective"] as [String: Any]
+    basis["evaluation_instant"] = "2026-11-15T12:00:00Z"
+    let scope = ["accounts": [cliParityAccount], "components": [String]()]
+    let position = String(decoding: try json(["kind": "QueryPosition", "value": ["basis": basis, "scope": scope] as [String: Any]]), as: UTF8.self)
+    let query = await runner(owner.bootstrap, input: position).run(["query", "--json"])
+    let household = cliParityBytes(await cli.send(Data(#"{"kind":"Query","value":\#(position)}"#.utf8)))
+    #expect(query.stdout == cliParityLine("response", household))
+    #expect(query.status == 0)
+    #expect(object(household)["kind"] as? String == "Query")
+    #expect(String(decoding: household, as: UTF8.self).contains(#""unknown_opening""#))
     #expect(await owner.service.coordinator.lock(reason: .explicit) == .fullyLocked)
 }
 
