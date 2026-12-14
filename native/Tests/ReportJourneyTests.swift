@@ -66,7 +66,7 @@ private func lists(_ rows: [ReportRow], _ fixture: [NSDictionary], names: Direct
 }
 
 /// A recorded pair's response, which a test may change.
-private func response(_ pairs: [NSDictionary], _ index: Int) throws -> NSMutableDictionary {
+private func recordedResponse(_ pairs: [NSDictionary], _ index: Int) throws -> NSMutableDictionary {
     let answer = try #require(pairs[index]["response"] as? NSDictionary)
     return try #require(JSONSerialization.jsonObject(
         with: JSONSerialization.data(withJSONObject: answer), options: .mutableContainers
@@ -132,9 +132,9 @@ private actor ReportPagingLink: OwnerLink {
 @MainActor @Test func cur_037_report_paging() async throws {
     // The party report with a cursor, then the restated report after it.
     let (_, pairs) = try reportJourney()
-    let first = try response(pairs, 1)
+    let first = try recordedResponse(pairs, 1)
     first.setValue("page-2", forKeyPath: "value.output.value.next_cursor")
-    let answers = try [response(pairs, 0), first, response(pairs, 2)].map { try JSONSerialization.data(withJSONObject: $0) }
+    let answers = try [recordedResponse(pairs, 0), first, recordedResponse(pairs, 2)].map { try JSONSerialization.data(withJSONObject: $0) }
     let link = ReportPagingLink(answers)
     let read = ReadClient(link: link, clock: reportClock)
     let model = ReportModel(read: read, directory: DirectoryModel(read: read))
@@ -239,10 +239,10 @@ private let monthNames = ["2026-09-01": "September 2026", "2026-10-01": "October
     // Over a fake link, the party trend's first page holds a cursor. The
     // next page, November's account trend, appends its summaries, and the
     // first page's three months stay.
-    let first = try response(pairs, recordedReports.count + 1)
+    let first = try recordedResponse(pairs, recordedReports.count + 1)
     first.setValue("page-2", forKeyPath: "value.output.value.next_cursor")
-    let later = try response(pairs, pairs.count - 1)
-    let answers = try [response(pairs, 0), first, later].map { try JSONSerialization.data(withJSONObject: $0) }
+    let later = try recordedResponse(pairs, pairs.count - 1)
+    let answers = try [recordedResponse(pairs, 0), first, later].map { try JSONSerialization.data(withJSONObject: $0) }
     let paging = ReportPagingLink(answers)
     let pagingRead = ReadClient(link: paging, clock: reportClock)
     let pagingModel = ReportModel(read: pagingRead, directory: DirectoryModel(read: pagingRead))

@@ -3,7 +3,8 @@ import CurrentsTransport
 import SwiftUI
 
 /// The review inbox: its filters and the owner's threshold, a table whose
-/// rows the owner selects, and the reading's state.
+/// rows the owner selects, the next page, the reason the Review menu's
+/// marks send, and the reading's state.
 struct ReviewView: View {
     @Bindable var model: ReviewModel
     /// The units the threshold may name.
@@ -42,6 +43,13 @@ struct ReviewView: View {
                     Text(row.text)
                         .accessibilityLabel(row.text)
                 }
+            }
+            if model.nextCursor != nil {
+                Button("Next Page") { Task { await model.nextPage() } }
+            }
+            TextField("Reason", text: $model.reason)
+            if let refusal = model.refusal {
+                Text(refusal)
             }
             ReadingStateView(reading: model.reading) { _ in Task { await model.load(effectiveEnd: today) } }
         }

@@ -55,7 +55,7 @@ tests` JSON, rejects missing/skipped/failed or duplicate test cases, and require
 `cur_039_exit_statuses()`, `cur_039_app_quit()`, `cur_039_cli_bundle()`,
 `cur_040_agent_scope()`, `cur_037_read_parity()`, `cur_037_4()`,
 `cur_037_capability_renewal()`, `cur_037_3()`, `cur_037_helper_launch()`,
-`cur_037_1()`, `cur_037_1_evidence()`, `cur_037_2()`,
+`cur_037_1()`, `cur_037_1_evidence()`, `cur_037_2()`, `cur_037_2_mark()`,
 `cur_037_history_register()`, `cur_037_history_reports()`,
 `cur_037_report_paging()` and `cur_037_history_trends()`. The
 `CurrentsSynthetic` plan turns on Address
@@ -228,6 +228,17 @@ records. It checks that `ReviewModel`'s rows list the inbox items in order,
 each leg with its account, amount, dates, party, category, tags and
 description and each record with its disposition and reason, and that each
 filter sends the recorded filter and lists its answer. It opens no dataset.
+`cur_037_2_mark()` replays the same file with the fixture's clock and command
+IDs, as the Debug app does, and a fake helper that answers `approved` when the
+test releases it. Flagging the 250.00 USD leg sends the recorded `Preview` and
+`Submit` of `SetReviewDisposition`, and nothing else from load to commit but
+queries. While the helper has not answered, the sheet's Close keeps the
+command, sends nothing and gives the hold reason; after `approved` it closes.
+After the commit the inbox reads at the new head and shows the leg's record,
+and the positions read the same as before. After the correction the inbox
+lists the corrected leg's new amount as unreviewed. A 1,025-byte reason sends
+nothing and names the limit. Over a scripted link, `nextPage()` sends the
+first answer's cursor at its basis. It opens no dataset.
 `cur_037_history_register()` in `native/Tests/HistoryJourneyTests.swift`
 replays `fixtures/native/v1/history-journey.json`, which
 `cur_037_native_fixtures` records. It checks that `HistoryModel`'s rows list
