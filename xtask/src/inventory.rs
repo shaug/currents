@@ -541,6 +541,19 @@ pub(crate) const GATES: &[Gate] = &[
             "docs/security/process-trust.md",
         ],
     ),
+    Gate::suites(
+        "CUR-039",
+        &[
+            "crates/currents-storage/src/archive.rs",
+            "crates/currents-verify/Cargo.toml",
+            "crates/currents-verify/src/main.rs",
+            "crates/currents-verify/tests/replay_cli.rs",
+            "fixtures/archive/v1/synthetic-full.cur",
+            "docs/lint-allowlist.json",
+            "docs/planning/contracts.md",
+            "docs/replay.md",
+        ],
+    ),
     Gate::suites("CUR-044", &[]),
     Gate::suites(
         "CUR-049",
@@ -1676,8 +1689,8 @@ pub(crate) const SUITES: &[Suite] = &[
         "CUR-029",
         "currents-verify",
         "replay_cli",
-        "",
-        &["cur_029_6", "cur_029_6_fixture", "cur_029_6_paths"],
+        "cur_029_",
+        &["cur_029_6", "cur_029_6_paths"],
     ),
     Suite::exact(
         "CUR-030",
@@ -1930,6 +1943,13 @@ pub(crate) const SUITES: &[Suite] = &[
         "scoped_authority",
         "cur_037_",
         &["cur_037_directory_scope"],
+    ),
+    Suite::exact(
+        "CUR-039",
+        "currents-verify",
+        "replay_cli",
+        "cur_039_",
+        &["cur_039_2", "cur_039_2_fixture", "cur_039_2_key_id"],
     ),
     Suite::exact(
         "CUR-044",

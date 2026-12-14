@@ -330,6 +330,23 @@ impl ArchiveContainer {
             Err(CipherError::Unavailable) => Err(EngineError::unavailable()),
         }
     }
+    /// The key ID that the manifest of the archive at `path` records. It
+    /// opens the archive read-only with `key`'s secret, ignores `key`'s own
+    /// ID, and closes the archive. A key SQLCipher rejects, or a manifest it
+    /// cannot read, answers `IntegrityFailure`, as in `open_full`.
+    pub async fn key_id(path: &Path, key: &RecoveryKey) -> Result<[u8; 16], EngineError> {
+        let pool = currents_cipher::open_archive_pool_read_only(path, key, CipherProfileV1, 1)
+            .await
+            .map_err(schema::cipher_failure)?;
+        let read = async {
+            let mut archive = pool.pool().acquire().await.map_err(schema::sql_failure)?;
+            read_manifest(&mut archive).await
+        }
+        .await
+        .map_err(|error| schema::checked(pool.rejection(), error));
+        pool.close().await;
+        read.map(|(_, manifest)| manifest.key_id.0)
+    }
     /// Opens an archive read-only and checks its manifest, counts and digests.
     pub async fn open_full(
         path: &Path,
@@ -646,12 +663,10 @@ async fn check_size(
     Ok(())
 }
 
-/// Checks the schema, the manifest, every field's size and the relations
-/// between rows, all before it reads a record or chunk, then recomputes every
-/// digest the manifest records.
-async fn verify(pool: &CipherPool, key: &RecoveryKey) -> Result<ArchiveManifestV1, EngineError> {
-    let mut archive = pool.pool().acquire().await.map_err(schema::sql_failure)?;
-    check_schema(&mut archive).await?;
+/// The manifest's stored bytes and the manifest they decode to, unchecked.
+async fn read_manifest(
+    archive: &mut SqliteConnection,
+) -> Result<(Vec<u8>, ArchiveManifestV1), EngineError> {
     let bytes: Vec<u8> = sqlx::query_scalar(
         "SELECT canonical FROM archive_manifest WHERE slot=0 AND typeof(canonical)='blob' AND length(canonical)<=?",
     )
@@ -660,8 +675,16 @@ async fn verify(pool: &CipherPool, key: &RecoveryKey) -> Result<ArchiveManifestV
     .await
     .map_err(schema::sql_failure)?
     .ok_or_else(schema::failure)?;
-    let manifest: ArchiveManifestV1 =
-        serde_json::from_slice(&bytes).map_err(|_| schema::failure())?;
+    let manifest = serde_json::from_slice(&bytes).map_err(|_| schema::failure())?;
+    Ok((bytes, manifest))
+}
+/// Checks the schema, the manifest, every field's size and the relations
+/// between rows, all before it reads a record or chunk, then recomputes every
+/// digest the manifest records.
+async fn verify(pool: &CipherPool, key: &RecoveryKey) -> Result<ArchiveManifestV1, EngineError> {
+    let mut archive = pool.pool().acquire().await.map_err(schema::sql_failure)?;
+    check_schema(&mut archive).await?;
+    let (bytes, manifest) = read_manifest(&mut archive).await?;
     if manifest.format_version != FORMAT_VERSION {
         return Err(EngineError::version());
     }

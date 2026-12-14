@@ -25,6 +25,12 @@
   },
   {
     "path": "crates/currents-verify/src/main.rs",
+    "function": "prompt",
+    "attribute": "#[expect(clippy::print_stderr, reason = \"the verifier asks for the recovery key on stderr\")]",
+    "justification": "The verifier prints the fixed text `Recovery key: ` on stderr only when standard input is a terminal. The prompt holds no key, path or dataset content."
+  },
+  {
+    "path": "crates/currents-verify/src/main.rs",
     "function": "main",
     "attribute": "#[expect(clippy::print_stdout, clippy::print_stderr, reason = \"the verifier reports its result and refusal on stdout and stderr\")]",
     "justification": "The verifier binary prints one result line on stdout or one refusal line on stderr. Both hold only the archive kind, counts, hashes, the failed step, the error class and the next action."
