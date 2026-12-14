@@ -328,20 +328,32 @@ pub(crate) fn assess(state: &DomainState, change: &Change) -> Result<Dependents,
 
 /// The UUID of every account and record `record` holds, its own ID among them.
 fn named(record: &AuthoritativeRecordV1) -> impl Iterator<Item = uuid::Uuid> {
-    let mut named = Named::default();
-    record.walk(&mut named);
-    named.0.into_iter()
+    let named = Named::of(record);
+    let accounts = named.accounts.into_iter().map(|id| id.uuid());
+    accounts.chain(named.records.into_iter().map(|id| id.uuid()))
 }
+/// The accounts and records a walk reaches.
 #[derive(Default)]
-struct Named(BTreeSet<uuid::Uuid>);
+pub(crate) struct Named {
+    pub(crate) accounts: BTreeSet<AccountId>,
+    pub(crate) records: BTreeSet<RecordId>,
+}
+impl Named {
+    /// Every account and record `record` holds, its own ID among them.
+    pub(crate) fn of(record: &AuthoritativeRecordV1) -> Self {
+        let mut named = Self::default();
+        record.walk(&mut named);
+        named
+    }
+}
 impl Walker for Named {
     fn account(&mut self, id: AccountId) {
-        self.0.insert(id.uuid());
+        self.accounts.insert(id);
     }
     fn amount(&mut self, _: &Amount) {}
     fn basis(&mut self, _: &ReadBasis) {}
     fn record(&mut self, id: RecordId, _: Option<&'static str>) {
-        self.0.insert(id.uuid());
+        self.records.insert(id);
     }
     fn unit(&mut self, _: UnitId) {}
 }

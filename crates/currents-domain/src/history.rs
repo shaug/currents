@@ -78,15 +78,13 @@ impl HistoryEngine {
             return Err(EngineError::refused(field));
         }
         let records = state.records();
-        let shown = |c: &AccountComponentV1| visible.is_none_or(|v| v.contains(&c.account_id));
         for &id in &filter.components {
-            if records.find(id).is_none_or(|c| !shown(c)) {
+            if records.find(id).is_none() || !position::shown(state, visible, id) {
                 return Err(EngineError::refused("components").naming(id));
             }
         }
         let named: BTreeSet<ComponentId> = if filter.components.is_empty() {
-            let components = records.of::<AccountComponentV1>();
-            components.filter(|c| shown(c)).map(|c| c.id).collect()
+            position::visible_components(state, visible)
         } else {
             filter.components.iter().copied().collect()
         };

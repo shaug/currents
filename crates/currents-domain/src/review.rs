@@ -4,6 +4,7 @@
 //! them by the filter's leg tests.
 use crate::activity_predicate::civil_date;
 use crate::dependencies::{current_index, live};
+use crate::dependents::Named;
 use crate::organization::{OrganizationEngine, ResolvedFieldV1};
 use crate::paging::{Listing, Pager};
 use crate::position::aliases;
@@ -19,7 +20,6 @@ use currents_types::{
     results::{AccountingIntent, DecisionPlan, NoEffectV1},
     state::DomainState,
     time::{DateBasis, ReadBasis},
-    walk::{Walk, Walker},
 };
 use serde_json::json;
 use std::collections::{BTreeMap, BTreeSet};
@@ -234,8 +234,7 @@ fn hidden(state: &DomainState, visible: &BTreeSet<AccountId>, id: RecordId) -> b
     let Some(record) = records.get(&id) else {
         return false;
     };
-    let mut named = Named::default();
-    record.walk(&mut named);
+    let named = Named::of(record);
     let outside = |account: &AccountId| !visible.contains(account);
     let on_outside = |component: &ComponentId| {
         records
@@ -256,25 +255,6 @@ fn hidden(state: &DomainState, visible: &BTreeSet<AccountId>, id: RecordId) -> b
             }
             _ => false,
         })
-}
-
-/// The accounts and records a walk reaches.
-#[derive(Default)]
-struct Named {
-    accounts: BTreeSet<AccountId>,
-    records: BTreeSet<RecordId>,
-}
-
-impl Walker for Named {
-    fn account(&mut self, id: AccountId) {
-        self.accounts.insert(id);
-    }
-    fn amount(&mut self, _: &Amount) {}
-    fn basis(&mut self, _: &ReadBasis) {}
-    fn record(&mut self, id: RecordId, _: Option<&'static str>) {
-        self.records.insert(id);
-    }
-    fn unit(&mut self, _: UnitId) {}
 }
 
 /// An inbox item's sort key: its target, whether it is unreviewed activity,

@@ -735,11 +735,21 @@ fn fee(
 }
 
 /// The current revisions of every `Transfer` association family, in
-/// revision ID order.
-pub(crate) fn transfer_heads(state: &DomainState) -> Vec<AssociationRevisionV1> {
+/// revision ID order. With `visible`, a transfer with a leg on another
+/// account is no transfer.
+pub(crate) fn transfer_heads(
+    state: &DomainState,
+    visible: Option<&BTreeSet<AccountId>>,
+) -> Vec<AssociationRevisionV1> {
+    let records = state.records();
+    let shown = |id: &LegId| {
+        visible.is_none_or(|visible| {
+            (records.find(*id)).is_some_and(|leg| visible.contains(&leg.account_id))
+        })
+    };
     let mut heads: Vec<_> = current_heads(state)
         .into_values()
-        .filter(|h| h.kind == RelationshipKind::Transfer)
+        .filter(|h| h.kind == RelationshipKind::Transfer && h.legs.iter().all(shown))
         .collect();
     heads.sort_by_key(|h| h.id);
     heads
@@ -993,18 +1003,12 @@ pub(crate) fn aggregate(
     found: Vec<(ComponentId, Found)>,
     visible: Option<&BTreeSet<AccountId>>,
 ) -> Result<Household, EngineError> {
-    let records = state.records();
-    let shown = |account: &AccountId| visible.is_none_or(|v| v.contains(account));
-    let hidden: BTreeSet<ComponentId> = (records.of::<AccountComponentV1>())
-        .filter(|c| !shown(&c.account_id))
+    let shown = crate::position::visible_components(state, visible);
+    let hidden: BTreeSet<ComponentId> = (state.records().of::<AccountComponentV1>())
         .map(|c| c.id)
+        .filter(|c| !shown.contains(c))
         .collect();
-    let mut heads = transfer_heads(state);
-    if visible.is_some() {
-        heads.retain(|head| {
-            (head.legs.iter()).all(|id| records.find(*id).is_some_and(|l| shown(&l.account_id)))
-        });
-    }
+    let heads = transfer_heads(state, visible);
     let perimeter = perimeter(&governing.ownership_perimeter);
     let currency = reporting_currency(state, &governing.reporting_currency)?;
     // The totals are money in the reporting currency the catalog defines.

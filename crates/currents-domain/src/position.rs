@@ -283,7 +283,7 @@ fn anchor(
 
 /// Whether `component` is on one of the `visible` accounts, or on any
 /// account without `visible`.
-fn shown(
+pub(crate) fn shown(
     state: &DomainState,
     visible: Option<&BTreeSet<AccountId>>,
     component: ComponentId,
@@ -291,6 +291,17 @@ fn shown(
     visible.is_none_or(|visible| {
         (state.records().find(component)).is_some_and(|c| visible.contains(&c.account_id))
     })
+}
+
+/// The components on the `visible` accounts, or every component without
+/// `visible`.
+pub(crate) fn visible_components(
+    state: &DomainState,
+    visible: Option<&BTreeSet<AccountId>>,
+) -> BTreeSet<ComponentId> {
+    let components = state.records().of::<AccountComponentV1>();
+    let shown = |c: &&AccountComponentV1| visible.is_none_or(|v| v.contains(&c.account_id));
+    components.filter(shown).map(|c| c.id).collect()
 }
 
 /// The components a scope names directly or through their accounts, each
@@ -305,11 +316,8 @@ fn components(
 ) -> Result<BTreeMap<ComponentId, SetAccountCatalogV1>, EngineError> {
     let mut ids: BTreeSet<ComponentId> = scope.components.iter().copied().collect();
     let mut named = scope.components.len().saturating_add(scope.accounts.len());
-    if let (0, Some(visible)) = (named, visible) {
-        ids = (state.records().of::<AccountComponentV1>())
-            .filter(|c| visible.contains(&c.account_id))
-            .map(|c| c.id)
-            .collect();
+    if let (0, Some(_)) = (named, visible) {
+        ids = visible_components(state, visible);
         named = ids.len();
     }
     if named == 0 || named > MAX_POSITION_COMPONENTS {
@@ -889,12 +897,7 @@ impl PositionEngine {
             },
             ..basis.clone()
         };
-        let ids: Vec<ComponentId> = state
-            .records()
-            .of::<AccountComponentV1>()
-            .filter(|c| visible.is_none_or(|visible| visible.contains(&c.account_id)))
-            .map(|c| c.id)
-            .collect();
+        let ids: Vec<ComponentId> = visible_components(state, visible).into_iter().collect();
         let scope = AccountScope {
             accounts: vec![],
             components: ids.clone(),

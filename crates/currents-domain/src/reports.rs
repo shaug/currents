@@ -116,10 +116,8 @@ impl ReportEngine {
         };
         let mut transfers = BTreeSet::new();
         if grouping != ReportGroupingV1::Account {
-            for head in transfer_heads(state) {
-                if head.legs.iter().all(shown) {
-                    transfers.extend(moving_legs(state, &head)?.into_iter().map(|leg| leg.id));
-                }
+            for head in transfer_heads(state, visible) {
+                transfers.extend(moving_legs(state, &head)?.into_iter().map(|leg| leg.id));
             }
         }
         let links = if restated {
