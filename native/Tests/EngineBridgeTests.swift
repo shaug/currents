@@ -1,5 +1,6 @@
 #if os(macOS)
 @testable import CurrentsEngine
+import CurrentsTransport
 import Dispatch
 import Foundation
 import Synchronization
@@ -341,6 +342,18 @@ private struct Bench {
     let rebuilt = try decode(await bench.engine.maintain(rebuild(), on: bench.session))
     #expect(rebuilt["kind"] as? String == "Rebuilt")
     #expect(rebuilt["value"] is [String: Any])
+    await bench.finish()
+}
+
+@Test func cur_037_directory_engine() async throws {
+    let bench = try await Bench()
+    let answer = await bench.send(DirectoryRequest.encoded(pageCursor: nil))
+    let envelope = try decode(answer)
+    #expect(envelope["kind"] as? String == "Directory")
+    let value = try JSONSerialization.data(withJSONObject: try #require(envelope["value"]))
+    let page = try JSONDecoder().decode(DirectoryPage.self, from: value)
+    #expect(page.datasetID == UUID(uuidString: dataset))
+    #expect(page.processedHead == 0 && page.throughCommit == 0)
     await bench.finish()
 }
 #endif
