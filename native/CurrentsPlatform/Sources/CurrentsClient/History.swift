@@ -113,19 +113,9 @@ public final class HistoryModel {
     /// keeps the first page's filter and basis and the next cursor.
     private func show(_ reading: Reading<HistoryResponseV1>, filter: RegisterFilter, after earlier: Register?) {
         let names = directory.reading.value
-        let register = { (page: HistoryResponseV1) in Self.register(page, filter.basis, names, after: earlier) }
-        switch reading {
-        case .loading:
-            self.reading = .loading
-        case .notCurrent(let reason, let commit):
-            (self.reading, nextCursor) = (.notCurrent(reason, lastCommit: commit), nil)
-        case .current(let page, let basis, let health):
-            (self.reading, nextCursor) = (.current(register(page), basis: basis, health: health), page.nextCursor)
-            first = earlier == nil ? (filter, basis) : first
-        case .historical(let page, let basis, let head):
-            (self.reading, nextCursor) = (.historical(register(page), basis: basis, processedHead: head), page.nextCursor)
-            first = earlier == nil ? (filter, basis) : first
-        }
+        self.reading = reading.map { Self.register($0, filter.basis, names, after: earlier) }
+        nextCursor = reading.value?.nextCursor
+        if earlier == nil, let basis = reading.basis { first = (filter, basis) }
     }
 
     /// `page`'s rows after `earlier`'s. Only a first page lists incomplete
