@@ -59783,6 +59783,186 @@
                 "value"
               ],
               "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "kind": {
+                  "const": "ProposeOrganization"
+                },
+                "value": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "confidence": {
+                      "maximum": 4294967295,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "context": {
+                      "items": {
+                        "format": "uuid",
+                        "not": {
+                          "const": "00000000-0000-0000-0000-000000000000"
+                        },
+                        "type": "string"
+                      },
+                      "maxItems": 16384,
+                      "type": "array"
+                    },
+                    "inputs": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "leg": {
+                            "format": "uuid",
+                            "not": {
+                              "const": "00000000-0000-0000-0000-000000000000"
+                            },
+                            "type": "string"
+                          },
+                          "name": {
+                            "maxLength": 1048576,
+                            "type": "string"
+                          },
+                          "observation": {
+                            "format": "uuid",
+                            "not": {
+                              "const": "00000000-0000-0000-0000-000000000000"
+                            },
+                            "type": "string"
+                          },
+                          "text": {
+                            "maxLength": 1048576,
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "leg",
+                          "observation",
+                          "name",
+                          "text"
+                        ],
+                        "type": "object"
+                      },
+                      "maxItems": 16384,
+                      "type": "array"
+                    },
+                    "legs": {
+                      "items": {
+                        "format": "uuid",
+                        "not": {
+                          "const": "00000000-0000-0000-0000-000000000000"
+                        },
+                        "type": "string"
+                      },
+                      "maxItems": 16384,
+                      "type": "array"
+                    },
+                    "model": {
+                      "maxLength": 1048576,
+                      "type": "string"
+                    },
+                    "model_version": {
+                      "maxLength": 1048576,
+                      "type": "string"
+                    },
+                    "note": {
+                      "maxLength": 1048576,
+                      "type": "string"
+                    },
+                    "outputs": {
+                      "items": {
+                        "oneOf": [
+                          {
+                            "additionalProperties": false,
+                            "properties": {
+                              "kind": {
+                                "const": "Value"
+                              },
+                              "value": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "field": {
+                                    "enum": [
+                                      "Party",
+                                      "Category",
+                                      "Tag"
+                                    ],
+                                    "type": "string"
+                                  },
+                                  "leg": {
+                                    "format": "uuid",
+                                    "not": {
+                                      "const": "00000000-0000-0000-0000-000000000000"
+                                    },
+                                    "type": "string"
+                                  },
+                                  "value": {
+                                    "format": "uuid",
+                                    "not": {
+                                      "const": "00000000-0000-0000-0000-000000000000"
+                                    },
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "leg",
+                                  "field",
+                                  "value"
+                                ],
+                                "type": "object"
+                              }
+                            },
+                            "required": [
+                              "kind",
+                              "value"
+                            ],
+                            "type": "object"
+                          },
+                          {
+                            "additionalProperties": false,
+                            "properties": {
+                              "kind": {
+                                "const": "Grant"
+                              },
+                              "value": {
+                                "format": "uuid",
+                                "not": {
+                                  "const": "00000000-0000-0000-0000-000000000000"
+                                },
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "kind",
+                              "value"
+                            ],
+                            "type": "object"
+                          }
+                        ]
+                      },
+                      "maxItems": 16384,
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "legs",
+                    "inputs",
+                    "context",
+                    "model",
+                    "model_version",
+                    "outputs",
+                    "confidence",
+                    "note"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "kind",
+                "value"
+              ],
+              "type": "object"
             }
           ]
         },
@@ -156811,6 +156991,186 @@
                         "value"
                       ],
                       "type": "object"
+                    },
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "kind": {
+                          "const": "ProposeOrganization"
+                        },
+                        "value": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "confidence": {
+                              "maximum": 4294967295,
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "context": {
+                              "items": {
+                                "format": "uuid",
+                                "not": {
+                                  "const": "00000000-0000-0000-0000-000000000000"
+                                },
+                                "type": "string"
+                              },
+                              "maxItems": 16384,
+                              "type": "array"
+                            },
+                            "inputs": {
+                              "items": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "leg": {
+                                    "format": "uuid",
+                                    "not": {
+                                      "const": "00000000-0000-0000-0000-000000000000"
+                                    },
+                                    "type": "string"
+                                  },
+                                  "name": {
+                                    "maxLength": 1048576,
+                                    "type": "string"
+                                  },
+                                  "observation": {
+                                    "format": "uuid",
+                                    "not": {
+                                      "const": "00000000-0000-0000-0000-000000000000"
+                                    },
+                                    "type": "string"
+                                  },
+                                  "text": {
+                                    "maxLength": 1048576,
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "leg",
+                                  "observation",
+                                  "name",
+                                  "text"
+                                ],
+                                "type": "object"
+                              },
+                              "maxItems": 16384,
+                              "type": "array"
+                            },
+                            "legs": {
+                              "items": {
+                                "format": "uuid",
+                                "not": {
+                                  "const": "00000000-0000-0000-0000-000000000000"
+                                },
+                                "type": "string"
+                              },
+                              "maxItems": 16384,
+                              "type": "array"
+                            },
+                            "model": {
+                              "maxLength": 1048576,
+                              "type": "string"
+                            },
+                            "model_version": {
+                              "maxLength": 1048576,
+                              "type": "string"
+                            },
+                            "note": {
+                              "maxLength": 1048576,
+                              "type": "string"
+                            },
+                            "outputs": {
+                              "items": {
+                                "oneOf": [
+                                  {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "kind": {
+                                        "const": "Value"
+                                      },
+                                      "value": {
+                                        "additionalProperties": false,
+                                        "properties": {
+                                          "field": {
+                                            "enum": [
+                                              "Party",
+                                              "Category",
+                                              "Tag"
+                                            ],
+                                            "type": "string"
+                                          },
+                                          "leg": {
+                                            "format": "uuid",
+                                            "not": {
+                                              "const": "00000000-0000-0000-0000-000000000000"
+                                            },
+                                            "type": "string"
+                                          },
+                                          "value": {
+                                            "format": "uuid",
+                                            "not": {
+                                              "const": "00000000-0000-0000-0000-000000000000"
+                                            },
+                                            "type": "string"
+                                          }
+                                        },
+                                        "required": [
+                                          "leg",
+                                          "field",
+                                          "value"
+                                        ],
+                                        "type": "object"
+                                      }
+                                    },
+                                    "required": [
+                                      "kind",
+                                      "value"
+                                    ],
+                                    "type": "object"
+                                  },
+                                  {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "kind": {
+                                        "const": "Grant"
+                                      },
+                                      "value": {
+                                        "format": "uuid",
+                                        "not": {
+                                          "const": "00000000-0000-0000-0000-000000000000"
+                                        },
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "kind",
+                                      "value"
+                                    ],
+                                    "type": "object"
+                                  }
+                                ]
+                              },
+                              "maxItems": 16384,
+                              "type": "array"
+                            }
+                          },
+                          "required": [
+                            "legs",
+                            "inputs",
+                            "context",
+                            "model",
+                            "model_version",
+                            "outputs",
+                            "confidence",
+                            "note"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "kind",
+                        "value"
+                      ],
+                      "type": "object"
                     }
                   ]
                 },
@@ -189446,6 +189806,186 @@
                                 "source_identifiers",
                                 "display_symbol",
                                 "local_mappings"
+                              ],
+                              "type": "object"
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "value"
+                          ],
+                          "type": "object"
+                        },
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "kind": {
+                              "const": "ProposeOrganization"
+                            },
+                            "value": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "confidence": {
+                                  "maximum": 4294967295,
+                                  "minimum": 0,
+                                  "type": "integer"
+                                },
+                                "context": {
+                                  "items": {
+                                    "format": "uuid",
+                                    "not": {
+                                      "const": "00000000-0000-0000-0000-000000000000"
+                                    },
+                                    "type": "string"
+                                  },
+                                  "maxItems": 16384,
+                                  "type": "array"
+                                },
+                                "inputs": {
+                                  "items": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "leg": {
+                                        "format": "uuid",
+                                        "not": {
+                                          "const": "00000000-0000-0000-0000-000000000000"
+                                        },
+                                        "type": "string"
+                                      },
+                                      "name": {
+                                        "maxLength": 1048576,
+                                        "type": "string"
+                                      },
+                                      "observation": {
+                                        "format": "uuid",
+                                        "not": {
+                                          "const": "00000000-0000-0000-0000-000000000000"
+                                        },
+                                        "type": "string"
+                                      },
+                                      "text": {
+                                        "maxLength": 1048576,
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "leg",
+                                      "observation",
+                                      "name",
+                                      "text"
+                                    ],
+                                    "type": "object"
+                                  },
+                                  "maxItems": 16384,
+                                  "type": "array"
+                                },
+                                "legs": {
+                                  "items": {
+                                    "format": "uuid",
+                                    "not": {
+                                      "const": "00000000-0000-0000-0000-000000000000"
+                                    },
+                                    "type": "string"
+                                  },
+                                  "maxItems": 16384,
+                                  "type": "array"
+                                },
+                                "model": {
+                                  "maxLength": 1048576,
+                                  "type": "string"
+                                },
+                                "model_version": {
+                                  "maxLength": 1048576,
+                                  "type": "string"
+                                },
+                                "note": {
+                                  "maxLength": 1048576,
+                                  "type": "string"
+                                },
+                                "outputs": {
+                                  "items": {
+                                    "oneOf": [
+                                      {
+                                        "additionalProperties": false,
+                                        "properties": {
+                                          "kind": {
+                                            "const": "Value"
+                                          },
+                                          "value": {
+                                            "additionalProperties": false,
+                                            "properties": {
+                                              "field": {
+                                                "enum": [
+                                                  "Party",
+                                                  "Category",
+                                                  "Tag"
+                                                ],
+                                                "type": "string"
+                                              },
+                                              "leg": {
+                                                "format": "uuid",
+                                                "not": {
+                                                  "const": "00000000-0000-0000-0000-000000000000"
+                                                },
+                                                "type": "string"
+                                              },
+                                              "value": {
+                                                "format": "uuid",
+                                                "not": {
+                                                  "const": "00000000-0000-0000-0000-000000000000"
+                                                },
+                                                "type": "string"
+                                              }
+                                            },
+                                            "required": [
+                                              "leg",
+                                              "field",
+                                              "value"
+                                            ],
+                                            "type": "object"
+                                          }
+                                        },
+                                        "required": [
+                                          "kind",
+                                          "value"
+                                        ],
+                                        "type": "object"
+                                      },
+                                      {
+                                        "additionalProperties": false,
+                                        "properties": {
+                                          "kind": {
+                                            "const": "Grant"
+                                          },
+                                          "value": {
+                                            "format": "uuid",
+                                            "not": {
+                                              "const": "00000000-0000-0000-0000-000000000000"
+                                            },
+                                            "type": "string"
+                                          }
+                                        },
+                                        "required": [
+                                          "kind",
+                                          "value"
+                                        ],
+                                        "type": "object"
+                                      }
+                                    ]
+                                  },
+                                  "maxItems": 16384,
+                                  "type": "array"
+                                }
+                              },
+                              "required": [
+                                "legs",
+                                "inputs",
+                                "context",
+                                "model",
+                                "model_version",
+                                "outputs",
+                                "confidence",
+                                "note"
                               ],
                               "type": "object"
                             }

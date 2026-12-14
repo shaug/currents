@@ -27,8 +27,8 @@ use currents_types::{
     errors::{EngineError, ErrorClass, Health},
     evidence::EvidenceContent,
     ids::{
-        ClientId, CommandId, CommitSeq, Count, DatasetId, Digest, ForecastRunId, GrantId,
-        InstanceId, LegId, RuleId, SessionId,
+        AccountId, ClientId, CommandId, CommitSeq, Count, DatasetId, Digest, ForecastRunId,
+        GrantId, InstanceId, LegId, RuleId, SessionId,
     },
     ledger::AuthorityKind,
     organization::RuleAdoptionRequestV1,
@@ -132,6 +132,34 @@ fn internal(body: &CommandBodyV1) -> Result<(), EngineError> {
         return Err(error(ErrorClass::Unauthorized));
     }
     Ok(())
+}
+/// Whether `body` records an organization proposal, which sets no value and
+/// so commits without an approval.
+fn proposes(body: &CommandBodyV1) -> bool {
+    matches!(body.operation, OperationV1::ProposeOrganization(_))
+}
+/// Refuses a leg that a session reading `scope` cannot read with the
+/// refusal a leg that does not exist gets: `legs`, naming the ID sent.
+fn readable(state: &DomainState, scope: &ReadScope, legs: &[LegId]) -> Result<(), EngineError> {
+    let ReadScope::Accounts(accounts) = scope else {
+        return Ok(());
+    };
+    for leg in legs {
+        let found = state.records().find(*leg);
+        if !found.is_some_and(|found| accounts.contains(&found.account_id)) {
+            return Err(EngineError::refused("legs").naming(*leg));
+        }
+    }
+    Ok(())
+}
+/// Refuses with `Unauthorized` when `scope` lacks one of `accounts`.
+fn covers(scope: &ReadScope, accounts: &[AccountId]) -> Result<(), EngineError> {
+    match scope {
+        ReadScope::Accounts(visible) if !accounts.iter().all(|a| visible.contains(a)) => {
+            Err(error(ErrorClass::Unauthorized))
+        }
+        _ => Ok(()),
+    }
 }
 /// Who decides a commit, and under which authority.
 struct Decided {
@@ -801,6 +829,13 @@ impl Service {
             return Err(error(ErrorClass::Unauthorized));
         }
         let digest = command_digest(&body)?;
+        // A proposal names only legs the session can read.
+        let proposal = match &body.operation {
+            OperationV1::ProposeOrganization(request) => {
+                Some((request, self.inner.host.read_scope(&ctx)?))
+            }
+            _ => None,
+        };
         self.catch_up().await?;
         let prefix = self.basis()?;
         if body.expected_head != prefix.through {
@@ -839,6 +874,9 @@ impl Service {
                 // A commit may have moved the projection while this waited.
                 if verified.state.through() != prefix.through {
                     return Err(error(ErrorClass::StaleBasis));
+                }
+                if let Some((request, scope)) = &proposal {
+                    readable(&verified.state, scope, &request.legs)?;
                 }
                 let plan = self.plan(&body, verified, import.as_ref(), calendar)?;
                 // A saved run must be the run the planner answers over the
@@ -987,9 +1025,7 @@ impl Service {
             .await?
         {
             self.authenticate(&ctx, Some(&auth.capability))?;
-            self.inner
-                .host
-                .authorize_result(&ctx, ResultAccess::Committed(&commit))?;
+            self.authorize_commit(&ctx, &commit)?;
             if commit.command_result.digest != digest {
                 return Err(EngineError::refused("command_id"));
             }
@@ -1009,7 +1045,7 @@ impl Service {
         if body.expected_head != prefix.through {
             return Err(error(ErrorClass::StaleBasis));
         }
-        if auth.approval.is_none() {
+        if auth.approval.is_none() && !proposes(&body) {
             return Err(error(ErrorClass::Unauthorized));
         }
         let (preview, dropped) = {
@@ -1036,7 +1072,7 @@ impl Service {
             }
             fresh(c, now)?;
             self.inner.host.authorize_effects(&ctx, &c.preview)?;
-            self.inner.host.verify_approval(&ctx, &auth, c, now)?;
+            self.admit(&ctx, &body, &auth, c, now)?;
             let preview = previews
                 .remove(&key)
                 .ok_or_else(|| error(ErrorClass::Unauthorized))?;
@@ -1154,9 +1190,7 @@ impl Service {
         self.inner
             .host
             .authorize_effects(&job.ctx, &job.preview.challenge.preview)?;
-        self.inner
-            .host
-            .verify_approval(&job.ctx, &job.auth, &job.preview.challenge, now)?;
+        self.admit(&job.ctx, &job.body, &job.auth, &job.preview.challenge, now)?;
         let prefix = self.prefix()?;
         if job.body.expected_head != prefix.through {
             return Err(error(ErrorClass::StaleBasis));
@@ -1508,11 +1542,44 @@ impl Service {
             .await?;
         self.authenticate(ctx, None)?;
         if let Some(commit) = &commit {
-            self.inner
-                .host
-                .authorize_result(ctx, ResultAccess::Committed(commit))?;
+            self.authorize_commit(ctx, commit)?;
         }
         Ok(commit)
+    }
+    /// Admits `ctx` to `commit`'s result. A committed organization proposal
+    /// also needs a read scope that covers every account its legs are on.
+    fn authorize_commit(
+        &self,
+        ctx: &RequestContext,
+        commit: &DomainCommitV1,
+    ) -> Result<(), EngineError> {
+        self.inner
+            .host
+            .authorize_result(ctx, ResultAccess::Committed(commit))?;
+        let proposal = (commit.records.iter())
+            .any(|record| matches!(record, AuthoritativeRecordV1::OrganizationProposal(_)));
+        if proposal {
+            let scope = self.inner.host.read_scope(ctx)?;
+            covers(&scope, &commit.command_result.effects.accounts)?;
+        }
+        Ok(())
+    }
+    /// Admits the challenge `c` for `body`: with the host's record of its
+    /// approval, or, for an organization proposal, which needs none, with a
+    /// read scope that still covers every account its preview names.
+    fn admit(
+        &self,
+        ctx: &RequestContext,
+        body: &CommandBodyV1,
+        auth: &AuthorizationEnvelope,
+        c: &ApprovalChallenge,
+        now: OffsetDateTime,
+    ) -> Result<(), EngineError> {
+        if proposes(body) {
+            let scope = self.inner.host.read_scope(ctx)?;
+            return covers(&scope, &c.preview.effects.accounts);
+        }
+        self.inner.host.verify_approval(ctx, auth, c, now)
     }
     /// The status of a command that neither history nor admission holds.
     /// Only a prefix audited before the lookup makes it absent.

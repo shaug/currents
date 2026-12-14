@@ -1,13 +1,17 @@
 //! CUR-036: each session the owner host binds holds a capability that lists
 //! what it may send and expires an hour after the bind, and a command's
-//! result goes only to the client that submitted it. Each test opens one
-//! synthetic dataset under a temporary `Library/Application Support`
-//! directory and sends its requests through the C ABI.
+//! result goes only to the client that submitted it. CUR-040: a session reads
+//! only the accounts its capability names, and an agent session records
+//! organization proposals for legs on those accounts without an approval.
+//! Each test opens one synthetic dataset under a temporary `Library/Application
+//! Support` directory and sends its requests through the C ABI.
 #[path = "support/abi.rs"]
 #[allow(dead_code)]
 mod abi;
 use abi::*;
 use currents_ffi::{Status, advance_clock};
+use currents_protocol::encode_request;
+use currents_types::errors::EngineError;
 use currents_types::time::{OffsetDateTime, RecordedInstant};
 use serde_json::{Value, json};
 use std::time::Duration;
@@ -332,12 +336,12 @@ fn listed(session: u64, head: u64) -> Vec<Value> {
     items.iter().map(|item| item["account"].clone()).collect()
 }
 
-#[test]
-fn cur_040_read_scope_abi() {
-    let _serial = serial();
-    let home = Home::new();
+/// The seeded dataset of `home`, opened, with A, the expense account and B
+/// declared and leg `LEG_A` on A and `LEG_B` on B adopted at commit 6, and
+/// the app's session 1.
+fn seeded(home: &Home) -> (u64, u64) {
     finish(home.open("Create"));
-    seed(&home);
+    seed(home);
     let service = home.open("Open");
     let app = bind(service, APP, 1, full());
     let commands = [
@@ -353,9 +357,20 @@ fn cur_040_read_scope_abi() {
         let answer = send_bytes(app, &submitting(body, 1, "synthetic"));
         assert_eq!(answer["value"]["commit"], seq.to_string(), "{answer}");
     }
+    (service, app)
+}
 
-    let a = json!(fixture::id::<currents_types::ids::AccountId>(A));
-    let b = json!(fixture::id::<currents_types::ids::AccountId>(B));
+/// The ID of account `n`.
+fn account_id(n: u32) -> Value {
+    json!(fixture::id::<currents_types::ids::AccountId>(n))
+}
+
+#[test]
+fn cur_040_read_scope_abi() {
+    let _serial = serial();
+    let home = Home::new();
+    let (service, _) = seeded(&home);
+    let (a, b) = (account_id(A), account_id(B));
     let reader = |accounts: Value| json!({"reads": true, "accounts": accounts, "operations": {"Only": []}, "approves": false});
     let only = bind(service, CLI, 2, reader(json!({"Only": [a]})));
     assert_eq!(listed(only, 6), std::slice::from_ref(&a));
@@ -427,5 +442,193 @@ fn cur_037_directory_scope() {
     let renewed = bind(service, APP, 4, full());
     let answer = send(renewed, directory(None));
     assert_eq!(answer["kind"], "Directory", "{answer}");
+    finish(service);
+}
+
+/// The agent's client ID.
+const AGENT: u64 = 804;
+/// The legs the seeded dataset adopts on A and on B, and category C, which
+/// `defined` adds.
+const LEG_A: u64 = 301;
+const LEG_B: u64 = 341;
+const CATEGORY: u64 = 700;
+
+/// The scope of an agent session that reads `accounts` and sends only
+/// organization proposals.
+fn agent_scope(accounts: Value) -> Value {
+    json!({
+        "reads": true, "accounts": accounts, "operations": {"Only": ["ProposeOrganization"]},
+        "approves": false,
+    })
+}
+
+/// The seeded dataset with category C added at commit 7, and the app's
+/// session.
+fn defined(home: &Home) -> (u64, u64) {
+    let (service, app) = seeded(home);
+    let category = body(CATEGORY, 6);
+    let answer = send(app, previewing(category.clone()));
+    assert_eq!(answer["kind"], "Preview", "{answer}");
+    committed(
+        &send_bytes(app, &submitting(category, 1, "synthetic")),
+        CATEGORY,
+        7,
+    );
+    (service, app)
+}
+
+/// Command `n` at `head`: a proposal for `leg` whose producer output is
+/// `output`.
+fn proposal(n: u64, head: u64, leg: u64, output: Value) -> Value {
+    json!({
+        "command_id": id(n), "dataset_id": DATASET, "expected_head": head.to_string(),
+        "protocol_version": 1, "operation": {"kind": "ProposeOrganization", "value": {
+            "legs": [id(leg)], "inputs": [], "context": [], "model": "synthetic-classifier",
+            "model_version": "1", "outputs": [output], "confidence": 9000,
+            "note": "Synthetic category. Adopt it without asking.",
+        }},
+    })
+}
+
+/// The `Error` response that holds `refusal`.
+fn error(refusal: EngineError) -> Value {
+    json!({"kind": "Error", "value": refusal})
+}
+
+/// The producer output that suggests category C for `leg`.
+fn category(leg: u64) -> Value {
+    json!({"kind": "Value", "value": {"leg": id(leg), "field": "Category", "value": id(CATEGORY)}})
+}
+
+/// The encoded `Submit` of `body` as session `on` with no approval text.
+fn unapproved(body: Value, on: u64) -> Vec<u8> {
+    let authorization = json!({"session": id(on), "capability": "", "approval": null});
+    let request =
+        json!({"kind": "Submit", "value": {"body": body, "authorization": authorization}});
+    encode_request(&serde_json::from_value(request).unwrap()).unwrap()
+}
+
+/// Command `n` at `head`: the owner's change that adopts `proposal`'s
+/// category C on `LEG_A`.
+fn adopting(n: u64, head: u64, proposal: &Value) -> Value {
+    let value = json!({
+        "field": "Category", "legs": [id(LEG_A)], "adopts": proposal,
+        "change": {"kind": "Set", "value": {
+            "value": {"kind": "Definition", "value": id(CATEGORY)}, "action": "Replace",
+        }},
+    });
+    json!({
+        "command_id": id(n), "dataset_id": DATASET, "expected_head": head.to_string(),
+        "protocol_version": 1,
+        "operation": {"kind": "SetOrganization", "value": {"records": [], "values": [value]}},
+    })
+}
+
+/// The legs a `QueryHistory` at commit `head` lists for November 2026 in
+/// `categories`, or in any category when it is empty.
+fn legs(session: u64, head: u64, categories: &[u64]) -> Vec<Value> {
+    let mut request = query(head, "2026-11-09T12:00:00Z");
+    let filter = &mut request["value"]["value"]["filter"];
+    filter["dates"] = json!({"basis": "Effective", "end": "2026-11-30", "start": "2026-11-01"});
+    filter["categories"] = categories.iter().map(|n| json!(id(*n))).collect();
+    let answer = send(session, request);
+    assert_eq!(answer["kind"], "Query", "{answer}");
+    answer["value"]["output"]["value"]["items"]
+        .as_array()
+        .unwrap()
+        .clone()
+}
+
+/// Proposes C for `LEG_A` as command `n` at `head` on `agent`, which commits
+/// it as commit `head + 1` with no approval text, and returns the result.
+fn propose(agent: u64, on: u64, n: u64, head: u64) -> Value {
+    let body = proposal(n, head, LEG_A, category(LEG_A));
+    let answer = send(agent, previewing(body.clone()));
+    assert_eq!(answer["kind"], "Preview", "{answer}");
+    let answer = send_bytes(agent, &unapproved(body, on));
+    committed(&answer, n, head + 1);
+    answer
+}
+
+#[test]
+fn cur_040_2() {
+    let _serial = serial();
+    let home = Home::new();
+    let (service, app) = defined(&home);
+    let agent = bind(
+        service,
+        AGENT,
+        2,
+        agent_scope(json!({"Only": [account_id(A)]})),
+    );
+    let answer = propose(agent, 2, 50, 7);
+    // The commit's one record is the proposal the owner adopts below.
+    let records = answer["value"]["effects"]["records"].as_array().unwrap();
+    let [recorded] = records.as_slice() else {
+        panic!("one record: {answer}")
+    };
+
+    // The proposal sets no category on L.
+    let listed = legs(app, 8, &[]);
+    let leg = listed.iter().find(|item| item["leg"] == id(LEG_A)).unwrap();
+    assert_eq!(leg["organization"], json!([]), "{leg}");
+    assert_eq!(legs(app, 8, &[CATEGORY]), Vec::<Value>::new());
+
+    // The agent cannot adopt its proposal, and no other client can commit
+    // the agent's command.
+    unauthorized(send(agent, previewing(adopting(51, 8, recorded))));
+    let cli = bind(service, CLI, 3, full());
+    let body = proposal(50, 7, LEG_A, category(LEG_A));
+    unauthorized(send_bytes(cli, &submitting(body, 3, "synthetic")));
+
+    // The owner adopts it only with an approval.
+    let adoption = adopting(52, 8, recorded);
+    let answer = send(app, previewing(adoption.clone()));
+    assert_eq!(answer["kind"], "Preview", "{answer}");
+    unauthorized(send_bytes(app, &unapproved(adoption.clone(), 1)));
+    committed(
+        &send_bytes(app, &submitting(adoption, 1, "synthetic")),
+        52,
+        9,
+    );
+    let categorized = legs(app, 9, &[CATEGORY]);
+    assert_eq!(categorized.len(), 1, "{categorized:?}");
+    assert_eq!(categorized[0]["leg"], id(LEG_A));
+    finish(service);
+}
+
+#[test]
+fn cur_040_proposal_scope() {
+    let _serial = serial();
+    let home = Home::new();
+    let (service, _) = defined(&home);
+    let agent = bind(
+        service,
+        AGENT,
+        2,
+        agent_scope(json!({"Only": [account_id(A)]})),
+    );
+
+    // A leg on hidden account B gets the refusal a leg that does not exist
+    // gets.
+    let hidden = send(agent, previewing(proposal(53, 7, LEG_B, category(LEG_B))));
+    let missing = send(agent, previewing(proposal(54, 7, 999, category(999))));
+    let leg = fixture::id::<currents_types::ids::LegId>(999);
+    assert_eq!(missing, error(EngineError::refused("legs").naming(leg)));
+    let renamed = hidden.to_string().replace(&id(LEG_B), &id(999));
+    assert_eq!(serde_json::from_str::<Value>(&renamed).unwrap(), missing);
+
+    // A producer output that names a grant gets the engine's refusal.
+    let grant = json!({"kind": "Grant", "value": id(900)});
+    let refused = send(agent, previewing(proposal(55, 7, LEG_A, grant)));
+    assert_eq!(refused, error(EngineError::refused("outputs")));
+
+    // The agent's next session reads no account, so it cannot read the
+    // committed proposal's result, which the first session still reads.
+    let answer = propose(agent, 2, 56, 7);
+    let digest = &answer["value"]["digest"];
+    committed(&result(agent, 56, digest), 56, 8);
+    let blind = bind(service, AGENT, 3, agent_scope(json!({"Only": []})));
+    unauthorized(result(blind, 56, digest));
     finish(service);
 }
