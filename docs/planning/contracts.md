@@ -72,8 +72,8 @@ the audit trail to the engines that read it, and refuses any other tag with
 after `authorize_query` admits the query. `ReadScope` is `Every` or
 `Accounts(BTreeSet<AccountId>)`. Under `Accounts`, the service answers
 `Unauthorized` for every query kind except `QueryHistory` with the `Legs`
-listing before it plans anything, and the planner's history engine reads the
-household as if it held only those accounts
+listing and `QueryReport` before it plans anything, and the planner's history
+and report engines read the household as if it held only those accounts
 ([agent access](../security/agent-access.md#read-scopes)).
 `Service::preview_import` passes the trusted host's import evidence to the
 planner; `Service::preview` passes none, and the service refuses evidence

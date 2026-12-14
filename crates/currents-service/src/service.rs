@@ -179,10 +179,11 @@ fn at_basis<T>(
     }
 }
 /// Whether a session that reads only some accounts may send `query`: the
-/// history query's `Legs` listing filters by account.
+/// history query's `Legs` listing and the reports filter by account.
 fn account_scoped(query: &QueryV1) -> bool {
     match query {
         QueryV1::QueryHistory(history) => history.filter.listing == HistoryListingV1::Legs,
+        QueryV1::QueryReport(_) => true,
         _ => false,
     }
 }

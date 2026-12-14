@@ -1,17 +1,22 @@
 //! CUR-040 read scopes: a session whose capability names accounts reads
-//! history as if the household held only those accounts, and every query
-//! kind that does not filter by account answers `unauthorized`. Each test
+//! history and reports as if the household held only those accounts, and
+//! every query kind that does not filter by account answers `unauthorized`. Each test
 //! builds two synthetic datasets that agree on visible account A and differ
 //! on hidden account B.
-use currents_domain::history::HistoryEngine;
-use currents_protocol::{HistoryQueryV1, OperationV1, QueryOutputV1, QueryResponseV1, QueryV1};
+use currents_domain::{history::HistoryEngine, reports::ReportEngine};
+use currents_protocol::{
+    HistoryQueryV1, OperationV1, QueryOutputV1, QueryResponseV1, QueryV1, ReportQueryV1,
+};
 use currents_service::{self as service_api, ReadScope};
 use currents_types::{
     associations::RelationshipSourceRowV1,
     errors::{EngineError, ErrorClass, SafeNextAction},
     evidence::ObservationKind,
     ids::{AccountId, CommitSeq, RecordId},
-    queries::{HistoryFilterV1, HistoryListingV1},
+    queries::{
+        HistoryFilterV1, HistoryListingV1, RefundDatingV1, ReportGroupV1, ReportGroupingV1,
+        ReportKindV1, ReportRequestV1, ReportResponseV1,
+    },
     recognition::SourceFacetBindingV1,
     time::DateScope,
 };
@@ -147,6 +152,53 @@ fn history(f: &Fixture, accounts: Vec<AccountId>) -> QueryV1 {
     })
 }
 
+fn report(f: &Fixture, kind: ReportKindV1, accounts: Vec<AccountId>) -> QueryV1 {
+    QueryV1::QueryReport(ReportQueryV1 {
+        basis: f.basis(head(f)),
+        request: ReportRequestV1 {
+            kind,
+            accounts,
+            dates: november(),
+            refunds: RefundDatingV1::ActualDate,
+            page_cursor: None,
+        },
+    })
+}
+
+/// Every report kind.
+fn kinds() -> [ReportKindV1; 6] {
+    use ReportGroupingV1::{Account, Category, Party};
+    [
+        ReportKindV1::SpendingByParty,
+        ReportKindV1::SpendingByCategory,
+        ReportKindV1::CashFlowByAccount,
+        ReportKindV1::MonthlyTrend(Party),
+        ReportKindV1::MonthlyTrend(Category),
+        ReportKindV1::MonthlyTrend(Account),
+    ]
+}
+
+/// The report `output` holds.
+fn rows(output: QueryOutputV1) -> ReportResponseV1 {
+    let QueryOutputV1::Report(page) = output else {
+        panic!("a report page")
+    };
+    page
+}
+
+/// The outflow, inflow and leg count of `page`'s one row, of `group`.
+fn only_row(page: &ReportResponseV1, group: ReportGroupV1) -> (i128, i128, u64) {
+    let [row] = page.rows.as_slice() else {
+        panic!("one row: {page:?}")
+    };
+    assert_eq!(row.group, group);
+    (
+        row.outflow.coefficient(),
+        row.inflow.coefficient(),
+        row.legs.into(),
+    )
+}
+
 async fn answer(f: &Fixture, query: QueryV1) -> Result<QueryResponseV1, EngineError> {
     f.service.query(f.ctx(), query).await
 }
@@ -199,11 +251,33 @@ async fn cur_040_1() {
     let on_a = |n: u32| (a, fixture::id(n));
     assert_eq!(legs, [on_a(301), on_a(321), on_a(3001)]);
 
+    // Each report reads only A. The account report's net is the sum of A's
+    // listed legs, and the transfer's leg on A counts as an outflow.
+    for kind in kinds() {
+        same_on_both(&sets, |f| report(f, kind, vec![])).await;
+    }
+    let cash = rows(same_on_both(&sets, |f| report(f, kinds()[2], vec![])).await);
+    assert_eq!(cash.disclosure.accounts, [a]);
+    assert_eq!(only_row(&cash, ReportGroupV1::Account(a)), (-140, 25, 3));
+    let listed: i128 = (page.items.iter())
+        .map(|i| match i.amount {
+            currents_types::time::SourceValue::Known(amount) => amount.coefficient(),
+            _ => panic!("a known amount"),
+        })
+        .sum();
+    assert_eq!(cash.rows[0].net.coefficient(), listed);
+    let category = rows(same_on_both(&sets, |f| report(f, kinds()[1], vec![])).await);
+    assert_eq!(only_row(&category, ReportGroupV1::Unknown), (-140, 25, 3));
+
     // Naming B is naming an account that does not exist.
     let f = &sets[0];
     let random: AccountId = fixture::id(987_654);
     let hidden = naming(f, history(f, vec![fixture::id(B)]), fixture::id(B)).await;
     assert_eq!(hidden, naming(f, history(f, vec![random]), random).await);
+
+    let cash = |accounts| report(f, kinds()[2], accounts);
+    let hidden = naming(f, cash(vec![fixture::id(B)]), fixture::id(B)).await;
+    assert_eq!(hidden, naming(f, cash(vec![random]), random).await);
 
     // Every query kind that does not filter by account is refused.
     let unauthorized = EngineError {
@@ -260,6 +334,38 @@ async fn cur_040_read_scope_every() {
         assert_eq!(
             legs,
             [301, 321, 341, 3001, 3002].map(fixture::id::<RecordId>)
+        );
+
+        // Each report is the engine's: the account report lists B, and the
+        // category report leaves out the paired transfer.
+        for kind in kinds() {
+            let query = report(&f, kind, vec![]);
+            let QueryV1::QueryReport(asked) = &query else {
+                unreachable!()
+            };
+            let expected = ReportEngine::query(&f.state(), &asked.basis, &asked.request).unwrap();
+            assert_eq!(rows(answer(&f, query).await.unwrap().output), expected);
+        }
+        let cash = rows(
+            answer(&f, report(&f, kinds()[2], vec![]))
+                .await
+                .unwrap()
+                .output,
+        );
+        let groups: Vec<_> = cash.rows.iter().map(|row| row.group.clone()).collect();
+        let account = |n| ReportGroupV1::Account(fixture::id(n));
+        assert_eq!(groups, [account(A), account(B)]);
+        let category = rows(
+            answer(&f, report(&f, kinds()[1], vec![]))
+                .await
+                .unwrap()
+                .output,
+        );
+        let b = category.rows[0].outflow.coefficient() + 40;
+        assert!(b == -55 || b == -70, "{category:?}");
+        assert_eq!(
+            only_row(&category, ReportGroupV1::Unknown),
+            (-40 + b, 25, 3)
         );
     }
 }

@@ -17,9 +17,13 @@ those accounts:
 - A filter that names a hidden account gets the same refusal as one that
   names an account that does not exist: `refused("accounts")` naming the
   UUID the caller sent.
-- Legs, IDs, counts and page cursors cover the visible accounts only.
+- A transfer or refund link with a leg on a hidden account is not a transfer
+  or link for this reader. Its visible leg counts as an ordinary leg with no
+  counterpart, so a transfer to a hidden account reads as money leaving.
+- Legs, IDs, totals, counts, page cursors and the account report's account
+  list cover the visible accounts only.
 
-Such a session may send one query kind: `QueryHistory` with the `Legs`
-listing. The service answers `unauthorized` for every other query kind before
-it plans anything. Every answer still names the commit
+Such a session may send two query kinds: `QueryHistory` with the `Legs`
+listing, and `QueryReport`. The service answers `unauthorized` for every other
+query kind before it plans anything. Every answer still names the commit
 head, the basis and the service's health.
