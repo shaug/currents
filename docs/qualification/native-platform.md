@@ -53,7 +53,8 @@ tests` JSON, rejects missing/skipped/failed or duplicate test cases, and require
 `cur_037_owner_states()`, `cur_037_app_bundle()`,
 `cur_037_directory_wire()`, `cur_037_directory_engine()`, `cur_039_4()`,
 `cur_039_exit_statuses()`, `cur_039_app_quit()`, `cur_039_cli_bundle()`,
-`cur_040_agent_scope()` and `cur_037_read_parity()`. The
+`cur_040_agent_scope()`, `cur_037_read_parity()`, `cur_037_4()` and
+`cur_037_capability_renewal()`. The
 `CurrentsSynthetic` plan turns on Address
 Sanitizer for every test it runs. A macOS entry without exactly one
 `rust_build` receipt that has those arguments and exit 0 fails evaluation. The
@@ -187,7 +188,20 @@ directory through `CurrentsClient`'s `ReadClient` and `DirectoryModel` over a
 Rust test `cur_037_native_fixtures` records from the engine. It checks each
 account's name and unit code against the fixture, that every request the
 client sent is one the fixture holds, three `AmountText` renderings, and that
-an answer of `failed(1)` leaves only the earlier commit. It opens no dataset.
+an answer of `failed(1)` gives a reading that is not current for that reason
+and keeps only the earlier commit. It opens no dataset.
+`cur_037_4()`, in the same file, reads over a scripted fake `OwnerLink`. After
+a current reading, each link failure, an answer whose health is
+`integrity_failed` or `recovery_in_progress`, a refusal of class
+`integrity_failure` and an answer of an unknown output kind gives a reading
+that is not current for its reason, with the earlier commit and no amount. An
+answer at a basis before its `processed_head` is historical, and the test
+checks the query's basis. `cur_037_capability_renewal()` checks that a refusal
+of class `unauthorized` with next action `authenticate` makes the client
+connect once and send the same query once more, that a second such refusal
+gives `refused` with no third send, and that a `stale_basis` refusal makes it
+read the directory once and query once at the new head. Neither test opens a
+dataset.
 None of these tests proves a real Keychain, LocalAuthentication, signing
 identity, launch by launchd or registration with macOS.
 `CurrentsPlatform`, `CurrentsClient`, the CurrentsApp and CurrentsOwner

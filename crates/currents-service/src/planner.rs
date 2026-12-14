@@ -493,9 +493,9 @@ impl CommandPlanner for DomainPlanner {
     /// `state` and its trail, and review, claim, report, suggestion and
     /// investment queries from `state`. The engines refuse a basis other
     /// than its commit; the investment engines read no basis, so the
-    /// planner refuses one here. Under `ReadScope::Accounts` the history
-    /// and report engines read only those accounts; the service admits no
-    /// other query kind under it.
+    /// planner refuses one here. Under `ReadScope::Accounts` the position,
+    /// history, review and report engines read only those accounts; the
+    /// service admits no other query kind under it.
     fn query(
         &self,
         query: &QueryV1,
@@ -508,9 +508,15 @@ impl CommandPlanner for DomainPlanner {
             ReadScope::Accounts(accounts) => Some(accounts),
         };
         let output = match query {
-            QueryV1::QueryPosition(position) => QueryOutputV1::Position(
-                PositionEngine::query_traced(state, &position.basis, &position.scope, Some(trail))?,
-            ),
+            QueryV1::QueryPosition(position) => {
+                QueryOutputV1::Position(PositionEngine::query_visible(
+                    state,
+                    &position.basis,
+                    &position.scope,
+                    visible,
+                    Some(trail),
+                )?)
+            }
             QueryV1::Explain(explain) => {
                 QueryOutputV1::Explanation(PositionEngine::explain_traced(
                     state,
@@ -526,9 +532,12 @@ impl CommandPlanner for DomainPlanner {
                 visible,
                 Some(trail),
             )?),
-            QueryV1::QueryReview(review) => {
-                QueryOutputV1::Review(ReviewEngine::query(state, &review.basis, &review.filter)?)
-            }
+            QueryV1::QueryReview(review) => QueryOutputV1::Review(ReviewEngine::query_visible(
+                state,
+                &review.basis,
+                &review.filter,
+                visible,
+            )?),
             QueryV1::QueryClaim(read) => {
                 QueryOutputV1::Claim(ReconciliationEngine::read(state, &read.basis, read.claim)?)
             }

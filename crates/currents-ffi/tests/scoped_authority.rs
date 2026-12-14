@@ -376,25 +376,24 @@ fn cur_040_read_scope_abi() {
     let only = bind(service, CLI, 2, reader(json!({"Only": [a]})));
     assert_eq!(listed(only, 6), std::slice::from_ref(&a));
     let every = bind(service, CLI, 3, reader(json!("Every")));
-    assert_eq!(listed(every, 6), [a.clone(), b]);
+    assert_eq!(listed(every, 6), [a.clone(), b.clone()]);
 
     let added = context(CLI, 4, reader(json!({"Only": [a], "fields": []})));
     let (status, _) = c::bind(service, &serde_json::to_vec(&added).unwrap());
     assert_eq!(status, Status::InvalidArgument);
 
-    // The directory names accounts of every kind, so a session that reads
-    // only some accounts gets none.
-    unauthorized(send(
-        only,
-        json!({"kind": "Directory", "value": {"page_cursor": null}}),
-    ));
-    assert_eq!(
-        send(
-            every,
-            json!({"kind": "Directory", "value": {"page_cursor": null}})
-        )["kind"],
-        "Directory"
-    );
+    // The directory lists the components of the accounts a session reads.
+    let accounts = |session: u64| -> Vec<Value> {
+        let answer = send(session, directory(None));
+        assert_eq!(answer["kind"], "Directory", "{answer}");
+        (answer["value"]["entries"].as_array().unwrap().iter())
+            .filter(|entry| entry["kind"] == "Component")
+            .map(|entry| entry["value"]["account_id"].clone())
+            .collect()
+    };
+    assert_eq!(accounts(only), std::slice::from_ref(&a));
+    let listed = accounts(every);
+    assert!(listed.contains(&a) && listed.contains(&b), "{listed:?}");
     finish(service);
 }
 

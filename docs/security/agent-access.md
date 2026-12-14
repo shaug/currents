@@ -33,26 +33,44 @@ cannot change its own grant, because its scope never lists
 
 A read scope names accounts and nothing else. A capability's
 `SessionScopeV1.accounts` is `Every` or `Only` a list of account IDs. The
-owner binds every client kind with `Every`.
+owner binds every client kind but the MCP bridge with `Every`; the bridge's
+accounts come from the owner's grant.
 
 A session scoped to some accounts reads the household as if it held only
 those accounts:
 
-- An empty account filter reads the visible accounts, not every account.
-- A filter that names a hidden account gets the same refusal as one that
-  names an account that does not exist: `refused("accounts")` naming the
-  UUID the caller sent.
+- An empty account filter, position scope or review filter reads the
+  visible accounts, not every account.
+- A filter or position scope that names a hidden account or component gets
+  the same refusal as one that names an account or component that does not
+  exist. A history or report filter gets `refused("accounts")` naming the
+  UUID the caller sent. A position scope that names a hidden account gets
+  `refused("scope")`, and one that names a hidden component gets
+  `refused("component_id")` naming that component.
 - A transfer or refund link with a leg on a hidden account is not a transfer
   or link for this reader. Its visible leg counts as an ordinary leg with no
-  counterpart, so a transfer to a hidden account reads as money leaving.
+  counterpart, so a transfer to a hidden account reads as money leaving. The
+  household aggregate adds no clearing amount, removes no overlap and lists
+  no ownership effect for it.
+- The household aggregate totals the visible accounts' components. A
+  brokerage total has no part on a hidden account, and an alias that a
+  hidden component declares binds nothing.
+- The review inbox lists the live legs on visible accounts and the review
+  records whose targets are all legs on visible accounts. A review of any
+  other record reads as one that does not exist, so a visible leg it
+  governs reads as the latest listed record says, or as unreviewed. A
+  `targets` filter that names a hidden record answers as one that names a
+  record that does not exist.
+- The directory lists the components on visible accounts. Units, parties,
+  categories and tags belong to the household, so it lists them for every
+  session.
 - Legs, IDs, totals, counts, page cursors and the account report's account
   list cover the visible accounts only.
 
-Such a session may send two query kinds: `QueryHistory` with the `Legs`
-listing, and `QueryReport`. The service answers `unauthorized` for every other
-query kind before it plans anything, and for a `Directory` request, which names
-accounts of every kind. Every answer still names the commit
-head, the basis and the service's health.
+Such a session may send `QueryPosition`, `QueryHistory` with any listing,
+`QueryReview`, `QueryReport` and a `Directory` request. The service answers
+`unauthorized` for every other query kind before it plans anything. Every
+answer still names the commit head, the basis and the service's health.
 
 ## Proposals
 

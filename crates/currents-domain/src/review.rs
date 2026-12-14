@@ -6,10 +6,11 @@ use crate::activity_predicate::civil_date;
 use crate::dependencies::{current_index, live};
 use crate::organization::{OrganizationEngine, ResolvedFieldV1};
 use crate::paging::{Listing, Pager};
+use crate::position::leg_shown;
 use currents_types::{
     amount::Amount,
     errors::EngineError,
-    ids::{AccountId, OrganizationId, RecordId, ReviewId, UnitId},
+    ids::{AccountId, LegId, OrganizationId, RecordId, ReviewId, UnitId},
     ledger::FinancialLegV1,
     organization::{OrganizationFieldV1, OrganizationValueV1},
     queries::{ReviewFilterV1, ReviewItemV1, ReviewResponseV1, UnreviewedActivityV1},
@@ -77,20 +78,7 @@ impl ReviewEngine {
     /// latest commit's record that names it. One commit holds at most one
     /// record per target.
     pub fn governing(state: &DomainState) -> BTreeMap<RecordId, &ReviewRecordV1> {
-        let mut governing = BTreeMap::new();
-        for review in state.records().of::<ReviewRecordV1>() {
-            let commit = state.first_commit(review.id);
-            for target in &review.targets {
-                let latest = governing.entry(*target).or_insert((commit, review));
-                if commit > latest.0 {
-                    *latest = (commit, review);
-                }
-            }
-        }
-        governing
-            .into_iter()
-            .map(|(target, (_, review))| (target, review))
-            .collect()
+        governing_of(state, state.records().of::<ReviewRecordV1>())
     }
 
     /// One page of the inbox items `filter` selects, at `basis`, which must
@@ -104,6 +92,19 @@ impl ReviewEngine {
         state: &DomainState,
         basis: &ReadBasis,
         filter: &ReviewFilterV1,
+    ) -> Result<ReviewResponseV1, EngineError> {
+        Self::query_visible(state, basis, filter, None)
+    }
+
+    /// `query` as if the household held only the accounts `visible` holds,
+    /// when it is given: it lists the live legs on those accounts and the
+    /// review records whose targets are all such legs, and any other review
+    /// record reads as one that does not exist.
+    pub fn query_visible(
+        state: &DomainState,
+        basis: &ReadBasis,
+        filter: &ReviewFilterV1,
+        visible: Option<&BTreeSet<AccountId>>,
     ) -> Result<ReviewResponseV1, EngineError> {
         if basis.through_commit != state.through() {
             return Err(crate::dependencies::stale());
@@ -125,6 +126,7 @@ impl ReviewEngine {
         let legs: Vec<&FinancialLegV1> = state
             .records()
             .of::<FinancialLegV1>()
+            .filter(|leg| visible.is_none_or(|visible| visible.contains(&leg.account_id)))
             .filter(|leg| live(state, reversed, leg))
             .collect();
         let passing = passing(state, &legs, filter)?;
@@ -136,7 +138,18 @@ impl ReviewEngine {
         };
         // Each governing record's smallest governed target, and whether
         // it governs a selected target. Targets arrive in ID order.
-        let governing = Self::governing(state);
+        let reviews = state.records().of::<ReviewRecordV1>();
+        let governing = governing_of(
+            state,
+            reviews.filter(|review| {
+                visible.is_none_or(|visible| {
+                    (review.targets.iter()).all(|target| {
+                        LegId::new(target.uuid())
+                            .is_some_and(|leg| leg_shown(state, Some(visible), leg))
+                    })
+                })
+            }),
+        );
         let mut records: BTreeMap<ReviewId, (RecordId, &ReviewRecordV1, bool)> = BTreeMap::new();
         for (target, review) in &governing {
             let entry = records.entry(review.id).or_insert((*target, review, false));
@@ -190,6 +203,28 @@ impl ReviewEngine {
             next_cursor,
         })
     }
+}
+
+/// The review record of `reviews` that governs each target they review: the
+/// latest commit's record that names it.
+fn governing_of<'s>(
+    state: &DomainState,
+    reviews: impl Iterator<Item = &'s ReviewRecordV1>,
+) -> BTreeMap<RecordId, &'s ReviewRecordV1> {
+    let mut governing = BTreeMap::new();
+    for review in reviews {
+        let commit = state.first_commit(review.id);
+        for target in &review.targets {
+            let latest = governing.entry(*target).or_insert((commit, review));
+            if commit > latest.0 {
+                *latest = (commit, review);
+            }
+        }
+    }
+    governing
+        .into_iter()
+        .map(|(target, (_, review))| (target, review))
+        .collect()
 }
 
 /// An inbox item's sort key: its target, whether it is unreviewed activity,

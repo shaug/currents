@@ -49,7 +49,9 @@ impl HistoryEngine {
 
     /// `query` for a prefix that `trail`, when given, describes, as
     /// `PositionEngine::query_traced` reads it. `visible`, when given, holds
-    /// the only accounts the `Legs` listing reads, as `catalog` reads them.
+    /// the only accounts the household holds: the `Legs` listing reads them
+    /// as `catalog` reads them, and the other listings read their
+    /// components as `PositionEngine::query_visible` reads them.
     pub fn query_traced(
         state: &DomainState,
         basis: &ReadBasis,
@@ -77,12 +79,12 @@ impl HistoryEngine {
         }
         let records = state.records();
         for &id in &filter.components {
-            if records.find(id).is_none() {
+            if records.find(id).is_none() || !position::shown(state, visible, id) {
                 return Err(EngineError::refused("components").naming(id));
             }
         }
         let named: BTreeSet<ComponentId> = if filter.components.is_empty() {
-            records.of::<AccountComponentV1>().map(|c| c.id).collect()
+            position::visible_components(state, visible)
         } else {
             filter.components.iter().copied().collect()
         };
@@ -110,7 +112,7 @@ impl HistoryEngine {
                 // facets of one version apart.
                 type Key = (ComponentId, bool, Option<Date>, ObservationId, usize);
                 let mut found: Vec<(Key, _)> = Vec::new();
-                for (balance, place) in position::bound_balances(state, &named)? {
+                for (balance, place) in position::bound_balances(state, &named, visible)? {
                     let day = match balance.as_of {
                         TemporalValue::Date { civil, .. } => Some(civil),
                         _ => None,
@@ -142,7 +144,7 @@ impl HistoryEngine {
                 };
                 type Key = (ComponentId, AssociationId, LegId, LegId);
                 let found: Vec<(Key, _)> =
-                    PositionEngine::transfer_pairs(state, basis, day, trail)?
+                    PositionEngine::transfer_pairs(state, basis, day, visible, trail)?
                         .into_iter()
                         .filter(|p| {
                             named.contains(&p.effect.sending) || named.contains(&p.effect.receiving)
