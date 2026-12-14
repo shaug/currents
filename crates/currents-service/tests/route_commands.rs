@@ -9,12 +9,13 @@ use currents_acquisition::{capture::BoundedEvidence, parse::FileParser};
 use currents_domain::associations::IdentityEngine;
 use currents_domain::audit_trail::AuditTrail;
 use currents_domain::investments::InvestmentEngine;
-use currents_domain::organization::{OrganizationEngine, OrganizationTierV1, ResolvedFieldV1};
+use currents_domain::organization::{OrganizationEngine, ResolvedFieldV1};
 use currents_protocol::{
     CommandBodyV1, MAX_COLLECTION_ITEMS, OperationV1, PREVIEW_SAMPLE_LEGS, PositionQueryV1,
     PreviewV1, ProtocolVersion, QueryOutputV1, QueryV1, RequestContext, ResponseV1, command_digest,
     encode_answer,
 };
+use currents_types::organization::OrganizationTierV1;
 // The lifecycle support names the service crate this way.
 use currents_service::{self as service_api, CommandPlanner, DomainPlanner, ImportEvidence};
 use currents_types::{

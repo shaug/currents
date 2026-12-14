@@ -2,8 +2,8 @@
 //! governs each target, the paged review query and its leg filters, the
 //! filtered and paged history register, owner refund links through the
 //! public association route, replay and audits, and the spending, income
-//! and cash-flow reports. Each test builds its state in memory and opens no
-//! service.
+//! and cash-flow reports. CUR-037: the leg values that register and inbox
+//! items hold. Each test builds its state in memory and opens no service.
 use ReviewDisposition::{Flagged, Reviewed, Unreviewed};
 use ReviewItemV1::Recorded;
 use currents_accounting::AccountingAdapter;
@@ -39,9 +39,10 @@ use currents_types::{
     },
     manual::ManualPositionV1,
     organization::{
-        CategoryPortionV1, LegValueRequestV1, LegValueV1, OrganizationAssignmentV1,
+        CategoryPortionV1, LegValueRequestV1, LegValueV1, LegValuesV1, OrganizationAssignmentV1,
         OrganizationChangeV1, OrganizationFieldV1, OrganizationKindV1, OrganizationRecordV1,
-        OverrideActionV1, RuleDefinitionV1, RuleScopeV1, ValueChangeV1,
+        OrganizationTierV1, OrganizationValueV1, OverrideActionV1, ResolvedValueV1,
+        RuleDefinitionV1, RuleScopeV1, ValueChangeV1,
     },
     planning::CivilDateV1,
     policy::PolicyReferenceV1,
@@ -194,12 +195,12 @@ fn described(
     on: u32,
     counter: u32,
     day: &str,
-    description: Option<&str>,
+    description: Option<SourceValue<String>>,
 ) -> DomainState {
     let mut state = state.clone();
     let unit = if on == EUR_CARD { EUR } else { 1 };
     let binding = source_on(&mut state, n, cents, unit, day);
-    if let Some(text) = description {
+    if let Some(value) = description {
         let Some(AuthoritativeRecordV1::ObservationVersion(observation)) =
             state.records_mut().get_mut(&id(n))
         else {
@@ -207,7 +208,7 @@ fn described(
         };
         observation.reported_fields.push(ReportedFieldV1 {
             name: "description".into(),
-            value: SourceValue::Known(text.into()),
+            value,
         });
     }
     let mut request = posted(binding, n + 10, counter);
@@ -1089,27 +1090,41 @@ fn history_pages(state: &DomainState, filter: &HistoryFilterV1) -> Vec<HistoryRe
     pages
 }
 
-/// The unreviewed item of `leg` at `state`.
+/// The values of a leg with no party, category or tags whose source
+/// reports no description.
+fn unknown_values() -> LegValuesV1 {
+    LegValuesV1 {
+        party: ResolvedValueV1::Unknown,
+        category: ResolvedValueV1::Unknown,
+        tags: ResolvedValueV1::Unknown,
+        description: SourceValue::Missing,
+    }
+}
+
+/// The unreviewed item of `leg` at `state`, which holds no organization
+/// and no description.
 fn unreviewed(state: &DomainState, leg: LegId) -> ReviewItemV1 {
     let leg = state.records().find(leg).expect("the leg is retained");
-    ReviewItemV1::Unreviewed(UnreviewedActivityV1 {
+    ReviewItemV1::Unreviewed(Box::new(UnreviewedActivityV1 {
         leg: leg.id,
         account: leg.account_id,
         amount: leg.movement,
         effective: leg.effective.clone(),
         posting: leg.posting.clone(),
-    })
+        values: unknown_values(),
+    }))
 }
 
 /// The unreviewed item of a leg of `cents` on the card on 2026-11-05.
 fn card_item(leg: LegId, cents: i128) -> ReviewItemV1 {
-    ReviewItemV1::Unreviewed(UnreviewedActivityV1 {
+    ReviewItemV1::Unreviewed(Box::new(UnreviewedActivityV1 {
         leg,
         account: account(CARD),
         amount: usd(cents),
         effective: date("2026-11-05"),
         posting: date("2026-11-05"),
-    })
+        values: unknown_values(),
+    }))
 }
 
 /// Every page `filter` selects at `state`, following the cursors.
@@ -2524,6 +2539,7 @@ fn inbox() -> DomainState {
         (TWIN_B, -4210, CARD, "2026-11-23", None),
     ] {
         let counter = if on == EUR_CARD { EUR_EXPENSE } else { EXPENSE };
+        let description = description.map(|text| SourceValue::Known(text.into()));
         state = described(&state, n, cents, on, counter, day, description);
     }
     state
@@ -2936,4 +2952,176 @@ fn cur_020_9_filters_combine() {
     assert_eq!(only_unreviewed(new_counterparty), legs(&[P_DAY_1]));
     assert_eq!(only_unreviewed(at_least_100), legs(&[IN_100]));
     assert_eq!(only_unreviewed(suspected_duplicate), legs(&[TWIN_B]));
+}
+
+// CUR-037 leg values: one leg of each kind, all on CARD.
+const OWNED: u32 = 11_000;
+const NAMED: u32 = 11_100;
+const DISPUTED: u32 = 11_200;
+const DIVIDED: u32 = 11_300;
+const LABELED: u32 = 11_400;
+const BLANK: u32 = 11_500;
+
+#[test]
+fn cur_037_leg_values() {
+    // P and Q, whose aliases match the descriptions P CO and SHARED, the
+    // categories Groceries and Household, and the tags Travel and Flights.
+    let state = organized(
+        &parties(&accounts()),
+        OrganizationChangeV1 {
+            records: vec![
+                define(
+                    GROCERIES,
+                    OrganizationKindV1::Category { parent: None },
+                    "Groceries",
+                ),
+                define(
+                    HOUSEHOLD,
+                    OrganizationKindV1::Category { parent: None },
+                    "Household",
+                ),
+                define(TRAVEL, OrganizationKindV1::Tag { parent: None }, "Travel"),
+                define(
+                    FLIGHTS,
+                    OrganizationKindV1::Tag {
+                        parent: Some(id(TRAVEL)),
+                    },
+                    "Flights",
+                ),
+            ],
+            values: vec![],
+        },
+    );
+    // Six live legs and no review record. BLANK's source reports its
+    // description as null; OWNED's, DIVIDED's and LABELED's report none.
+    let mut state = state;
+    let text = |text: &str| Some(SourceValue::Known(text.to_string()));
+    for (n, cents, description) in [
+        (OWNED, -1_000, None),
+        (NAMED, -2_000, text("P CO")),
+        (DISPUTED, -3_000, text("SHARED")),
+        (DIVIDED, -10_000, None),
+        (LABELED, -5_000, None),
+        (BLANK, -700, Some(SourceValue::Null)),
+    ] {
+        state = described(&state, n, cents, CARD, EXPENSE, "2026-11-05", description);
+    }
+    // The owner names OWNED's party, splits DIVIDED −60.00 to Groceries and
+    // −40.00 to Household, and tags LABELED with Travel and Flights.
+    let portion = |category: u32, cents: i128| CategoryPortionV1 {
+        category: id(category),
+        amount: usd(cents),
+    };
+    let mut portions = vec![portion(GROCERIES, -6_000), portion(HOUSEHOLD, -4_000)];
+    portions.sort_by_key(|p| p.category);
+    let mut tags = vec![id(TRAVEL), id(FLIGHTS)];
+    tags.sort();
+    let state = organized(
+        &state,
+        OrganizationChangeV1 {
+            records: vec![],
+            values: vec![
+                valued(
+                    OrganizationFieldV1::Party,
+                    OWNED,
+                    LegValueV1::Definition(id(PARTY_P)),
+                ),
+                valued(
+                    OrganizationFieldV1::Category,
+                    DIVIDED,
+                    LegValueV1::Amounts(portions.clone()),
+                ),
+                valued(
+                    OrganizationFieldV1::Tag,
+                    LABELED,
+                    LegValueV1::Tags(tags.clone()),
+                ),
+            ],
+        },
+    );
+
+    // The register and the inbox list the six legs with equal values.
+    let card = register(&[CARD], None, None);
+    let page = history(&state, &card);
+    assert_eq!(page.next_cursor, None);
+    let registered: BTreeMap<LegId, LegValuesV1> = (page.items.iter())
+        .chain(&page.unknown_date_bucket)
+        .map(|item| (item.leg, item.values.clone()))
+        .collect();
+    let inbox = query(&state, &filter(&[], &[]));
+    assert_eq!(inbox.next_cursor, None);
+    let unreviewed: BTreeMap<LegId, LegValuesV1> = (inbox.items.iter())
+        .map(|item| match item {
+            ReviewItemV1::Unreviewed(activity) => (activity.leg, activity.values.clone()),
+            Recorded(record) => panic!("no review record is listed: {record:?}"),
+        })
+        .collect();
+    assert_eq!(registered, unreviewed);
+    let mut six = [OWNED, NAMED, DISPUTED, DIVIDED, LABELED, BLANK].map(leg);
+    six.sort();
+    assert_eq!(registered.keys().copied().collect::<Vec<_>>(), six);
+
+    // Each leg's values, as the engine's precedence resolves them.
+    use OrganizationTierV1::{Owner, Provider};
+    let party_p = |tier| ResolvedValueV1::Known {
+        tier,
+        value: OrganizationValueV1::Reference(id(PARTY_P)),
+    };
+    let values = |n: u32| registered[&leg(n)].clone();
+    assert_eq!(
+        values(OWNED),
+        LegValuesV1 {
+            party: party_p(Owner),
+            ..unknown_values()
+        }
+    );
+    assert_eq!(
+        values(NAMED),
+        LegValuesV1 {
+            party: party_p(Provider),
+            description: SourceValue::Known("P CO".into()),
+            ..unknown_values()
+        }
+    );
+    assert_eq!(
+        values(DISPUTED),
+        LegValuesV1 {
+            party: ResolvedValueV1::Conflict { tier: Provider },
+            description: SourceValue::Known("SHARED".into()),
+            ..unknown_values()
+        }
+    );
+    let split = LegValuesV1 {
+        category: ResolvedValueV1::Split {
+            tier: Owner,
+            portions,
+        },
+        ..unknown_values()
+    };
+    assert_eq!(values(DIVIDED), split);
+    assert_eq!(
+        values(LABELED),
+        LegValuesV1 {
+            tags: ResolvedValueV1::Tags { tier: Owner, tags },
+            ..unknown_values()
+        }
+    );
+    assert_eq!(
+        values(BLANK),
+        LegValuesV1 {
+            description: SourceValue::Null,
+            ..unknown_values()
+        }
+    );
+
+    // Under a Groceries filter, DIVIDED lists its Groceries portion, and
+    // its values still list both portions.
+    let mut groceries = card.clone();
+    groceries.categories = vec![id(GROCERIES)];
+    let filtered = history(&state, &groceries);
+    let listed: Vec<_> = (filtered.items.iter())
+        .map(|item| (item.leg, item.amount.clone(), item.values.clone()))
+        .collect();
+    let portion = SourceValue::Known(usd(-6_000));
+    assert_eq!(listed, [(leg(DIVIDED), portion, split)]);
 }

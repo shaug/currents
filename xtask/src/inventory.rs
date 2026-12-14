@@ -515,7 +515,11 @@ pub(crate) const GATES: &[Gate] = &[
         "CUR-037",
         &[
             "crates/currents-domain/src/directory.rs",
+            "crates/currents-domain/src/history.rs",
+            "crates/currents-domain/src/organization.rs",
             "crates/currents-domain/src/paging.rs",
+            "crates/currents-domain/src/review.rs",
+            "crates/currents-domain/tests/review_and_history.rs",
             "crates/currents-ffi/src/grants.rs",
             "crates/currents-ffi/tests/scoped_authority.rs",
             "crates/currents-protocol/src/v1.rs",
@@ -523,7 +527,10 @@ pub(crate) const GATES: &[Gate] = &[
             "crates/currents-service/src/service.rs",
             "crates/currents-service/tests/directory.rs",
             "crates/currents-service/tests/native_journeys.rs",
+            "crates/currents-types/src/organization.rs",
             "crates/currents-types/src/queries.rs",
+            "fixtures/contracts/v1/curated.json",
+            "fixtures/contracts/v1/query-outputs.json",
             "fixtures/contracts/v1/requests.json",
             "fixtures/contracts/v1/responses.json",
             "fixtures/native/README.md",
@@ -1261,7 +1268,7 @@ pub(crate) const SUITES: &[Suite] = &[
         "CUR-020",
         "currents-domain",
         "review_and_history",
-        "",
+        "cur_020_",
         &[
             "cur_020_1_review_has_no_financial_effect",
             "cur_020_4_scoped_history",
@@ -2017,6 +2024,13 @@ pub(crate) const SUITES: &[Suite] = &[
         "scoped_authority",
         "cur_037_",
         &["cur_037_directory_scope"],
+    ),
+    Suite::exact(
+        "CUR-037",
+        "currents-domain",
+        "review_and_history",
+        "cur_037_",
+        &["cur_037_leg_values"],
     ),
     // The native evidence refuses a macOS entry that lacks a CUR-039 test.
     Suite::exact(
