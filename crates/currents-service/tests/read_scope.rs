@@ -9,15 +9,16 @@ use currents_protocol::{
 };
 use currents_service::{self as service_api, ReadScope};
 use currents_types::{
-    associations::RelationshipSourceRowV1,
+    associations::{AssociationRequestV1, AssociationRevisionV1, RelationshipSourceRowV1},
     errors::{EngineError, ErrorClass, SafeNextAction},
-    evidence::ObservationKind,
+    evidence::{ObservationKind, RelationshipKind},
     ids::{AccountId, CommitSeq, RecordId},
     queries::{
-        HistoryFilterV1, HistoryListingV1, RefundDatingV1, ReportGroupV1, ReportGroupingV1,
-        ReportKindV1, ReportRequestV1, ReportResponseV1,
+        DirectoryRequestV1, HistoryFilterV1, HistoryListingV1, RefundDatingV1, ReportGroupV1,
+        ReportGroupingV1, ReportKindV1, ReportRequestV1, ReportResponseV1,
     },
     recognition::SourceFacetBindingV1,
+    records::RevisionV1,
     time::DateScope,
 };
 use fixture::TermsMut;
@@ -53,26 +54,30 @@ const B: u32 = 60;
 const ON_B: [u32; 7] = [B, 341, 3002, 240, 340, 343, 3011];
 
 /// A dataset whose commands, IDs and order are the same for each
-/// `variant`: legs of −40 and 25 on A, a leg on B, and a transfer of 100
-/// from A to B. B's own leg differs by variant in amount and text.
+/// `variant`: November legs of −40 and 25 on A and one on B, a December
+/// refund of 15 on A, a refund family of A's −40 purchase, that refund and
+/// B's leg, and a transfer of 100 from A to B. B's own leg differs by
+/// variant in amount and text.
 async fn dataset(path: &Path, variant: usize) -> Fixture {
     let text = ["synthetic payee one", "synthetic payee two"][variant];
     let legs = [
-        (200, -40, A, "synthetic grocery"),
-        (220, 25, A, "synthetic paycheck"),
-        (240, [-55, -70][variant], B, text),
+        (200, -40, A, "synthetic grocery", "2026-11-01"),
+        (220, 25, A, "synthetic paycheck", "2026-11-01"),
+        (240, [10, 12][variant], B, text, "2026-11-01"),
+        (260, 15, A, "synthetic refund", "2026-12-03"),
     ];
-    let evidence = legs.map(|(n, value, _, text)| RetainedEvidence {
+    let evidence = legs.map(|(n, value, _, text, day)| RetainedEvidence {
         n,
         value,
-        day: "2026-11-01",
+        day,
         kind: ObservationKind::Movement,
         text,
     });
     let (mut f, _) = bootstrap_with_evidence(path, &evidence).await;
     let (template, _) = association_fixtures::transfer_request();
     declare_template(&mut f, &template).await;
-    for (n, value, account, _) in legs {
+    let mut policy = None;
+    for (n, value, account, _, day) in legs {
         let binding = SourceFacetBindingV1 {
             observation: fixture::id(n),
             parse_product: fixture::id(n + 1),
@@ -80,11 +85,42 @@ async fn dataset(path: &Path, variant: usize) -> Fixture {
             amount: fixture::amount(value),
         };
         let mut request = fixture::posted(binding, n + 100, 30);
-        request.legs[0].leg.account_id = fixture::id(account);
-        request.terms_mut().postings[0].account_id = fixture::id(account);
+        let leg = &mut request.legs[0].leg;
+        leg.account_id = fixture::id(account);
+        (leg.effective, leg.posting) = (fixture::date(day), fixture::date(day));
+        let terms = request.terms_mut();
+        terms.postings[0].account_id = fixture::id(account);
+        terms.bookkeeping_date = fixture::date(day);
+        for posting in &mut terms.postings {
+            (posting.effective, posting.posting) = (fixture::date(day), fixture::date(day));
+        }
+        policy = Some(request.governing_policy.clone());
         let operation = OperationV1::AdoptActivity(request);
         submit(&mut f, 30_000 + u128::from(n), operation).await;
     }
+    let refunds = AssociationRevisionV1 {
+        id: fixture::id(9100),
+        revision: RevisionV1::first(fixture::id(9100)),
+        kind: RelationshipKind::Refund,
+        legs: [301, 361, 341].map(fixture::id).to_vec(),
+        allocations: vec![],
+        captured_allocations: vec![],
+        recognitions: vec![],
+        residuals: vec![],
+        superseded_adoptions: vec![],
+        survivor: None,
+        retired_recognitions: vec![],
+        interpretation: fixture::interpretation(),
+        governing_policy: policy.unwrap(),
+    };
+    let link = AssociationRequestV1 {
+        revision: refunds,
+        events: vec![],
+        legs: vec![],
+        recognitions: vec![],
+        remapping: vec![],
+    };
+    submit(&mut f, 41_000, OperationV1::AssociateLegs(link)).await;
     let row = |record: &str, amount: &str| {
         serde_json::json!({"source_record": record, "source_revision": "original",
             "prior_revision": null, "status": "Posted", "effective": "2026-11-02",
@@ -150,6 +186,14 @@ fn history(f: &Fixture, accounts: Vec<AccountId>) -> QueryV1 {
         basis: f.basis(head(f)),
         filter: history_filter(HistoryListingV1::Legs, accounts),
     })
+}
+
+/// `query`, a report, with refunds restated at their purchases' dates.
+fn restated(mut query: QueryV1) -> QueryV1 {
+    if let QueryV1::QueryReport(report) = &mut query {
+        report.request.refunds = RefundDatingV1::Restated;
+    }
+    query
 }
 
 fn report(f: &Fixture, kind: ReportKindV1, accounts: Vec<AccountId>) -> QueryV1 {
@@ -268,6 +312,11 @@ async fn cur_040_1() {
     assert_eq!(cash.rows[0].net.coefficient(), listed);
     let category = rows(same_on_both(&sets, |f| report(f, kinds()[1], vec![])).await);
     assert_eq!(only_row(&category, ReportGroupV1::Unknown), (-140, 25, 3));
+    // The refund family has a leg on B, so it links nothing: the December
+    // refund stays in December.
+    let category = |f: &Fixture| restated(report(f, kinds()[1], vec![]));
+    let category = rows(same_on_both(&sets, category).await);
+    assert_eq!(only_row(&category, ReportGroupV1::Unknown), (-140, 25, 3));
 
     // Naming B is naming an account that does not exist.
     let f = &sets[0];
@@ -306,6 +355,11 @@ async fn cur_040_1() {
         let refusal = answer(f, query.clone()).await.err();
         assert_eq!(refusal, Some(unauthorized.clone()), "{kind}");
     }
+    let directory = || {
+        f.service
+            .directory(f.ctx(), DirectoryRequestV1 { page_cursor: None })
+    };
+    assert_eq!(directory().await.err(), Some(unauthorized.clone()));
     // The scope is what refuses them: a session that reads every account
     // is not refused as unauthorized.
     *f.host.read_scope.lock().unwrap() = ReadScope::Every;
@@ -313,6 +367,7 @@ async fn cur_040_1() {
         let class = answer(f, query).await.err().map(|e| e.class);
         assert_ne!(class, Some(ErrorClass::Unauthorized));
     }
+    assert!(directory().await.is_ok());
 }
 
 #[tokio::test]
@@ -361,11 +416,16 @@ async fn cur_040_read_scope_every() {
                 .unwrap()
                 .output,
         );
-        let b = category.rows[0].outflow.coefficient() + 40;
-        assert!(b == -55 || b == -70, "{category:?}");
+        let b = category.rows[0].inflow.coefficient() - 25;
+        assert!(b == 10 || b == 12, "{category:?}");
         assert_eq!(
             only_row(&category, ReportGroupV1::Unknown),
-            (-40 + b, 25, 3)
+            (-40, 25 + b, 3)
         );
+        // Restated, the December refund joins its November purchase.
+        let category = restated(report(&f, kinds()[1], vec![]));
+        let category = rows(answer(&f, category).await.unwrap().output);
+        let restated = only_row(&category, ReportGroupV1::Unknown);
+        assert_eq!(restated, (-40, 25 + b + 15, 4));
     }
 }

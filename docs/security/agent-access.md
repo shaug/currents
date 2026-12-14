@@ -25,6 +25,6 @@ those accounts:
 
 Such a session may send two query kinds: `QueryHistory` with the `Legs`
 listing, and `QueryReport`. The service answers `unauthorized` for every other
-query kind before it plans anything, and the host answers `unauthorized` for a
-`Directory` request, which names accounts of every kind. Every answer still names the commit
+query kind before it plans anything, and for a `Directory` request, which names
+accounts of every kind. Every answer still names the commit
 head, the basis and the service's health.

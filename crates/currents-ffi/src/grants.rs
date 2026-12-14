@@ -380,12 +380,8 @@ impl HostGrants for SessionGrants {
             _ => unauthorized(),
         }
     }
-    /// A session that reads only some accounts gets no directory, which
-    /// names accounts of every kind.
     fn authorize_directory(&self, ctx: &RequestContext) -> Result<(), EngineError> {
-        self.admits(ctx, |capability| {
-            capability.scope.reads && capability.scope.accounts == AccountsV1::Every
-        })
+        self.admits(ctx, |capability| capability.scope.reads)
     }
     fn authorize_staging(&self, ctx: &RequestContext) -> Result<(), EngineError> {
         self.admits(ctx, |capability| {

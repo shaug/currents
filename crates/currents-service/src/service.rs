@@ -1652,6 +1652,11 @@ impl Service {
     ) -> Result<DirectoryV1, EngineError> {
         self.authenticate(&ctx, None)?;
         self.inner.host.authorize_directory(&ctx)?;
+        // The directory names accounts of every kind, so a session that
+        // reads only some accounts gets none.
+        if self.inner.host.read_scope(&ctx)? != ReadScope::Every {
+            return Err(error(ErrorClass::Unauthorized));
+        }
         let cursor = request.page_cursor.as_deref();
         let commit = cursor
             .map(|cursor| Pager::basis_of(Listing::Directory, cursor))

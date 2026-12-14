@@ -122,12 +122,12 @@ impl ReportEngine {
                 }
             }
         }
-        let mut links = if restated {
-            refunds::linked(state)
+        let links = if restated {
+            let families = refunds::linking(state).into_iter();
+            refunds::links(families.filter(|family| family.legs.iter().all(shown)))
         } else {
             BTreeMap::new()
         };
-        links.retain(|refund, purchase| shown(refund) && shown(purchase));
         let reversed = &current_index(state)?.reversed;
         let resolver = Resolver::new(records.into());
         let mut rows: BTreeMap<Key, ReportRowV1> = BTreeMap::new();
