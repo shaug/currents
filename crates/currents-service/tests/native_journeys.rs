@@ -12,8 +12,9 @@ use currents_types::{
     amount::Amount,
     associations::{AssociationRequestV1, AssociationRevisionV1, RelationshipSourceRowV1},
     evidence::{
-        BalanceFacetKindV1, BalanceKindV1, ImportContext, ImportRowIds, ObservationKind,
-        RatesProfile, RelationshipKind, ReportedFieldV1, SourceAliasV1, SourceIdentityV1,
+        BalanceFacetKindV1, BalanceKindV1, CoverageStatus, CoverageV1, ImportContext, ImportRowIds,
+        ObservationKind, RatesProfile, RelationshipKind, ReportedFieldV1, SourceAliasV1,
+        SourceIdentityV1,
     },
     ids::{ComponentId, Fraction, LegId, Seconds},
     ledger::{AccountClass, InterpretationV1, UnitDefinition, UnitKind},
@@ -798,7 +799,8 @@ async fn transfer(f: &mut support::Fixture) {
     submit(f, 40_030, OperationV1::AssociateLegs(request)).await;
 }
 
-/// The report journey, September to November, which no source covers. On
+/// The report journey, September to November, whose source covers
+/// September and October. On
 /// checking: an 80-dollar Corner Cafe purchase and its 30-dollar refund,
 /// which names no party; a 100-dollar Harbor Books purchase split between
 /// Groceries and Household; a purchase whose description is both parties'
@@ -850,9 +852,9 @@ async fn report_journey(path: &Path) -> Vec<Value> {
     let (expense, flow) = (AccountClass::Expense, ControlRoleV1::ExpenseFlow);
     let (asset, clearing) = (AccountClass::Asset, ControlRoleV1::Clearing);
     for (n, request) in (40_000..).zip([
-        account(CHECKING, USD, "Synthetic checking", &[]),
-        account(SAVINGS, USD, "Synthetic savings", &[]),
-        account(EURO, EUR, "Synthetic euro account", &[]),
+        account(CHECKING, USD, "Synthetic checking", &[(102, "checking-1")]),
+        account(SAVINGS, USD, "Synthetic savings", &[(102, "savings-1")]),
+        account(EURO, EUR, "Synthetic euro account", &[(102, "euro-1")]),
         internal(DINING, USD, "Synthetic dining", expense, flow),
         internal(FEES, USD, "Synthetic fees", expense, flow),
         internal(EURO_DINING, EUR, "Synthetic euro dining", expense, flow),
@@ -871,6 +873,17 @@ async fn report_journey(path: &Path) -> Vec<Value> {
         }
         submit(&mut f, n, OperationV1::AdoptActivity(adoption)).await;
     }
+    // The three accounts' source covers September and October on both
+    // date bases, so only November is incomplete.
+    let covered = |basis| CoverageV1 {
+        scope: serde_json::from_value(json!(
+            {"start": "2026-09-01", "end": "2026-10-31", "basis": basis}
+        ))
+        .unwrap(),
+        status: CoverageStatus::Complete,
+    };
+    let coverage = vec![covered("Effective"), covered("Posting")];
+    publish_csv_covering(&mut f, 5100, "1", "2026-10-31", coverage).await;
     transfer(&mut f).await;
     let link = AssociationRequestV1 {
         revision: AssociationRevisionV1 {

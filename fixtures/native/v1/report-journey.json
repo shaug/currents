@@ -147,10 +147,10 @@
           "healthy"
         ],
         "next_cursor": null,
-        "processed_head": "19",
+        "processed_head": "20",
         "query_semantics_version": 1,
         "selection_policy_version": 1,
-        "through_commit": "19",
+        "through_commit": "20",
         "unit_catalog_version": 1
       }
     }
@@ -171,7 +171,7 @@
             "evaluation_instant": "2026-11-15T12:00:00Z",
             "query_semantics_version": 1,
             "selection_policy_version": 1,
-            "through_commit": "19",
+            "through_commit": "20",
             "unit_catalog_version": 1
           },
           "request": {
@@ -207,7 +207,7 @@
           "evaluation_instant": "2026-11-15T12:00:00Z",
           "query_semantics_version": 1,
           "selection_policy_version": 1,
-          "through_commit": "19",
+          "through_commit": "20",
           "unit_catalog_version": 1
         },
         "health": [
@@ -226,7 +226,7 @@
               "evaluation_instant": "2026-11-15T12:00:00Z",
               "query_semantics_version": 1,
               "selection_policy_version": 1,
-              "through_commit": "19",
+              "through_commit": "20",
               "unit_catalog_version": 1
             },
             "disclosure": {
@@ -401,7 +401,7 @@
             "unknown_date": []
           }
         },
-        "processed_head": "19"
+        "processed_head": "20"
       }
     }
   },
@@ -421,7 +421,7 @@
             "evaluation_instant": "2026-11-15T12:00:00Z",
             "query_semantics_version": 1,
             "selection_policy_version": 1,
-            "through_commit": "19",
+            "through_commit": "20",
             "unit_catalog_version": 1
           },
           "request": {
@@ -457,7 +457,7 @@
           "evaluation_instant": "2026-11-15T12:00:00Z",
           "query_semantics_version": 1,
           "selection_policy_version": 1,
-          "through_commit": "19",
+          "through_commit": "20",
           "unit_catalog_version": 1
         },
         "health": [
@@ -476,7 +476,7 @@
               "evaluation_instant": "2026-11-15T12:00:00Z",
               "query_semantics_version": 1,
               "selection_policy_version": 1,
-              "through_commit": "19",
+              "through_commit": "20",
               "unit_catalog_version": 1
             },
             "disclosure": {
@@ -651,7 +651,7 @@
             "unknown_date": []
           }
         },
-        "processed_head": "19"
+        "processed_head": "20"
       }
     }
   },
@@ -671,7 +671,7 @@
             "evaluation_instant": "2026-11-15T12:00:00Z",
             "query_semantics_version": 1,
             "selection_policy_version": 1,
-            "through_commit": "19",
+            "through_commit": "20",
             "unit_catalog_version": 1
           },
           "request": {
@@ -707,7 +707,7 @@
           "evaluation_instant": "2026-11-15T12:00:00Z",
           "query_semantics_version": 1,
           "selection_policy_version": 1,
-          "through_commit": "19",
+          "through_commit": "20",
           "unit_catalog_version": 1
         },
         "health": [
@@ -726,7 +726,7 @@
               "evaluation_instant": "2026-11-15T12:00:00Z",
               "query_semantics_version": 1,
               "selection_policy_version": 1,
-              "through_commit": "19",
+              "through_commit": "20",
               "unit_catalog_version": 1
             },
             "disclosure": {
@@ -901,7 +901,7 @@
             ]
           }
         },
-        "processed_head": "19"
+        "processed_head": "20"
       }
     }
   },
@@ -921,7 +921,7 @@
             "evaluation_instant": "2026-11-15T12:00:00Z",
             "query_semantics_version": 1,
             "selection_policy_version": 1,
-            "through_commit": "19",
+            "through_commit": "20",
             "unit_catalog_version": 1
           },
           "request": {
@@ -957,7 +957,7 @@
           "evaluation_instant": "2026-11-15T12:00:00Z",
           "query_semantics_version": 1,
           "selection_policy_version": 1,
-          "through_commit": "19",
+          "through_commit": "20",
           "unit_catalog_version": 1
         },
         "health": [
@@ -976,7 +976,7 @@
               "evaluation_instant": "2026-11-15T12:00:00Z",
               "query_semantics_version": 1,
               "selection_policy_version": 1,
-              "through_commit": "19",
+              "through_commit": "20",
               "unit_catalog_version": 1
             },
             "disclosure": {
@@ -1107,7 +1107,7 @@
             "unknown_date": []
           }
         },
-        "processed_head": "19"
+        "processed_head": "20"
       }
     }
   }
