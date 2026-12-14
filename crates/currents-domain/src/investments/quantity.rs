@@ -27,7 +27,7 @@ use currents_types::{
         AdoptedFacetV1, AdoptedLegV1, ControlRoleV1, MovementActivityV1, RecognitionTermsV1,
     },
     records::{AuthoritativeRecordV1, RevisionV1},
-    results::{AccountingIntent, DecisionPlan, MetadataDeclarationV1, NoEffectV1},
+    results::{AccountingIntent, DecisionPlan, NoEffectV1},
     state::{DomainState, bound_sources},
     time::{Date, DateBasis, DateScope, SourceValue, TemporalValue},
 };
@@ -207,35 +207,13 @@ impl InvestmentEngine {
         if security.unit_id != unit.id {
             return Err(EngineError::refused("security.unit_id"));
         }
-        if RecordId::from(request.unit_catalog) == security.id.into()
-            || state.records().contains_key(&request.unit_catalog.into())
-        {
+        if RecordId::from(request.unit_catalog) == security.id.into() {
             return Err(EngineError::refused("unit_catalog").naming(request.unit_catalog));
         }
-        for catalog in state.records().of::<UnitCatalogV1>() {
-            if catalog
-                .units
-                .iter()
-                .any(|old| old.id == unit.id || old.native_code == unit.native_code)
-            {
-                return Err(EngineError::refused("unit").naming(catalog.id));
-            }
-        }
-        Ok(DecisionPlan {
-            records: vec![
-                AuthoritativeRecordV1::UnitCatalog(UnitCatalogV1 {
-                    id: request.unit_catalog,
-                    revision: RevisionV1::first(request.unit_catalog),
-                    units: vec![unit.clone()],
-                }),
-                AuthoritativeRecordV1::Security(security.clone()),
-            ],
-            invalidations: vec![],
-            accounting: AccountingIntent::MetadataDeclaration(MetadataDeclarationV1 {
-                accounts: vec![],
-                units: vec![unit.clone()],
-            }),
-        })
+        let mut plan = crate::catalog::new_unit(state, request.unit_catalog, unit)?;
+        plan.records
+            .push(AuthoritativeRecordV1::Security(security.clone()));
+        Ok(plan)
     }
 
     /// Follow a security's current revision with one that keeps its unit,

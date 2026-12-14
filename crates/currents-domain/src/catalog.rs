@@ -3,7 +3,7 @@ use crate::replay::Overlay;
 use currents_types::{
     amount::Amount,
     errors::{EngineError, ErrorClass, SafeNextAction},
-    ids::{AccountId, ComponentId, RecordId, UnitId},
+    ids::{AccountId, ComponentId, RecordId, UnitCatalogId, UnitId},
     ledger::{
         AccountAliasV1, AccountClass, AccountComponentV1, Lifecycle, NormalSign, UnitCatalogV1,
         UnitDefinition, UnitKind,
@@ -42,6 +42,37 @@ pub(crate) fn known_time(time: &TemporalValue) -> bool {
         time,
         TemporalValue::Date { .. } | TemporalValue::Instant { .. }
     )
+}
+/// The plan that declares `unit` in a new catalog `id` of its own: the
+/// catalog record and the unit's metadata declaration. It refuses an `id`
+/// any record holds, and a unit whose ID or code a catalog already holds.
+pub(crate) fn new_unit(
+    state: &DomainState,
+    id: UnitCatalogId,
+    unit: &UnitDefinition,
+) -> Result<DecisionPlan, EngineError> {
+    if state.records().contains_key(&id.into()) {
+        return Err(EngineError::refused("unit_catalog").naming(id));
+    }
+    for catalog in state.records().of::<UnitCatalogV1>() {
+        if (catalog.units.iter())
+            .any(|old| old.id == unit.id || old.native_code == unit.native_code)
+        {
+            return Err(EngineError::refused("unit").naming(catalog.id));
+        }
+    }
+    Ok(DecisionPlan {
+        records: vec![AuthoritativeRecordV1::UnitCatalog(UnitCatalogV1 {
+            id,
+            revision: RevisionV1::first(id),
+            units: vec![unit.clone()],
+        })],
+        invalidations: vec![],
+        accounting: AccountingIntent::MetadataDeclaration(MetadataDeclarationV1 {
+            accounts: vec![],
+            units: vec![unit.clone()],
+        }),
+    })
 }
 /// The catalog's definition of unit `id`.
 pub fn unit(state: &DomainState, id: UnitId) -> Result<UnitDefinition, EngineError> {

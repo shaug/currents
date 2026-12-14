@@ -2562,6 +2562,9 @@ fn field(operation: &OperationV1) -> Option<&'static str> {
         O::AdoptRuleValues(_) => None,
         // Unrouted: the planner refuses it.
         O::AdoptInterpretation(_) => None,
+        // Setup, not timed: genesis already defines the dataset and its
+        // currencies.
+        O::DefineDataset(_) | O::DeclareCurrency(_) => None,
     }
 }
 

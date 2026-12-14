@@ -6,6 +6,7 @@ use currents_domain::agent_access::AgentAccessEngine;
 use currents_domain::audit_trail::AuditTrail;
 use currents_domain::catalog::CatalogEngine;
 use currents_domain::correction::CorrectionEngine;
+use currents_domain::dataset::DatasetEngine;
 use currents_domain::history::HistoryEngine;
 use currents_domain::investments::{BasisEngine, InvestmentEngine, ValuationEngine};
 use currents_domain::matches::MatchEngine;
@@ -249,6 +250,17 @@ impl CommandPlanner for DomainPlanner {
                 }
                 (plan, Policy, None)
             }
+            // A dataset's setup, its first commit, declares its currencies.
+            OperationV1::DefineDataset(request) => (
+                DatasetEngine::define(state, body.dataset_id, request)?,
+                Policy,
+                None,
+            ),
+            OperationV1::DeclareCurrency(request) => (
+                DatasetEngine::declare_currency(state, request)?,
+                Catalog,
+                None,
+            ),
             // The owner's grant to the MCP bridge changes no accounting.
             OperationV1::SetAgentAccess(request) => {
                 (AgentAccessEngine::set(state, request)?, Policy, None)
@@ -316,9 +328,10 @@ impl CommandPlanner for DomainPlanner {
             OperationV1::AdoptInterpretation(_) => return Err(EngineError::version()),
         };
         let frozen_batch = Writer::freeze(&decision_plan.accounting, state)?;
-        let records = decision_plan
-            .records
-            .iter()
+        // A result names records by bare ID, which never names the dataset:
+        // the command's `dataset_id` does.
+        let records = (decision_plan.records.iter())
+            .filter(|record| !matches!(record, AuthoritativeRecordV1::Dataset(_)))
             .map(AuthoritativeRecordV1::id)
             .collect();
         let mut amounts = Vec::new();

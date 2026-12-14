@@ -2935,5 +2935,53 @@
         "local_mappings": []
       }
     }
+  },
+  {
+    "protocol_version": 1,
+    "dataset_id": "00000000-0000-0000-0000-000000000001",
+    "command_id": "00000000-0000-0000-0000-000000000001",
+    "expected_head": "0",
+    "operation": {
+      "kind": "DefineDataset",
+      "value": {
+        "household_timezone": "America/Los_Angeles",
+        "reporting_currency": "00000000-0000-0000-0000-000000000001",
+        "unit_catalog": "00000000-0000-0000-0000-000000000065",
+        "currencies": [
+          {
+            "id": "00000000-0000-0000-0000-000000000001",
+            "exponent": 2,
+            "native_code": "USD",
+            "kind": "Currency"
+          },
+          {
+            "id": "00000000-0000-0000-0000-000000001b58",
+            "exponent": 2,
+            "native_code": "EUR",
+            "kind": "Currency"
+          }
+        ],
+        "dataset_policy": "00000000-0000-0000-0000-000000000068",
+        "date_conversion_policy": "00000000-0000-0000-0000-000000000067"
+      }
+    }
+  },
+  {
+    "protocol_version": 1,
+    "dataset_id": "00000000-0000-0000-0000-000000000001",
+    "command_id": "00000000-0000-0000-0000-000000000001",
+    "expected_head": "5",
+    "operation": {
+      "kind": "DeclareCurrency",
+      "value": {
+        "unit_catalog": "00000000-0000-0000-0000-000000001edc",
+        "unit": {
+          "id": "00000000-0000-0000-0000-000000001ee6",
+          "exponent": 2,
+          "native_code": "GBP",
+          "kind": "Currency"
+        }
+      }
+    }
   }
 ]

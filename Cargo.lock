@@ -302,6 +302,7 @@ dependencies = [
  "currents-acquisition",
  "currents-cipher",
  "currents-types",
+ "jiff-tzdb",
  "serde",
  "serde_json",
  "serde_json_canonicalizer",

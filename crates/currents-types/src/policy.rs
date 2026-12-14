@@ -112,3 +112,13 @@ dto!(AgentAccessV1 { id:AgentAccessId, version:u32, prior_version:Option<u32>, r
 // The owner's request for the grant after version `prior_version`, or the
 // first grant when it is null.
 dto!(SetAgentAccessV1 { prior_version:Option<u32>, reads:AgentReadsV1, proposals:bool });
+// The owner's setup of a new dataset: its household timezone, an IANA name;
+// its reporting currency; the currencies it uses, which include the reporting
+// currency; and the IDs of the unit catalog, dataset policy and date
+// conversion policy the setup writes.
+dto!(DefineDatasetV1 { household_timezone:String, reporting_currency:UnitId, unit_catalog:UnitCatalogId, currencies:Vec<crate::ledger::UnitDefinition>, dataset_policy:DatasetPolicyId, date_conversion_policy:DatePolicyId });
+// One more currency, in a new unit catalog of its own.
+dto!(DeclareCurrencyV1 {
+    unit_catalog: UnitCatalogId,
+    unit: crate::ledger::UnitDefinition
+});
