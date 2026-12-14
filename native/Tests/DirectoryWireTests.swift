@@ -63,6 +63,16 @@ private func page(_ entries: String) -> Data {
     #expect(organization.field == "Category" && organization.text == "Cafes")
     #expect(organization.parent == UUID(uuidString: "00000000-0000-0000-0000-000000000610"))
 
+    // The `Directory` answer vector in fixtures/contracts/v1/responses.json.
+    let empty = try JSONDecoder().decode(DirectoryPage.self, from: Data("""
+    {"dataset_id": "00000000-0000-0000-0000-000000000001", "entries": [], "health": [],
+     "next_cursor": null, "processed_head": "1", "query_semantics_version": 1,
+     "selection_policy_version": 1, "through_commit": "1", "unit_catalog_version": 1}
+    """.utf8))
+    #expect(empty.datasetID == UUID(uuidString: "00000000-0000-0000-0000-000000000001"))
+    #expect(empty.processedHead == 1 && empty.throughCommit == 1 && empty.unitCatalogVersion == 1)
+    #expect(empty.entries.isEmpty && empty.health.isEmpty && empty.nextCursor == nil)
+
     let unknown = #"{"kind": "Position", "value": {}}"#
     #expect(throws: DecodingError.self) {
         try JSONDecoder().decode(DirectoryPage.self, from: page(unknown))

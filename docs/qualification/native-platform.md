@@ -96,8 +96,8 @@ close through the actor's internal test hooks. In the same file,
 `cur_037_directory_engine()` sends a `Directory` request through the actor, and
 `cur_037_directory_wire()` in `native/Tests/DirectoryWireTests.swift` encodes
 and decodes the directory's wire types over inline JSON without a dataset.
-`CurrentsEngine` compiles with
-`-enable-testing`, so `@testable import` reaches those hooks in Release too.
+`CurrentsEngine` compiles with `-enable-testing`, so `@testable import` reaches
+those hooks in Release too.
 `CurrentsEngine` also holds the owner host's `KeyVault` and `LockCoordinator`.
 The `cur_032_native_*` tests in `native/Tests/KeyCustodyTests.swift` run them
 against an in-memory Keychain and a fake engine, except
