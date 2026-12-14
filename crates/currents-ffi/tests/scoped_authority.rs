@@ -688,14 +688,12 @@ fn reading(accounts: &[u32]) -> Value {
     json!({"kind": "Accounts", "value": accounts})
 }
 
-/// Commits `body`, previewed on the app's session 1, as commit `seq`.
-fn grant(app: u64, body: Value, seq: u64) {
-    let n = body["command_id"].as_str().unwrap().to_owned();
+/// Commits `body`, command `n` previewed on the app's session 1, as commit
+/// `seq`.
+fn grant(app: u64, n: u64, body: Value, seq: u64) {
     let answer = send(app, previewing(body.clone()));
     assert_eq!(answer["kind"], "Preview", "{answer}");
-    let answer = send_bytes(app, &submitting(body, 1, "synthetic"));
-    assert_eq!(answer["value"]["command_id"], n, "{answer}");
-    assert_eq!(answer["value"]["commit"], seq.to_string(), "{answer}");
+    committed(&send_bytes(app, &submitting(body, 1, "synthetic")), n, seq);
 }
 
 #[test]
@@ -730,7 +728,7 @@ fn cur_040_grant_change() {
     let _serial = serial();
     let home = Home::new();
     let (service, app) = defined(&home);
-    grant(app, access(60, 7, None, reading(&[A, B]), true), 8);
+    grant(app, 60, access(60, 7, None, reading(&[A, B]), true), 8);
     let agent = bind(service, AGENT, 2, json!("Agent"));
     let body = proposal(63, 8, LEG_B, category(LEG_B));
     assert_eq!(send(agent, previewing(body.clone()))["kind"], "Preview");
@@ -739,7 +737,7 @@ fn cur_040_grant_change() {
     let digest = &answer["value"]["digest"];
 
     // A new grant revokes the agent's session, and the app's stays bound.
-    grant(app, access(64, 9, Some(1), reading(&[A]), true), 10);
+    grant(app, 64, access(64, 9, Some(1), reading(&[A]), true), 10);
     unauthorized(send(agent, query(10, "2026-11-09T12:00:00Z")));
     assert_eq!(listed(app, 10), [account_id(A), account_id(B)]);
     let renewed = bind(service, AGENT, 3, json!("Agent"));
@@ -750,6 +748,7 @@ fn cur_040_grant_change() {
     // leg: a leg on A gets the refusal a leg that does not exist gets.
     grant(
         app,
+        65,
         access(65, 10, Some(2), json!({"kind": "Off"}), true),
         11,
     );

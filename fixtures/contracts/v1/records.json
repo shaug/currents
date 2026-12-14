@@ -1180,12 +1180,9 @@
     "value": {
       "id": "00000000-0000-0000-0000-000000000001",
       "prior_version": null,
-      "proposals": true,
+      "proposals": false,
       "reads": {
-        "kind": "Accounts",
-        "value": [
-          "00000000-0000-0000-0000-000000000001"
-        ]
+        "kind": "Off"
       },
       "version": 1
     }

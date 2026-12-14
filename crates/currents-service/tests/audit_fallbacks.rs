@@ -294,6 +294,19 @@ fn security_samples(w: &mut World, seca: UnitDefinition) -> Pin<Box<dyn Future<O
     })
 }
 
+/// Previews the owner's agent grant.
+fn grant_sample(w: &mut World) -> Pin<Box<dyn Future<Output = ()> + '_>> {
+    Box::pin(async move {
+        let grant = SetAgentAccessV1 {
+            prior_version: None,
+            reads: AgentReadsV1::Off,
+            proposals: true,
+        };
+        w.sample("SetAgentAccess@head", OperationV1::SetAgentAccess(grant))
+            .await;
+    })
+}
+
 /// Answers each investment read of Q and of P, once a SECA price values P.
 fn investment_reads(w: &mut World) -> Pin<Box<dyn Future<Output = ()> + '_>> {
     Box::pin(async move {
@@ -1052,13 +1065,7 @@ async fn only_named_cases_run_the_full_audit() {
     .await;
     let head = w.f.state().through();
     w.sample("SetDatasetPolicy@head", freshness(head)).await;
-    let grant = SetAgentAccessV1 {
-        prior_version: None,
-        reads: AgentReadsV1::Off,
-        proposals: true,
-    };
-    w.sample("SetAgentAccess@head", OperationV1::SetAgentAccess(grant))
-        .await;
+    grant_sample(&mut w).await;
     w.sample("SetForecastAssumption@head", assumption()).await;
     w.sample("SetScenario@head", scenario(head)).await;
 
