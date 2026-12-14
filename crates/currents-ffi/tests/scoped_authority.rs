@@ -560,6 +560,22 @@ fn propose(agent: u64, on: u64, n: u64, head: u64) -> Value {
     answer
 }
 
+/// Checks that `session`'s preview of command `n` at `head`, a proposal for
+/// `leg`, gets the refusal that command `n + 1`, a proposal for missing leg
+/// 999, gets, apart from the leg it names, and returns that refusal.
+fn refused_as_missing(session: u64, n: u64, head: u64, leg: u64) -> Value {
+    let hidden = send(session, previewing(proposal(n, head, leg, category(leg))));
+    let missing = send(
+        session,
+        previewing(proposal(n + 1, head, 999, category(999))),
+    );
+    let named = fixture::id::<currents_types::ids::LegId>(999);
+    assert_eq!(missing, error(EngineError::refused("legs").naming(named)));
+    let renamed = hidden.to_string().replace(&id(leg), &id(999));
+    assert_eq!(serde_json::from_str::<Value>(&renamed).unwrap(), missing);
+    missing
+}
+
 #[test]
 fn cur_040_2() {
     let _serial = serial();
@@ -620,12 +636,7 @@ fn cur_040_proposal_scope() {
 
     // A leg on hidden account B gets the refusal a leg that does not exist
     // gets, which names the leg for a session that reads every account too.
-    let hidden = send(agent, previewing(proposal(53, 7, LEG_B, category(LEG_B))));
-    let missing = send(agent, previewing(proposal(54, 7, 999, category(999))));
-    let leg = fixture::id::<currents_types::ids::LegId>(999);
-    assert_eq!(missing, error(EngineError::refused("legs").naming(leg)));
-    let renamed = hidden.to_string().replace(&id(LEG_B), &id(999));
-    assert_eq!(serde_json::from_str::<Value>(&renamed).unwrap(), missing);
+    let missing = refused_as_missing(agent, 53, 7, LEG_B);
     let every = send(app, previewing(proposal(57, 7, 999, category(999))));
     assert_eq!(every, missing);
 
@@ -675,12 +686,7 @@ fn cur_040_proposal_scope() {
         "reads": false, "accounts": "Every", "operations": {"Only": ["ProposeOrganization"]},
         "approves": false,
     });
-    let unread = bind(service, AGENT, 4, unread);
-    let hidden = send(unread, previewing(proposal(68, 8, LEG_A, category(LEG_A))));
-    let missing = send(unread, previewing(proposal(69, 8, 999, category(999))));
-    assert_eq!(missing, error(EngineError::refused("legs").naming(leg)));
-    let renamed = hidden.to_string().replace(&id(LEG_A), &id(999));
-    assert_eq!(serde_json::from_str::<Value>(&renamed).unwrap(), missing);
+    refused_as_missing(bind(service, AGENT, 4, unread), 68, 8, LEG_A);
     finish(service);
 }
 
@@ -767,11 +773,6 @@ fn cur_040_grant_change() {
     );
     let blind = bind(service, AGENT, 4, json!("Agent"));
     unauthorized(send(blind, query(11, "2026-11-09T12:00:00Z")));
-    let hidden = send(blind, previewing(proposal(66, 11, LEG_A, category(LEG_A))));
-    let missing = send(blind, previewing(proposal(67, 11, 999, category(999))));
-    let leg = fixture::id::<currents_types::ids::LegId>(999);
-    assert_eq!(missing, error(EngineError::refused("legs").naming(leg)));
-    let renamed = hidden.to_string().replace(&id(LEG_A), &id(999));
-    assert_eq!(serde_json::from_str::<Value>(&renamed).unwrap(), missing);
+    refused_as_missing(blind, 66, 11, LEG_A);
     finish(service);
 }
