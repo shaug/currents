@@ -44,15 +44,17 @@ impl HistoryEngine {
         basis: &ReadBasis,
         filter: &HistoryFilterV1,
     ) -> Result<HistoryResponseV1, EngineError> {
-        Self::query_traced(state, basis, filter, None)
+        Self::query_traced(state, basis, filter, None, None)
     }
 
     /// `query` for a prefix that `trail`, when given, describes, as
-    /// `PositionEngine::query_traced` reads it.
+    /// `PositionEngine::query_traced` reads it. `visible`, when given, holds
+    /// the only accounts the `Legs` listing reads, as `catalog` reads them.
     pub fn query_traced(
         state: &DomainState,
         basis: &ReadBasis,
         filter: &HistoryFilterV1,
+        visible: Option<&BTreeSet<AccountId>>,
         trail: Option<&AuditTrail>,
     ) -> Result<HistoryResponseV1, EngineError> {
         if basis.through_commit != state.through() {
@@ -62,7 +64,7 @@ impl HistoryEngine {
             if !filter.components.is_empty() {
                 return Err(EngineError::refused("components"));
             }
-            return Self::legs(state, basis, filter);
+            return Self::legs(state, basis, filter, visible);
         }
         let unread = [
             ("accounts", filter.accounts.is_empty()),
@@ -163,14 +165,16 @@ impl HistoryEngine {
     /// when every filter field passes; an empty list passes every leg. A leg
     /// with no civil date on the filter's basis goes to the unknown-date
     /// bucket. The first page lists each filtered account, or every account,
-    /// whose range no source covers.
+    /// whose range no source covers. With `visible`, an empty account list
+    /// passes the legs on the visible accounts only.
     fn legs(
         state: &DomainState,
         basis: &ReadBasis,
         filter: &HistoryFilterV1,
+        visible: Option<&BTreeSet<AccountId>>,
     ) -> Result<HistoryResponseV1, EngineError> {
         let records = state.records();
-        let catalog = catalog(state, &filter.accounts)?;
+        let catalog = catalog(state, visible, &filter.accounts)?;
         let parties = definitions(state, "parties", &filter.parties)?;
         let categories = definitions(state, "categories", &filter.categories)?;
         let tags = definitions(state, "tags", &filter.tags)?;
@@ -187,10 +191,10 @@ impl HistoryEngine {
 
         let reversed = &current_index(state)?.reversed;
         let accounts: BTreeSet<AccountId> = filter.accounts.iter().copied().collect();
-        let candidates: Vec<&FinancialLegV1> = if accounts.is_empty() {
-            records.of::<FinancialLegV1>().collect()
-        } else {
-            accounts.iter().flat_map(|a| records.legs_on(*a)).collect()
+        let candidates: Vec<&FinancialLegV1> = match (accounts.is_empty(), visible) {
+            (true, None) => records.of::<FinancialLegV1>().collect(),
+            (true, Some(_)) => catalog.iter().flat_map(|a| records.legs_on(*a)).collect(),
+            (false, _) => accounts.iter().flat_map(|a| records.legs_on(*a)).collect(),
         };
         let resolver = Resolver::new(records.into());
         let dates = &filter.dates;
@@ -257,17 +261,20 @@ impl HistoryEngine {
     }
 }
 
-/// Every account the catalog names. An account in `named` that it does not
-/// name is refused naming `accounts` and the account's UUID, since an
-/// account ID is not a record ID.
+/// Every account the catalog names, or only those `visible` holds when it
+/// is given. An account in `named` outside that set is refused naming
+/// `accounts` and the account's UUID, since an account ID is not a record
+/// ID, so a hidden account reads as one that does not exist.
 pub(crate) fn catalog(
     state: &DomainState,
+    visible: Option<&BTreeSet<AccountId>>,
     named: &[AccountId],
 ) -> Result<BTreeSet<AccountId>, EngineError> {
     let catalog: BTreeSet<AccountId> = state
         .records()
         .of::<AccountComponentV1>()
         .map(|c| c.account_id)
+        .filter(|account| visible.is_none_or(|visible| visible.contains(account)))
         .collect();
     for account in named {
         if !catalog.contains(account) {

@@ -18,7 +18,7 @@ use serde_json::{Value, json};
 fn context(n: u64) -> Value {
     json!({
         "authenticated_client": id(800), "session": id(n), "grant_id": id(900),
-        "scope": {"reads": true, "operations": "Every", "approves": false},
+        "scope": {"reads": true, "accounts": "Every", "operations": "Every", "approves": false},
     })
 }
 

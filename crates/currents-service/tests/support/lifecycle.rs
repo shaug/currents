@@ -73,6 +73,8 @@ pub struct Host {
     /// Every client that holds the grant reads its results, as two clients
     /// of one owner do. Otherwise only the client that submitted does.
     pub shared_grant: AtomicBool,
+    /// The accounts the fixture's session reads.
+    pub read_scope: Mutex<ReadScope>,
     /// Runs once, the next time the service asks to show a missing result.
     pub on_missing: Mutex<Option<Box<dyn FnOnce() + Send>>>,
     session: AtomicU64,
@@ -92,6 +94,7 @@ impl Host {
             every_record: AtomicBool::new(false),
             every_account: AtomicBool::new(false),
             shared_grant: AtomicBool::new(false),
+            read_scope: Mutex::new(ReadScope::Every),
             on_missing: Mutex::new(None),
             session: AtomicU64::new(1),
             instance: Mutex::new(id(999)),
@@ -272,6 +275,9 @@ impl HostGrants for Host {
         }
         Ok(())
     }
+    fn read_scope(&self, _: &RequestContext) -> Result<ReadScope, EngineError> {
+        Ok(self.read_scope.lock().unwrap().clone())
+    }
     fn authorize_staging(&self, _: &RequestContext) -> Result<(), EngineError> {
         Ok(())
     }
@@ -393,6 +399,7 @@ impl CommandPlanner for Planner {
     fn query(
         &self,
         query: &QueryV1,
+        _: &ReadScope,
         state: &DomainState,
         _: &currents_domain::audit_trail::AuditTrail,
     ) -> Result<QueryResponseV1, EngineError> {

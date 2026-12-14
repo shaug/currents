@@ -18,6 +18,7 @@ use currents_types::{
     state::DomainState,
     time::OffsetDateTime,
 };
+use std::collections::BTreeSet;
 
 #[derive(Clone, serde::Serialize)]
 pub struct CommandPlan {
@@ -87,12 +88,14 @@ pub trait CommandPlanner: Send + Sync {
         import: Option<&crate::ImportEvidence>,
         calendar: Option<CalendarEngine>,
     ) -> Result<CommandPlan, EngineError>;
-    /// Apply the authorized query's scope before constructing any result/count.
-    /// `state` is the state at the query's basis, which may be a commit before
-    /// the head that `trail` describes.
+    /// Apply the authorized query's scope before constructing any result/count:
+    /// under `ReadScope::Accounts`, answer as if the household held only those
+    /// accounts. `state` is the state at the query's basis, which may be a
+    /// commit before the head that `trail` describes.
     fn query(
         &self,
         query: &QueryV1,
+        scope: &ReadScope,
         state: &DomainState,
         trail: &AuditTrail,
     ) -> Result<QueryResponseV1, EngineError>;
@@ -111,6 +114,14 @@ pub trait CommandPlanner: Send + Sync {
     ) -> Result<QueryResponseV1, EngineError> {
         Err(EngineError::version())
     }
+}
+/// The accounts a session's queries read.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ReadScope {
+    Every,
+    /// Only these accounts: every other account reads as outside the
+    /// household.
+    Accounts(BTreeSet<AccountId>),
 }
 #[derive(Clone)]
 pub struct ApprovalChallenge {
@@ -188,6 +199,9 @@ pub trait HostGrants: Send + Sync {
         access: ResultAccess<'_>,
     ) -> Result<(), EngineError>;
     fn authorize_query(&self, ctx: &RequestContext, query: &QueryV1) -> Result<(), EngineError>;
+    /// The accounts the session's queries read. The service asks after
+    /// `authorize_query` admits the query.
+    fn read_scope(&self, ctx: &RequestContext) -> Result<ReadScope, EngineError>;
     /// Admit staging an evidence chunk on this session.
     fn authorize_staging(&self, ctx: &RequestContext) -> Result<(), EngineError>;
 }

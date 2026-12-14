@@ -83,7 +83,7 @@ impl ReportEngine {
         }
         let trend = matches!(request.kind, ReportKindV1::MonthlyTrend(_));
         let months = if trend { months(start, end)? } else { vec![] };
-        let catalog = catalog(state, &request.accounts)?;
+        let catalog = catalog(state, None, &request.accounts)?;
         let accounts: BTreeSet<AccountId> = if request.accounts.is_empty() {
             catalog
         } else {

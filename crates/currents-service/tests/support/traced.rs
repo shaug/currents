@@ -98,15 +98,16 @@ impl CommandPlanner for Traced {
     fn query(
         &self,
         query: &QueryV1,
+        scope: &currents_service::ReadScope,
         state: &DomainState,
         trail: &AuditTrail,
     ) -> Result<QueryResponseV1, EngineError> {
         let kind = serde_json::to_value(query).unwrap()["kind"].clone();
         let Some(key) = self.key(&kind) else {
-            return DomainPlanner.query(query, state, trail);
+            return DomainPlanner.query(query, scope, state, trail);
         };
-        let real = DomainPlanner.query(query, state, trail);
-        let copy = DomainPlanner.query(query, &unauditable(state), trail);
+        let real = DomainPlanner.query(query, scope, state, trail);
+        let copy = DomainPlanner.query(query, scope, &unauditable(state), trail);
         self.check(key, &real, copy);
         real
     }

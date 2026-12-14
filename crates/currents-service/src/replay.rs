@@ -579,6 +579,7 @@ mod independence {
         fn query(
             &self,
             _: &QueryV1,
+            _: &crate::ReadScope,
             _: &DomainState,
             _: &AuditTrail,
         ) -> Result<QueryResponseV1, EngineError> {

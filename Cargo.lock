@@ -317,13 +317,17 @@ dependencies = [
 name = "currents-ffi"
 version = "0.0.0"
 dependencies = [
+ "currents-accounting",
+ "currents-domain",
  "currents-ffi",
  "currents-protocol",
  "currents-service",
+ "currents-storage",
  "currents-types",
  "serde_json",
  "tempfile",
  "tokio",
+ "uuid",
  "zeroize",
 ]
 

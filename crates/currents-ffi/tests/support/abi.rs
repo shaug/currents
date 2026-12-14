@@ -143,7 +143,7 @@ pub fn bind(service: u64, client: u64, n: u64, scope: Value) -> u64 {
 
 /// The scope the app and the CLI hold.
 pub fn full() -> Value {
-    json!({"reads": true, "operations": "Every", "approves": false})
+    json!({"reads": true, "accounts": "Every", "operations": "Every", "approves": false})
 }
 
 /// Checks that `response` is an `unauthorized` refusal that asks the

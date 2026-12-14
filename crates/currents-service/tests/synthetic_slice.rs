@@ -98,6 +98,9 @@ impl HostGrants for ScopedHost {
         }
         Ok(())
     }
+    fn read_scope(&self, c: &RequestContext) -> Result<ReadScope, EngineError> {
+        self.0.read_scope(c)
+    }
     fn authorize_staging(&self, c: &RequestContext) -> Result<(), EngineError> {
         self.0.authorize_staging(c)
     }
@@ -119,6 +122,7 @@ impl CommandPlanner for Planner {
     fn query(
         &self,
         query: &QueryV1,
+        _: &currents_service::ReadScope,
         state: &DomainState,
         _: &currents_domain::audit_trail::AuditTrail,
     ) -> Result<QueryResponseV1, EngineError> {

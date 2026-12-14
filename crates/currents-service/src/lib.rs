@@ -4,7 +4,9 @@ mod commands;
 mod dispatch;
 mod service;
 mod staging;
-pub use commands::{ApprovalChallenge, CommandPlan, CommandPlanner, HostGrants, ResultAccess};
+pub use commands::{
+    ApprovalChallenge, CommandPlan, CommandPlanner, HostGrants, ReadScope, ResultAccess,
+};
 pub use service::{Service, ServiceProfile};
 
 #[cfg(test)]
@@ -54,8 +56,8 @@ pub use backup::BackupCoordinator;
 
 mod owner;
 pub use owner::{
-    ApprovalLookupV1, ApprovalV1, HostSessionV1, OpenMode, OperationScopeV1, OwnerDataset,
-    OwnerKeyIdV1, OwnerOpenV1, PendingApprovalV1, SessionScopeV1, SystemClock,
+    AccountsV1, ApprovalLookupV1, ApprovalV1, HostSessionV1, OpenMode, OperationScopeV1,
+    OwnerDataset, OwnerKeyIdV1, OwnerOpenV1, PendingApprovalV1, SessionScopeV1, SystemClock,
 };
 // The owner host's FFI may depend only on this crate and the protocol, so
 // it names the keys it opens and backs up with and the types `HostGrants`
@@ -63,7 +65,7 @@ pub use owner::{
 pub use currents_storage::{DatasetKey, RecoveryKey};
 pub use currents_types::{
     errors::{EngineError, ErrorClass, SafeNextAction},
-    ids::{ClientId, CommandId, DatasetId, GrantId, InstanceId, SessionId},
+    ids::{AccountId, ClientId, CommandId, DatasetId, GrantId, InstanceId, SessionId},
     time::OffsetDateTime,
 };
 

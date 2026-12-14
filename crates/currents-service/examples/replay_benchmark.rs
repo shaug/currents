@@ -68,7 +68,7 @@ use currents_protocol::{
     QueryOutputV1, QueryV1, RequestContext, TrustedClock,
 };
 use currents_service::{
-    ApprovalChallenge, DomainPlanner, HostGrants, ImportEvidence, ResultAccess, Service,
+    ApprovalChallenge, DomainPlanner, HostGrants, ImportEvidence, ReadScope, ResultAccess, Service,
     ServiceProfile, SnapshotV1,
 };
 use currents_storage::{
@@ -2155,6 +2155,9 @@ impl HostGrants for Owner {
     }
     fn authorize_query(&self, _: &RequestContext, _: &QueryV1) -> Result<(), EngineError> {
         Ok(())
+    }
+    fn read_scope(&self, _: &RequestContext) -> Result<ReadScope, EngineError> {
+        Ok(ReadScope::Every)
     }
     fn authorize_staging(&self, _: &RequestContext) -> Result<(), EngineError> {
         Ok(())
