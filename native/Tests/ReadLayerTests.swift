@@ -39,6 +39,8 @@ private actor ScriptedLink: OwnerLink {
         return UUID()
     }
 
+    var session: UUID? { nil }
+
     func send(_ request: Data) -> OwnerAnswer {
         sent.append(request)
         return answers.isEmpty ? .failed(99) : answers.removeFirst()
