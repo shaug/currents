@@ -530,6 +530,7 @@ pub(crate) const GATES: &[Gate] = &[
             "fixtures/native/v1/directory.json",
             "native/App/CurrentsApp.swift",
             "native/App/OwnerStatusView.swift",
+            "native/App/ReadingStateView.swift",
             "native/CurrentsPlatform/Package.swift",
             "native/CurrentsPlatform/Sources/CurrentsClient/AmountText.swift",
             "native/CurrentsPlatform/Sources/CurrentsClient/Directory.swift",

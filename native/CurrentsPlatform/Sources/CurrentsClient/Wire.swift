@@ -1,9 +1,9 @@
 import CurrentsTransport
 import Foundation
 
-// The `ResponseV1` parts the read layer decodes. Each tagged union and the
-// health codes throw on a value they do not know, so no variant is skipped.
-// A refusal's class and next action stay the engine's text.
+// The `ResponseV1` parts the read layer decodes. Each tagged union, the
+// health codes and a refusal's class and next action throw on a value they
+// do not know, so no variant is skipped.
 
 /// A `QueryOutputV1` this client decodes; `kind` is its tag.
 public protocol QueryOutput: Decodable, Sendable {
@@ -165,15 +165,32 @@ public enum Health: String, Decodable, Sendable {
     case reopenRequired = "reopen_required"
 }
 
-/// The owner's refusal: its error class and next action as the engine
-/// names them, such as `stale_basis` and `refresh_basis`, and the field it
+/// The owner's refusal: its error class and next action, and the field it
 /// rejected.
 public struct EngineError: Decodable, Equatable, Sendable {
-    public let errorClass: String
-    public let nextAction: String
+    public let errorClass: ErrorClass
+    public let nextAction: NextAction
     public let field: String?
 
     private enum CodingKeys: String, CodingKey { case errorClass = "class", nextAction = "next_action", field }
+}
+
+/// The class of the owner's refusal.
+public enum ErrorClass: String, Decodable, Sendable {
+    case unauthorized, locked, unbalanced, canceled
+    case unsupportedVersion = "unsupported_version", staleBasis = "stale_basis"
+    case invalidReference = "invalid_reference", duplicateRecognition = "duplicate_recognition"
+    case allocationConflict = "allocation_conflict", precisionOrOverflow = "precision_or_overflow"
+    case incompleteBasis = "incomplete_basis", integrityFailure = "integrity_failure"
+    case storageFailure = "storage_failure", resultUnknown = "result_unknown"
+    case responseTooLarge = "response_too_large"
+}
+
+/// What the owner says the client does next after a refusal.
+public enum NextAction: String, Decodable, Sendable {
+    case authenticate, unlock, upgrade, recover
+    case refreshBasis = "refresh_basis", correctInput = "correct_input"
+    case inspectEvidence = "inspect_evidence", retrySameCommand = "retry_same_command"
 }
 
 extension KeyedDecodingContainer {

@@ -102,6 +102,8 @@ pub(super) const MACOS_TESTS: &[&str] = &[
     "cur_037_directory_wire()",
     "cur_037_directory_engine()",
     "cur_037_read_parity()",
+    "cur_037_4()",
+    "cur_037_capability_renewal()",
     "cur_039_4()",
     "cur_039_exit_statuses()",
     "cur_039_app_quit()",
