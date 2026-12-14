@@ -525,7 +525,13 @@ pub(crate) const GATES: &[Gate] = &[
             "crates/currents-types/src/queries.rs",
             "fixtures/contracts/v1/requests.json",
             "fixtures/contracts/v1/responses.json",
+            "native/CurrentsPlatform/Sources/CurrentsEngine/EngineActor.swift",
+            "native/CurrentsPlatform/Sources/CurrentsTransport/Directory.swift",
+            "native/Tests/DirectoryWireTests.swift",
+            "native/Tests/EngineBridgeTests.swift",
+            "xtask/src/native/evidence.rs",
             "docs/planning/contracts.md",
+            "docs/qualification/native-platform.md",
         ],
     ),
     Gate::suites("CUR-044", &[]),
@@ -1895,6 +1901,14 @@ pub(crate) const SUITES: &[Suite] = &[
         "currents_ffi",
         "cur_036_",
         &["grants::tests::cur_036_production_needs_helper"],
+    ),
+    // The native evidence refuses a macOS entry that lacks a CUR-037 test.
+    Suite::exact(
+        "CUR-037",
+        "xtask",
+        "xtask",
+        "cur_037_",
+        &["native::tests::cur_037_native_report"],
     ),
     Suite::exact(
         "CUR-037",

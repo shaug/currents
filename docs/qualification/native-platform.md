@@ -49,7 +49,8 @@ tests` JSON, rejects missing/skipped/failed or duplicate test cases, and require
 `cur_035_client_unlock_kind()`, `cur_036_bind_after_check()`,
 `cur_036_lock_before_handshake()`, `cur_036_client_scopes()`,
 `cur_036_host_session_renewal()`, `cur_036_helper_approval()`,
-`cur_036_helper_refusals()` and `cur_036_helper_bundle()`. The
+`cur_036_helper_refusals()`, `cur_036_helper_bundle()`,
+`cur_037_directory_wire()` and `cur_037_directory_engine()`. The
 `CurrentsSynthetic` plan turns on Address
 Sanitizer for every test it runs. A macOS entry without exactly one
 `rust_build` receipt that has those arguments and exit 0 fails evaluation. The
@@ -87,7 +88,11 @@ links no Rust. In the tests,
 `cur_034_engine_opens_and_closes()` creates, closes, reopens and closes a
 synthetic dataset, and the `cur_034_engine_*` tests in
 `native/Tests/EngineBridgeTests.swift` drive requests, faults after a commit and
-close through the actor's internal test hooks. `CurrentsEngine` compiles with
+close through the actor's internal test hooks. In the same file,
+`cur_037_directory_engine()` sends a `Directory` request through the actor, and
+`cur_037_directory_wire()` in `native/Tests/DirectoryWireTests.swift` encodes
+and decodes the directory's wire types over inline JSON without a dataset.
+`CurrentsEngine` compiles with
 `-enable-testing`, so `@testable import` reaches those hooks in Release too.
 `CurrentsEngine` also holds the owner host's `KeyVault` and `LockCoordinator`.
 The `cur_032_native_*` tests in `native/Tests/KeyCustodyTests.swift` run them

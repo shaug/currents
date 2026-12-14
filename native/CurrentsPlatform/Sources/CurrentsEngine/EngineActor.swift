@@ -112,7 +112,7 @@ public actor EngineActor {
 
     /// `MAX_MESSAGE_BYTES` in `currents-protocol`.
     private static let maxAnswerBytes = 1_048_576
-    private static let responseKinds: Set<String> = ["Preview", "Result", "Query", "Staged", "Error"]
+    private static let responseKinds: Set<String> = ["Preview", "Result", "Query", "Staged", "Error", "Directory"]
     private static let maintenanceKinds: Set<String> = ["Archive", "Rebuilt", "Error"]
 
     private let queue = DispatchSerialQueue(label: "org.currents.engine")

@@ -97,6 +97,8 @@ pub(super) const MACOS_TESTS: &[&str] = &[
     "cur_036_helper_approval()",
     "cur_036_helper_refusals()",
     "cur_036_helper_bundle()",
+    "cur_037_directory_wire()",
+    "cur_037_directory_engine()",
 ];
 
 pub(super) fn linux_build_args(target: &str) -> Vec<&str> {
