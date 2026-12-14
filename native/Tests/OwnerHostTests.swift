@@ -170,4 +170,44 @@ private func mode(_ url: URL) throws -> Int? {
     #expect(executable.path.hasPrefix(app.standardizedFileURL.path + "/"))
     #expect(FileManager.default.isExecutableFile(atPath: executable.path))
 }
+
+/// Runs `executable` with `arguments` and no input, and answers its exit
+/// status and standard output, or nil when it still runs after ten seconds.
+private func exited(_ executable: URL, _ arguments: [String]) throws -> (status: Int32, output: Data)? {
+    let child = Process()
+    let output = Pipe()
+    child.executableURL = executable
+    child.arguments = arguments
+    child.standardInput = FileHandle.nullDevice
+    child.standardOutput = output
+    child.standardError = FileHandle.nullDevice
+    try child.run()
+    let deadline = Date.now.addingTimeInterval(10)
+    while child.isRunning, Date.now < deadline { Thread.sleep(forTimeInterval: 0.05) }
+    guard !child.isRunning else {
+        child.terminate()
+        child.waitUntilExit()
+        return nil
+    }
+    return (child.terminationStatus, output.fileHandleForReading.readDataToEndOfFile())
+}
+
+// CUR-036: the bundled authorization helper. The synthetic build has no
+// team ID, so the helper refuses every owner before it sends a message.
+@Test func cur_036_helper_bundle() throws {
+    let products = try #require(ProcessInfo.processInfo.environment["CURRENTS_BUILT_PRODUCTS_DIR"])
+    let app = URL(fileURLWithPath: products).appendingPathComponent("CurrentsApp.app")
+    let helper = app.appendingPathComponent("Contents/MacOS/currents-approve").standardizedFileURL
+    #expect(helper.path.hasPrefix(app.standardizedFileURL.path + "/"))
+    #expect(FileManager.default.isExecutableFile(atPath: helper.path))
+
+    let usage = try #require(try exited(helper, []))
+    #expect(usage.status == EX_USAGE)
+    #expect(usage.output.isEmpty)
+
+    let ids = [UUID(), UUID()].map { $0.uuidString.lowercased() }
+    let refused = try #require(try exited(helper, ["--session", ids[0], "--command", ids[1]]))
+    #expect(refused.status == EX_UNAVAILABLE)
+    #expect(refused.output.isEmpty)
+}
 #endif
