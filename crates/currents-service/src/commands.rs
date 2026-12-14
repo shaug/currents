@@ -188,6 +188,8 @@ pub trait HostGrants: Send + Sync {
         access: ResultAccess<'_>,
     ) -> Result<(), EngineError>;
     fn authorize_query(&self, ctx: &RequestContext, query: &QueryV1) -> Result<(), EngineError>;
+    /// Admit a `Directory` request on this session.
+    fn authorize_directory(&self, ctx: &RequestContext) -> Result<(), EngineError>;
     /// Admit staging an evidence chunk on this session.
     fn authorize_staging(&self, ctx: &RequestContext) -> Result<(), EngineError>;
 }

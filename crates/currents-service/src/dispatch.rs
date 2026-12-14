@@ -49,6 +49,9 @@ impl Service {
             RequestV1::StageEvidence(chunk) => {
                 ResponseV1::Staged(self.stage_evidence(ctx, chunk).await?)
             }
+            RequestV1::Directory(request) => {
+                ResponseV1::Directory(self.directory(ctx, request).await?)
+            }
         })
     }
 

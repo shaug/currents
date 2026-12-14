@@ -106,5 +106,11 @@
       "length": "1",
       "offset": "1"
     }
+  },
+  {
+    "kind": "Directory",
+    "value": {
+      "page_cursor": null
+    }
   }
 ]

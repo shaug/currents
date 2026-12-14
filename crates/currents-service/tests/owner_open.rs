@@ -87,6 +87,9 @@ impl HostGrants for Refuse {
     fn authorize_staging(&self, _: &RequestContext) -> Result<(), EngineError> {
         refused()
     }
+    fn authorize_directory(&self, _: &RequestContext) -> Result<(), EngineError> {
+        refused()
+    }
 }
 
 /// A temporary home whose `Library/Application Support` is the private root.

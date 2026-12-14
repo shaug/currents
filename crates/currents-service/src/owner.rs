@@ -10,7 +10,10 @@ use currents_storage::{
 use currents_types::{
     errors::EngineError,
     ids::{ClientId, CommandId, DatasetId, Digest, GrantId, InstanceId, SessionId},
-    time::{DateBasis, DateScope, OffsetDateTime, ReadBasis},
+    time::{
+        DateBasis, DateScope, OffsetDateTime, QUERY_SEMANTICS_VERSION, ReadBasis,
+        SELECTION_POLICY_VERSION,
+    },
 };
 use std::{path::Path, sync::Arc};
 use tokio::sync::Mutex;
@@ -263,8 +266,8 @@ impl OwnerDataset {
                 basis: DateBasis::Effective,
             },
             evaluation_instant: now,
-            query_semantics_version: 1,
-            selection_policy_version: 1,
+            query_semantics_version: QUERY_SEMANTICS_VERSION,
+            selection_policy_version: SELECTION_POLICY_VERSION,
             unit_catalog_version: 1,
         };
         let mut registry = self.registry.lock().await;

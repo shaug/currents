@@ -191733,6 +191733,39 @@
             "value"
           ],
           "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "Directory"
+            },
+            "value": {
+              "additionalProperties": false,
+              "properties": {
+                "page_cursor": {
+                  "anyOf": [
+                    {
+                      "maxLength": 1048576,
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "page_cursor"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "kind",
+            "value"
+          ],
+          "type": "object"
         }
       ]
     },
@@ -206175,6 +206208,282 @@
                 "field",
                 "next_action",
                 "detail"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "kind",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "Directory"
+            },
+            "value": {
+              "additionalProperties": false,
+              "properties": {
+                "dataset_id": {
+                  "format": "uuid",
+                  "not": {
+                    "const": "00000000-0000-0000-0000-000000000000"
+                  },
+                  "type": "string"
+                },
+                "entries": {
+                  "items": {
+                    "oneOf": [
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "kind": {
+                            "const": "Unit"
+                          },
+                          "value": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "exponent": {
+                                "maximum": 255,
+                                "minimum": 0,
+                                "type": "integer"
+                              },
+                              "kind": {
+                                "enum": [
+                                  "Currency",
+                                  "Security",
+                                  "Analytical"
+                                ],
+                                "type": "string"
+                              },
+                              "native_code": {
+                                "maxLength": 1048576,
+                                "type": "string"
+                              },
+                              "unit_id": {
+                                "format": "uuid",
+                                "not": {
+                                  "const": "00000000-0000-0000-0000-000000000000"
+                                },
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "unit_id",
+                              "native_code",
+                              "exponent",
+                              "kind"
+                            ],
+                            "type": "object"
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "value"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "kind": {
+                            "const": "Component"
+                          },
+                          "value": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "account_class": {
+                                "enum": [
+                                  "Asset",
+                                  "Liability",
+                                  "Income",
+                                  "Expense",
+                                  "Equity"
+                                ],
+                                "type": "string"
+                              },
+                              "account_id": {
+                                "format": "uuid",
+                                "not": {
+                                  "const": "00000000-0000-0000-0000-000000000000"
+                                },
+                                "type": "string"
+                              },
+                              "component_id": {
+                                "format": "uuid",
+                                "not": {
+                                  "const": "00000000-0000-0000-0000-000000000000"
+                                },
+                                "type": "string"
+                              },
+                              "display_name": {
+                                "maxLength": 1048576,
+                                "type": "string"
+                              },
+                              "lifecycle": {
+                                "enum": [
+                                  "Open",
+                                  "Closed",
+                                  "Unknown"
+                                ],
+                                "type": "string"
+                              },
+                              "unit_id": {
+                                "format": "uuid",
+                                "not": {
+                                  "const": "00000000-0000-0000-0000-000000000000"
+                                },
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "component_id",
+                              "account_id",
+                              "display_name",
+                              "account_class",
+                              "unit_id",
+                              "lifecycle"
+                            ],
+                            "type": "object"
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "value"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "kind": {
+                            "const": "Organization"
+                          },
+                          "value": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "field": {
+                                "enum": [
+                                  "Party",
+                                  "Category",
+                                  "Tag"
+                                ],
+                                "type": "string"
+                              },
+                              "id": {
+                                "format": "uuid",
+                                "not": {
+                                  "const": "00000000-0000-0000-0000-000000000000"
+                                },
+                                "type": "string"
+                              },
+                              "parent": {
+                                "anyOf": [
+                                  {
+                                    "format": "uuid",
+                                    "not": {
+                                      "const": "00000000-0000-0000-0000-000000000000"
+                                    },
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "text": {
+                                "maxLength": 1048576,
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "field",
+                              "text",
+                              "parent"
+                            ],
+                            "type": "object"
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "value"
+                        ],
+                        "type": "object"
+                      }
+                    ]
+                  },
+                  "maxItems": 16384,
+                  "type": "array"
+                },
+                "health": {
+                  "items": {
+                    "enum": [
+                      "healthy",
+                      "source_partial",
+                      "source_stale",
+                      "locked",
+                      "projection_lagging",
+                      "integrity_failed",
+                      "migration_required",
+                      "recovery_in_progress",
+                      "reopen_required"
+                    ],
+                    "type": "string"
+                  },
+                  "maxItems": 16384,
+                  "type": "array"
+                },
+                "next_cursor": {
+                  "anyOf": [
+                    {
+                      "maxLength": 1048576,
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "processed_head": {
+                  "maxLength": 20,
+                  "pattern": "^(0|[1-9][0-9]{0,19})$",
+                  "type": "string"
+                },
+                "query_semantics_version": {
+                  "maximum": 4294967295,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "selection_policy_version": {
+                  "maximum": 4294967295,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "through_commit": {
+                  "maxLength": 20,
+                  "pattern": "^(0|[1-9][0-9]{0,19})$",
+                  "type": "string"
+                },
+                "unit_catalog_version": {
+                  "maximum": 4294967295,
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "dataset_id",
+                "processed_head",
+                "through_commit",
+                "query_semantics_version",
+                "selection_policy_version",
+                "unit_catalog_version",
+                "health",
+                "entries",
+                "next_cursor"
               ],
               "type": "object"
             }
