@@ -201,19 +201,12 @@ gives `refused` with no third send, and that a `stale_basis` refusal makes it
 read the directory once and query once at the new head. Neither test opens a
 dataset.
 `cur_037_3()` in `native/Tests/CommandFlowTests.swift` drives `CommandFlow`
-over a fake `OwnerLink` with canned answers and a fake `ApprovalLauncher`. Two
-presses while the helper runs launch it once and send one `Submit`, whose body
-holds the previewed body's bytes. A lost `Submit` answer is resolved with
-`GetCommandResult` under the same command ID and digest and no new preview. A
-`stale_basis` refusal leads to a preview under a new command ID and a second
-`Submit` only after a second approval. Cancel after the preview, or while the
-helper runs, sends no `Submit` and no `Cancel`. A declined, unauthenticated,
-missing or unreachable approval sends no `Submit`, and a new flow sends nothing
-until it previews. `cur_037_helper_launch()` runs the built CurrentsApp's
-`currents-approve` through `BundledHelper` with two synthetic UUIDs. It answers
-`ownerUnavailable` within ten seconds, because the synthetic build trusts no
-owner, and a `CommandFlow` over it sends no `Submit`. Neither test opens a
-dataset.
+over a fake `OwnerLink` and a fake `ApprovalLauncher`, and checks each rule
+`docs/security/process-trust.md` gives the flow. `cur_037_helper_launch()` runs
+the built CurrentsApp's `currents-approve` through `BundledHelper` with two
+synthetic UUIDs. It answers `ownerUnavailable` within ten seconds, because the
+synthetic build trusts no owner, and a `CommandFlow` over it sends no `Submit`.
+Neither test opens a dataset.
 None of these tests proves a real Keychain, LocalAuthentication, signing
 identity, launch by launchd or registration with macOS.
 `CurrentsPlatform`, `CurrentsClient`, the CurrentsApp and CurrentsOwner

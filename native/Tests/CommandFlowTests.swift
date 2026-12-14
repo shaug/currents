@@ -60,9 +60,8 @@ private actor Launcher: ApprovalLauncher {
         return outcome
     }
 
-    /// Waits until a held run waits, then lets it answer.
-    func release() async throws {
-        while gate == nil { try await Task.sleep(for: .milliseconds(1)) }
+    /// Lets a waiting held run answer.
+    func release() {
         gate?.resume()
         gate = nil
     }
@@ -129,7 +128,7 @@ private func body(ofPreview request: Data) -> Data {
     let first = Task { await flow.approve() }
     while !(await launcher.waiting) { try await Task.sleep(for: .milliseconds(1)) }
     await flow.approve()
-    try await launcher.release()
+    await launcher.release()
     await first.value
     #expect(flow.state == .committed(6))
     await flow.approve()
@@ -216,7 +215,7 @@ private func body(ofPreview request: Data) -> Data {
     let pressed = Task { await canceling.approve() }
     while !(await approving.waiting) { try await Task.sleep(for: .milliseconds(1)) }
     canceling.cancel()
-    try await approving.release()
+    await approving.release()
     await pressed.value
     #expect(canceling.state == .idle)
     #expect(await canceled.kinds == ["Directory", "Preview", "Preview"])
