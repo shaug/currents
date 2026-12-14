@@ -703,7 +703,7 @@ public struct ReportResponseV1: QueryOutput {
     /// refund dating. `amounts` decodes only `WholeLegPerUnit`.
     public struct Disclosure: Decodable, Sendable {
         public let accounts: [UUID]
-        public let dateBasis: DateBasis
+        public let dateBasis: RegisterBasis
         public let refunds: RefundDating
         private let amounts: AmountBasis
 
@@ -755,10 +755,8 @@ public enum ReportGroupV1: Decodable, Equatable, Sendable {
     }
 }
 
-/// Which of a leg's dates a range reads.
-public enum DateBasis: String, CaseIterable, Decodable, Sendable {
-    case effective = "Effective", posting = "Posting"
-}
+/// A report's disclosure names the date basis its range reads.
+extension RegisterBasis: Decodable {}
 
 /// Where a report counts a refund linked to its purchase: at its own date
 /// or at its purchase's.

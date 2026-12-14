@@ -48,7 +48,7 @@ public final class ReportModel {
     public var accounts: Set<UUID> = []
     public var start = CivilDate(year: 2026, month: 1, day: 1)
     public var end = CivilDate(year: 2026, month: 1, day: 31)
-    public var dateBasis = DateBasis.effective
+    public var dateBasis = RegisterBasis.effective
     public var refunds = RefundDating.actualDate
 
     @ObservationIgnored private let read: ReadClient

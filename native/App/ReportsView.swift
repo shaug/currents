@@ -19,7 +19,7 @@ struct ReportsView: View {
                     ForEach(ReportKind.allCases, id: \.self) { Text($0.title).tag($0) }
                 }
                 Picker("Dates", selection: $model.dateBasis) {
-                    ForEach(DateBasis.allCases, id: \.self) { Text($0.title).tag($0) }
+                    ForEach(RegisterBasis.allCases, id: \.self) { Text($0.title).tag($0) }
                 }
                 Picker("Refunds", selection: $model.refunds) {
                     ForEach(model.kind.refundDatings, id: \.self) { Text($0.title).tag($0) }
@@ -86,7 +86,8 @@ extension ReportKind {
     }
 }
 
-extension DateBasis {
+extension RegisterBasis {
+    /// The label the register and reports show.
     var title: String { self == .effective ? "Effective date" : "Posting date" }
 }
 

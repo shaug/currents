@@ -20,7 +20,7 @@ private let reportClock: @Sendable () -> Date = { Date(timeIntervalSince1970: 1_
 private let reportEnd = CivilDate(year: 2026, month: 11, day: 15)
 
 /// Each recorded report's choices, in the fixture's order.
-private let recordedReports: [(ReportKind, DateBasis, RefundDating)] = [
+private let recordedReports: [(ReportKind, RegisterBasis, RefundDating)] = [
     (.spendingByParty, .effective, .actualDate), (.spendingByParty, .effective, .restated),
     (.spendingByCategory, .posting, .actualDate), (.cashFlowByAccount, .effective, .actualDate),
 ]
