@@ -436,11 +436,13 @@ dependencies = [
  "currents-service",
  "currents-storage",
  "currents-types",
+ "rustix",
  "serde_json",
  "sqlx",
  "tempfile",
  "tokio",
  "uuid",
+ "zeroize",
 ]
 
 [[package]]
