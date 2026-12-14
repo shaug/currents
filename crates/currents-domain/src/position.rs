@@ -281,19 +281,68 @@ fn anchor(
     Ok(Some((anchor, segment)))
 }
 
+/// Whether `leg` is a leg on one of the `visible` accounts, or any leg
+/// without `visible`.
+pub(crate) fn leg_shown(
+    state: &DomainState,
+    visible: Option<&BTreeSet<AccountId>>,
+    leg: LegId,
+) -> bool {
+    visible.is_none_or(|visible| {
+        (state.records().find(leg)).is_some_and(|leg| visible.contains(&leg.account_id))
+    })
+}
+
+/// Whether `component` is on one of the `visible` accounts, or on any
+/// account without `visible`.
+pub(crate) fn shown(
+    state: &DomainState,
+    visible: Option<&BTreeSet<AccountId>>,
+    component: ComponentId,
+) -> bool {
+    visible.is_none_or(|visible| {
+        (state.records().find(component)).is_some_and(|c| visible.contains(&c.account_id))
+    })
+}
+
+/// The components on the `visible` accounts, or every component without
+/// `visible`.
+pub(crate) fn visible_components(
+    state: &DomainState,
+    visible: Option<&BTreeSet<AccountId>>,
+) -> BTreeSet<ComponentId> {
+    let components = state.records().of::<AccountComponentV1>();
+    let shown = |c: &&AccountComponentV1| visible.is_none_or(|v| v.contains(&c.account_id));
+    components.filter(shown).map(|c| c.id).collect()
+}
+
 /// The components a scope names directly or through their accounts, each
-/// with its current catalog terms.
+/// with its current catalog terms. With `visible`, the household holds only
+/// those accounts: an empty scope names every component on them, and a
+/// scope that names another account or a component on one is refused as
+/// one that names an account or component that does not exist.
 fn components(
     state: &DomainState,
     scope: &AccountScope,
+    visible: Option<&BTreeSet<AccountId>>,
 ) -> Result<BTreeMap<ComponentId, SetAccountCatalogV1>, EngineError> {
-    let named = scope.components.len().saturating_add(scope.accounts.len());
+    let mut ids: BTreeSet<ComponentId> = scope.components.iter().copied().collect();
+    let mut named = scope.components.len().saturating_add(scope.accounts.len());
+    if let (0, Some(_)) = (named, visible) {
+        ids = visible_components(state, visible);
+        named = ids.len();
+    }
     if named == 0 || named > MAX_POSITION_COMPONENTS {
         return Err(EngineError::refused("scope"));
     }
-    let mut ids: BTreeSet<ComponentId> = scope.components.iter().copied().collect();
     for account in &scope.accounts {
+        if visible.is_some_and(|visible| !visible.contains(account)) {
+            return Err(EngineError::refused("scope"));
+        }
         ids.insert(dependencies::catalog(state, *account)?.component_id);
+    }
+    if let Some(&hidden) = ids.iter().find(|c| !shown(state, visible, **c)) {
+        return Err(EngineError::refused("component_id").naming(hidden));
     }
     catalogs(state, ids)
 }
@@ -308,9 +357,14 @@ fn catalogs(
         .collect()
 }
 
-/// Every declared alias, with the component that declares it. Catalog
-/// revisions only add aliases, so the union is each component's current set.
-fn aliases(state: &DomainState) -> Vec<(&SourceAliasV1, ComponentId)> {
+/// Every declared alias, with the component that declares it, of the
+/// components on the `visible` accounts, or of every component without
+/// `visible`. Catalog revisions only add aliases, so the union is each
+/// component's current set.
+fn aliases<'s>(
+    state: &'s DomainState,
+    visible: Option<&BTreeSet<AccountId>>,
+) -> Vec<(&'s SourceAliasV1, ComponentId)> {
     let mut found = Vec::new();
     for (_, record) in state.records().of_kinds(&[
         Kind::of::<AccountComponentV1>(),
@@ -326,6 +380,7 @@ fn aliases(state: &DomainState) -> Vec<(&SourceAliasV1, ComponentId)> {
             _ => {}
         }
     }
+    found.retain(|(_, component)| shown(state, visible, *component));
     found
 }
 
@@ -373,14 +428,17 @@ fn count(n: usize) -> Result<u32, EngineError> {
 /// `requested` ends, or every one without `requested`: every current
 /// balance facet of an observation version an alias binds to the component.
 /// Each balance that cannot be a candidate adds its code to `codes`. It
-/// reads only the observation versions that the components' aliases bind.
+/// reads only the observation versions that the components' aliases bind,
+/// and only the aliases of components on the `visible` accounts, when
+/// given.
 fn balances(
     state: &DomainState,
     components: &BTreeMap<ComponentId, SetAccountCatalogV1>,
     requested: Option<Boundary>,
+    visible: Option<&BTreeSet<AccountId>>,
     codes: &mut BTreeSet<MissingInputV1>,
 ) -> Result<BTreeMap<ComponentId, Reading>, EngineError> {
-    let aliases = aliases(state);
+    let aliases = aliases(state, visible);
     let binds = |alias: &SourceAliasV1, observation: &ObservationVersionV1| {
         alias.source == observation.source && observation.original_ids.contains(&alias.original_id)
     };
@@ -477,13 +535,15 @@ fn balances(
 
 /// Every current balance facet with a known amount that an alias binds to
 /// one of `components`, whatever its as-of, as the position query reads
-/// them, with each balance's place among its component's balances.
+/// them, with each balance's place among its component's balances. With
+/// `visible`, only the aliases of components on those accounts bind.
 pub(crate) fn bound_balances(
     state: &DomainState,
     components: &BTreeSet<ComponentId>,
+    visible: Option<&BTreeSet<AccountId>>,
 ) -> Result<Vec<(PositionAssertionV1, usize)>, EngineError> {
     let catalogs = catalogs(state, components.iter().copied())?;
-    let readings = balances(state, &catalogs, None, &mut BTreeSet::new())?;
+    let readings = balances(state, &catalogs, None, visible, &mut BTreeSet::new())?;
     Ok(readings
         .into_values()
         .flat_map(|r| r.balances.into_iter().map(|b| b.assertion).zip(0..))
@@ -797,8 +857,23 @@ impl PositionEngine {
         scope: &AccountScope,
         trail: Option<&AuditTrail>,
     ) -> Result<PositionResponseV1, EngineError> {
+        Self::query_visible(state, basis, scope, None, trail)
+    }
+
+    /// `query_traced` as if the household held only the accounts `visible`
+    /// holds, when it is given, as `components` and `aggregation::aggregate`
+    /// read them: a transfer with a leg on another account is no transfer.
+    pub fn query_visible(
+        state: &DomainState,
+        basis: &ReadBasis,
+        scope: &AccountScope,
+        visible: Option<&BTreeSet<AccountId>>,
+        trail: Option<&AuditTrail>,
+    ) -> Result<PositionResponseV1, EngineError> {
         let policy = PolicyEngine::governing(state, requested(state, basis)?)?;
-        Self::query_governed(state, basis, scope, trail, &policy)
+        let components = components(state, scope, visible)?;
+        let answer = Self::answer(state, basis, scope, components, visible, trail, &policy)?;
+        Ok(answer.response)
     }
 
     /// `query_traced` with `policy` in place of the policy that governs the
@@ -810,18 +885,20 @@ impl PositionEngine {
         trail: Option<&AuditTrail>,
         policy: &GoverningPolicyV1,
     ) -> Result<PositionResponseV1, EngineError> {
-        let components = components(state, scope)?;
-        Ok(Self::answer(state, basis, scope, components, trail, policy)?.response)
+        let components = components(state, scope, None)?;
+        Ok(Self::answer(state, basis, scope, components, None, trail, policy)?.response)
     }
 
     /// The pairs of the current transfers between the household's counted
     /// components on `day`, as the position query of every component reads
     /// them at `basis`'s commit and evaluation instant, for a prefix that
-    /// `trail`, when given, describes, in revision ID order.
+    /// `trail`, when given, describes, in revision ID order. With `visible`,
+    /// the household holds only those accounts.
     pub(crate) fn transfer_pairs(
         state: &DomainState,
         basis: &ReadBasis,
         day: Date,
+        visible: Option<&BTreeSet<AccountId>>,
         trail: Option<&AuditTrail>,
     ) -> Result<Vec<TransferPair>, EngineError> {
         let basis = ReadBasis {
@@ -832,28 +909,26 @@ impl PositionEngine {
             },
             ..basis.clone()
         };
-        let ids: Vec<ComponentId> = state
-            .records()
-            .of::<AccountComponentV1>()
-            .map(|c| c.id)
-            .collect();
+        let ids: Vec<ComponentId> = visible_components(state, visible).into_iter().collect();
         let scope = AccountScope {
             accounts: vec![],
             components: ids.clone(),
         };
         let policy = PolicyEngine::governing(state, day)?;
         let components = catalogs(state, ids)?;
-        Ok(Self::answer(state, &basis, &scope, components, trail, &policy)?.pairs)
+        let answer = Self::answer(state, &basis, &scope, components, visible, trail, &policy)?;
+        Ok(answer.pairs)
     }
 
     /// The position of `components`, which `scope` names, under `policy`,
-    /// read as `query_traced` describes, with what an explanation reads
+    /// read as `query_visible` describes, with what an explanation reads
     /// beside it.
     fn answer<'s>(
         state: &'s DomainState,
         basis: &ReadBasis,
         scope: &AccountScope,
         components: BTreeMap<ComponentId, SetAccountCatalogV1>,
+        visible: Option<&BTreeSet<AccountId>>,
         trail: Option<&AuditTrail>,
         policy: &GoverningPolicyV1,
     ) -> Result<Answer<'s>, EngineError> {
@@ -862,7 +937,8 @@ impl PositionEngine {
         let evaluated = basis.evaluation_instant.unix_timestamp_nanos();
         let held = RecognitionEngine::pending_traced(state, trail)?;
         let mut codes = BTreeSet::new();
-        let mut readings = balances(state, &components, Some(Boundary::Date(day)), &mut codes)?;
+        let until = Some(Boundary::Date(day));
+        let mut readings = balances(state, &components, until, visible, &mut codes)?;
         let observations = manual(state, &components, Some(day))?;
 
         let mut assertions = Vec::new();
@@ -1016,7 +1092,7 @@ impl PositionEngine {
             anchored_balance.extend(anchored.map(|(balance, _)| balance));
             candidates.insert(*component, reading.candidates);
         }
-        let household = aggregation::aggregate(state, policy, day, evaluated, found)?;
+        let household = aggregation::aggregate(state, policy, day, evaluated, found, visible)?;
         // The response lists a pair whose funds are in flight and counts
         // every other pair under its sending component.
         let mut ownership_effects = Vec::new();
@@ -1089,14 +1165,14 @@ impl PositionEngine {
             components: vec![component],
         };
         let policy = PolicyEngine::governing(state, requested(state, basis)?)?;
-        let components = components(state, &scope)?;
+        let components = components(state, &scope, None)?;
         let Answer {
             response,
             day,
             mut candidates,
             mut observations,
             ..
-        } = Self::answer(state, basis, &scope, components, trail, &policy)?;
+        } = Self::answer(state, basis, &scope, components, None, trail, &policy)?;
         let account = CatalogEngine::current(state, component)?.catalog.account_id;
         let candidates = candidates.remove(&component).unwrap_or_default();
         let choice = select(&candidates, &priority(&policy));

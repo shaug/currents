@@ -597,8 +597,12 @@ pub(crate) const GATES: &[Gate] = &[
     Gate::suites(
         "CUR-040",
         &[
+            "crates/currents-domain/src/aggregation.rs",
+            "crates/currents-domain/src/directory.rs",
             "crates/currents-domain/src/history.rs",
+            "crates/currents-domain/src/position.rs",
             "crates/currents-domain/src/reports.rs",
+            "crates/currents-domain/src/review.rs",
             "crates/currents-ffi/src/grants.rs",
             "crates/currents-ffi/tests/scoped_authority.rs",
             "crates/currents-protocol/src/v1.rs",
@@ -2031,7 +2035,14 @@ pub(crate) const SUITES: &[Suite] = &[
         "currents-service",
         "read_scope",
         "",
-        &["cur_040_1", "cur_040_read_scope_every"],
+        &[
+            "cur_040_1",
+            "cur_040_1_positions",
+            "cur_040_1_review",
+            "cur_040_directory_scope",
+            "cur_040_positions_every",
+            "cur_040_read_scope_every",
+        ],
     ),
     Suite::exact(
         "CUR-040",

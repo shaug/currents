@@ -33,7 +33,7 @@ use currents_types::{
     ledger::AuthorityKind,
     organization::{RuleAdoptionRequestV1, RuleScopeV1},
     planning::{ForecastRequestV1, ForecastRunV1, OccurrenceStatusV1},
-    queries::{DirectoryRequestV1, DirectoryV1, HistoryListingV1},
+    queries::{DirectoryRequestV1, DirectoryV1},
     records::{AuthoritativeRecordV1, DecisionEnvelopeV1},
     results::{CommandResultV1, CommandState, DomainCommitV1, NativeHead, RuleRunV1},
     state::DomainState,
@@ -247,13 +247,15 @@ fn at_basis<T>(
     }
 }
 /// Whether a session that reads only some accounts may send `query`: the
-/// history query's `Legs` listing and the reports filter by account.
+/// position, history, review and report engines read by account.
 fn account_scoped(query: &QueryV1) -> bool {
-    match query {
-        QueryV1::QueryHistory(history) => history.filter.listing == HistoryListingV1::Legs,
-        QueryV1::QueryReport(_) => true,
-        _ => false,
-    }
+    matches!(
+        query,
+        QueryV1::QueryPosition(_)
+            | QueryV1::QueryHistory(_)
+            | QueryV1::QueryReview(_)
+            | QueryV1::QueryReport(_)
+    )
 }
 /// The forecast run `state` saves under `run`, refused on `run` when it
 /// saves none.
@@ -1754,11 +1756,11 @@ impl Service {
     ) -> Result<DirectoryV1, EngineError> {
         self.authenticate(&ctx, None)?;
         self.inner.host.authorize_directory(&ctx)?;
-        // The directory names accounts of every kind, so a session that
-        // reads only some accounts gets none.
-        if self.inner.host.read_scope(&ctx)? != ReadScope::Every {
-            return Err(error(ErrorClass::Unauthorized));
-        }
+        let scope = self.inner.host.read_scope(&ctx)?;
+        let visible = match &scope {
+            ReadScope::Every => None,
+            ReadScope::Accounts(accounts) => Some(accounts),
+        };
         let cursor = request.page_cursor.as_deref();
         let commit = cursor
             .map(|cursor| Pager::basis_of(Listing::Directory, cursor))
@@ -1772,7 +1774,7 @@ impl Service {
                 return Err(EngineError::refused("page_cursor"));
             }
             at_basis(verified, through, |state, _| {
-                let (entries, next_cursor) = DirectoryEngine::page(state, cursor)?;
+                let (entries, next_cursor) = DirectoryEngine::page(state, cursor, visible)?;
                 Ok(DirectoryV1 {
                     dataset_id: self.inner.dataset,
                     processed_head: head,
