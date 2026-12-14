@@ -10,10 +10,11 @@ import Testing
 
 // CUR-039: the `currents` command's runner. In-process anonymous listeners
 // stand in for `com.currents.owner`, fake engines stand in for the Rust
-// engine, except in `cur_039_3()`, and a synthetic agent service stands in
-// for `SMAppService`. Fake launchers, the in-process `ApprovalHelper` and the
-// synthetic build's `currents-approve` stand in for the helper's window. No
-// test reads standard input or shows a window. All data is synthetic.
+// engine, except in `cur_039_3()` and `cur_039_1()`, and a synthetic agent
+// service stands in for `SMAppService`. Fake launchers, the in-process
+// `ApprovalHelper` and the synthetic build's `currents-approve` stand in for
+// the helper's window. No test reads standard input or shows a window. All
+// data is synthetic.
 
 private let dataset = "00000000-0000-0000-0000-000003900001"
 private let command = "00000000-0000-0000-0000-000003900002"
