@@ -9,8 +9,9 @@ use currents_domain::{
 use currents_planning::calendar::CalendarEngine;
 use currents_protocol::{
     AccountHistoryQueryV1, CommandBodyV1, ExplainQueryV1, HistoryQueryV1, LotsQueryV1, OperationV1,
-    PositionHistoryQueryV1, PositionQueryV1, QueryOutputV1, QueryV1, ReportQueryV1, ReviewQueryV1,
-    SuggestionQueryV1, UnrealizedQueryV1, ValuationQueryV1, decode,
+    PositionHistoryQueryV1, PositionQueryV1, ProposalOutputV1, ProposeOrganizationV1,
+    QueryOutputV1, QueryV1, ReportQueryV1, ReviewQueryV1, SuggestionQueryV1, UnrealizedQueryV1,
+    ValuationQueryV1, decode,
 };
 // The lifecycle support names the service crate this way.
 use currents_service::{
@@ -34,8 +35,8 @@ use currents_types::{
     },
     organization::{
         LegValueRequestV1, LegValueV1, OrganizationChangeV1, OrganizationFieldV1,
-        OrganizationKindV1, OrganizationRecordV1, OverrideActionV1, RuleAdoptionRequestV1,
-        ValueChangeV1,
+        OrganizationKindV1, OrganizationRecordV1, OverrideActionV1, ProposedValueV1,
+        RuleAdoptionRequestV1, ValueChangeV1,
     },
     planning::{
         CivilDateV1, CommitmentVersionV1, ForecastAssumptionV1, ForecastComparisonRequestV1,
@@ -964,6 +965,28 @@ async fn only_named_cases_run_the_full_audit() {
     w.sample_commit("SetRule@head", OperationV1::SetRule(rule))
         .await;
     w.sample("SetRuleGrant@head", golden("SetRuleGrant")).await;
+    // An agent's proposal of the category for the second posted leg.
+    let leg = duplicates[1].event.legs[0];
+    let value = ProposedValueV1 {
+        leg,
+        field: OrganizationFieldV1::Category,
+        value: fixture::id(CATEGORY),
+    };
+    let proposal = ProposeOrganizationV1 {
+        legs: vec![leg],
+        inputs: vec![],
+        context: vec![],
+        model: "synthetic-classifier".into(),
+        model_version: "1".into(),
+        outputs: vec![ProposalOutputV1::Value(value)],
+        confidence: 9_000,
+        note: "synthetic dining".into(),
+    };
+    w.sample(
+        "ProposeOrganization@head",
+        OperationV1::ProposeOrganization(proposal),
+    )
+    .await;
     // Only the service sends a rule adoption, so the sample plans the rule
     // on the second posted leg through the planner.
     let adoption = OperationV1::AdoptRuleValues(RuleAdoptionRequestV1 {

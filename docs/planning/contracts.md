@@ -2613,8 +2613,13 @@ of its legs.
 The proposal sets no value, so `submit` admits it without an approval and
 never calls `verify_approval` for it. Preview, digest, expected head, retry
 and `GetCommandResult` follow C03 as for any command. Preview reads the
-session's `ReadScope` and refuses a leg that the state lacks or that sits on
-an account outside the scope with `refused("legs")` naming that leg. Submit
+session's `ReadScope` and refuses what it cannot read with the refusal a
+missing entry gets, naming the ID sent: a leg that the state lacks or that
+sits on an account outside the scope (`legs`). Under `Accounts` it also
+refuses an input whose leg is outside the scope or does not allocate the
+input's observation (`inputs`), and a context entry other than an
+organization record whose note targets only legs in the scope or a rule
+version whose scope is the dataset or an account in the scope (`context`). Submit
 and the queued work refuse with `Unauthorized` a proposal whose preview names
 an account outside the session's scope. A result lookup, cancel or identical
 retry of a committed proposal answers `Unauthorized` unless the asking

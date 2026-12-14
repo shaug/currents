@@ -539,10 +539,19 @@ fn legs(session: u64, head: u64, categories: &[u64]) -> Vec<Value> {
         .clone()
 }
 
-/// Proposes C for `LEG_A` as command `n` at `head` on `agent`, which commits
-/// it as commit `head + 1` with no approval text, and returns the result.
+/// Command `n` at `head`: the proposal of C for `LEG_A` that cites C's
+/// definition as rule context.
+fn cited(n: u64, head: u64) -> Value {
+    let mut body = proposal(n, head, LEG_A, category(LEG_A));
+    body["operation"]["value"]["context"] = json!([id(CATEGORY)]);
+    body
+}
+
+/// Previews `cited(n, head)` on `agent` and submits it as session `on` with
+/// no approval text, which commits it as commit `head + 1`, and returns the
+/// result.
 fn propose(agent: u64, on: u64, n: u64, head: u64) -> Value {
-    let body = proposal(n, head, LEG_A, category(LEG_A));
+    let body = cited(n, head);
     let answer = send(agent, previewing(body.clone()));
     assert_eq!(answer["kind"], "Preview", "{answer}");
     let answer = send_bytes(agent, &unapproved(body, on));
@@ -578,8 +587,7 @@ fn cur_040_2() {
     // the agent's command.
     unauthorized(send(agent, previewing(adopting(51, 8, recorded))));
     let cli = bind(service, CLI, 3, full());
-    let body = proposal(50, 7, LEG_A, category(LEG_A));
-    unauthorized(send_bytes(cli, &submitting(body, 3, "synthetic")));
+    unauthorized(send_bytes(cli, &submitting(cited(50, 7), 3, "synthetic")));
 
     // The owner adopts it only with an approval.
     let adoption = adopting(52, 8, recorded);
@@ -619,6 +627,33 @@ fn cur_040_proposal_scope() {
     assert_eq!(serde_json::from_str::<Value>(&renamed).unwrap(), missing);
     let every = send(app, previewing(proposal(57, 7, 999, category(999))));
     assert_eq!(every, missing);
+
+    // So does a hidden leg in the rule context, and an input whose
+    // observation backs a hidden leg, beside a missing record.
+    let citing = |n: u64, field: &str, value: Value| {
+        let mut body = proposal(n, 7, LEG_A, category(LEG_A));
+        body["operation"]["value"][field] = json!([value]);
+        send(agent, previewing(body))
+    };
+    let hidden = citing(58, "context", json!(id(LEG_B)));
+    let missing = citing(59, "context", json!(id(999)));
+    let record = fixture::id::<currents_types::ids::RecordId>(999);
+    assert_eq!(
+        missing,
+        error(EngineError::refused("context").naming(record))
+    );
+    let renamed = hidden.to_string().replace(&id(LEG_B), &id(999));
+    assert_eq!(serde_json::from_str::<Value>(&renamed).unwrap(), missing);
+    let input = |observation: u64| json!({"leg": id(LEG_A), "observation": id(observation), "name": "memo", "text": "x"});
+    let hidden = citing(60, "inputs", input(240));
+    let missing = citing(61, "inputs", input(999));
+    let observation = fixture::id::<currents_types::ids::ObservationId>(999);
+    assert_eq!(
+        missing,
+        error(EngineError::refused("inputs").naming(observation))
+    );
+    let renamed = hidden.to_string().replace(&id(240), &id(999));
+    assert_eq!(serde_json::from_str::<Value>(&renamed).unwrap(), missing);
 
     // A producer output that names a grant gets the engine's refusal.
     let grant = json!({"kind": "Grant", "value": id(900)});

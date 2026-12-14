@@ -44,6 +44,12 @@ The accounts a session reads limit what it may propose:
 - Preview refuses a leg on an account the session cannot read with the
   same refusal as a missing leg: `refused("legs")` naming the UUID the
   caller sent.
+- Preview checks the proposal's other records the same way. An input's
+  leg must be readable and must allocate the input's observation, or the
+  input gets `refused("inputs")` naming the observation. A context entry
+  must be an organization record whose note targets only readable legs, or
+  a rule version for the dataset or a readable account; any other entry
+  gets `refused("context")` naming it.
 - Submit refuses a proposal whose preview names an account the session
   cannot read.
 - `GetCommandResult`, `Cancel` and an identical retry answer `unauthorized`

@@ -14,9 +14,9 @@ use currents_domain::{
 use currents_planning::{calendar::CalendarEngine, forecast::ForecastEngine};
 use currents_protocol::{
     AuthorizationEnvelope, CanonicalLimits, CommandBodyV1, MAX_MESSAGE_BYTES, MaintenanceRequestV1,
-    MaintenanceResponseV1, OperationV1, PREVIEW_SAMPLE_LEGS, PreviewV1, ProtocolVersion,
-    QueryOutputV1, QueryResponseV1, QueryV1, RebuildReportV1, RequestContext, TrustedClock,
-    canonical_bytes, command_digest, encode_answer, encode_answer_with_limits,
+    MaintenanceResponseV1, OperationV1, PREVIEW_SAMPLE_LEGS, PreviewV1, ProposeOrganizationV1,
+    ProtocolVersion, QueryOutputV1, QueryResponseV1, QueryV1, RebuildReportV1, RequestContext,
+    TrustedClock, canonical_bytes, command_digest, encode_answer, encode_answer_with_limits,
 };
 use currents_storage::{
     ArchiveLimits, CommitControl, CommitFailure, EncryptedStore, PreparedCommit, RecoveryKey,
@@ -31,7 +31,7 @@ use currents_types::{
         GrantId, InstanceId, LegId, RuleId, SessionId,
     },
     ledger::AuthorityKind,
-    organization::RuleAdoptionRequestV1,
+    organization::{RuleAdoptionRequestV1, RuleScopeV1},
     planning::{ForecastRequestV1, ForecastRunV1, OccurrenceStatusV1},
     queries::{DirectoryRequestV1, DirectoryV1, HistoryListingV1},
     records::{AuthoritativeRecordV1, DecisionEnvelopeV1},
@@ -138,16 +138,51 @@ fn internal(body: &CommandBodyV1) -> Result<(), EngineError> {
 fn proposes(body: &CommandBodyV1) -> bool {
     matches!(body.operation, OperationV1::ProposeOrganization(_))
 }
-/// Refuses a leg the state lacks, and a leg on an account outside `scope`,
-/// with the same refusal: `legs`, naming the ID sent.
-fn readable(state: &DomainState, scope: &ReadScope, legs: &[LegId]) -> Result<(), EngineError> {
-    for leg in legs {
-        let visible = state.records().find(*leg).is_some_and(|found| match scope {
-            ReadScope::Every => true,
-            ReadScope::Accounts(accounts) => accounts.contains(&found.account_id),
+/// Refuses what a proposal names that a session reading `scope` cannot read
+/// with the refusal a missing entry gets, naming the ID sent: a leg the state
+/// lacks or that sits outside `scope`, and under an account scope, an input
+/// whose readable leg does not allocate its observation, and a context entry
+/// other than an organization record on readable legs or a rule version for
+/// the dataset or a readable account.
+fn readable(
+    state: &DomainState,
+    scope: &ReadScope,
+    request: &ProposeOrganizationV1,
+) -> Result<(), EngineError> {
+    let records = state.records();
+    let visible = |account: AccountId| match scope {
+        ReadScope::Every => true,
+        ReadScope::Accounts(accounts) => accounts.contains(&account),
+    };
+    let leg_visible = |leg: LegId| records.find(leg).is_some_and(|l| visible(l.account_id));
+    if let Some(leg) = request.legs.iter().find(|leg| !leg_visible(**leg)) {
+        return Err(EngineError::refused("legs").naming(*leg));
+    }
+    if *scope == ReadScope::Every {
+        return Ok(());
+    }
+    for input in &request.inputs {
+        let backed = records.find(input.leg).is_some_and(|leg| {
+            visible(leg.account_id)
+                && (leg.allocations.iter()).any(|a| a.observation == input.observation)
         });
-        if !visible {
-            return Err(EngineError::refused("legs").naming(*leg));
+        if !backed {
+            return Err(EngineError::refused("inputs").naming(input.observation));
+        }
+    }
+    for id in &request.context {
+        let readable = match records.get(id) {
+            Some(AuthoritativeRecordV1::Organization(o)) => {
+                o.kind.targets().iter().all(|leg| leg_visible(*leg))
+            }
+            Some(AuthoritativeRecordV1::RuleDefinition(rule)) => match rule.scope {
+                RuleScopeV1::Dataset => true,
+                RuleScopeV1::Account(account) => visible(account),
+            },
+            _ => false,
+        };
+        if !readable {
+            return Err(EngineError::refused("context").naming(*id));
         }
     }
     Ok(())
@@ -876,7 +911,7 @@ impl Service {
                     return Err(error(ErrorClass::StaleBasis));
                 }
                 if let Some((request, scope)) = &proposal {
-                    readable(&verified.state, scope, &request.legs)?;
+                    readable(&verified.state, scope, request)?;
                 }
                 let plan = self.plan(&body, verified, import.as_ref(), calendar)?;
                 // A saved run must be the run the planner answers over the
