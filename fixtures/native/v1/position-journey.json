@@ -1,0 +1,1046 @@
+[
+  {
+    "request": {
+      "kind": "Directory",
+      "value": {
+        "page_cursor": null
+      }
+    },
+    "response": {
+      "kind": "Directory",
+      "value": {
+        "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+        "entries": [
+          {
+            "kind": "Unit",
+            "value": {
+              "exponent": 2,
+              "kind": "Currency",
+              "native_code": "USD",
+              "unit_id": "00000000-0000-0000-0000-000000000001"
+            }
+          },
+          {
+            "kind": "Unit",
+            "value": {
+              "exponent": 2,
+              "kind": "Currency",
+              "native_code": "EUR",
+              "unit_id": "00000000-0000-0000-0000-000000007000"
+            }
+          },
+          {
+            "kind": "Component",
+            "value": {
+              "account_class": "Asset",
+              "account_id": "00000000-0000-0000-0000-000000000010",
+              "component_id": "00000000-0000-0000-0000-000000000011",
+              "display_name": "Synthetic card",
+              "lifecycle": "Open",
+              "unit_id": "00000000-0000-0000-0000-000000000001"
+            }
+          },
+          {
+            "kind": "Component",
+            "value": {
+              "account_class": "Asset",
+              "account_id": "00000000-0000-0000-0000-000000000020",
+              "component_id": "00000000-0000-0000-0000-000000000021",
+              "display_name": "Synthetic checking",
+              "lifecycle": "Open",
+              "unit_id": "00000000-0000-0000-0000-000000000001"
+            }
+          },
+          {
+            "kind": "Component",
+            "value": {
+              "account_class": "Asset",
+              "account_id": "00000000-0000-0000-0000-000000000030",
+              "component_id": "00000000-0000-0000-0000-000000000031",
+              "display_name": "Synthetic savings",
+              "lifecycle": "Open",
+              "unit_id": "00000000-0000-0000-0000-000000000001"
+            }
+          },
+          {
+            "kind": "Component",
+            "value": {
+              "account_class": "Asset",
+              "account_id": "00000000-0000-0000-0000-000000000040",
+              "component_id": "00000000-0000-0000-0000-000000000041",
+              "display_name": "Synthetic joint account",
+              "lifecycle": "Open",
+              "unit_id": "00000000-0000-0000-0000-000000000001"
+            }
+          },
+          {
+            "kind": "Component",
+            "value": {
+              "account_class": "Expense",
+              "account_id": "00000000-0000-0000-0000-000000000050",
+              "component_id": "00000000-0000-0000-0000-000000000051",
+              "display_name": "Synthetic dining",
+              "lifecycle": "Open",
+              "unit_id": "00000000-0000-0000-0000-000000000001"
+            }
+          },
+          {
+            "kind": "Component",
+            "value": {
+              "account_class": "Asset",
+              "account_id": "00000000-0000-0000-0000-000000000060",
+              "component_id": "00000000-0000-0000-0000-000000000061",
+              "display_name": "Synthetic euro account",
+              "lifecycle": "Open",
+              "unit_id": "00000000-0000-0000-0000-000000007000"
+            }
+          }
+        ],
+        "health": [
+          "healthy"
+        ],
+        "next_cursor": null,
+        "processed_head": "11",
+        "query_semantics_version": 1,
+        "selection_policy_version": 1,
+        "through_commit": "11",
+        "unit_catalog_version": 1
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "Query",
+      "value": {
+        "kind": "QueryPosition",
+        "value": {
+          "basis": {
+            "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+            "effective_scope": {
+              "basis": "Effective",
+              "end": "2026-11-15",
+              "start": null
+            },
+            "evaluation_instant": "2026-11-15T12:00:00Z",
+            "query_semantics_version": 1,
+            "selection_policy_version": 1,
+            "through_commit": "11",
+            "unit_catalog_version": 1
+          },
+          "scope": {
+            "accounts": [],
+            "components": [
+              "00000000-0000-0000-0000-000000000011",
+              "00000000-0000-0000-0000-000000000021",
+              "00000000-0000-0000-0000-000000000031",
+              "00000000-0000-0000-0000-000000000041",
+              "00000000-0000-0000-0000-000000000051",
+              "00000000-0000-0000-0000-000000000061"
+            ]
+          }
+        }
+      }
+    },
+    "response": {
+      "kind": "Query",
+      "value": {
+        "basis": {
+          "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+          "effective_scope": {
+            "basis": "Effective",
+            "end": "2026-11-15",
+            "start": null
+          },
+          "evaluation_instant": "2026-11-15T12:00:00Z",
+          "query_semantics_version": 1,
+          "selection_policy_version": 1,
+          "through_commit": "11",
+          "unit_catalog_version": 1
+        },
+        "health": [
+          "healthy"
+        ],
+        "output": {
+          "kind": "Position",
+          "value": {
+            "aggregate": {
+              "kind": "KnownSubtotal",
+              "value": {
+                "known": {
+                  "coefficient": "6160",
+                  "scale": 0,
+                  "unit_id": "00000000-0000-0000-0000-000000000001"
+                },
+                "obstructions": [
+                  "conflict",
+                  "unknown_opening",
+                  "unsupported_class"
+                ],
+                "omitted": [
+                  {
+                    "amount": {
+                      "state": "Unknown"
+                    },
+                    "component": "00000000-0000-0000-0000-000000000011",
+                    "evidence": [],
+                    "reason": "unknown_opening"
+                  },
+                  {
+                    "amount": {
+                      "state": "Unknown"
+                    },
+                    "component": "00000000-0000-0000-0000-000000000041",
+                    "evidence": [],
+                    "reason": "conflict"
+                  },
+                  {
+                    "amount": {
+                      "state": "Unknown"
+                    },
+                    "component": "00000000-0000-0000-0000-000000000051",
+                    "evidence": [],
+                    "reason": "unsupported_class"
+                  }
+                ]
+              }
+            },
+            "anchored_balance": [],
+            "assertions": [
+              {
+                "amount": {
+                  "coefficient": "1250",
+                  "scale": 0,
+                  "unit_id": "00000000-0000-0000-0000-000000000001"
+                },
+                "as_of": {
+                  "civil": "2026-11-05",
+                  "kind": "Date",
+                  "original_text": "2026-11-05"
+                },
+                "component": "00000000-0000-0000-0000-000000000021",
+                "id": "00000000-0000-0000-0000-000000003000",
+                "kind": "Posted",
+                "source": {
+                  "connection_id": "00000000-0000-0000-0000-000000000801",
+                  "device_id": null,
+                  "source": "synthetic"
+                }
+              },
+              {
+                "amount": {
+                  "coefficient": "4800",
+                  "scale": 0,
+                  "unit_id": "00000000-0000-0000-0000-000000000001"
+                },
+                "as_of": {
+                  "civil": "2026-11-05",
+                  "kind": "Date",
+                  "original_text": "2026-11-05"
+                },
+                "component": "00000000-0000-0000-0000-000000000031",
+                "id": "00000000-0000-0000-0000-000000003010",
+                "kind": "Posted",
+                "source": {
+                  "connection_id": "00000000-0000-0000-0000-000000000802",
+                  "device_id": null,
+                  "source": "synthetic"
+                }
+              },
+              {
+                "amount": {
+                  "coefficient": "700",
+                  "scale": 0,
+                  "unit_id": "00000000-0000-0000-0000-000000000001"
+                },
+                "as_of": {
+                  "civil": "2026-11-05",
+                  "kind": "Date",
+                  "original_text": "2026-11-05"
+                },
+                "component": "00000000-0000-0000-0000-000000000041",
+                "id": "00000000-0000-0000-0000-000000003020",
+                "kind": "Posted",
+                "source": {
+                  "connection_id": "00000000-0000-0000-0000-000000000801",
+                  "device_id": null,
+                  "source": "synthetic"
+                }
+              },
+              {
+                "amount": {
+                  "coefficient": "750",
+                  "scale": 0,
+                  "unit_id": "00000000-0000-0000-0000-000000000001"
+                },
+                "as_of": {
+                  "civil": "2026-11-05",
+                  "kind": "Date",
+                  "original_text": "2026-11-05"
+                },
+                "component": "00000000-0000-0000-0000-000000000041",
+                "id": "00000000-0000-0000-0000-000000003030",
+                "kind": "Posted",
+                "source": {
+                  "connection_id": "00000000-0000-0000-0000-000000000802",
+                  "device_id": null,
+                  "source": "synthetic"
+                }
+              }
+            ],
+            "basis": {
+              "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+              "effective_scope": {
+                "basis": "Effective",
+                "end": "2026-11-15",
+                "start": null
+              },
+              "evaluation_instant": "2026-11-15T12:00:00Z",
+              "query_semantics_version": 1,
+              "selection_policy_version": 1,
+              "through_commit": "11",
+              "unit_catalog_version": 1
+            },
+            "conversions": [
+              {
+                "amount": {
+                  "coefficient": "100",
+                  "scale": 0,
+                  "unit_id": "00000000-0000-0000-0000-000000007000"
+                },
+                "component": "00000000-0000-0000-0000-000000000061",
+                "converted": {
+                  "coefficient": "110",
+                  "scale": 0,
+                  "unit_id": "00000000-0000-0000-0000-000000000001"
+                },
+                "observation": "00000000-0000-0000-0000-000000008004",
+                "observed": {
+                  "civil": "2026-11-10",
+                  "kind": "Date",
+                  "original_text": "2026-11-10"
+                },
+                "rate": {
+                  "per": "00000000-0000-0000-0000-000000007000",
+                  "price": {
+                    "coefficient": "11",
+                    "scale": 1,
+                    "unit_id": "00000000-0000-0000-0000-000000000001"
+                  }
+                },
+                "status": "Fresh",
+                "threshold_seconds": "2592000"
+              }
+            ],
+            "coverage": [],
+            "discrepancies": [],
+            "freshness": [
+              {
+                "as_of": {
+                  "civil": "2026-11-05",
+                  "kind": "Date",
+                  "original_text": "2026-11-05"
+                },
+                "source": "00000000-0000-0000-0000-000000003000",
+                "status": "Fresh",
+                "threshold_seconds": "2592000"
+              },
+              {
+                "as_of": {
+                  "civil": "2026-11-05",
+                  "kind": "Date",
+                  "original_text": "2026-11-05"
+                },
+                "source": "00000000-0000-0000-0000-000000003010",
+                "status": "Stale",
+                "threshold_seconds": "604800"
+              },
+              {
+                "as_of": {
+                  "civil": "2026-11-10",
+                  "kind": "Date",
+                  "original_text": "2026-11-10"
+                },
+                "source": "00000000-0000-0000-0000-000000007400",
+                "status": "NotAssessed",
+                "threshold_seconds": "0"
+              }
+            ],
+            "manual_assertions": [
+              {
+                "amount": {
+                  "coefficient": "100",
+                  "scale": 0,
+                  "unit_id": "00000000-0000-0000-0000-000000007000"
+                },
+                "as_of": {
+                  "civil": "2026-11-10",
+                  "kind": "Date",
+                  "original_text": "2026-11-10"
+                },
+                "component": "00000000-0000-0000-0000-000000000061",
+                "id": "00000000-0000-0000-0000-000000007400",
+                "method": "synthetic statement",
+                "ownership_share": {
+                  "state": "Known",
+                  "value": {
+                    "denominator": "1",
+                    "numerator": "1"
+                  }
+                }
+              }
+            ],
+            "missing_inputs": [
+              "conflict",
+              "unknown_opening"
+            ],
+            "movements": [
+              {
+                "account": "00000000-0000-0000-0000-000000000010",
+                "component": "00000000-0000-0000-0000-000000000011",
+                "count": 1,
+                "net_movement": {
+                  "state": "Known",
+                  "value": {
+                    "coefficient": "-42",
+                    "scale": 0,
+                    "unit_id": "00000000-0000-0000-0000-000000000001"
+                  }
+                }
+              },
+              {
+                "account": "00000000-0000-0000-0000-000000000020",
+                "component": "00000000-0000-0000-0000-000000000021",
+                "count": 0,
+                "net_movement": {
+                  "state": "Known",
+                  "value": {
+                    "coefficient": "0",
+                    "scale": 0,
+                    "unit_id": "00000000-0000-0000-0000-000000000001"
+                  }
+                }
+              },
+              {
+                "account": "00000000-0000-0000-0000-000000000030",
+                "component": "00000000-0000-0000-0000-000000000031",
+                "count": 0,
+                "net_movement": {
+                  "state": "Known",
+                  "value": {
+                    "coefficient": "0",
+                    "scale": 0,
+                    "unit_id": "00000000-0000-0000-0000-000000000001"
+                  }
+                }
+              },
+              {
+                "account": "00000000-0000-0000-0000-000000000040",
+                "component": "00000000-0000-0000-0000-000000000041",
+                "count": 0,
+                "net_movement": {
+                  "state": "Known",
+                  "value": {
+                    "coefficient": "0",
+                    "scale": 0,
+                    "unit_id": "00000000-0000-0000-0000-000000000001"
+                  }
+                }
+              },
+              {
+                "account": "00000000-0000-0000-0000-000000000050",
+                "component": "00000000-0000-0000-0000-000000000051",
+                "count": 0,
+                "net_movement": {
+                  "state": "Known",
+                  "value": {
+                    "coefficient": "0",
+                    "scale": 0,
+                    "unit_id": "00000000-0000-0000-0000-000000000001"
+                  }
+                }
+              },
+              {
+                "account": "00000000-0000-0000-0000-000000000060",
+                "component": "00000000-0000-0000-0000-000000000061",
+                "count": 0,
+                "net_movement": {
+                  "state": "Known",
+                  "value": {
+                    "coefficient": "0",
+                    "scale": 0,
+                    "unit_id": "00000000-0000-0000-0000-000000007000"
+                  }
+                }
+              }
+            ],
+            "ownership_effects": [],
+            "pending": [],
+            "scope": {
+              "accounts": [],
+              "components": [
+                "00000000-0000-0000-0000-000000000011",
+                "00000000-0000-0000-0000-000000000021",
+                "00000000-0000-0000-0000-000000000031",
+                "00000000-0000-0000-0000-000000000041",
+                "00000000-0000-0000-0000-000000000051",
+                "00000000-0000-0000-0000-000000000061"
+              ]
+            },
+            "selected_basis": [
+              "00000000-0000-0000-0000-000000003000",
+              "00000000-0000-0000-0000-000000003010",
+              "00000000-0000-0000-0000-000000007400"
+            ],
+            "unlisted": [
+              {
+                "assertions": 0,
+                "component": "00000000-0000-0000-0000-000000000011",
+                "manual_assertions": 0,
+                "ownership_effects": 0
+              },
+              {
+                "assertions": 0,
+                "component": "00000000-0000-0000-0000-000000000021",
+                "manual_assertions": 0,
+                "ownership_effects": 0
+              },
+              {
+                "assertions": 0,
+                "component": "00000000-0000-0000-0000-000000000031",
+                "manual_assertions": 0,
+                "ownership_effects": 0
+              },
+              {
+                "assertions": 0,
+                "component": "00000000-0000-0000-0000-000000000041",
+                "manual_assertions": 0,
+                "ownership_effects": 0
+              },
+              {
+                "assertions": 0,
+                "component": "00000000-0000-0000-0000-000000000051",
+                "manual_assertions": 0,
+                "ownership_effects": 0
+              },
+              {
+                "assertions": 0,
+                "component": "00000000-0000-0000-0000-000000000061",
+                "manual_assertions": 0,
+                "ownership_effects": 0
+              }
+            ],
+            "valuations": []
+          }
+        },
+        "processed_head": "11"
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "Query",
+      "value": {
+        "kind": "Explain",
+        "value": {
+          "basis": {
+            "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+            "effective_scope": {
+              "basis": "Effective",
+              "end": "2026-11-15",
+              "start": null
+            },
+            "evaluation_instant": "2026-11-15T12:00:00Z",
+            "query_semantics_version": 1,
+            "selection_policy_version": 1,
+            "through_commit": "11",
+            "unit_catalog_version": 1
+          },
+          "component": "00000000-0000-0000-0000-000000000011"
+        }
+      }
+    },
+    "response": {
+      "kind": "Query",
+      "value": {
+        "basis": {
+          "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+          "effective_scope": {
+            "basis": "Effective",
+            "end": "2026-11-15",
+            "start": null
+          },
+          "evaluation_instant": "2026-11-15T12:00:00Z",
+          "query_semantics_version": 1,
+          "selection_policy_version": 1,
+          "through_commit": "11",
+          "unit_catalog_version": 1
+        },
+        "health": [
+          "healthy"
+        ],
+        "output": {
+          "kind": "Explanation",
+          "value": {
+            "basis": {
+              "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+              "effective_scope": {
+                "basis": "Effective",
+                "end": "2026-11-15",
+                "start": null
+              },
+              "evaluation_instant": "2026-11-15T12:00:00Z",
+              "query_semantics_version": 1,
+              "selection_policy_version": 1,
+              "through_commit": "11",
+              "unit_catalog_version": 1
+            },
+            "edges": [],
+            "nodes": [],
+            "roots": [
+              "00000000-0000-0000-0000-000000000011"
+            ]
+          }
+        },
+        "processed_head": "11"
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "Query",
+      "value": {
+        "kind": "Explain",
+        "value": {
+          "basis": {
+            "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+            "effective_scope": {
+              "basis": "Effective",
+              "end": "2026-11-15",
+              "start": null
+            },
+            "evaluation_instant": "2026-11-15T12:00:00Z",
+            "query_semantics_version": 1,
+            "selection_policy_version": 1,
+            "through_commit": "11",
+            "unit_catalog_version": 1
+          },
+          "component": "00000000-0000-0000-0000-000000000021"
+        }
+      }
+    },
+    "response": {
+      "kind": "Query",
+      "value": {
+        "basis": {
+          "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+          "effective_scope": {
+            "basis": "Effective",
+            "end": "2026-11-15",
+            "start": null
+          },
+          "evaluation_instant": "2026-11-15T12:00:00Z",
+          "query_semantics_version": 1,
+          "selection_policy_version": 1,
+          "through_commit": "11",
+          "unit_catalog_version": 1
+        },
+        "health": [
+          "healthy"
+        ],
+        "output": {
+          "kind": "Explanation",
+          "value": {
+            "basis": {
+              "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+              "effective_scope": {
+                "basis": "Effective",
+                "end": "2026-11-15",
+                "start": null
+              },
+              "evaluation_instant": "2026-11-15T12:00:00Z",
+              "query_semantics_version": 1,
+              "selection_policy_version": 1,
+              "through_commit": "11",
+              "unit_catalog_version": 1
+            },
+            "edges": [
+              {
+                "from": "00000000-0000-0000-0000-000000000021",
+                "relationship": "selected",
+                "to": "00000000-0000-0000-0000-000000003000"
+              },
+              {
+                "from": "1381d716-9fe9-8c1b-972c-a7084ca9e0a9",
+                "relationship": "labels",
+                "to": "00000000-0000-0000-0000-000000003000"
+              }
+            ],
+            "nodes": [
+              {
+                "id": "00000000-0000-0000-0000-000000003000",
+                "kind": "Evidence",
+                "summary": "selected balance as of 2026-11-05"
+              },
+              {
+                "id": "1381d716-9fe9-8c1b-972c-a7084ca9e0a9",
+                "kind": "Policy",
+                "summary": "policy revision 1 effective with no start date"
+              }
+            ],
+            "roots": [
+              "00000000-0000-0000-0000-000000000021"
+            ]
+          }
+        },
+        "processed_head": "11"
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "Query",
+      "value": {
+        "kind": "Explain",
+        "value": {
+          "basis": {
+            "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+            "effective_scope": {
+              "basis": "Effective",
+              "end": "2026-11-15",
+              "start": null
+            },
+            "evaluation_instant": "2026-11-15T12:00:00Z",
+            "query_semantics_version": 1,
+            "selection_policy_version": 1,
+            "through_commit": "11",
+            "unit_catalog_version": 1
+          },
+          "component": "00000000-0000-0000-0000-000000000031"
+        }
+      }
+    },
+    "response": {
+      "kind": "Query",
+      "value": {
+        "basis": {
+          "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+          "effective_scope": {
+            "basis": "Effective",
+            "end": "2026-11-15",
+            "start": null
+          },
+          "evaluation_instant": "2026-11-15T12:00:00Z",
+          "query_semantics_version": 1,
+          "selection_policy_version": 1,
+          "through_commit": "11",
+          "unit_catalog_version": 1
+        },
+        "health": [
+          "healthy"
+        ],
+        "output": {
+          "kind": "Explanation",
+          "value": {
+            "basis": {
+              "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+              "effective_scope": {
+                "basis": "Effective",
+                "end": "2026-11-15",
+                "start": null
+              },
+              "evaluation_instant": "2026-11-15T12:00:00Z",
+              "query_semantics_version": 1,
+              "selection_policy_version": 1,
+              "through_commit": "11",
+              "unit_catalog_version": 1
+            },
+            "edges": [
+              {
+                "from": "00000000-0000-0000-0000-000000000031",
+                "relationship": "selected",
+                "to": "00000000-0000-0000-0000-000000003010"
+              },
+              {
+                "from": "1381d716-9fe9-8c1b-972c-a7084ca9e0a9",
+                "relationship": "labels",
+                "to": "00000000-0000-0000-0000-000000003010"
+              }
+            ],
+            "nodes": [
+              {
+                "id": "00000000-0000-0000-0000-000000003010",
+                "kind": "Evidence",
+                "summary": "selected balance as of 2026-11-05"
+              },
+              {
+                "id": "1381d716-9fe9-8c1b-972c-a7084ca9e0a9",
+                "kind": "Policy",
+                "summary": "policy revision 1 effective with no start date"
+              }
+            ],
+            "roots": [
+              "00000000-0000-0000-0000-000000000031"
+            ]
+          }
+        },
+        "processed_head": "11"
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "Query",
+      "value": {
+        "kind": "Explain",
+        "value": {
+          "basis": {
+            "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+            "effective_scope": {
+              "basis": "Effective",
+              "end": "2026-11-15",
+              "start": null
+            },
+            "evaluation_instant": "2026-11-15T12:00:00Z",
+            "query_semantics_version": 1,
+            "selection_policy_version": 1,
+            "through_commit": "11",
+            "unit_catalog_version": 1
+          },
+          "component": "00000000-0000-0000-0000-000000000041"
+        }
+      }
+    },
+    "response": {
+      "kind": "Query",
+      "value": {
+        "basis": {
+          "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+          "effective_scope": {
+            "basis": "Effective",
+            "end": "2026-11-15",
+            "start": null
+          },
+          "evaluation_instant": "2026-11-15T12:00:00Z",
+          "query_semantics_version": 1,
+          "selection_policy_version": 1,
+          "through_commit": "11",
+          "unit_catalog_version": 1
+        },
+        "health": [
+          "healthy"
+        ],
+        "output": {
+          "kind": "Explanation",
+          "value": {
+            "basis": {
+              "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+              "effective_scope": {
+                "basis": "Effective",
+                "end": "2026-11-15",
+                "start": null
+              },
+              "evaluation_instant": "2026-11-15T12:00:00Z",
+              "query_semantics_version": 1,
+              "selection_policy_version": 1,
+              "through_commit": "11",
+              "unit_catalog_version": 1
+            },
+            "edges": [
+              {
+                "from": "00000000-0000-0000-0000-000000003020",
+                "relationship": "conflicts_with",
+                "to": "00000000-0000-0000-0000-000000003030"
+              }
+            ],
+            "nodes": [
+              {
+                "id": "00000000-0000-0000-0000-000000003020",
+                "kind": "Evidence",
+                "summary": "conflicting balance as of 2026-11-05"
+              },
+              {
+                "id": "00000000-0000-0000-0000-000000003030",
+                "kind": "Evidence",
+                "summary": "conflicting balance as of 2026-11-05"
+              }
+            ],
+            "roots": [
+              "00000000-0000-0000-0000-000000000041"
+            ]
+          }
+        },
+        "processed_head": "11"
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "Query",
+      "value": {
+        "kind": "Explain",
+        "value": {
+          "basis": {
+            "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+            "effective_scope": {
+              "basis": "Effective",
+              "end": "2026-11-15",
+              "start": null
+            },
+            "evaluation_instant": "2026-11-15T12:00:00Z",
+            "query_semantics_version": 1,
+            "selection_policy_version": 1,
+            "through_commit": "11",
+            "unit_catalog_version": 1
+          },
+          "component": "00000000-0000-0000-0000-000000000051"
+        }
+      }
+    },
+    "response": {
+      "kind": "Query",
+      "value": {
+        "basis": {
+          "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+          "effective_scope": {
+            "basis": "Effective",
+            "end": "2026-11-15",
+            "start": null
+          },
+          "evaluation_instant": "2026-11-15T12:00:00Z",
+          "query_semantics_version": 1,
+          "selection_policy_version": 1,
+          "through_commit": "11",
+          "unit_catalog_version": 1
+        },
+        "health": [
+          "healthy"
+        ],
+        "output": {
+          "kind": "Explanation",
+          "value": {
+            "basis": {
+              "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+              "effective_scope": {
+                "basis": "Effective",
+                "end": "2026-11-15",
+                "start": null
+              },
+              "evaluation_instant": "2026-11-15T12:00:00Z",
+              "query_semantics_version": 1,
+              "selection_policy_version": 1,
+              "through_commit": "11",
+              "unit_catalog_version": 1
+            },
+            "edges": [],
+            "nodes": [],
+            "roots": [
+              "00000000-0000-0000-0000-000000000051"
+            ]
+          }
+        },
+        "processed_head": "11"
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "Query",
+      "value": {
+        "kind": "Explain",
+        "value": {
+          "basis": {
+            "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+            "effective_scope": {
+              "basis": "Effective",
+              "end": "2026-11-15",
+              "start": null
+            },
+            "evaluation_instant": "2026-11-15T12:00:00Z",
+            "query_semantics_version": 1,
+            "selection_policy_version": 1,
+            "through_commit": "11",
+            "unit_catalog_version": 1
+          },
+          "component": "00000000-0000-0000-0000-000000000061"
+        }
+      }
+    },
+    "response": {
+      "kind": "Query",
+      "value": {
+        "basis": {
+          "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+          "effective_scope": {
+            "basis": "Effective",
+            "end": "2026-11-15",
+            "start": null
+          },
+          "evaluation_instant": "2026-11-15T12:00:00Z",
+          "query_semantics_version": 1,
+          "selection_policy_version": 1,
+          "through_commit": "11",
+          "unit_catalog_version": 1
+        },
+        "health": [
+          "healthy"
+        ],
+        "output": {
+          "kind": "Explanation",
+          "value": {
+            "basis": {
+              "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+              "effective_scope": {
+                "basis": "Effective",
+                "end": "2026-11-15",
+                "start": null
+              },
+              "evaluation_instant": "2026-11-15T12:00:00Z",
+              "query_semantics_version": 1,
+              "selection_policy_version": 1,
+              "through_commit": "11",
+              "unit_catalog_version": 1
+            },
+            "edges": [
+              {
+                "from": "00000000-0000-0000-0000-000000000061",
+                "relationship": "selected",
+                "to": "00000000-0000-0000-0000-000000007400"
+              },
+              {
+                "from": "00000000-0000-0000-0000-000000008004",
+                "relationship": "converts",
+                "to": "00000000-0000-0000-0000-000000000061"
+              },
+              {
+                "from": "1381d716-9fe9-8c1b-972c-a7084ca9e0a9",
+                "relationship": "labels",
+                "to": "00000000-0000-0000-0000-000000007400"
+              }
+            ],
+            "nodes": [
+              {
+                "id": "00000000-0000-0000-0000-000000007400",
+                "kind": "Evidence",
+                "summary": "selected manual observation as of 2026-11-10"
+              },
+              {
+                "id": "00000000-0000-0000-0000-000000008004",
+                "kind": "Evidence",
+                "summary": "rate observed 2026-11-10"
+              },
+              {
+                "id": "1381d716-9fe9-8c1b-972c-a7084ca9e0a9",
+                "kind": "Policy",
+                "summary": "policy revision 1 effective with no start date"
+              }
+            ],
+            "roots": [
+              "00000000-0000-0000-0000-000000000061"
+            ]
+          }
+        },
+        "processed_head": "11"
+      }
+    }
+  }
+]

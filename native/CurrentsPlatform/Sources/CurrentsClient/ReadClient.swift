@@ -61,24 +61,36 @@ public actor ReadClient {
         if page == nil, case .notCurrent(let reason, _) = await directory() {
             return .notCurrent(reason, lastCommit: lastCommit)
         }
-        var answer = await send(query, effectiveEnd: effectiveEnd)
+        var answer = await send(query, at: page.map { basis($0, end: effectiveEnd) })
         if case .success(.error(let refusal)) = answer, refusal.errorClass == .staleBasis {
             if case .notCurrent(let reason, _) = await directory() {
                 return .notCurrent(reason, lastCommit: lastCommit)
             }
-            answer = await send(query, effectiveEnd: effectiveEnd)
+            answer = await send(query, at: page.map { basis($0, end: effectiveEnd) })
         }
+        return reading(answer)
+    }
+
+    /// Sends `query` once at `basis`, which an earlier reading answered at,
+    /// so that later pages and reads share its basis. A `stale_basis`
+    /// refusal makes the reading not current, and its action is to refresh.
+    public func query<Output>(_ query: ReadQuery<Output>, at basis: ReadBasis) async -> Reading<Output> {
+        reading(await send(query, at: basis))
+    }
+
+    /// The reading of a query's answer, or why it is not current.
+    private func reading<Output>(_ answer: Answer<QueryResponse<Output>>) -> Reading<Output> {
         guard case .success(.query(let response)) = answer else {
             return .notCurrent(reason(answer), lastCommit: lastCommit)
         }
         return reading(response.output, basis: response.basis, processedHead: response.processedHead, health: response.health)
     }
 
-    /// Sends `query` once at the current page's basis.
-    private func send<Output>(_ query: ReadQuery<Output>, effectiveEnd: CivilDate) async -> Answer<QueryResponse<Output>> {
-        guard let page else { return .failure(.unreadable) }
+    /// Sends `query` once at `basis`, or answers unreadable without one.
+    private func send<Output>(_ query: ReadQuery<Output>, at basis: ReadBasis?) async -> Answer<QueryResponse<Output>> {
+        guard let basis else { return .failure(.unreadable) }
         var fields: [String: Any] = query.fields
-        fields["basis"] = basis(page, end: effectiveEnd).json
+        fields["basis"] = basis.json
         let request: [String: Any] = ["kind": "Query", "value": ["kind": query.kind, "value": fields]]
         let bytes = (try? JSONSerialization.data(withJSONObject: request)) ?? Data()
         return await link.exchange(bytes, as: QueryResponse<Output>.self)

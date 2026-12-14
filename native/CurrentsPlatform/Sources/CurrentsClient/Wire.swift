@@ -311,3 +311,214 @@ extension KeyedDecodingContainer {
         return value
     }
 }
+
+// The `PositionResponseV1` parts the app shows. A struct decodes only the
+// fields it names; its enums and tagged unions throw on a value they do not
+// know.
+
+/// A `PositionResponseV1`, which a `QueryPosition` answers.
+public struct PositionV1: QueryOutput {
+    public static let kind = "Position"
+
+    /// A balance the engine selected or found in conflict, or the latest of
+    /// another kind, or one of the owner's manual observations, which has no
+    /// kind.
+    public struct Assertion: Decodable, Sendable {
+        public let id: UUID
+        public let component: UUID
+        public let amount: Amount
+        public let kind: String?
+        public let asOf: TemporalValue
+
+        private enum CodingKeys: String, CodingKey { case id, component, amount, kind, asOf = "as_of" }
+    }
+
+    /// The count and net of a component's live legs.
+    public struct Movements: Decodable, Sendable {
+        public let component: UUID
+        public let count: Int
+        public let net: SourceValue<Amount>
+
+        private enum CodingKeys: String, CodingKey { case component, count, net = "net_movement" }
+    }
+
+    /// A component's opening plus its movements since the anchor.
+    public struct Anchored: Decodable, Sendable {
+        public let component: UUID
+        public let amount: SourceValue<Amount>
+        public let through: TemporalValue
+    }
+
+    /// A leg of a pending adoption on a component's account.
+    public struct Pending: Decodable, Sendable {
+        public let component: UUID
+    }
+
+    /// A selected balance's freshness against its threshold.
+    public struct Freshness: Decodable, Sendable {
+        public let source: UUID
+        public let status: FreshnessStatus
+        public let threshold: Seconds
+
+        private enum CodingKeys: String, CodingKey { case source, status, threshold = "threshold_seconds" }
+    }
+
+    /// The coverage entries of the receipt behind a selected balance.
+    public struct Coverage: Decodable, Sendable {
+        public struct Entry: Decodable, Sendable {
+            public let scope: DateScope
+            public let status: String
+        }
+
+        public let observation: UUID
+        public let entries: [Entry]
+    }
+
+    /// A balance claim's differences on a selected balance.
+    public struct Discrepancy: Decodable, Sendable {
+        public let component: UUID
+        public let differences: [Amount]
+    }
+
+    /// A component amount the aggregate converts, or would convert, at a
+    /// dated rate.
+    public struct Conversion: Decodable, Sendable {
+        public let component: UUID
+        public let rate: Rate
+        public let observed: TemporalValue
+        public let status: FreshnessStatus
+        public let threshold: Seconds
+        public let converted: Amount?
+
+        private enum CodingKeys: String, CodingKey {
+            case component, rate, observed, status, threshold = "threshold_seconds", converted
+        }
+    }
+
+    /// A price per one unit of another currency.
+    public struct Rate: Decodable, Sendable {
+        public let per: UUID
+        public let price: Amount
+    }
+
+    public let assertions: [Assertion]
+    public let manualAssertions: [Assertion]
+    public let movements: [Movements]
+    public let anchoredBalance: [Anchored]
+    public let selectedBasis: [UUID]
+    public let pending: [Pending]
+    public let freshness: [Freshness]
+    public let coverage: [Coverage]
+    public let discrepancies: [Discrepancy]
+    public let missingInputs: [String]
+    public let aggregate: Aggregate
+    public let conversions: [Conversion]
+
+    private enum CodingKeys: String, CodingKey {
+        case assertions, manualAssertions = "manual_assertions", movements, anchoredBalance = "anchored_balance"
+        case selectedBasis = "selected_basis", pending, freshness, coverage, discrepancies
+        case missingInputs = "missing_inputs", aggregate, conversions
+    }
+}
+
+/// The household aggregate: one exact total, a known subtotal with the
+/// components it leaves out, a range, or no total.
+public enum Aggregate: Decodable, Sendable {
+    /// A component the aggregate leaves out, and the engine's code for why.
+    public struct Omission: Decodable, Sendable {
+        public let component: UUID
+        public let reason: String
+    }
+
+    /// A component whose amount keeps the aggregate from a total.
+    public struct Obstructed: Decodable, Sendable {
+        public let component: UUID
+    }
+
+    case exact(Amount)
+    case knownSubtotal(known: Amount, omitted: [Omission], obstructions: [String])
+    case range(low: Amount, high: Amount)
+    case indeterminate(components: [Obstructed], obstructions: [String])
+
+    private enum Key: String, CodingKey { case kind, value, known, omitted, obstructions, low, high, components }
+
+    public init(from decoder: any Decoder) throws {
+        let tagged = try decoder.container(keyedBy: Key.self)
+        let kind = try tagged.decode(String.self, forKey: .kind)
+        if kind == "Exact" {
+            self = .exact(try tagged.decode(Amount.self, forKey: .value))
+            return
+        }
+        let value = try tagged.nestedContainer(keyedBy: Key.self, forKey: .value)
+        switch kind {
+        case "KnownSubtotal":
+            self = .knownSubtotal(
+                known: try value.decode(Amount.self, forKey: .known),
+                omitted: try value.decode([Omission].self, forKey: .omitted),
+                obstructions: try value.decode([String].self, forKey: .obstructions)
+            )
+        case "Range":
+            self = .range(low: try value.decode(Amount.self, forKey: .low), high: try value.decode(Amount.self, forKey: .high))
+        case "Indeterminate":
+            self = .indeterminate(
+                components: try value.decode([Obstructed].self, forKey: .components),
+                obstructions: try value.decode([String].self, forKey: .obstructions)
+            )
+        default:
+            throw DecodingError.dataCorruptedError(forKey: .kind, in: tagged, debugDescription: "unknown aggregate")
+        }
+    }
+}
+
+/// A selected balance's or a rate's freshness.
+public enum FreshnessStatus: String, Decodable, Sendable {
+    case fresh = "Fresh", stale = "Stale", unknown = "Unknown", notAssessed = "NotAssessed"
+}
+
+/// A `SourceValue`: its value when the engine knows it, and nil for every
+/// other state.
+public struct SourceValue<Value: Decodable & Sendable>: Decodable, Sendable {
+    public let known: Value?
+
+    private enum Key: String, CodingKey { case state, value }
+
+    public init(from decoder: any Decoder) throws {
+        let source = try decoder.container(keyedBy: Key.self)
+        switch try source.decode(String.self, forKey: .state) {
+        case "Known": known = try source.decode(Value.self, forKey: .value)
+        case "Missing", "Unknown", "Null", "Absent", "Deleted": known = nil
+        default: throw DecodingError.dataCorruptedError(forKey: .state, in: source, debugDescription: "unknown state")
+        }
+    }
+}
+
+/// A `TemporalValue` as the app writes it: a civil date, a UTC instant, or
+/// "an unknown date".
+public struct TemporalValue: Decodable, Sendable {
+    public let text: String
+
+    private enum Key: String, CodingKey { case kind, civil, utc }
+
+    public init(from decoder: any Decoder) throws {
+        let value = try decoder.container(keyedBy: Key.self)
+        switch try value.decode(String.self, forKey: .kind) {
+        case "Date": text = try value.decode(String.self, forKey: .civil)
+        case "Instant": text = try value.decode(String.self, forKey: .utc)
+        case "Unknown": text = "an unknown date"
+        default: throw DecodingError.dataCorruptedError(forKey: .kind, in: value, debugDescription: "unknown time")
+        }
+    }
+}
+
+/// A count of seconds, which the engine writes as decimal text.
+public struct Seconds: Decodable, Equatable, Sendable {
+    public let value: UInt64
+
+    public init(from decoder: any Decoder) throws {
+        let text = try decoder.singleValueContainer()
+        guard let value = UInt64(try text.decode(String.self)) else {
+            throw DecodingError.dataCorruptedError(in: text, debugDescription: "not a decimal")
+        }
+        self.value = value
+    }
+}
