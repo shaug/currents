@@ -18,17 +18,15 @@ struct CurrentsApp: App {
     @State private var selection: Sidebar?
     /// The row whose evidence the detail shows, and the basis it read at.
     @State private var opened: (row: PositionRow, basis: ReadBasis)?
-    /// Where the positions' and the inbox's effective scope ends: today in
-    /// the owner's calendar, or the fixture's date.
-    private let today: CivilDate
+    /// The fixture's effective end in Debug fixture mode, or nil.
+    private let fixtureEnd: CivilDate?
 
     init() {
         let link = Self.link()
         _model = State(initialValue: OwnerStatusModel(
             registration: OwnerRegistration(service: SystemAgentService()), link: link
         ))
-        let day = Calendar.current.dateComponents([.year, .month, .day], from: Date())
-        var today = CivilDate(year: day.year ?? 1970, month: day.month ?? 1, day: day.day ?? 1)
+        var fixtureEnd: CivilDate?
         var read = ReadClient(link: link)
         var newID: () -> UUID = UUID.init
         #if DEBUG
@@ -36,12 +34,12 @@ struct CurrentsApp: App {
         // them at the fixture's instant and date and with its command IDs.
         if let fixture = link as? FixtureLink, let instant = fixture.instant {
             read = ReadClient(link: link, clock: { instant })
-            today = fixture.end ?? today
+            fixtureEnd = fixture.end
             var recorded = fixture.commands.makeIterator()
             newID = { recorded.next() ?? UUID() }
         }
         #endif
-        self.today = today
+        self.fixtureEnd = fixtureEnd
         let directory = DirectoryModel(read: read)
         let commands = CommandFlow(read: read, link: link, launcher: Self.launcher(for: link), newID: newID)
         _directory = State(initialValue: directory)
@@ -157,6 +155,14 @@ struct CurrentsApp: App {
                 Task { await read(after: action) }
             }
         }
+    }
+
+    /// Where the positions' and the inbox's effective scope ends: the
+    /// fixture's date, or else today in the owner's calendar at each read.
+    private var today: CivilDate {
+        if let fixtureEnd { return fixtureEnd }
+        let day = Calendar.current.dateComponents([.year, .month, .day], from: Date())
+        return CivilDate(year: day.year ?? 1970, month: day.month ?? 1, day: day.day ?? 1)
     }
 
     /// The Review menu's marks, on Command-1 to Command-4.
