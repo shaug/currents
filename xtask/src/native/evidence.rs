@@ -120,6 +120,10 @@ pub(super) const MACOS_TESTS: &[&str] = &[
     "cur_039_app_quit()",
     "cur_039_cli_bundle()",
     "cur_040_agent_scope()",
+    "cur_040_mcp_tools()",
+    "cur_040_3()",
+    "cur_040_4()",
+    "cur_040_mcp_bundle()",
 ];
 
 pub(super) fn linux_build_args(target: &str) -> Vec<&str> {

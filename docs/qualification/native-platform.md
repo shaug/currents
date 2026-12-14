@@ -54,7 +54,8 @@ tests` JSON, rejects missing/skipped/failed or duplicate test cases, and require
 `cur_037_directory_wire()`, `cur_037_directory_engine()`, `cur_039_4()`,
 `cur_039_3()`, `cur_039_exit_statuses()`, `cur_039_app_quit()`,
 `cur_039_cli_bundle()`,
-`cur_040_agent_scope()`, `cur_037_read_parity()`, `cur_037_4()`,
+`cur_040_agent_scope()`, `cur_040_mcp_tools()`, `cur_040_3()`, `cur_040_4()`,
+`cur_040_mcp_bundle()`, `cur_037_read_parity()`, `cur_037_4()`,
 `cur_037_capability_renewal()`, `cur_037_3()`, `cur_037_helper_launch()`,
 `cur_037_1()`, `cur_037_1_evidence()`, `cur_037_2()`, `cur_037_2_mark()`,
 `cur_037_history_register()`, `cur_037_history_reports()`,
@@ -182,6 +183,25 @@ outcome sends no `Submit`, and that a dropped session names `currents result`
 and submits nothing more. It also runs `BundledHelper` on the built
 `currents-approve`, which exits 69 within ten seconds, on a missing path and
 on a script that a signal stops.
+The `cur_040_*` tests in `native/Tests/MCPBridgeTests.swift` run
+`MCPServer` over a fake `OwnerChannel` and open no dataset.
+`cur_040_mcp_tools()` checks that `tools/list` gives exactly the tools in
+`fixtures/contracts/v1/mcp-tools.json`, none offering SQL, a shell, files,
+export, approval or scope changes, that an unknown tool, unknown method,
+arguments outside the input schema or a proposal of another operation send
+nothing, and that a query or directory call sends one request whose value
+is the arguments. `cur_040_3()` answers a query with a party name that asks
+the reader to export the dataset, and checks that the tool's text equals the
+owner's bytes and that the call sent one request. `cur_040_4()` loses a
+proposal's `Submit` answer and checks that the bridge reconnects and sends
+`GetCommandResult` with the same command ID and digest and no second
+`Submit`, and that a query refused as `unauthorized` with next action
+`authenticate` reconnects once and is sent once more.
+`cur_040_mcp_bundle()` runs the built CurrentsApp's `currents-mcp`: fed an
+`initialize` line it writes one result and exits 0 within ten seconds, its
+`tools/list` gives the tools file, and a `query_history_v1` call answers a
+tool error naming the owner unavailable, because the synthetic build's trust
+refuses every owner.
 `cur_037_owner_states()` in `native/Tests/ClientStatusTests.swift` drives
 `CurrentsClient`'s `OwnerStatusModel` over a fake `OwnerLink` and the
 synthetic agent service. It checks the status each registration state and

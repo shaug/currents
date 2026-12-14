@@ -24,7 +24,6 @@ const MEMBERS: &[&str] = &[
     "planning",
     "acquisition",
     "ffi",
-    "mcp",
     "verify",
 ];
 
@@ -167,7 +166,7 @@ fn allowed_internal(name: &str) -> &'static [&'static str] {
             "currents-storage",
             "currents-acquisition",
         ],
-        "currents-ffi" | "currents-mcp" => &["currents-service", "currents-protocol"],
+        "currents-ffi" => &["currents-service", "currents-protocol"],
         "currents-verify" => &[
             "currents-cipher",
             "currents-service",

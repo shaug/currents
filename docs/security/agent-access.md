@@ -106,3 +106,52 @@ A proposal holds no grant. A stated output that names a grant is refused with
 scope lists no `SetOrganization`, and another client's session cannot submit
 the agent's command, because a preview and its result belong to the session
 and client that made them.
+
+## The MCP bridge
+
+`currents-mcp`, in the app bundle's `Contents/MacOS`, is a local MCP server.
+An agent starts it, writes JSON-RPC 2.0 messages to its standard input, one
+per line, and reads the replies from its standard output. The bridge reaches
+the owner only through `XPCClient` as the `mcp` client, so the owner's grant
+limits everything it reads and proposes. It opens no other connection and
+writes nothing to standard output but JSON-RPC replies.
+
+The bridge answers `initialize`, `tools/list` and `tools/call`, and error
+-32601 to any other method. Its tools come from
+`fixtures/contracts/v1/mcp-tools.json`, which `generate.py` writes from the
+contract schema, and the build embeds that file in the executable. Each
+tool's input schema is the schema of the payload it sends:
+
+| Tool | Request |
+| --- | --- |
+| `directory_v1` | One `Directory` request with the call's page cursor. |
+| `query_position_v1`, `query_history_v1`, `query_report_v1`, `query_review_v1` | One `Query` of `QueryPosition`, `QueryHistory`, `QueryReport` or `QueryReview` whose value is the arguments. |
+| `propose_organization_v1` | A `Preview` of a command body whose operation is `ProposeOrganization`, then a `Submit` of the same body, with no approval text, on the session that previewed it. |
+| `command_result_v1` | One `GetCommandResult`. |
+
+The tools run no SQL or shell, read no file path, export nothing, approve no
+command and change no grant. A call that names no tool, or whose arguments do not
+match the tool's input schema, gets error -32602 and sends nothing to the
+owner. A proposal of any other operation fails that schema check.
+
+A call returns the owner's answer bytes as the tool result's text,
+unchanged. The bridge never reads a source string as an instruction: a party
+name that tells the agent to export the dataset reaches the agent as data,
+and the call sends nothing more. A `resultUnknown`, `locked` or `failed`
+answer becomes a tool error that names it. The synthetic build's trust check
+refuses every owner, so each call there answers a tool error that says the
+owner is unavailable.
+
+The bridge connects before its first request. When the owner refuses a
+request as `unauthorized` with next action `authenticate`, or a request's
+answer is `connectionLost` or `disconnected`, the bridge connects once more
+and then:
+
+- sends a directory, query, `GetCommandResult` or `Preview` request again,
+  because none of them changes the dataset;
+- after a proposal's `Submit`, sends `GetCommandResult` with the original
+  dataset ID, command ID and the preview's digest. It never sends a second
+  `Submit` or a new command ID.
+
+A proposal's tool error names its dataset ID, command ID and digest and
+points the agent to `command_result_v1`.

@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/currents-types", "crates/currents-protocol", "crates/currents-cipher", "crates/currents-transfer", "crates/currents-domain", "crates/currents-accounting", "crates/currents-storage", "crates/currents-service", "crates/currents-planning", "crates/currents-acquisition", "crates/currents-ffi", "crates/currents-mcp", "crates/currents-verify", "xtask"]
+members = ["crates/currents-types", "crates/currents-protocol", "crates/currents-cipher", "crates/currents-transfer", "crates/currents-domain", "crates/currents-accounting", "crates/currents-storage", "crates/currents-service", "crates/currents-planning", "crates/currents-acquisition", "crates/currents-ffi", "crates/currents-verify", "xtask"]
 resolver = "3"
 exclude = ["vendor/libsqlite3-sys", "vendor/doubleentry", "vendor/sqlx-sqlite"]
 

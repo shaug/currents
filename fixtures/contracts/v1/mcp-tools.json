@@ -1,0 +1,1026 @@
+[
+  {
+    "name": "directory_v1",
+    "description": "Lists the accounts, components, units, parties, categories and tags the owner lets this agent read, one page per call, with the dataset ID, commit and versions a query basis needs. Send null for the first page and the previous page's next_cursor after it.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "page_cursor": {
+          "anyOf": [
+            {
+              "maxLength": 1048576,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "page_cursor"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "name": "query_position_v1",
+    "description": "Reads the balances of readable accounts and components at a basis built from directory_v1.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "basis": {
+          "additionalProperties": false,
+          "properties": {
+            "dataset_id": {
+              "format": "uuid",
+              "not": {
+                "const": "00000000-0000-0000-0000-000000000000"
+              },
+              "type": "string"
+            },
+            "effective_scope": {
+              "additionalProperties": false,
+              "properties": {
+                "basis": {
+                  "enum": [
+                    "Effective",
+                    "Posting"
+                  ],
+                  "type": "string"
+                },
+                "end": {
+                  "format": "date",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "start": {
+                  "format": "date",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "start",
+                "end",
+                "basis"
+              ],
+              "type": "object"
+            },
+            "evaluation_instant": {
+              "format": "date-time",
+              "type": "string"
+            },
+            "query_semantics_version": {
+              "maximum": 4294967295,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "selection_policy_version": {
+              "maximum": 4294967295,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "through_commit": {
+              "maxLength": 20,
+              "pattern": "^(0|[1-9][0-9]{0,19})$",
+              "type": "string"
+            },
+            "unit_catalog_version": {
+              "maximum": 4294967295,
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "dataset_id",
+            "through_commit",
+            "effective_scope",
+            "evaluation_instant",
+            "query_semantics_version",
+            "selection_policy_version",
+            "unit_catalog_version"
+          ],
+          "type": "object"
+        },
+        "scope": {
+          "additionalProperties": false,
+          "properties": {
+            "accounts": {
+              "items": {
+                "format": "uuid",
+                "not": {
+                  "const": "00000000-0000-0000-0000-000000000000"
+                },
+                "type": "string"
+              },
+              "maxItems": 16384,
+              "type": "array"
+            },
+            "components": {
+              "items": {
+                "format": "uuid",
+                "not": {
+                  "const": "00000000-0000-0000-0000-000000000000"
+                },
+                "type": "string"
+              },
+              "maxItems": 16384,
+              "type": "array"
+            }
+          },
+          "required": [
+            "accounts",
+            "components"
+          ],
+          "type": "object"
+        }
+      },
+      "required": [
+        "basis",
+        "scope"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "name": "query_history_v1",
+    "description": "Reads the history of readable accounts at a basis built from directory_v1.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "basis": {
+          "additionalProperties": false,
+          "properties": {
+            "dataset_id": {
+              "format": "uuid",
+              "not": {
+                "const": "00000000-0000-0000-0000-000000000000"
+              },
+              "type": "string"
+            },
+            "effective_scope": {
+              "additionalProperties": false,
+              "properties": {
+                "basis": {
+                  "enum": [
+                    "Effective",
+                    "Posting"
+                  ],
+                  "type": "string"
+                },
+                "end": {
+                  "format": "date",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "start": {
+                  "format": "date",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "start",
+                "end",
+                "basis"
+              ],
+              "type": "object"
+            },
+            "evaluation_instant": {
+              "format": "date-time",
+              "type": "string"
+            },
+            "query_semantics_version": {
+              "maximum": 4294967295,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "selection_policy_version": {
+              "maximum": 4294967295,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "through_commit": {
+              "maxLength": 20,
+              "pattern": "^(0|[1-9][0-9]{0,19})$",
+              "type": "string"
+            },
+            "unit_catalog_version": {
+              "maximum": 4294967295,
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "dataset_id",
+            "through_commit",
+            "effective_scope",
+            "evaluation_instant",
+            "query_semantics_version",
+            "selection_policy_version",
+            "unit_catalog_version"
+          ],
+          "type": "object"
+        },
+        "filter": {
+          "additionalProperties": false,
+          "properties": {
+            "accounts": {
+              "items": {
+                "format": "uuid",
+                "not": {
+                  "const": "00000000-0000-0000-0000-000000000000"
+                },
+                "type": "string"
+              },
+              "maxItems": 16384,
+              "type": "array"
+            },
+            "categories": {
+              "items": {
+                "format": "uuid",
+                "not": {
+                  "const": "00000000-0000-0000-0000-000000000000"
+                },
+                "type": "string"
+              },
+              "maxItems": 16384,
+              "type": "array"
+            },
+            "components": {
+              "items": {
+                "format": "uuid",
+                "not": {
+                  "const": "00000000-0000-0000-0000-000000000000"
+                },
+                "type": "string"
+              },
+              "maxItems": 16384,
+              "type": "array"
+            },
+            "dates": {
+              "additionalProperties": false,
+              "properties": {
+                "basis": {
+                  "enum": [
+                    "Effective",
+                    "Posting"
+                  ],
+                  "type": "string"
+                },
+                "end": {
+                  "format": "date",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "start": {
+                  "format": "date",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "start",
+                "end",
+                "basis"
+              ],
+              "type": "object"
+            },
+            "listing": {
+              "enum": [
+                "Legs",
+                "Balances",
+                "ManualObservations",
+                "OwnershipEffects"
+              ],
+              "type": "string"
+            },
+            "page_cursor": {
+              "anyOf": [
+                {
+                  "maxLength": 1048576,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "parties": {
+              "items": {
+                "format": "uuid",
+                "not": {
+                  "const": "00000000-0000-0000-0000-000000000000"
+                },
+                "type": "string"
+              },
+              "maxItems": 16384,
+              "type": "array"
+            },
+            "tags": {
+              "items": {
+                "format": "uuid",
+                "not": {
+                  "const": "00000000-0000-0000-0000-000000000000"
+                },
+                "type": "string"
+              },
+              "maxItems": 16384,
+              "type": "array"
+            }
+          },
+          "required": [
+            "listing",
+            "accounts",
+            "components",
+            "parties",
+            "categories",
+            "tags",
+            "dates",
+            "page_cursor"
+          ],
+          "type": "object"
+        }
+      },
+      "required": [
+        "basis",
+        "filter"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "name": "query_report_v1",
+    "description": "Reads a report over readable accounts at a basis built from directory_v1.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "basis": {
+          "additionalProperties": false,
+          "properties": {
+            "dataset_id": {
+              "format": "uuid",
+              "not": {
+                "const": "00000000-0000-0000-0000-000000000000"
+              },
+              "type": "string"
+            },
+            "effective_scope": {
+              "additionalProperties": false,
+              "properties": {
+                "basis": {
+                  "enum": [
+                    "Effective",
+                    "Posting"
+                  ],
+                  "type": "string"
+                },
+                "end": {
+                  "format": "date",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "start": {
+                  "format": "date",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "start",
+                "end",
+                "basis"
+              ],
+              "type": "object"
+            },
+            "evaluation_instant": {
+              "format": "date-time",
+              "type": "string"
+            },
+            "query_semantics_version": {
+              "maximum": 4294967295,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "selection_policy_version": {
+              "maximum": 4294967295,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "through_commit": {
+              "maxLength": 20,
+              "pattern": "^(0|[1-9][0-9]{0,19})$",
+              "type": "string"
+            },
+            "unit_catalog_version": {
+              "maximum": 4294967295,
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "dataset_id",
+            "through_commit",
+            "effective_scope",
+            "evaluation_instant",
+            "query_semantics_version",
+            "selection_policy_version",
+            "unit_catalog_version"
+          ],
+          "type": "object"
+        },
+        "request": {
+          "additionalProperties": false,
+          "properties": {
+            "accounts": {
+              "items": {
+                "format": "uuid",
+                "not": {
+                  "const": "00000000-0000-0000-0000-000000000000"
+                },
+                "type": "string"
+              },
+              "maxItems": 16384,
+              "type": "array"
+            },
+            "dates": {
+              "additionalProperties": false,
+              "properties": {
+                "basis": {
+                  "enum": [
+                    "Effective",
+                    "Posting"
+                  ],
+                  "type": "string"
+                },
+                "end": {
+                  "format": "date",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "start": {
+                  "format": "date",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "start",
+                "end",
+                "basis"
+              ],
+              "type": "object"
+            },
+            "kind": {
+              "oneOf": [
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "kind": {
+                      "const": "SpendingByParty"
+                    }
+                  },
+                  "required": [
+                    "kind"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "kind": {
+                      "const": "SpendingByCategory"
+                    }
+                  },
+                  "required": [
+                    "kind"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "kind": {
+                      "const": "CashFlowByAccount"
+                    }
+                  },
+                  "required": [
+                    "kind"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "kind": {
+                      "const": "MonthlyTrend"
+                    },
+                    "value": {
+                      "enum": [
+                        "Party",
+                        "Category",
+                        "Account"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "value"
+                  ],
+                  "type": "object"
+                }
+              ]
+            },
+            "page_cursor": {
+              "anyOf": [
+                {
+                  "maxLength": 1048576,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "refunds": {
+              "enum": [
+                "ActualDate",
+                "Restated"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "accounts",
+            "dates",
+            "refunds",
+            "page_cursor"
+          ],
+          "type": "object"
+        }
+      },
+      "required": [
+        "basis",
+        "request"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "name": "query_review_v1",
+    "description": "Reads the review inbox for legs on readable accounts at a basis built from directory_v1.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "basis": {
+          "additionalProperties": false,
+          "properties": {
+            "dataset_id": {
+              "format": "uuid",
+              "not": {
+                "const": "00000000-0000-0000-0000-000000000000"
+              },
+              "type": "string"
+            },
+            "effective_scope": {
+              "additionalProperties": false,
+              "properties": {
+                "basis": {
+                  "enum": [
+                    "Effective",
+                    "Posting"
+                  ],
+                  "type": "string"
+                },
+                "end": {
+                  "format": "date",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "start": {
+                  "format": "date",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "start",
+                "end",
+                "basis"
+              ],
+              "type": "object"
+            },
+            "evaluation_instant": {
+              "format": "date-time",
+              "type": "string"
+            },
+            "query_semantics_version": {
+              "maximum": 4294967295,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "selection_policy_version": {
+              "maximum": 4294967295,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "through_commit": {
+              "maxLength": 20,
+              "pattern": "^(0|[1-9][0-9]{0,19})$",
+              "type": "string"
+            },
+            "unit_catalog_version": {
+              "maximum": 4294967295,
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "dataset_id",
+            "through_commit",
+            "effective_scope",
+            "evaluation_instant",
+            "query_semantics_version",
+            "selection_policy_version",
+            "unit_catalog_version"
+          ],
+          "type": "object"
+        },
+        "filter": {
+          "additionalProperties": false,
+          "properties": {
+            "dispositions": {
+              "items": {
+                "enum": [
+                  "Unreviewed",
+                  "Reviewed",
+                  "Flagged",
+                  "Resolved"
+                ],
+                "type": "string"
+              },
+              "maxItems": 16384,
+              "type": "array"
+            },
+            "min_amount": {
+              "anyOf": [
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "coefficient": {
+                      "maxLength": 40,
+                      "pattern": "^-?(0|[1-9][0-9]{0,38})$",
+                      "type": "string"
+                    },
+                    "scale": {
+                      "maximum": 18,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "unit_id": {
+                      "format": "uuid",
+                      "not": {
+                        "const": "00000000-0000-0000-0000-000000000000"
+                      },
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "coefficient",
+                    "scale",
+                    "unit_id"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "new_counterparty": {
+              "type": "boolean"
+            },
+            "page_cursor": {
+              "anyOf": [
+                {
+                  "maxLength": 1048576,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "suspected_duplicate": {
+              "type": "boolean"
+            },
+            "targets": {
+              "items": {
+                "format": "uuid",
+                "not": {
+                  "const": "00000000-0000-0000-0000-000000000000"
+                },
+                "type": "string"
+              },
+              "maxItems": 16384,
+              "type": "array"
+            }
+          },
+          "required": [
+            "targets",
+            "dispositions",
+            "new_counterparty",
+            "min_amount",
+            "suspected_duplicate",
+            "page_cursor"
+          ],
+          "type": "object"
+        }
+      },
+      "required": [
+        "basis",
+        "filter"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "name": "propose_organization_v1",
+    "description": "Records a proposal of a party, category or tag for legs on readable accounts. It sets no value, and only the owner can adopt it. Keep the command_id: if the answer is lost, command_result_v1 finds it.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "command_id": {
+          "format": "uuid",
+          "not": {
+            "const": "00000000-0000-0000-0000-000000000000"
+          },
+          "type": "string"
+        },
+        "dataset_id": {
+          "format": "uuid",
+          "not": {
+            "const": "00000000-0000-0000-0000-000000000000"
+          },
+          "type": "string"
+        },
+        "expected_head": {
+          "maxLength": 20,
+          "pattern": "^(0|[1-9][0-9]{0,19})$",
+          "type": "string"
+        },
+        "operation": {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "ProposeOrganization"
+            },
+            "value": {
+              "additionalProperties": false,
+              "properties": {
+                "confidence": {
+                  "maximum": 4294967295,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "context": {
+                  "items": {
+                    "format": "uuid",
+                    "not": {
+                      "const": "00000000-0000-0000-0000-000000000000"
+                    },
+                    "type": "string"
+                  },
+                  "maxItems": 16384,
+                  "type": "array"
+                },
+                "inputs": {
+                  "items": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "leg": {
+                        "format": "uuid",
+                        "not": {
+                          "const": "00000000-0000-0000-0000-000000000000"
+                        },
+                        "type": "string"
+                      },
+                      "name": {
+                        "maxLength": 1048576,
+                        "type": "string"
+                      },
+                      "observation": {
+                        "format": "uuid",
+                        "not": {
+                          "const": "00000000-0000-0000-0000-000000000000"
+                        },
+                        "type": "string"
+                      },
+                      "text": {
+                        "maxLength": 1048576,
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "leg",
+                      "observation",
+                      "name",
+                      "text"
+                    ],
+                    "type": "object"
+                  },
+                  "maxItems": 16384,
+                  "type": "array"
+                },
+                "legs": {
+                  "items": {
+                    "format": "uuid",
+                    "not": {
+                      "const": "00000000-0000-0000-0000-000000000000"
+                    },
+                    "type": "string"
+                  },
+                  "maxItems": 16384,
+                  "type": "array"
+                },
+                "model": {
+                  "maxLength": 1048576,
+                  "type": "string"
+                },
+                "model_version": {
+                  "maxLength": 1048576,
+                  "type": "string"
+                },
+                "note": {
+                  "maxLength": 1048576,
+                  "type": "string"
+                },
+                "outputs": {
+                  "items": {
+                    "oneOf": [
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "kind": {
+                            "const": "Value"
+                          },
+                          "value": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "field": {
+                                "enum": [
+                                  "Party",
+                                  "Category",
+                                  "Tag"
+                                ],
+                                "type": "string"
+                              },
+                              "leg": {
+                                "format": "uuid",
+                                "not": {
+                                  "const": "00000000-0000-0000-0000-000000000000"
+                                },
+                                "type": "string"
+                              },
+                              "value": {
+                                "format": "uuid",
+                                "not": {
+                                  "const": "00000000-0000-0000-0000-000000000000"
+                                },
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "leg",
+                              "field",
+                              "value"
+                            ],
+                            "type": "object"
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "value"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "kind": {
+                            "const": "Grant"
+                          },
+                          "value": {
+                            "format": "uuid",
+                            "not": {
+                              "const": "00000000-0000-0000-0000-000000000000"
+                            },
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "value"
+                        ],
+                        "type": "object"
+                      }
+                    ]
+                  },
+                  "maxItems": 16384,
+                  "type": "array"
+                }
+              },
+              "required": [
+                "legs",
+                "inputs",
+                "context",
+                "model",
+                "model_version",
+                "outputs",
+                "confidence",
+                "note"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "kind",
+            "value"
+          ],
+          "type": "object"
+        },
+        "protocol_version": {
+          "const": 1
+        }
+      },
+      "required": [
+        "protocol_version",
+        "dataset_id",
+        "command_id",
+        "expected_head",
+        "operation"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "name": "command_result_v1",
+    "description": "Looks up what became of a proposal by its dataset ID, command ID and digest, after an answer was lost.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "command_id": {
+          "format": "uuid",
+          "not": {
+            "const": "00000000-0000-0000-0000-000000000000"
+          },
+          "type": "string"
+        },
+        "dataset_id": {
+          "format": "uuid",
+          "not": {
+            "const": "00000000-0000-0000-0000-000000000000"
+          },
+          "type": "string"
+        },
+        "digest": {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "dataset_id",
+        "command_id",
+        "digest"
+      ],
+      "type": "object"
+    }
+  }
+]
