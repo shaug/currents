@@ -162,6 +162,9 @@ pub trait HostGrants: Send + Sync {
     /// Invalidate every session/capability for this owner before draining close.
     /// This is an in-memory operation, not credential or security configuration.
     fn revoke_sessions(&self, dataset: DatasetId, instance: InstanceId);
+    /// Invalidate every session bound with the owner's agent grant, after a
+    /// commit that changes the grant. Other sessions stay bound.
+    fn revoke_agent_sessions(&self);
     fn authenticate(
         &self,
         ctx: &RequestContext,

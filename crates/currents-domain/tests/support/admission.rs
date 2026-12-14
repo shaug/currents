@@ -317,6 +317,7 @@ pub fn clears(state: &DomainState, c: &Candidate) -> bool {
             | R::ManualObservation(_)
             | R::LoanPayment(_)
             | R::DatasetPolicyRevision(_)
+            | R::AgentAccess(_)
             | R::AccountCatalogRevision(_)
             | R::UnitCatalog(_)
             | R::Security(_)

@@ -34,7 +34,7 @@ use currents_types::{
         ForecastAssumptionV1, OccurrenceKeyV1, OccurrenceMatchV1, PlanningAmountsV1,
         StartingInclusionV1,
     },
-    policy::{PolicyChangeV1, SetDatasetPolicyV1},
+    policy::{AgentReadsV1, PolicyChangeV1, SetAgentAccessV1, SetDatasetPolicyV1},
     recognition::{
         AccountOriginV1, CatalogRequestV1, ControlRoleV1, InternalAccountV1, PendingExpiryV1,
     },
@@ -682,7 +682,8 @@ impl EveryVariant {
             .await;
     }
 
-    /// A review that flags the trade, and a dataset policy revision.
+    /// A review that flags the trade, a dataset policy revision and the
+    /// owner's agent grant to read checking.
     async fn review_and_policy(&mut self) {
         self.run(OperationV1::SetReviewDisposition(ReviewDispositionV1 {
             // The golden trade.
@@ -707,6 +708,12 @@ impl EveryVariant {
                 value: SourceValue::Unknown,
                 basis: generations::read_basis(head),
             }),
+        }))
+        .await;
+        self.run(OperationV1::SetAgentAccess(SetAgentAccessV1 {
+            prior_version: None,
+            reads: AgentReadsV1::Accounts(vec![fixture::id(CHECKING)]),
+            proposals: true,
         }))
         .await;
     }

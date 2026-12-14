@@ -393,7 +393,7 @@ impl AuditTrail {
                 // of that version.
                 R::AddressedParseProduct(_) => return false,
                 // No audit reads these kinds. A policy revision changes no
-                // dataset policy, and an audit checks splits only when it
+                // dataset policy, an agent grant changes no accounting, and an audit checks splits only when it
                 // admits a new opening. Their recognitions are checked below.
                 R::Trade(_)
                 | R::FxExchange(_)
@@ -401,6 +401,7 @@ impl AuditTrail {
                 | R::ManualObservation(_)
                 | R::LoanPayment(_)
                 | R::DatasetPolicyRevision(_)
+                | R::AgentAccess(_)
                 | R::Security(_)
                 | R::Reinvestment(_)
                 | R::CorporateAction(_)

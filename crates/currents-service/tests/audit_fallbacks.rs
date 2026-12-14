@@ -43,7 +43,8 @@ use currents_types::{
         ForecastMonthsV1, ForecastRequestV1, PlanningAmountsV1, ScenarioV1, StartingInclusionV1,
     },
     policy::{
-        FreshnessSourceV1, FreshnessThresholdV1, OwnershipV1, PolicyChangeV1, SetDatasetPolicyV1,
+        AgentReadsV1, FreshnessSourceV1, FreshnessThresholdV1, OwnershipV1, PolicyChangeV1,
+        SetAgentAccessV1, SetDatasetPolicyV1,
     },
     queries::{
         AccountScope, HistoryFilterV1, HistoryListingV1, RefundDatingV1, ReportKindV1,
@@ -289,6 +290,19 @@ fn security_samples(w: &mut World, seca: UnitDefinition) -> Pin<Box<dyn Future<O
             reinvest,1,SCA,2026-03-02,synthetic reinvested dividend\n";
         w.import(rows(REINVEST_QUANTITY, quantity, seca)).await;
         w.sample("RecordReinvestment@head", golden("RecordReinvestment"))
+            .await;
+    })
+}
+
+/// Previews the owner's agent grant.
+fn grant_sample(w: &mut World) -> Pin<Box<dyn Future<Output = ()> + '_>> {
+    Box::pin(async move {
+        let grant = SetAgentAccessV1 {
+            prior_version: None,
+            reads: AgentReadsV1::Off,
+            proposals: true,
+        };
+        w.sample("SetAgentAccess@head", OperationV1::SetAgentAccess(grant))
             .await;
     })
 }
@@ -1051,6 +1065,7 @@ async fn only_named_cases_run_the_full_audit() {
     .await;
     let head = w.f.state().through();
     w.sample("SetDatasetPolicy@head", freshness(head)).await;
+    grant_sample(&mut w).await;
     w.sample("SetForecastAssumption@head", assumption()).await;
     w.sample("SetScenario@head", scenario(head)).await;
 

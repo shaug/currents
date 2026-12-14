@@ -52,9 +52,10 @@ tests` JSON, rejects missing/skipped/failed or duplicate test cases, and require
 `cur_036_helper_refusals()`, `cur_036_helper_bundle()`,
 `cur_037_owner_states()`, `cur_037_app_bundle()`,
 `cur_037_directory_wire()`, `cur_037_directory_engine()`, `cur_039_4()`,
-`cur_039_exit_statuses()`, `cur_039_app_quit()`, `cur_039_cli_bundle()` and
-`cur_037_read_parity()`, `cur_037_4()`, `cur_037_capability_renewal()`,
-`cur_037_3()`, `cur_037_helper_launch()` and `cur_037_1()`. The
+`cur_039_exit_statuses()`, `cur_039_app_quit()`, `cur_039_cli_bundle()`,
+`cur_040_agent_scope()`, `cur_037_read_parity()`, `cur_037_4()`,
+`cur_037_capability_renewal()`, `cur_037_3()`, `cur_037_helper_launch()` and
+`cur_037_1()`. The
 `CurrentsSynthetic` plan turns on Address
 Sanitizer for every test it runs. A macOS entry without exactly one
 `rust_build` receipt that has those arguments and exit 0 fails evaluation. The
@@ -136,7 +137,9 @@ first message. `cur_036_client_scopes()` sends one query from each of the
 and only the app's answers; the helper's gets no reply, because its endpoint
 exports no `send`. `cur_036_host_session_renewal()` checks, over a
 fake engine, that the coordinator binds a new session of its own once the
-open one is half an hour old.
+open one is half an hour old. `cur_040_agent_scope()` checks, over a fake
+engine that opens no dataset, that an `mcp` client's `handshake` binds the
+scope `Agent` and an `app` client's binds the owner's scope.
 The `cur_035_*` tests in `native/Tests/XPCClientTests.swift` run
 `XPCClient`. `cur_035_name_squatting()` points it at a fake owner that records
 each message, and `cur_035_endpoint_change()` drops and restarts a real

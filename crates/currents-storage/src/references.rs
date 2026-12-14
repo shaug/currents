@@ -757,6 +757,7 @@ pub(crate) fn describe(record: &AuthoritativeRecordV1) -> Result<Metadata, Engin
         | AuthoritativeRecordV1::HoldingsSnapshot(_)
         | AuthoritativeRecordV1::ReconciliationDisposition(_)
         | AuthoritativeRecordV1::OrganizationProposal(_)
+        | AuthoritativeRecordV1::AgentAccess(_)
         | AuthoritativeRecordV1::Review(_) => {}
     }
     Ok(m)

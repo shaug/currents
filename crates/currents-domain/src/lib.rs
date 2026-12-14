@@ -11,6 +11,8 @@ pub mod segments;
 
 pub mod policy;
 
+pub mod agent_access;
+
 mod recognition_replay;
 
 pub mod audit_trail;

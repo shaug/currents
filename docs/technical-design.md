@@ -291,6 +291,7 @@ Validation order: authenticate and authorize; check protocol and dataset; return
 | `EvaluateReconciliation`, `ConfirmReconciliation`, `DisputeReconciliation` | Evaluate pinned predicate; confirmation rechecks dependency digest and records exact scope; a dispute records the owner's reason. |
 | `SetCommitment`, `SetScenario`, `SetForecastAssumption`, `SetOccurrenceMatch`, `SaveForecast` | Planning-only durable changes; cannot append accounting postings. |
 | `ProposeOrganization` | Record an agent's party, category or tag proposal for legs on accounts its session reads. It sets no value, so it commits without an owner approval; the owner adopts it with an approved organization change. |
+| `SetAgentAccess` | Record the owner's grant to the MCP bridge: the accounts it reads and whether it may propose. It needs an owner approval, and it revokes every open bridge session. |
 | `Export`, `Verify`, `Rebuild`, `Migrate` | Privileged maintenance operations with explicit destination, coherent basis, and recovery state. |
 | `QueryPosition`, `QueryHistory`, `Explain`, `QueryReview`, `QueryClaim`, `QueryReport`, `QuerySuggestions`, `RunForecast`, `CompareForecast` | Read-only outputs with basis/coverage/freshness; running a forecast is transient until explicitly saved, and comparing a saved forecast writes nothing. |
 
@@ -402,7 +403,7 @@ These are explicit boundaries, not competing implementation designs. Until an in
 | Provider consent, cost limit, read scopes, retention, historical coverage, and any backend requirement | Accepting Plaid as a possibility does not approve a vendor contract or data transmission. | No live connector. File/manual use remains possible; no write-capable credential or unapproved relay. |
 | Source precedence, freshness threshold, opening evidence/boundary, withholding classification, and material interpretation choices | These express the owner's financial meaning, not hidden software defaults. | Conflicts remain unresolved; freshness unassessed; openings unknown; withholding unresolved; manual adoption only. |
 | Independent backup destination and offline recovery-key custody | A design cannot choose a private destination or prove the owner's recovery arrangement. | Production acquisition disabled until encrypted backup/restore setup succeeds. No cloud upload. |
-| Financial read scope for an external agent or any remote processing | Read-only access can disclose private information. | No external-agent dataset access or remote AI. |
+| Financial read scope for an external agent or any remote processing | Read-only access can disclose private information. | No external-agent dataset access or remote AI. The owner's `SetAgentAccess` grant names the accounts the MCP bridge reads and whether it proposes. |
 
 **Verified platform constraint, not an approval prediction:** Apple's [FinanceKit overview](https://developer.apple.com/financekit/) lists entitlement assignment and App Store distribution eligibility. Its [framework documentation](https://developer.apple.com/documentation/FinanceKit?changes=_8) also specifies an organization-level developer account. Neither proves approval, actual account coverage, historical depth, or background timeliness for Currents. Those must be tested through the authorized developer/account path.
 

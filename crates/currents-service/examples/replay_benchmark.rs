@@ -2119,6 +2119,7 @@ async fn generate(out: &Path, sizes: &[usize], statement: Option<usize>) -> Fall
 struct Owner;
 impl HostGrants for Owner {
     fn revoke_sessions(&self, _: DatasetId, _: InstanceId) {}
+    fn revoke_agent_sessions(&self) {}
     fn authenticate(
         &self,
         _: &RequestContext,
@@ -2552,6 +2553,7 @@ fn field(operation: &OperationV1) -> Option<&'static str> {
         O::SetRule(_) => Some("set_rule"),
         O::SetRuleGrant(_) => Some("set_rule_grant"),
         O::ProposeOrganization(_) => Some("propose_organization"),
+        O::SetAgentAccess(_) => Some("set_agent_access"),
         O::CorrectRecognition(_) => Some("correct_recognition"),
         O::ReplaceAccountingSegment(_) => Some("replace_accounting_segment"),
         // Service-only, not timed. The service refuses it from a client and

@@ -1,5 +1,6 @@
 //! C08 replay admission uses the exact prior prefix, never a later repaired state.
 use crate::{
+    agent_access::AgentAccessEngine,
     catalog::CatalogEngine,
     investments::{InvestmentEngine, quantity::declaration_in},
     policy::{PolicyEngine, request_of},
@@ -183,6 +184,18 @@ pub(crate) fn validate_transition(
                     &request_of(revision),
                 )?)
             }
+            // A grant is the plan the engine derives again from the prior
+            // prefix. Two grants of one version share an ID, so the
+            // projection must keep exactly this one.
+            AuthoritativeRecordV1::AgentAccess(grant) => {
+                if transition.after().records().get(&grant.id.into()) != Some(record) {
+                    return Err(EngineError::refused("records").naming(grant.id));
+                }
+                Some(AgentAccessEngine::set(
+                    transition.prior(),
+                    &crate::agent_access::request_of(grant),
+                )?)
+            }
             AuthoritativeRecordV1::RelationshipParseRevision(p) => {
                 let Some(r) = transition.after().records().find(p.receipt_id).cloned() else {
                     return Err(EngineError::refused("records").naming(p.receipt_id));
@@ -302,6 +315,7 @@ pub(crate) fn validate_transition(
             | AuthoritativeRecordV1::Reinvestment(_)
             | AuthoritativeRecordV1::CorporateAction(_)
             | AuthoritativeRecordV1::DatasetPolicyRevision(_)
+            | AuthoritativeRecordV1::AgentAccess(_)
             | AuthoritativeRecordV1::ManualObservation(_)
             | AuthoritativeRecordV1::LoanPayment(_) => true,
             // Only a security declaration declares a security unit.

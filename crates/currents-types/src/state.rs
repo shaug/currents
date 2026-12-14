@@ -11,11 +11,11 @@ use crate::{
     },
     fx::{FxExchangeV1, FxRatesV1},
     ids::{
-        AccountAliasId, AccountId, AdoptionId, AssignmentId, AssociationId, AssumptionId,
-        CaptureId, CatalogRevisionId, ClaimDispositionId, ClaimId, CommitSeq, CommitmentId,
-        ComponentId, CorporateActionId, CorrectionRevisionId, DatasetId, DatasetPolicyId,
-        DatePolicyId, DecisionId, Digest, DisposalBasisId, EventId, ExpiryId, FacetId,
-        ForecastRunId, FxExchangeId, FxRatesId, Id, LegId, LoanPaymentId, LotTransferId,
+        AccountAliasId, AccountId, AdoptionId, AgentAccessId, AssignmentId, AssociationId,
+        AssumptionId, CaptureId, CatalogRevisionId, ClaimDispositionId, ClaimId, CommitSeq,
+        CommitmentId, ComponentId, CorporateActionId, CorrectionRevisionId, DatasetId,
+        DatasetPolicyId, DatePolicyId, DecisionId, Digest, DisposalBasisId, EventId, ExpiryId,
+        FacetId, ForecastRunId, FxExchangeId, FxRatesId, Id, LegId, LoanPaymentId, LotTransferId,
         ManifestId, ManualObservationId, ObservationId, OccurrenceMatchId, OrganizationId,
         ParseProductId, PolicyRevisionId, PositionId, ProposalId, ReceiptId, RecognitionId,
         RecordId, ReemissionId, ReinvestmentId, RelationshipParseId, ReviewId, RuleGrantId, RuleId,
@@ -36,7 +36,7 @@ use crate::{
         RuleGrantV1,
     },
     planning::{CommitmentV1, ForecastAssumptionV1, ForecastRunV1, OccurrenceMatchV1, ScenarioV1},
-    policy::{DatasetDefinitionV1, DatasetPolicyRevisionV1, DatasetPolicyV1},
+    policy::{AgentAccessV1, DatasetDefinitionV1, DatasetPolicyRevisionV1, DatasetPolicyV1},
     recognition::{AccountCatalogRevisionV1, ActivityAdoptionV1, PendingExpiryV1},
     reconciliation::{ReconciliationClaimV1, ReconciliationDispositionV1, ReconciliationStatus},
     records::{AuthoritativeRecordV1, DecisionEnvelopeV1, ReviewRecordV1, RevisionV1},
@@ -225,6 +225,7 @@ kinds!(
     LoanPayment(LoanPaymentRecordV1, LoanPaymentId),
     LotTransfer(LotTransferV1, LotTransferId),
     SplitCorrection(SplitCorrectionV1, SplitCorrectionId),
+    AgentAccess(AgentAccessV1, AgentAccessId),
 );
 
 /// Records, each under its own ID, with the IDs of each kind, the revisions
