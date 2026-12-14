@@ -69,6 +69,8 @@ actor FakeEngine: DatasetEngine, SessionEngine {
     func bind(_ session: HostSession) -> EngineSession { EngineSession(handle: 1) }
     func revoke(_ session: EngineSession) {}
     func send(_ request: Data, on session: EngineSession) -> EngineAnswer { .locked }
+    func pendingApproval(_ lookup: Data, on session: EngineSession) -> Data? { nil }
+    func approve(_ approval: Data, on session: EngineSession) -> Bool { false }
 
     func maintain(_ request: Data, on session: EngineSession) -> EngineAnswer {
         maintained.append(request)

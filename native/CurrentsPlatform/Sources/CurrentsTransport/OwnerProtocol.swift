@@ -78,3 +78,18 @@ public enum SendCode: Int, Sendable {
     /// raw value and bytes.
     func send(_ request: Data, reply: @escaping @Sendable (Int, Data) -> Void)
 }
+
+/// The protocol on an authorization helper's one-use endpoint, in place of
+/// `OwnerSession`. Every request runs on the session the owner bound for
+/// the connection.
+@objc public protocol OwnerApproval {
+    /// Answers the connection's session UUID.
+    func handshake(reply: @escaping @Sendable (UUID) -> Void)
+    /// Answers the JSON `PendingApprovalV1` of the challenge `session`'s
+    /// preview of `command` published, or nil when none awaits approval.
+    func pending(session: UUID, command: UUID, reply: @escaping @Sendable (Data?) -> Void)
+    /// Approves the challenge with `nonce` that `session`'s preview of
+    /// `command` published, whose preview has `digest`. The reply says
+    /// whether the engine recorded the approval.
+    func approve(session: UUID, command: UUID, nonce: UUID, digest: String, reply: @escaping @Sendable (Bool) -> Void)
+}

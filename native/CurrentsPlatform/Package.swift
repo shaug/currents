@@ -15,6 +15,8 @@ let package = Package(
         .library(name: "CurrentsOwner", targets: ["CurrentsOwner"]),
         // macOS only: the owner's XPC protocol and peer checks, without Rust.
         .library(name: "CurrentsTransport", targets: ["CurrentsTransport"]),
+        // macOS only: the authorization helper's approval steps, without Rust.
+        .library(name: "CurrentsApproval", targets: ["CurrentsApproval"]),
         .executable(name: "currents-platform-probe", targets: ["CurrentsPlatformProbe"])
     ],
     targets: [
@@ -45,6 +47,11 @@ let package = Package(
             ]
         ),
         .target(name: "CurrentsTransport"),
+        .target(
+            name: "CurrentsApproval",
+            dependencies: ["CurrentsTransport"],
+            linkerSettings: [.linkedFramework("LocalAuthentication")]
+        ),
         .target(
             name: "CurrentsOwner",
             dependencies: ["CurrentsEngine", "CurrentsTransport"],

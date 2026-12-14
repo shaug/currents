@@ -157,12 +157,15 @@ or any other failure.
 Each endpoint accepts one connection that `PeerTrust` admits for the kind
 named in `hello`. XPC delivers the connection with the peer's first message,
 and the OS checks that message against the signing requirement before the
-owner sees it. The owner binds no session when it accepts the connection. The
+owner sees it. The endpoint exports `OwnerApproval` on an
+`authorizationHelper` connection and `OwnerSession` on every other, so only
+the helper can read or approve a pending preview, and the helper cannot call
+`send`. The owner binds no session when it accepts the connection. The
 first `handshake` binds an engine session with the kind's fixed client ID, a
 new session UUID and a new grant UUID, and answers the session UUID once the
 bind returns; a later `handshake` answers the same UUID. A peer that fails the
-requirement therefore never holds a session. A failed bind, or a `send` before
-any `handshake`, disconnects the client. `send` restarts the coordinator's idle
+requirement therefore never holds a session. A failed bind, or any other
+request before a `handshake`, disconnects the client. `send` restarts the coordinator's idle
 time and runs the request on the connection's own session, so a request that
 names another client's session is refused `unauthorized`. When a connection is
 invalidated or interrupted, the owner revokes its session once if `handshake`
@@ -184,8 +187,9 @@ Each client kind holds one scope:
 
 - `app` and `cli` read and send every command.
 - `importer` reads nothing, stages evidence and sends only `PublishImport`.
-- `mcp` and `authorizationHelper` read and send nothing through `send`.
-- Only `authorizationHelper` approves commands.
+- `mcp` reads and sends nothing through `send`.
+- `authorizationHelper` reads and sends nothing, and only it approves
+  commands.
 
 A command's result goes only to the client that submitted it.
 `GetCommandResult`, `Cancel` and an identical `Submit` answer a committed
@@ -222,6 +226,33 @@ own command. Each approval admits one command: once the helper approves a
 challenge, neither call answers it again. The synthetic build also accepts the
 approval text `synthetic` from the previewing session, and a production build
 refuses it.
+
+### The authorization helper
+
+`ApprovalHelper`, in the macOS-only `CurrentsApproval` target
+(`native/CurrentsPlatform/Sources/CurrentsApproval/ApprovalHelper.swift`),
+approves one pending preview for the owner. It links `CurrentsTransport` and
+LocalAuthentication and no Rust, so it runs in its own process. Given the
+previewing session and the command, `run` takes these steps in order, and each
+refusal ends the run before the next step:
+
+1. It connects as `authorizationHelper` through `XPCClient`, which speaks
+   `OwnerApproval`. A failed connection ends the run as `ownerUnavailable`.
+2. It reads the pending preview with `pending`. When no challenge awaits
+   approval, the run ends as `noPending` before the owner sees anything.
+3. It shows the owner an `ApprovalSummary` through its `ApprovalPresenter`:
+   the decision kind, each account in the approval scope, each effect amount
+   as the engine wrote it, the counts of records and invalidations, each
+   warning class, the command ID and the challenge's issue time. A decline
+   ends the run as `declined`.
+4. It asks the owner to authenticate through its `OwnerAuthenticator`.
+   `LocalOwnerAuthenticator` evaluates `deviceOwnerAuthentication` on a new
+   `LAContext` for each call, so an earlier authentication never counts. A
+   failure ends the run as `notAuthenticated`.
+5. It approves with the challenge's nonce and the preview's digest, and
+   answers `approved` once the engine records the approval. An approval the
+   engine refuses, because the challenge expired or a new preview replaced
+   it, answers `noPending`.
 
 ### Reconnection and retries
 

@@ -53,7 +53,8 @@ pub(super) const SHARED_TESTS: &[&str] = &["cur_004_4()", "cur_004_actor_c_round
 
 /// The Swift tests only macOS runs: the bundle launch, the Rust engine and
 /// the owner host's key custody and backups, and the owner process, its XPC
-/// peer checks, its session binds and its LaunchAgent registration.
+/// peer checks, its session binds, its LaunchAgent registration and the
+/// authorization helper's approvals.
 pub(super) const MACOS_TESTS: &[&str] = &[
     "cur_004_1()",
     "cur_034_engine_opens_and_closes()",
@@ -93,6 +94,8 @@ pub(super) const MACOS_TESTS: &[&str] = &[
     "cur_036_lock_before_handshake()",
     "cur_036_client_scopes()",
     "cur_036_host_session_renewal()",
+    "cur_036_helper_approval()",
+    "cur_036_helper_refusals()",
 ];
 
 pub(super) fn linux_build_args(target: &str) -> Vec<&str> {
