@@ -6,10 +6,11 @@ use crate::activity_predicate::civil_date;
 use crate::dependencies::{current_index, live};
 use crate::organization::{OrganizationEngine, ResolvedFieldV1};
 use crate::paging::{Listing, Pager};
+use crate::position::leg_shown;
 use currents_types::{
     amount::Amount,
     errors::EngineError,
-    ids::{AccountId, OrganizationId, RecordId, ReviewId, UnitId},
+    ids::{AccountId, LegId, OrganizationId, RecordId, ReviewId, UnitId},
     ledger::FinancialLegV1,
     organization::{OrganizationFieldV1, OrganizationValueV1},
     queries::{ReviewFilterV1, ReviewItemV1, ReviewResponseV1, UnreviewedActivityV1},
@@ -142,7 +143,10 @@ impl ReviewEngine {
             state,
             reviews.filter(|review| {
                 visible.is_none_or(|visible| {
-                    (review.targets.iter()).all(|target| visible_leg(state, visible, *target))
+                    (review.targets.iter()).all(|target| {
+                        LegId::new(target.uuid())
+                            .is_some_and(|leg| leg_shown(state, Some(visible), leg))
+                    })
                 })
             }),
         );
@@ -221,14 +225,6 @@ fn governing_of<'s>(
         .into_iter()
         .map(|(target, (_, review))| (target, review))
         .collect()
-}
-
-/// Whether record `id` is a leg on an account `visible` holds.
-fn visible_leg(state: &DomainState, visible: &BTreeSet<AccountId>, id: RecordId) -> bool {
-    matches!(
-        state.records().get(&id),
-        Some(AuthoritativeRecordV1::FinancialLeg(leg)) if visible.contains(&leg.account_id)
-    )
 }
 
 /// An inbox item's sort key: its target, whether it is unreviewed activity,

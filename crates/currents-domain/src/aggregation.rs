@@ -741,12 +741,7 @@ pub(crate) fn transfer_heads(
     state: &DomainState,
     visible: Option<&BTreeSet<AccountId>>,
 ) -> Vec<AssociationRevisionV1> {
-    let records = state.records();
-    let shown = |id: &LegId| {
-        visible.is_none_or(|visible| {
-            (records.find(*id)).is_some_and(|leg| visible.contains(&leg.account_id))
-        })
-    };
+    let shown = |leg: &LegId| crate::position::leg_shown(state, visible, *leg);
     let mut heads: Vec<_> = current_heads(state)
         .into_values()
         .filter(|h| h.kind == RelationshipKind::Transfer && h.legs.iter().all(shown))

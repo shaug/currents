@@ -281,6 +281,18 @@ fn anchor(
     Ok(Some((anchor, segment)))
 }
 
+/// Whether `leg` is a leg on one of the `visible` accounts, or any leg
+/// without `visible`.
+pub(crate) fn leg_shown(
+    state: &DomainState,
+    visible: Option<&BTreeSet<AccountId>>,
+    leg: LegId,
+) -> bool {
+    visible.is_none_or(|visible| {
+        (state.records().find(leg)).is_some_and(|leg| visible.contains(&leg.account_id))
+    })
+}
+
 /// Whether `component` is on one of the `visible` accounts, or on any
 /// account without `visible`.
 pub(crate) fn shown(

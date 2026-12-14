@@ -109,11 +109,7 @@ impl ReportEngine {
         let pager = Pager::new(Listing::Report, basis, &json!(unpaged))?;
 
         let records = state.records();
-        let shown = |id: &LegId| {
-            visible.is_none_or(|visible| {
-                (records.find(*id)).is_some_and(|leg| visible.contains(&leg.account_id))
-            })
-        };
+        let shown = |leg: &LegId| crate::position::leg_shown(state, visible, *leg);
         let mut transfers = BTreeSet::new();
         if grouping != ReportGroupingV1::Account {
             for head in transfer_heads(state, visible) {
