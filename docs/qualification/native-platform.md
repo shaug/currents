@@ -52,7 +52,7 @@ tests` JSON, rejects missing/skipped/failed or duplicate test cases, and require
 `cur_036_helper_refusals()`, `cur_036_helper_bundle()`,
 `cur_037_owner_states()`, `cur_037_app_bundle()`,
 `cur_037_directory_wire()`, `cur_037_directory_engine()`, `cur_039_4()`,
-`cur_039_3()`, `cur_039_exit_statuses()`, `cur_039_app_quit()`,
+`cur_039_3()`, `cur_039_1()`, `cur_039_exit_statuses()`, `cur_039_app_quit()`,
 `cur_039_cli_bundle()`,
 `cur_040_agent_scope()`, `cur_040_mcp_tools()`, `cur_040_3()`, `cur_040_4()`,
 `cur_040_mcp_bundle()`, `cur_037_read_parity()`, `cur_037_4()`,
@@ -183,6 +183,14 @@ outcome sends no `Submit`, and that a dropped session names `currents result`
 and submits nothing more. It also runs `BundledHelper` on the built
 `currents-approve`, which exits 69 within ten seconds, on a missing path and
 on a script that a signal stops.
+`cur_039_1()` runs the CLI over the Rust engine and one dataset that
+`submit` sets up with `DefineDataset`, then creates an account with no
+opening. It reads the head from `currents directory`. For `result` on the
+creation, a `preview` of the creation at the head before it and a household
+`QueryPosition` of the new account, it checks that the `--json` `response`
+equals the bytes a raw `cli` client gets for the same request, with a
+`Committed` result and exit 0, a `stale_basis` error and exit 1, and an
+answer that lists `unknown_opening` and exits 0.
 The `cur_040_*` tests in `native/Tests/MCPBridgeTests.swift` run
 `MCPServer` over a fake `OwnerChannel` and open no dataset.
 `cur_040_mcp_tools()` checks that `tools/list` gives exactly the tools in
