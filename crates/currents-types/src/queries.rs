@@ -13,7 +13,7 @@ use crate::{
     },
     ledger::{AccountClass, Lifecycle, UnitKind},
     measure::{Money, Quantity, Rate},
-    organization::OrganizationFieldV1,
+    organization::{LegValuesV1, OrganizationFieldV1},
     planning::CivilDateV1,
     reconciliation::ClaimReasonV1,
     records::{ReviewDisposition, ReviewRecordV1},
@@ -188,21 +188,22 @@ dto!(HistoryFilterV1 { listing:HistoryListingV1, accounts:Vec<AccountId>, compon
 // `page_cursor` is the `next_cursor` of the page before (C09).
 dto!(ReviewFilterV1 { targets:Vec<RecordId>, dispositions:Vec<ReviewDisposition>, new_counterparty:bool, min_amount:Option<Amount>, suspected_duplicate:bool, page_cursor:Option<String> });
 // A live leg that no review record names, with the leg's own account,
-// amount and dates (C09).
+// amount and dates, and its resolved values (C09).
 dto!(UnreviewedActivityV1 {
     leg: LegId,
     account: AccountId,
     amount: Amount,
     effective: TemporalValue,
-    posting: TemporalValue
+    posting: TemporalValue,
+    values: LegValuesV1
 });
 // One review inbox item: a governing review record, or a live leg no review
 // record names (C09).
-tagged!(ReviewItemV1 { Recorded(ReviewRecordV1), Unreviewed(UnreviewedActivityV1) });
+tagged!(ReviewItemV1 { Recorded(ReviewRecordV1), Unreviewed(Box<UnreviewedActivityV1>) });
 // One page of the inbox items a review query selects, and the cursor of the
 // next page, absent on the last (C09).
 dto!(ReviewResponseV1 { items:Vec<ReviewItemV1>, next_cursor:Option<String> });
-dto!(HistoryItemV1 { leg:LegId, account:AccountId, amount:SourceValue<Amount>, effective:TemporalValue, posting:TemporalValue, organization:Vec<RecordId>, evidence:Vec<RecordId> });
+dto!(HistoryItemV1 { leg:LegId, account:AccountId, amount:SourceValue<Amount>, effective:TemporalValue, posting:TemporalValue, organization:Vec<RecordId>, evidence:Vec<RecordId>, values:LegValuesV1 });
 dto!(IncompleteBucketV1 { accounts:Vec<AccountId>, scope:DateScope, missing_inputs:Vec<MissingInputV1> });
 // One page of a history query: the lists its listing names are filled and
 // every other list is empty (C09).

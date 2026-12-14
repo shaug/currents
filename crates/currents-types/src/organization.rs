@@ -10,6 +10,7 @@ use crate::{
     },
     records::RevisionV1,
     tagged,
+    time::SourceValue,
 };
 /// What one organization record is, with the fields its kind holds: a party;
 /// an alias, whose text names `party`, a party's first version; a category
@@ -284,3 +285,48 @@ pub struct OwnerValue {
 // without one, and `Replace` supersedes it.
 choices!(OverrideActionV1 { Preserve, Replace });
 tagged!(OrganizationValueV1 { Reference(OrganizationId), Text(String) });
+// Where a leg's value for one field comes from, in precedence order.
+choices!(OrganizationTierV1 {
+    Owner,
+    AccountRule,
+    DatasetRule,
+    Provider
+});
+/// A leg's value for one field: the first tier's answer, or unknown when no
+/// tier has one. A conflict means the tier holds different values. Tags are
+/// a set sorted by ID, and a split's portions are sorted by category.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(tag = "kind", content = "value", deny_unknown_fields)]
+pub enum ResolvedValueV1 {
+    Known {
+        tier: OrganizationTierV1,
+        value: OrganizationValueV1,
+    },
+    Conflict {
+        tier: OrganizationTierV1,
+    },
+    Tags {
+        tier: OrganizationTierV1,
+        tags: Vec<OrganizationId>,
+    },
+    Split {
+        tier: OrganizationTierV1,
+        portions: Vec<CategoryPortionV1>,
+    },
+    Unknown,
+}
+impl Schema for ResolvedValueV1 {
+    fn schema() -> serde_json::Value {
+        let tier = OrganizationTierV1::schema();
+        serde_json::json!({"oneOf":[
+            {"type":"object","additionalProperties":false,"required":["kind","value"],"properties":{"kind":{"const":"Known"},"value":{"type":"object","additionalProperties":false,"required":["tier","value"],"properties":{"tier":tier,"value":OrganizationValueV1::schema()}}}},
+            {"type":"object","additionalProperties":false,"required":["kind","value"],"properties":{"kind":{"const":"Conflict"},"value":{"type":"object","additionalProperties":false,"required":["tier"],"properties":{"tier":tier}}}},
+            {"type":"object","additionalProperties":false,"required":["kind","value"],"properties":{"kind":{"const":"Tags"},"value":{"type":"object","additionalProperties":false,"required":["tier","tags"],"properties":{"tier":tier,"tags":Vec::<OrganizationId>::schema()}}}},
+            {"type":"object","additionalProperties":false,"required":["kind","value"],"properties":{"kind":{"const":"Split"},"value":{"type":"object","additionalProperties":false,"required":["tier","portions"],"properties":{"tier":tier,"portions":Vec::<CategoryPortionV1>::schema()}}}},
+            {"type":"object","additionalProperties":false,"required":["kind"],"properties":{"kind":{"const":"Unknown"}}}
+        ]})
+    }
+}
+// A leg's resolved party, category and tags, and the description its
+// source reported (C09).
+dto!(LegValuesV1 { party:ResolvedValueV1, category:ResolvedValueV1, tags:ResolvedValueV1, description:SourceValue<String> });

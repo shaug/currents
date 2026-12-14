@@ -14,7 +14,9 @@ use crate::{
     investments::{DisposalV1, LotSelectionV1, UnknownValueV1, UnrealizedGapV1, UnrealizedV1},
     ledger::{CorrectionChangeV1, RecognitionCorrectionRemapV1, UnitDefinition},
     loans::LoanAmountV1,
-    organization::{OrganizationKindV1, OrganizationSourceV1, RuleScopeV1, ValueChangeV1},
+    organization::{
+        OrganizationKindV1, OrganizationSourceV1, ResolvedValueV1, RuleScopeV1, ValueChangeV1,
+    },
     planning::{CivilDateV1, ForecastMonthsV1},
     policy::{FreshnessSourceV1, PolicyChangeV1, PolicySettingV1},
     queries::{AggregateV1, ReportGroupV1, ReportKindV1},
@@ -240,6 +242,26 @@ impl Walk for OrganizationKindV1 {
             Self::Category { parent } | Self::Tag { parent } => parent.walk(walker),
             Self::Note { targets } => targets.walk(walker),
             Self::Party => {}
+        }
+    }
+}
+impl Walk for ResolvedValueV1 {
+    fn walk(&self, walker: &mut dyn Walker) {
+        match self {
+            Self::Known { tier, value } => {
+                tier.walk(walker);
+                value.walk(walker);
+            }
+            Self::Conflict { tier } => tier.walk(walker),
+            Self::Tags { tier, tags } => {
+                tier.walk(walker);
+                tags.walk(walker);
+            }
+            Self::Split { tier, portions } => {
+                tier.walk(walker);
+                portions.walk(walker);
+            }
+            Self::Unknown => {}
         }
     }
 }

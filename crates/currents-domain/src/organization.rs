@@ -22,9 +22,10 @@ use currents_types::{
     ledger::{AuthorityKind, FinancialLegV1},
     organization::{
         AssignedValueV1, CategoryPortionV1, CategoryRatioV1, CategorySplitV1, LegValueV1,
-        OrganizationAssignmentV1, OrganizationChangeV1, OrganizationFieldV1, OrganizationKindV1,
-        OrganizationRecordV1, OrganizationSourceV1, OrganizationValueV1, OverrideActionV1,
-        OwnerValue, SplitRuleV1, ValueChangeV1,
+        LegValuesV1, OrganizationAssignmentV1, OrganizationChangeV1, OrganizationFieldV1,
+        OrganizationKindV1, OrganizationRecordV1, OrganizationSourceV1, OrganizationTierV1,
+        OrganizationValueV1, OverrideActionV1, OwnerValue, ResolvedValueV1, SplitRuleV1,
+        ValueChangeV1,
     },
     records::{AuthoritativeRecordV1, RevisionV1},
     results::{AccountingIntent, DecisionPlan, NoEffectV1},
@@ -52,15 +53,6 @@ pub struct OrganizationPreviewV1 {
     pub plan: DecisionPlan,
     pub skipped: Vec<LegId>,
     pub party_changes: Vec<LegId>,
-}
-
-/// Where a leg's value for one field comes from, in precedence order.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub enum OrganizationTierV1 {
-    Owner,
-    AccountRule,
-    DatasetRule,
-    Provider,
 }
 
 /// A leg's value for one field: the first tier's answer and the records it
@@ -93,6 +85,32 @@ pub enum ResolvedFieldV1 {
         sources: Vec<RecordId>,
     },
     Unknown,
+}
+
+impl ResolvedFieldV1 {
+    /// The records behind the value, sorted.
+    pub fn sources(&self) -> &[RecordId] {
+        match self {
+            Self::Known { sources, .. }
+            | Self::Conflict { sources, .. }
+            | Self::Tags { sources, .. }
+            | Self::Split { sources, .. } => sources,
+            Self::Unknown => &[],
+        }
+    }
+}
+
+/// The wire form of a resolved value: the value without its sources.
+impl From<ResolvedFieldV1> for ResolvedValueV1 {
+    fn from(field: ResolvedFieldV1) -> Self {
+        match field {
+            ResolvedFieldV1::Known { tier, value, .. } => Self::Known { tier, value },
+            ResolvedFieldV1::Conflict { tier, .. } => Self::Conflict { tier },
+            ResolvedFieldV1::Tags { tier, tags, .. } => Self::Tags { tier, tags },
+            ResolvedFieldV1::Split { tier, portions, .. } => Self::Split { tier, portions },
+            ResolvedFieldV1::Unknown => Self::Unknown,
+        }
+    }
 }
 
 /// An assignment's ID derives from its field, leg and its prior revision, so
@@ -236,6 +254,13 @@ impl OrganizationEngine {
         field: OrganizationFieldV1,
     ) -> Result<ResolvedFieldV1, EngineError> {
         resolver.resolve(leg, field)
+    }
+
+    /// `leg`'s resolved party, category and tags, as `resolve` resolves
+    /// them, and the description its source reported.
+    pub fn values(resolver: &Resolver, leg: LegId) -> Result<LegValuesV1, EngineError> {
+        let fields = resolver.fields(leg)?;
+        resolver.values(leg, fields)
     }
 
     /// The provider tier's answer alone for `leg` and `field`, which an owner
@@ -625,6 +650,49 @@ impl<'a> Resolver<'a> {
             }
         }
         self.provider(leg, field)
+    }
+
+    /// `leg`'s resolved party, category and tags, in that order.
+    pub(crate) fn fields(&self, leg: LegId) -> Result<[ResolvedFieldV1; 3], EngineError> {
+        Ok([
+            self.resolve(leg, OrganizationFieldV1::Party)?,
+            self.resolve(leg, OrganizationFieldV1::Category)?,
+            self.resolve(leg, OrganizationFieldV1::Tag)?,
+        ])
+    }
+
+    /// `leg`'s values from its resolved `[party, category, tags]` and the
+    /// `description` reported field of the latest version of the
+    /// observation its first allocation names. The description is
+    /// `Missing` when the leg has no allocation or the observation reports
+    /// no such field, and `Deleted` when that version is a tombstone.
+    pub(crate) fn values(
+        &self,
+        leg: LegId,
+        [party, category, tags]: [ResolvedFieldV1; 3],
+    ) -> Result<LegValuesV1, EngineError> {
+        let Some(record) = self.records.find(leg) else {
+            return Err(EngineError::refused("legs").naming(leg));
+        };
+        let description = match record.allocations.first() {
+            None => SourceValue::Missing,
+            Some(first) => {
+                let observation = self.latest(first.observation)?;
+                if observation.tombstone_of.is_some() {
+                    SourceValue::Deleted
+                } else {
+                    (observation.reported_fields.iter())
+                        .find(|f| f.name == "description")
+                        .map_or(SourceValue::Missing, |f| f.value.clone())
+                }
+            }
+        };
+        Ok(LegValuesV1 {
+            party: party.into(),
+            category: category.into(),
+            tags: tags.into(),
+            description,
+        })
     }
 
     /// `leg`'s record and the latest version of each observation its
