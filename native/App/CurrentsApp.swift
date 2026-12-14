@@ -103,6 +103,7 @@ struct CurrentsApp: App {
             EvidenceView(model: explanation, row: opened.row) { self.opened = nil } perform: { action in
                 Task {
                     guard action == .retry else { return await read(after: action) }
+                    await model.retry()
                     await explanation.load(component: component, at: opened.basis)
                 }
             }
