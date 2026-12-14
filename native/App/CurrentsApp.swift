@@ -18,19 +18,37 @@ struct CurrentsApp: App {
     @State private var selection: Sidebar?
     /// The row whose evidence the detail shows, and the basis it read at.
     @State private var opened: (row: PositionRow, basis: ReadBasis)?
+    /// Where the positions' and the inbox's effective scope ends: today in
+    /// the owner's calendar, or the fixture's date.
+    private let today: CivilDate
 
     init() {
         let link = Self.link()
         _model = State(initialValue: OwnerStatusModel(
             registration: OwnerRegistration(service: SystemAgentService()), link: link
         ))
-        let read = ReadClient(link: link)
+        let day = Calendar.current.dateComponents([.year, .month, .day], from: Date())
+        var today = CivilDate(year: day.year ?? 1970, month: day.month ?? 1, day: day.day ?? 1)
+        var read = ReadClient(link: link)
+        var newID: () -> UUID = UUID.init
+        #if DEBUG
+        // A fixture answers only the requests it recorded, so the app sends
+        // them at the fixture's instant and date and with its command IDs.
+        if let fixture = link as? FixtureLink, let instant = fixture.instant {
+            read = ReadClient(link: link, clock: { instant })
+            today = fixture.end ?? today
+            var recorded = fixture.commands.makeIterator()
+            newID = { recorded.next() ?? UUID() }
+        }
+        #endif
+        self.today = today
         let directory = DirectoryModel(read: read)
+        let commands = CommandFlow(read: read, link: link, launcher: Self.launcher(for: link), newID: newID)
         _directory = State(initialValue: directory)
-        _review = State(initialValue: ReviewModel(read: read, directory: directory, settings: .standard))
+        _commands = State(initialValue: commands)
+        _review = State(initialValue: ReviewModel(read: read, directory: directory, flow: commands, settings: .standard))
         _positions = State(initialValue: PositionModel(read: read, directory: directory))
         _explanation = State(initialValue: ExplanationModel(read: read))
-        _commands = State(initialValue: CommandFlow(read: read, link: link, launcher: Self.launcher(for: link)))
     }
 
     /// The bundled authorization helper. Over a `FixtureLink`, which has no
@@ -61,12 +79,13 @@ struct CurrentsApp: App {
         Window("Currents", id: "main") {
             NavigationSplitView { sidebar } detail: { detail }
             .onChange(of: selection) { opened = nil }
+            .onChange(of: commands.state) { Task { await review.afterCommand() } }
             .task {
                 await model.refresh()
                 await directory.load()
-                await positions.load(effectiveEnd: Self.today)
+                await positions.load(effectiveEnd: today)
             }
-            .sheet(isPresented: Binding { commands.state != .idle } set: { if !$0 { commands.cancel() } }) {
+            .sheet(isPresented: Binding { commands.state != .idle } set: { if !$0 { _ = commands.close() } }) {
                 ApprovalSheet(flow: commands, directory: directory.reading.value)
             }
         }
@@ -76,6 +95,13 @@ struct CurrentsApp: App {
                 ForEach(OwnerAction.allCases, id: \.self) { action in
                     Button(action.title) { Task { await model.perform(action) } }
                         .disabled(model.status.action != action)
+                }
+            }
+            CommandMenu("Review") {
+                ForEach(Array(Self.marks.enumerated()), id: \.element) { index, disposition in
+                    Button("Mark \(disposition.rawValue)") { Task { await review.mark(disposition, reason: review.reason) } }
+                        .keyboardShortcut(KeyEquivalent(Character("\(index + 1)")))
+                        .disabled(selection != .review || review.selection.isEmpty || commands.state != .idle)
                 }
             }
             CommandGroup(before: .toolbar) {
@@ -105,7 +131,7 @@ struct CurrentsApp: App {
     /// owner's status, the directory's reading and the positions.
     @ViewBuilder private var detail: some View {
         if selection == .review {
-            ReviewView(model: review, units: directory.reading.value?.units ?? [], today: Self.today)
+            ReviewView(model: review, units: directory.reading.value?.units ?? [], today: today)
         } else {
             VStack(spacing: 16) {
                 OwnerStatusView(model: model)
@@ -133,11 +159,8 @@ struct CurrentsApp: App {
         }
     }
 
-    /// Today in the owner's calendar, where the inbox's effective scope ends.
-    private static var today: CivilDate {
-        let day = Calendar.current.dateComponents([.year, .month, .day], from: Date())
-        return CivilDate(year: day.year ?? 1970, month: day.month ?? 1, day: day.day ?? 1)
-    }
+    /// The Review menu's marks, on Command-1 to Command-4.
+    private static let marks: [ReviewDisposition] = [.reviewed, .flagged, .resolved, .unreviewed]
 
     /// Unlocks or reconnects as `action` asks, closes any evidence, then
     /// reads the directory and the positions again.
@@ -149,7 +172,7 @@ struct CurrentsApp: App {
         }
         opened = nil
         await directory.load()
-        await positions.load(effectiveEnd: Self.today)
+        await positions.load(effectiveEnd: today)
     }
 
     /// Shows `row`'s evidence, read at the basis of the positions it is in.

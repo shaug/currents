@@ -839,5 +839,1118 @@
         "processed_head": "12"
       }
     }
+  },
+  {
+    "request": {
+      "kind": "Query",
+      "value": {
+        "kind": "QueryPosition",
+        "value": {
+          "basis": {
+            "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+            "effective_scope": {
+              "basis": "Effective",
+              "end": "2026-11-15",
+              "start": null
+            },
+            "evaluation_instant": "2026-11-15T12:00:00Z",
+            "query_semantics_version": 1,
+            "selection_policy_version": 1,
+            "through_commit": "12",
+            "unit_catalog_version": 1
+          },
+          "scope": {
+            "accounts": [],
+            "components": [
+              "00000000-0000-0000-0000-000000000011",
+              "00000000-0000-0000-0000-000000000051"
+            ]
+          }
+        }
+      }
+    },
+    "response": {
+      "kind": "Query",
+      "value": {
+        "basis": {
+          "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+          "effective_scope": {
+            "basis": "Effective",
+            "end": "2026-11-15",
+            "start": null
+          },
+          "evaluation_instant": "2026-11-15T12:00:00Z",
+          "query_semantics_version": 1,
+          "selection_policy_version": 1,
+          "through_commit": "12",
+          "unit_catalog_version": 1
+        },
+        "health": [
+          "healthy"
+        ],
+        "output": {
+          "kind": "Position",
+          "value": {
+            "aggregate": {
+              "kind": "Indeterminate",
+              "value": {
+                "components": [
+                  {
+                    "amount": {
+                      "state": "Unknown"
+                    },
+                    "component": "00000000-0000-0000-0000-000000000011",
+                    "evidence": []
+                  },
+                  {
+                    "amount": {
+                      "state": "Unknown"
+                    },
+                    "component": "00000000-0000-0000-0000-000000000051",
+                    "evidence": []
+                  }
+                ],
+                "obstructions": [
+                  "unknown_opening",
+                  "unsupported_class"
+                ]
+              }
+            },
+            "anchored_balance": [],
+            "assertions": [],
+            "basis": {
+              "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+              "effective_scope": {
+                "basis": "Effective",
+                "end": "2026-11-15",
+                "start": null
+              },
+              "evaluation_instant": "2026-11-15T12:00:00Z",
+              "query_semantics_version": 1,
+              "selection_policy_version": 1,
+              "through_commit": "12",
+              "unit_catalog_version": 1
+            },
+            "conversions": [],
+            "coverage": [],
+            "discrepancies": [],
+            "freshness": [],
+            "manual_assertions": [],
+            "missing_inputs": [
+              "unknown_opening"
+            ],
+            "movements": [
+              {
+                "account": "00000000-0000-0000-0000-000000000010",
+                "component": "00000000-0000-0000-0000-000000000011",
+                "count": 6,
+                "net_movement": {
+                  "state": "Known",
+                  "value": {
+                    "coefficient": "-384",
+                    "scale": 0,
+                    "unit_id": "00000000-0000-0000-0000-000000000001"
+                  }
+                }
+              },
+              {
+                "account": "00000000-0000-0000-0000-000000000050",
+                "component": "00000000-0000-0000-0000-000000000051",
+                "count": 0,
+                "net_movement": {
+                  "state": "Known",
+                  "value": {
+                    "coefficient": "0",
+                    "scale": 0,
+                    "unit_id": "00000000-0000-0000-0000-000000000001"
+                  }
+                }
+              }
+            ],
+            "ownership_effects": [],
+            "pending": [],
+            "scope": {
+              "accounts": [],
+              "components": [
+                "00000000-0000-0000-0000-000000000011",
+                "00000000-0000-0000-0000-000000000051"
+              ]
+            },
+            "selected_basis": [],
+            "unlisted": [
+              {
+                "assertions": 0,
+                "component": "00000000-0000-0000-0000-000000000011",
+                "manual_assertions": 0,
+                "ownership_effects": 0
+              },
+              {
+                "assertions": 0,
+                "component": "00000000-0000-0000-0000-000000000051",
+                "manual_assertions": 0,
+                "ownership_effects": 0
+              }
+            ],
+            "valuations": []
+          }
+        },
+        "processed_head": "12"
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "Preview",
+      "value": {
+        "command_id": "00000000-0000-0000-0000-000000003500",
+        "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+        "expected_head": "12",
+        "operation": {
+          "kind": "SetReviewDisposition",
+          "value": {
+            "disposition": "Flagged",
+            "reason": "Synthetic: larger than usual",
+            "targets": [
+              "00000000-0000-0000-0000-000000003131"
+            ]
+          }
+        },
+        "protocol_version": 1
+      }
+    },
+    "response": {
+      "kind": "Preview",
+      "value": {
+        "approval_scope": {
+          "accounts": [
+            "00000000-0000-0000-0000-000000000010"
+          ],
+          "operation": "Review"
+        },
+        "closure_digest": "cbb92336a455cdb91e385bf0e001fcb72216b683d4a718dc8ae53efdc2345dd2",
+        "conflicts": [],
+        "conflicts_count": "0",
+        "digest": "00e8ad68fd7ecd8e6ce4ef2242f383fa2acd5afe874a9590329f8360ce539b7a",
+        "effects": {
+          "accounts": [
+            "00000000-0000-0000-0000-000000000010"
+          ],
+          "amounts": [],
+          "invalidations": [],
+          "records": [
+            "00000000-0000-0000-0000-000000064f80"
+          ]
+        },
+        "expected_head": "12",
+        "party_changes": [],
+        "party_changes_count": "0",
+        "skipped": [],
+        "skipped_count": "0",
+        "warnings": []
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "Submit",
+      "value": {
+        "authorization": {
+          "approval": "helper",
+          "capability": "",
+          "session": "00000000-0000-0000-0000-000000000321"
+        },
+        "body": {
+          "command_id": "00000000-0000-0000-0000-000000003500",
+          "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+          "expected_head": "12",
+          "operation": {
+            "kind": "SetReviewDisposition",
+            "value": {
+              "disposition": "Flagged",
+              "reason": "Synthetic: larger than usual",
+              "targets": [
+                "00000000-0000-0000-0000-000000003131"
+              ]
+            }
+          },
+          "protocol_version": 1
+        }
+      }
+    },
+    "response": {
+      "kind": "Result",
+      "value": {
+        "command_id": "00000000-0000-0000-0000-000000003500",
+        "commit": "13",
+        "digest": "00e8ad68fd7ecd8e6ce4ef2242f383fa2acd5afe874a9590329f8360ce539b7a",
+        "effects": {
+          "accounts": [
+            "00000000-0000-0000-0000-000000000010"
+          ],
+          "amounts": [],
+          "invalidations": [],
+          "records": [
+            "00000000-0000-0000-0000-000000064f80"
+          ]
+        },
+        "health": [
+          "healthy"
+        ],
+        "rule_runs": [],
+        "state": "Committed"
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "Directory",
+      "value": {
+        "page_cursor": null
+      }
+    },
+    "response": {
+      "kind": "Directory",
+      "value": {
+        "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+        "entries": [
+          {
+            "kind": "Unit",
+            "value": {
+              "exponent": 2,
+              "kind": "Currency",
+              "native_code": "USD",
+              "unit_id": "00000000-0000-0000-0000-000000000001"
+            }
+          },
+          {
+            "kind": "Component",
+            "value": {
+              "account_class": "Asset",
+              "account_id": "00000000-0000-0000-0000-000000000010",
+              "component_id": "00000000-0000-0000-0000-000000000011",
+              "display_name": "Synthetic checking",
+              "lifecycle": "Open",
+              "unit_id": "00000000-0000-0000-0000-000000000001"
+            }
+          },
+          {
+            "kind": "Component",
+            "value": {
+              "account_class": "Expense",
+              "account_id": "00000000-0000-0000-0000-000000000050",
+              "component_id": "00000000-0000-0000-0000-000000000051",
+              "display_name": "Synthetic dining",
+              "lifecycle": "Open",
+              "unit_id": "00000000-0000-0000-0000-000000000001"
+            }
+          },
+          {
+            "kind": "Organization",
+            "value": {
+              "field": "Party",
+              "id": "00000000-0000-0000-0000-000000000600",
+              "parent": null,
+              "text": "Corner Cafe"
+            }
+          },
+          {
+            "kind": "Organization",
+            "value": {
+              "field": "Party",
+              "id": "00000000-0000-0000-0000-000000000601",
+              "parent": null,
+              "text": "Harbor Books"
+            }
+          },
+          {
+            "kind": "Organization",
+            "value": {
+              "field": "Category",
+              "id": "00000000-0000-0000-0000-000000000610",
+              "parent": null,
+              "text": "Dining"
+            }
+          },
+          {
+            "kind": "Organization",
+            "value": {
+              "field": "Tag",
+              "id": "00000000-0000-0000-0000-000000000620",
+              "parent": null,
+              "text": "Gifts"
+            }
+          }
+        ],
+        "health": [
+          "healthy"
+        ],
+        "next_cursor": null,
+        "processed_head": "13",
+        "query_semantics_version": 1,
+        "selection_policy_version": 1,
+        "through_commit": "13",
+        "unit_catalog_version": 1
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "Query",
+      "value": {
+        "kind": "QueryReview",
+        "value": {
+          "basis": {
+            "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+            "effective_scope": {
+              "basis": "Effective",
+              "end": "2026-11-15",
+              "start": null
+            },
+            "evaluation_instant": "2026-11-15T12:00:00Z",
+            "query_semantics_version": 1,
+            "selection_policy_version": 1,
+            "through_commit": "13",
+            "unit_catalog_version": 1
+          },
+          "filter": {
+            "dispositions": [],
+            "min_amount": null,
+            "new_counterparty": false,
+            "page_cursor": null,
+            "suspected_duplicate": false,
+            "targets": []
+          }
+        }
+      }
+    },
+    "response": {
+      "kind": "Query",
+      "value": {
+        "basis": {
+          "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+          "effective_scope": {
+            "basis": "Effective",
+            "end": "2026-11-15",
+            "start": null
+          },
+          "evaluation_instant": "2026-11-15T12:00:00Z",
+          "query_semantics_version": 1,
+          "selection_policy_version": 1,
+          "through_commit": "13",
+          "unit_catalog_version": 1
+        },
+        "health": [
+          "healthy"
+        ],
+        "output": {
+          "kind": "Review",
+          "value": {
+            "items": [
+              {
+                "kind": "Unreviewed",
+                "value": {
+                  "account": "00000000-0000-0000-0000-000000000010",
+                  "amount": {
+                    "coefficient": "-30",
+                    "scale": 0,
+                    "unit_id": "00000000-0000-0000-0000-000000000001"
+                  },
+                  "effective": {
+                    "civil": "2026-11-02",
+                    "kind": "Date",
+                    "original_text": "2026-11-02"
+                  },
+                  "leg": "00000000-0000-0000-0000-000000003101",
+                  "posting": {
+                    "civil": "2026-11-02",
+                    "kind": "Date",
+                    "original_text": "2026-11-02"
+                  },
+                  "values": {
+                    "category": {
+                      "kind": "Known",
+                      "value": {
+                        "tier": "Owner",
+                        "value": {
+                          "kind": "Reference",
+                          "value": "00000000-0000-0000-0000-000000000610"
+                        }
+                      }
+                    },
+                    "description": {
+                      "state": "Missing"
+                    },
+                    "party": {
+                      "kind": "Known",
+                      "value": {
+                        "tier": "Owner",
+                        "value": {
+                          "kind": "Reference",
+                          "value": "00000000-0000-0000-0000-000000000601"
+                        }
+                      }
+                    },
+                    "tags": {
+                      "kind": "Tags",
+                      "value": {
+                        "tags": [
+                          "00000000-0000-0000-0000-000000000620"
+                        ],
+                        "tier": "Owner"
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "kind": "Unreviewed",
+                "value": {
+                  "account": "00000000-0000-0000-0000-000000000010",
+                  "amount": {
+                    "coefficient": "-42",
+                    "scale": 0,
+                    "unit_id": "00000000-0000-0000-0000-000000000001"
+                  },
+                  "effective": {
+                    "civil": "2026-11-10",
+                    "kind": "Date",
+                    "original_text": "2026-11-10"
+                  },
+                  "leg": "00000000-0000-0000-0000-000000003111",
+                  "posting": {
+                    "civil": "2026-11-10",
+                    "kind": "Date",
+                    "original_text": "2026-11-10"
+                  },
+                  "values": {
+                    "category": {
+                      "kind": "Unknown"
+                    },
+                    "description": {
+                      "state": "Missing"
+                    },
+                    "party": {
+                      "kind": "Unknown"
+                    },
+                    "tags": {
+                      "kind": "Unknown"
+                    }
+                  }
+                }
+              },
+              {
+                "kind": "Unreviewed",
+                "value": {
+                  "account": "00000000-0000-0000-0000-000000000010",
+                  "amount": {
+                    "coefficient": "-42",
+                    "scale": 0,
+                    "unit_id": "00000000-0000-0000-0000-000000000001"
+                  },
+                  "effective": {
+                    "civil": "2026-11-12",
+                    "kind": "Date",
+                    "original_text": "2026-11-12"
+                  },
+                  "leg": "00000000-0000-0000-0000-000000003121",
+                  "posting": {
+                    "civil": "2026-11-12",
+                    "kind": "Date",
+                    "original_text": "2026-11-12"
+                  },
+                  "values": {
+                    "category": {
+                      "kind": "Unknown"
+                    },
+                    "description": {
+                      "state": "Missing"
+                    },
+                    "party": {
+                      "kind": "Unknown"
+                    },
+                    "tags": {
+                      "kind": "Unknown"
+                    }
+                  }
+                }
+              },
+              {
+                "kind": "Recorded",
+                "value": {
+                  "disposition": "Flagged",
+                  "id": "00000000-0000-0000-0000-000000064f80",
+                  "reason": "Synthetic: larger than usual",
+                  "targets": [
+                    "00000000-0000-0000-0000-000000003131"
+                  ]
+                }
+              },
+              {
+                "kind": "Unreviewed",
+                "value": {
+                  "account": "00000000-0000-0000-0000-000000000010",
+                  "amount": {
+                    "coefficient": "-12",
+                    "scale": 0,
+                    "unit_id": "00000000-0000-0000-0000-000000000001"
+                  },
+                  "effective": {
+                    "civil": "2026-11-03",
+                    "kind": "Date",
+                    "original_text": "2026-11-03"
+                  },
+                  "leg": "00000000-0000-0000-0000-000000003141",
+                  "posting": {
+                    "civil": "2026-11-03",
+                    "kind": "Date",
+                    "original_text": "2026-11-03"
+                  },
+                  "values": {
+                    "category": {
+                      "kind": "Unknown"
+                    },
+                    "description": {
+                      "state": "Known",
+                      "value": "CORNER CAFE"
+                    },
+                    "party": {
+                      "kind": "Known",
+                      "value": {
+                        "tier": "Provider",
+                        "value": {
+                          "kind": "Reference",
+                          "value": "00000000-0000-0000-0000-000000000600"
+                        }
+                      }
+                    },
+                    "tags": {
+                      "kind": "Unknown"
+                    }
+                  }
+                }
+              },
+              {
+                "kind": "Recorded",
+                "value": {
+                  "disposition": "Flagged",
+                  "id": "00000000-0000-0000-0000-00000006b6d6",
+                  "reason": "Synthetic: unknown merchant",
+                  "targets": [
+                    "00000000-0000-0000-0000-000000003151"
+                  ]
+                }
+              }
+            ],
+            "next_cursor": null
+          }
+        },
+        "processed_head": "13"
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "Query",
+      "value": {
+        "kind": "QueryPosition",
+        "value": {
+          "basis": {
+            "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+            "effective_scope": {
+              "basis": "Effective",
+              "end": "2026-11-15",
+              "start": null
+            },
+            "evaluation_instant": "2026-11-15T12:00:00Z",
+            "query_semantics_version": 1,
+            "selection_policy_version": 1,
+            "through_commit": "13",
+            "unit_catalog_version": 1
+          },
+          "scope": {
+            "accounts": [],
+            "components": [
+              "00000000-0000-0000-0000-000000000011",
+              "00000000-0000-0000-0000-000000000051"
+            ]
+          }
+        }
+      }
+    },
+    "response": {
+      "kind": "Query",
+      "value": {
+        "basis": {
+          "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+          "effective_scope": {
+            "basis": "Effective",
+            "end": "2026-11-15",
+            "start": null
+          },
+          "evaluation_instant": "2026-11-15T12:00:00Z",
+          "query_semantics_version": 1,
+          "selection_policy_version": 1,
+          "through_commit": "13",
+          "unit_catalog_version": 1
+        },
+        "health": [
+          "healthy"
+        ],
+        "output": {
+          "kind": "Position",
+          "value": {
+            "aggregate": {
+              "kind": "Indeterminate",
+              "value": {
+                "components": [
+                  {
+                    "amount": {
+                      "state": "Unknown"
+                    },
+                    "component": "00000000-0000-0000-0000-000000000011",
+                    "evidence": []
+                  },
+                  {
+                    "amount": {
+                      "state": "Unknown"
+                    },
+                    "component": "00000000-0000-0000-0000-000000000051",
+                    "evidence": []
+                  }
+                ],
+                "obstructions": [
+                  "unknown_opening",
+                  "unsupported_class"
+                ]
+              }
+            },
+            "anchored_balance": [],
+            "assertions": [],
+            "basis": {
+              "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+              "effective_scope": {
+                "basis": "Effective",
+                "end": "2026-11-15",
+                "start": null
+              },
+              "evaluation_instant": "2026-11-15T12:00:00Z",
+              "query_semantics_version": 1,
+              "selection_policy_version": 1,
+              "through_commit": "13",
+              "unit_catalog_version": 1
+            },
+            "conversions": [],
+            "coverage": [],
+            "discrepancies": [],
+            "freshness": [],
+            "manual_assertions": [],
+            "missing_inputs": [
+              "unknown_opening"
+            ],
+            "movements": [
+              {
+                "account": "00000000-0000-0000-0000-000000000010",
+                "component": "00000000-0000-0000-0000-000000000011",
+                "count": 6,
+                "net_movement": {
+                  "state": "Known",
+                  "value": {
+                    "coefficient": "-384",
+                    "scale": 0,
+                    "unit_id": "00000000-0000-0000-0000-000000000001"
+                  }
+                }
+              },
+              {
+                "account": "00000000-0000-0000-0000-000000000050",
+                "component": "00000000-0000-0000-0000-000000000051",
+                "count": 0,
+                "net_movement": {
+                  "state": "Known",
+                  "value": {
+                    "coefficient": "0",
+                    "scale": 0,
+                    "unit_id": "00000000-0000-0000-0000-000000000001"
+                  }
+                }
+              }
+            ],
+            "ownership_effects": [],
+            "pending": [],
+            "scope": {
+              "accounts": [],
+              "components": [
+                "00000000-0000-0000-0000-000000000011",
+                "00000000-0000-0000-0000-000000000051"
+              ]
+            },
+            "selected_basis": [],
+            "unlisted": [
+              {
+                "assertions": 0,
+                "component": "00000000-0000-0000-0000-000000000011",
+                "manual_assertions": 0,
+                "ownership_effects": 0
+              },
+              {
+                "assertions": 0,
+                "component": "00000000-0000-0000-0000-000000000051",
+                "manual_assertions": 0,
+                "ownership_effects": 0
+              }
+            ],
+            "valuations": []
+          }
+        },
+        "processed_head": "13"
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "Directory",
+      "value": {
+        "page_cursor": null
+      }
+    },
+    "response": {
+      "kind": "Directory",
+      "value": {
+        "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+        "entries": [
+          {
+            "kind": "Unit",
+            "value": {
+              "exponent": 2,
+              "kind": "Currency",
+              "native_code": "USD",
+              "unit_id": "00000000-0000-0000-0000-000000000001"
+            }
+          },
+          {
+            "kind": "Component",
+            "value": {
+              "account_class": "Asset",
+              "account_id": "00000000-0000-0000-0000-000000000010",
+              "component_id": "00000000-0000-0000-0000-000000000011",
+              "display_name": "Synthetic checking",
+              "lifecycle": "Open",
+              "unit_id": "00000000-0000-0000-0000-000000000001"
+            }
+          },
+          {
+            "kind": "Component",
+            "value": {
+              "account_class": "Expense",
+              "account_id": "00000000-0000-0000-0000-000000000050",
+              "component_id": "00000000-0000-0000-0000-000000000051",
+              "display_name": "Synthetic dining",
+              "lifecycle": "Open",
+              "unit_id": "00000000-0000-0000-0000-000000000001"
+            }
+          },
+          {
+            "kind": "Organization",
+            "value": {
+              "field": "Party",
+              "id": "00000000-0000-0000-0000-000000000600",
+              "parent": null,
+              "text": "Corner Cafe"
+            }
+          },
+          {
+            "kind": "Organization",
+            "value": {
+              "field": "Party",
+              "id": "00000000-0000-0000-0000-000000000601",
+              "parent": null,
+              "text": "Harbor Books"
+            }
+          },
+          {
+            "kind": "Organization",
+            "value": {
+              "field": "Category",
+              "id": "00000000-0000-0000-0000-000000000610",
+              "parent": null,
+              "text": "Dining"
+            }
+          },
+          {
+            "kind": "Organization",
+            "value": {
+              "field": "Tag",
+              "id": "00000000-0000-0000-0000-000000000620",
+              "parent": null,
+              "text": "Gifts"
+            }
+          }
+        ],
+        "health": [
+          "healthy"
+        ],
+        "next_cursor": null,
+        "processed_head": "14",
+        "query_semantics_version": 1,
+        "selection_policy_version": 1,
+        "through_commit": "14",
+        "unit_catalog_version": 1
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "Query",
+      "value": {
+        "kind": "QueryReview",
+        "value": {
+          "basis": {
+            "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+            "effective_scope": {
+              "basis": "Effective",
+              "end": "2026-11-15",
+              "start": null
+            },
+            "evaluation_instant": "2026-11-15T12:00:00Z",
+            "query_semantics_version": 1,
+            "selection_policy_version": 1,
+            "through_commit": "14",
+            "unit_catalog_version": 1
+          },
+          "filter": {
+            "dispositions": [],
+            "min_amount": null,
+            "new_counterparty": false,
+            "page_cursor": null,
+            "suspected_duplicate": false,
+            "targets": []
+          }
+        }
+      }
+    },
+    "response": {
+      "kind": "Query",
+      "value": {
+        "basis": {
+          "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+          "effective_scope": {
+            "basis": "Effective",
+            "end": "2026-11-15",
+            "start": null
+          },
+          "evaluation_instant": "2026-11-15T12:00:00Z",
+          "query_semantics_version": 1,
+          "selection_policy_version": 1,
+          "through_commit": "14",
+          "unit_catalog_version": 1
+        },
+        "health": [
+          "healthy"
+        ],
+        "output": {
+          "kind": "Review",
+          "value": {
+            "items": [
+              {
+                "kind": "Unreviewed",
+                "value": {
+                  "account": "00000000-0000-0000-0000-000000000010",
+                  "amount": {
+                    "coefficient": "-30",
+                    "scale": 0,
+                    "unit_id": "00000000-0000-0000-0000-000000000001"
+                  },
+                  "effective": {
+                    "civil": "2026-11-02",
+                    "kind": "Date",
+                    "original_text": "2026-11-02"
+                  },
+                  "leg": "00000000-0000-0000-0000-000000003101",
+                  "posting": {
+                    "civil": "2026-11-02",
+                    "kind": "Date",
+                    "original_text": "2026-11-02"
+                  },
+                  "values": {
+                    "category": {
+                      "kind": "Known",
+                      "value": {
+                        "tier": "Owner",
+                        "value": {
+                          "kind": "Reference",
+                          "value": "00000000-0000-0000-0000-000000000610"
+                        }
+                      }
+                    },
+                    "description": {
+                      "state": "Missing"
+                    },
+                    "party": {
+                      "kind": "Known",
+                      "value": {
+                        "tier": "Owner",
+                        "value": {
+                          "kind": "Reference",
+                          "value": "00000000-0000-0000-0000-000000000601"
+                        }
+                      }
+                    },
+                    "tags": {
+                      "kind": "Tags",
+                      "value": {
+                        "tags": [
+                          "00000000-0000-0000-0000-000000000620"
+                        ],
+                        "tier": "Owner"
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "kind": "Unreviewed",
+                "value": {
+                  "account": "00000000-0000-0000-0000-000000000010",
+                  "amount": {
+                    "coefficient": "-42",
+                    "scale": 0,
+                    "unit_id": "00000000-0000-0000-0000-000000000001"
+                  },
+                  "effective": {
+                    "civil": "2026-11-10",
+                    "kind": "Date",
+                    "original_text": "2026-11-10"
+                  },
+                  "leg": "00000000-0000-0000-0000-000000003111",
+                  "posting": {
+                    "civil": "2026-11-10",
+                    "kind": "Date",
+                    "original_text": "2026-11-10"
+                  },
+                  "values": {
+                    "category": {
+                      "kind": "Unknown"
+                    },
+                    "description": {
+                      "state": "Missing"
+                    },
+                    "party": {
+                      "kind": "Unknown"
+                    },
+                    "tags": {
+                      "kind": "Unknown"
+                    }
+                  }
+                }
+              },
+              {
+                "kind": "Unreviewed",
+                "value": {
+                  "account": "00000000-0000-0000-0000-000000000010",
+                  "amount": {
+                    "coefficient": "-42",
+                    "scale": 0,
+                    "unit_id": "00000000-0000-0000-0000-000000000001"
+                  },
+                  "effective": {
+                    "civil": "2026-11-12",
+                    "kind": "Date",
+                    "original_text": "2026-11-12"
+                  },
+                  "leg": "00000000-0000-0000-0000-000000003121",
+                  "posting": {
+                    "civil": "2026-11-12",
+                    "kind": "Date",
+                    "original_text": "2026-11-12"
+                  },
+                  "values": {
+                    "category": {
+                      "kind": "Unknown"
+                    },
+                    "description": {
+                      "state": "Missing"
+                    },
+                    "party": {
+                      "kind": "Unknown"
+                    },
+                    "tags": {
+                      "kind": "Unknown"
+                    }
+                  }
+                }
+              },
+              {
+                "kind": "Recorded",
+                "value": {
+                  "disposition": "Flagged",
+                  "id": "00000000-0000-0000-0000-000000064f80",
+                  "reason": "Synthetic: larger than usual",
+                  "targets": [
+                    "00000000-0000-0000-0000-000000003131"
+                  ]
+                }
+              },
+              {
+                "kind": "Recorded",
+                "value": {
+                  "disposition": "Flagged",
+                  "id": "00000000-0000-0000-0000-00000006b6d6",
+                  "reason": "Synthetic: unknown merchant",
+                  "targets": [
+                    "00000000-0000-0000-0000-000000003151"
+                  ]
+                }
+              },
+              {
+                "kind": "Unreviewed",
+                "value": {
+                  "account": "00000000-0000-0000-0000-000000000010",
+                  "amount": {
+                    "coefficient": "-15",
+                    "scale": 0,
+                    "unit_id": "00000000-0000-0000-0000-000000000001"
+                  },
+                  "effective": {
+                    "civil": "2026-11-03",
+                    "kind": "Date",
+                    "original_text": "2026-11-03"
+                  },
+                  "leg": "00000000-0000-0000-0000-000000003161",
+                  "posting": {
+                    "civil": "2026-11-03",
+                    "kind": "Date",
+                    "original_text": "2026-11-03"
+                  },
+                  "values": {
+                    "category": {
+                      "kind": "Unknown"
+                    },
+                    "description": {
+                      "state": "Known",
+                      "value": "CORNER CAFE"
+                    },
+                    "party": {
+                      "kind": "Known",
+                      "value": {
+                        "tier": "Provider",
+                        "value": {
+                          "kind": "Reference",
+                          "value": "00000000-0000-0000-0000-000000000600"
+                        }
+                      }
+                    },
+                    "tags": {
+                      "kind": "Unknown"
+                    }
+                  }
+                }
+              }
+            ],
+            "next_cursor": null
+          }
+        },
+        "processed_head": "14"
+      }
+    }
   }
 ]

@@ -109,6 +109,7 @@ pub(super) const MACOS_TESTS: &[&str] = &[
     "cur_037_1()",
     "cur_037_1_evidence()",
     "cur_037_2()",
+    "cur_037_2_mark()",
     "cur_039_4()",
     "cur_039_exit_statuses()",
     "cur_039_app_quit()",

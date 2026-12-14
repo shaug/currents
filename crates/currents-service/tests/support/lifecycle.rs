@@ -73,6 +73,10 @@ pub struct Host {
     /// Every client that holds the grant reads its results, as two clients
     /// of one owner do. Otherwise only the client that submitted does.
     pub shared_grant: AtomicBool,
+    /// The app's session, as the native journeys record it: it sends an
+    /// empty capability, and the authorization helper approved each
+    /// challenge, so the approval `helper` admits it.
+    pub helper: AtomicBool,
     /// The accounts the fixture's session reads.
     pub read_scope: Mutex<ReadScope>,
     /// Runs once, the next time the service asks to show a missing result.
@@ -94,6 +98,7 @@ impl Host {
             every_record: AtomicBool::new(false),
             every_account: AtomicBool::new(false),
             shared_grant: AtomicBool::new(false),
+            helper: AtomicBool::new(false),
             read_scope: Mutex::new(ReadScope::Every),
             on_missing: Mutex::new(None),
             session: AtomicU64::new(1),
@@ -152,7 +157,7 @@ impl HostGrants for Host {
                 v != format!(
                     "synthetic-capability-{}",
                     self.session.load(Ordering::SeqCst)
-                )
+                ) && !(v.is_empty() && self.helper.load(Ordering::SeqCst))
             })
         {
             return Err(unauthorized());
@@ -201,7 +206,9 @@ impl HostGrants for Host {
         let Some(s) = saved.get(&c.command_id) else {
             return Err(unauthorized());
         };
-        if auth.approval.as_deref() != Some(c.nonce.to_string().as_str())
+        let helper =
+            self.helper.load(Ordering::SeqCst) && auth.approval.as_deref() == Some("helper");
+        if (!helper && auth.approval.as_deref() != Some(c.nonce.to_string().as_str()))
             || c.session != ctx.session
             || s.nonce != c.nonce
             || s.preview != c.preview

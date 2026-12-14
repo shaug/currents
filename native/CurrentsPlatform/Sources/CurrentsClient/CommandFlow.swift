@@ -48,9 +48,11 @@ public final class CommandFlow {
     @ObservationIgnored private var operation: Data?
     @ObservationIgnored private var command: (dataset: UUID, id: UUID, body: Data)?
     @ObservationIgnored private var session: UUID?
+    @ObservationIgnored private let newID: () -> UUID
 
-    public init(read: ReadClient, link: any OwnerLink, launcher: any ApprovalLauncher) {
-        (self.read, self.link, self.launcher) = (read, link, launcher)
+    /// `newID` gives each new command its ID.
+    public init(read: ReadClient, link: any OwnerLink, launcher: any ApprovalLauncher, newID: @escaping () -> UUID = UUID.init) {
+        (self.read, self.link, self.launcher, self.newID) = (read, link, launcher, newID)
     }
 
     /// Previews `operation`, a JSON `OperationV1`, as a new command at the
@@ -131,11 +133,20 @@ public final class CommandFlow {
         (state, preview, operation, command, session) = (.idle, nil, nil, nil, nil)
     }
 
+    /// The approval sheet's Close. It drops the command as `cancel()` does
+    /// and answers nil, or, while the state gives a `holdReason`, keeps the
+    /// command, sends nothing and answers that reason.
+    public func close() -> String? {
+        if let hold = state.holdReason { return hold }
+        cancel()
+        return nil
+    }
+
     /// Builds `operation`'s command body under a new command ID at the read
     /// client's head and previews it.
     private func start(_ operation: Data) async {
         guard let head = await read.head else { return state = .stopped(.unreadable) }
-        let id = UUID()
+        let id = newID()
         let body = Data(#"{"protocol_version":1,"dataset_id":"\#(text(head.dataset))","command_id":"\#(text(id))","#.utf8)
             + Data(#""expected_head":"\#(head.commit)","operation":"#.utf8) + operation + Data("}".utf8)
         (self.operation, command, preview) = (operation, (head.dataset, id, body), nil)
@@ -181,4 +192,18 @@ public final class CommandFlow {
 
     /// A UUID as the engine writes it.
     private func text(_ id: UUID) -> String { id.uuidString.lowercased() }
+}
+
+extension CommandState {
+    /// Why the approval sheet cannot close yet: a request is out, the
+    /// helper waits for the owner, or the command's outcome is open. Nil
+    /// in every other state.
+    public var holdReason: String? {
+        switch self {
+        case .sending: "Currents is waiting for the owner's answer."
+        case .approving: "Approve or decline in the approval window first."
+        case .pending, .outcomeUnknown: "Currents keeps this change until it knows whether it committed. Retry asks the owner."
+        default: nil
+        }
+    }
 }

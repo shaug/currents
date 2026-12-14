@@ -2,8 +2,8 @@ import CurrentsTransport
 import Foundation
 import Observation
 
-/// One inbox row: the item's ID, its targets, and its words, which the
-/// view shows and VoiceOver reads.
+/// One inbox row: the item's ID, the targets a mark names, and its words,
+/// which the view shows and VoiceOver reads.
 public struct ReviewRow: Equatable, Sendable, Identifiable {
     public let id: UUID
     public let targets: [UUID]
@@ -23,19 +23,29 @@ public struct ReviewFilter: Equatable, Sendable {
 }
 
 /// The review inbox: its rows through the filter, the owner's selection
-/// and the owner's threshold.
+/// and threshold, and the marks it previews through `CommandFlow`. A mark
+/// sends only `SetReviewDisposition`.
 @MainActor @Observable
 public final class ReviewModel {
     public private(set) var reading: Reading<[ReviewRow]> = .loading
+    /// The cursor of the page after the last one read, nil after the last.
+    public private(set) var nextCursor: String?
     public var filter = ReviewFilter()
     public var selection: Set<UUID> = []
+    /// The reason the next mark sends.
+    public var reason = ""
+    /// Why the last mark sent nothing, or nil.
+    public private(set) var refusal: String?
 
     @ObservationIgnored private let read: ReadClient
     @ObservationIgnored private let directory: DirectoryModel
+    @ObservationIgnored private let flow: CommandFlow
     @ObservationIgnored private let settings: UserDefaults
+    @ObservationIgnored private var effectiveEnd: CivilDate?
+    @ObservationIgnored private var settled: UInt64?
 
-    public init(read: ReadClient, directory: DirectoryModel, settings: UserDefaults) {
-        (self.read, self.directory, self.settings) = (read, directory, settings)
+    public init(read: ReadClient, directory: DirectoryModel, flow: CommandFlow, settings: UserDefaults) {
+        (self.read, self.directory, self.flow, self.settings) = (read, directory, flow, settings)
     }
 
     /// The owner's threshold: a positive decimal amount and its unit. The
@@ -57,25 +67,64 @@ public final class ReviewModel {
         return true
     }
 
-    /// Reads the inbox through the filter, at the directory's head and an
-    /// effective scope that ends on `effectiveEnd`. It reads the directory
-    /// first when it has none, for the rows' names.
+    /// Reads the first page through the filter, at the directory's head
+    /// and an effective scope that ends on `effectiveEnd`.
     public func load(effectiveEnd: CivilDate) async {
+        self.effectiveEnd = effectiveEnd
         if directory.reading.value == nil { await directory.load() }
-        let names = directory.reading.value
-        reading = await read.query(inbox(), effectiveEnd: effectiveEnd).map { Self.rows($0, names) }
+        show(await read.query(inbox(cursor: nil), effectiveEnd: effectiveEnd), after: [])
     }
 
-    /// The `QueryReview` of the filter. Each nil optional becomes JSON null.
-    private func inbox() -> ReadQuery<ReviewResponseV1> {
+    /// Reads the page after the last one at the same basis and adds its
+    /// rows.
+    public func nextPage() async {
+        guard let basis = reading.basis, let cursor = nextCursor, let rows = reading.value else { return }
+        show(await read.query(inbox(cursor: cursor), at: basis), after: rows)
+    }
+
+    /// Previews `disposition` with `reason` on the selected rows' targets.
+    /// A reason over 1,024 bytes sends nothing.
+    public func mark(_ disposition: ReviewDisposition, reason: String) async {
+        let bytes = reason.utf8.count
+        guard bytes <= 1_024 else {
+            return refusal = "A reason holds at most 1,024 bytes; this one holds \(bytes.formatted())."
+        }
+        let targets = (reading.value ?? []).filter { selection.contains($0.id) }.flatMap(\.targets)
+        guard !targets.isEmpty else { return refusal = "Select the items to mark." }
+        refusal = nil
+        let operation: [String: Any] = ["kind": "SetReviewDisposition", "value": [
+            "targets": targets.map { $0.uuidString.lowercased() }, "disposition": disposition.rawValue, "reason": reason
+        ]]
+        await flow.preview((try? JSONSerialization.data(withJSONObject: operation)) ?? Data())
+    }
+
+    /// Once the flow reports a commit it has not seen, reads the
+    /// directory's head and loads again.
+    public func afterCommand() async {
+        guard case .committed(let commit) = flow.state, commit != settled, let effectiveEnd else { return }
+        settled = commit
+        await directory.load()
+        await load(effectiveEnd: effectiveEnd)
+    }
+
+    /// The `QueryReview` of the filter's page at `cursor`. Each nil
+    /// optional becomes JSON null.
+    private func inbox(cursor: String?) -> ReadQuery<ReviewResponseV1> {
         let minimum = filter.overThreshold ? threshold.flatMap { Self.amount($0.amount, unit: $0.unit) } : nil
         let fields: [String: any Sendable] = [
             "targets": [String](),
             "dispositions": ReviewDisposition.allCases.filter(filter.dispositions.contains).map(\.rawValue),
             "new_counterparty": filter.newCounterparty, "min_amount": minimum as any Sendable,
-            "suspected_duplicate": filter.suspectedDuplicate, "page_cursor": String?.none as any Sendable
+            "suspected_duplicate": filter.suspectedDuplicate, "page_cursor": cursor as any Sendable
         ]
         return ReadQuery(kind: "QueryReview", fields: ["filter": fields])
+    }
+
+    /// Shows `answer`'s rows after `earlier` ones, and keeps its next
+    /// cursor.
+    private func show(_ answer: Reading<ReviewResponseV1>, after earlier: [ReviewRow]) {
+        let names = directory.reading.value
+        (reading, nextCursor) = (answer.map { earlier + Self.rows($0, names) }, answer.value?.nextCursor)
     }
 
     /// `text` as an amount in `unit`: its digits without the point, and the
