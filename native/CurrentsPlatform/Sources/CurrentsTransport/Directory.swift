@@ -6,24 +6,11 @@ public enum DirectoryRequest {
     /// The JSON `RequestV1` for the first page, or for the page after the
     /// one whose `nextCursor` is `pageCursor`.
     public static func encoded(pageCursor: String?) -> Data {
-        // A string or null always encodes.
-        (try? JSONEncoder().encode(Envelope(pageCursor: pageCursor))) ?? Data()
-    }
-
-    private struct Envelope: Encodable {
-        let pageCursor: String?
-
-        private enum Key: String, CodingKey {
-            case kind, value, pageCursor = "page_cursor"
-        }
-
-        func encode(to encoder: any Encoder) throws {
-            var envelope = encoder.container(keyedBy: Key.self)
-            try envelope.encode("Directory", forKey: .kind)
-            var value = envelope.nestedContainer(keyedBy: Key.self, forKey: .value)
-            // `encode` writes null for nil, which the engine requires.
-            try value.encode(pageCursor, forKey: .pageCursor)
-        }
+        // The engine requires `page_cursor`, so a nil cursor is written as null.
+        let cursor: Any = pageCursor ?? NSNull()
+        return (try? JSONSerialization.data(withJSONObject: [
+            "kind": "Directory", "value": ["page_cursor": cursor]
+        ])) ?? Data()
     }
 }
 
