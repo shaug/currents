@@ -43,21 +43,21 @@ private actor CannedLink: OwnerLink {
     var kinds: [String] { sent.map { fields($0)["kind"] as? String ?? "" } }
 }
 
-/// A launcher that answers its outcomes in order and records each run. A
+/// A launcher that answers `outcome` to every run and records each run. A
 /// held launcher waits for `release()` before it answers.
 private actor Launcher: ApprovalLauncher {
-    private var outcomes: [HelperOutcome]
+    private let outcome: HelperOutcome
     private let held: Bool
     private var gate: CheckedContinuation<Void, Never>?
     private(set) var runs: [UUID] = []
     private(set) var sessions: [UUID] = []
 
-    init(_ outcomes: [HelperOutcome], held: Bool = false) { (self.outcomes, self.held) = (outcomes, held) }
+    init(_ outcome: HelperOutcome, held: Bool = false) { (self.outcome, self.held) = (outcome, held) }
 
     func run(session: UUID, command: UUID) async -> HelperOutcome {
         (runs, sessions) = (runs + [command], sessions + [session])
         if held { await withCheckedContinuation { gate = $0 } }
-        return outcomes.removeFirst()
+        return outcome
     }
 
     /// Waits until a held run waits, then lets it answer.
@@ -121,7 +121,7 @@ private func body(ofPreview request: Data) -> Data {
     // Two presses while the helper runs launch it once and send one
     // `Submit`, which carries the previewed body byte for byte.
     let link = CannedLink(["Directory": [directory(5)], "Preview": [preview(5)], "Submit": [result("Committed", 6)]])
-    let launcher = Launcher([.approved], held: true)
+    let launcher = Launcher(.approved, held: true)
     let flow = CommandFlow(read: ReadClient(link: link), link: link, launcher: launcher)
     await flow.preview(operation)
     #expect(flow.state == .previewed)
@@ -163,7 +163,7 @@ private func body(ofPreview request: Data) -> Data {
         "Directory": [directory(5)], "Preview": [preview(5)], "Submit": [.connectionLost],
         "GetCommandResult": [result("Committed", 6)]
     ])
-    let resolving = CommandFlow(read: ReadClient(link: lost), link: lost, launcher: Launcher([.approved]))
+    let resolving = CommandFlow(read: ReadClient(link: lost), link: lost, launcher: Launcher(.approved))
     await resolving.preview(operation)
     await resolving.approve()
     #expect(resolving.state == .outcomeUnknown)
@@ -184,7 +184,7 @@ private func body(ofPreview request: Data) -> Data {
         "Directory": [directory(5), directory(7)], "Preview": [preview(5), preview(7)],
         "Submit": [stale, result("Committed", 8)]
     ])
-    let twice = Launcher([.approved, .approved])
+    let twice = Launcher(.approved)
     let refreshing = CommandFlow(read: ReadClient(link: moved), link: moved, launcher: twice)
     await refreshing.preview(operation)
     await refreshing.approve()
@@ -206,7 +206,7 @@ private func body(ofPreview request: Data) -> Data {
     // Cancel after the preview, and again while the helper runs before it
     // answers `approved`, sends no `Submit` and no `Cancel`.
     let canceled = CannedLink(["Directory": [directory(5)], "Preview": [preview(5), preview(5)]])
-    let approving = Launcher([.approved], held: true)
+    let approving = Launcher(.approved, held: true)
     let canceling = CommandFlow(read: ReadClient(link: canceled), link: canceled, launcher: approving)
     await canceling.preview(operation)
     canceling.cancel()
@@ -224,7 +224,7 @@ private func body(ofPreview request: Data) -> Data {
     // Every other helper outcome ends the flow with it and sends nothing.
     for outcome in [HelperOutcome.declined, .notAuthenticated, .noPending, .ownerUnavailable] {
         let ending = CannedLink(["Directory": [directory(5)], "Preview": [preview(5)]])
-        let ended = CommandFlow(read: ReadClient(link: ending), link: ending, launcher: Launcher([outcome]))
+        let ended = CommandFlow(read: ReadClient(link: ending), link: ending, launcher: Launcher(outcome))
         await ended.preview(operation)
         await ended.approve()
         #expect(ended.state == .unapproved(outcome))
