@@ -724,8 +724,7 @@ public struct ReportResponseV1: QueryOutput {
     }
 }
 
-/// One group's legs in one unit: their negative amounts, positive amounts,
-/// net and count.
+/// One group's legs in one unit: their outflow, inflow, net and count.
 public struct ReportRowV1: Decodable, Sendable {
     public let group: ReportGroupV1
     public let outflow: Amount

@@ -99,24 +99,19 @@ private let recordedReports: [(ReportKind, RegisterBasis, RefundDating)] = [
 private actor ReportPagingLink: OwnerLink {
     private let answers: [Data]
     private(set) var sent: [Data] = []
-
     init(_ answers: [Data]) { self.answers = answers }
-
     func connect() -> UUID { UUID() }
     var session: UUID? { nil }
-
     func send(_ request: Data) -> OwnerAnswer {
         sent.append(request)
         return sent.count <= answers.count ? .response(answers[sent.count - 1]) : .failed(99)
     }
-
     func create() -> SetupCode { .ok }
     func unlock(reason: String) -> SetupCode { .ok }
 }
 
 @MainActor @Test func cur_037_report_paging() async throws {
-    // The journey's party report as a first page with a cursor, and its
-    // restated report as the page after it.
+    // The party report with a cursor, then the restated report after it.
     let (_, pairs) = try reportJourney()
     let response = { (index: Int) throws -> NSMutableDictionary in
         let answer = try #require(pairs[index]["response"] as? NSDictionary)

@@ -21,16 +21,14 @@ public struct ReportRow: Equatable, Sendable, Identifiable {
     public let text: String
 }
 
-/// A report's pages in words: its rows, its rows without a date, its
-/// incomplete ranges and its disclosure. Party and category reports also
-/// say that they leave transfers out.
+/// A report's pages in words, with the next page's cursor. Party and
+/// category reports also say that they leave transfers out.
 public struct ReportPage: Equatable, Sendable {
     public let rows: [ReportRow]
     public let undated: [ReportRow]
     public let incomplete: [String]
     public let disclosure: String
     public let transfers: String?
-    /// The next page's cursor, nil after the last page.
     public let nextCursor: String?
 }
 
@@ -128,8 +126,7 @@ extension ReportPage {
 private struct ReportWords {
     let names: Directory?
 
-    /// Each row as "<group> in <unit>: outflow <amount>, inflow <amount>,
-    /// net <amount>, <count> legs", numbered from `after`.
+    /// Each row's group, unit, amounts and leg count, numbered from `after`.
     func rows(_ rows: [ReportRowV1], after: Int) -> [ReportRow] {
         rows.enumerated().map { index, row in
             let count = row.legs == 1 ? "1 leg" : "\(row.legs) legs"

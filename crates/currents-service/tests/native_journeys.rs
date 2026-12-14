@@ -721,8 +721,7 @@ async fn review_journey(path: &Path) -> Vec<Value> {
     pairs
 }
 
-/// The report journey's accounts: checking and savings in USD, a euro
-/// account, and the expense and clearing accounts behind their legs.
+/// The report journey's accounts beside checking and its dining account.
 const SAVINGS: u32 = 60;
 const EURO: u32 = 90;
 const FEES: u32 = 30;
@@ -873,8 +872,7 @@ async fn report_journey(path: &Path) -> Vec<Value> {
         }
         submit(&mut f, n, OperationV1::AdoptActivity(adoption)).await;
     }
-    // The three accounts' source covers September and October on both
-    // date bases, so only November is incomplete.
+    // The accounts' source covers September and October, not November.
     let covered = |basis| CoverageV1 {
         scope: serde_json::from_value(json!(
             {"start": "2026-09-01", "end": "2026-10-31", "basis": basis}

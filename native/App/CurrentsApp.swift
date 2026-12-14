@@ -2,11 +2,10 @@ import CurrentsClient
 import CurrentsTransport
 import SwiftUI
 
-/// The Mac app: one window that shows the owner's status, the accounts it
-/// reads, their positions and the evidence behind each, the review inbox
-/// and the register and reports, and a sheet for each change it makes. It
-/// reaches the owner only through `XPCClient` as the `app` kind, and it
-/// restores no window content at launch.
+/// The Mac app: one window that shows the owner's status, the accounts, their
+/// positions and evidence, the review inbox, the register and reports, and a
+/// sheet for each change it makes. It reaches the owner only through
+/// `XPCClient` as the `app` kind, and it restores no window content at launch.
 @main
 struct CurrentsApp: App {
     @State private var model: OwnerStatusModel
