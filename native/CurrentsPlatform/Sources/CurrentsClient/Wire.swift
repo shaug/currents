@@ -1,8 +1,9 @@
 import CurrentsTransport
 import Foundation
 
-// The `ResponseV1` parts the read layer decodes. Each tagged union and
-// code list throws on a value it does not know, so no variant is skipped.
+// The `ResponseV1` parts the read layer decodes. Each tagged union and the
+// health codes throw on a value they do not know, so no variant is skipped.
+// A refusal's class and next action stay the engine's text.
 
 /// A `QueryOutputV1` this client decodes; `kind` is its tag.
 public protocol QueryOutput: Decodable, Sendable {
