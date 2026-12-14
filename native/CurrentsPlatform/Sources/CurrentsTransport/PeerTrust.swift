@@ -9,13 +9,19 @@ public protocol PeerTrust: Sendable {
     /// Whether the owner binds a session for a client of kind `client` on
     /// this endpoint connection.
     func admits(_ connection: NSXPCConnection, as client: ClientKind) -> Bool
-    /// Whether the owner runs `create` or `unlock` for the peer on this
-    /// bootstrap connection, which `admitsBootstrap` admitted. It runs when
-    /// the call arrives, after the connection resumed.
-    func admitsSetup(_ connection: NSXPCConnection) -> Bool
+    /// Whether the owner runs `call` for the peer on this bootstrap
+    /// connection, which `admitsBootstrap` admitted. It runs when the call
+    /// arrives, after the connection resumed.
+    func admitsSetup(_ connection: NSXPCConnection, for call: SetupCall) -> Bool
     /// Whether a client sends on this connection to the owner, its bootstrap
     /// or its endpoint.
     func admitsOwner(_ connection: NSXPCConnection) -> Bool
+}
+
+/// A call that opens the dataset. Only the app may `create`; the app or
+/// the CLI may `unlock`.
+public enum SetupCall: Sendable {
+    case create, unlock
 }
 
 /// Admits a peer signed by the Currents team with the expected identifier.
@@ -61,13 +67,12 @@ public struct CodeSigningPeerTrust: PeerTrust {
         return connection.effectiveUserIdentifier == geteuid() && require([identifier], of: connection)
     }
 
-    /// Admits a peer that runs as this process's user and whose process is
-    /// signed with the app's identifier. The bootstrap's requirement, set
+    /// Admits a peer that runs as this process's user and whose process
+    /// meets `setupRequirement(for: call)`. The bootstrap's requirement, set
     /// once, admits any Currents identifier, so this check reads the peer's
     /// signature by process ID instead of setting a second requirement.
-    public func admitsSetup(_ connection: NSXPCConnection) -> Bool {
-        guard let app = identifiers[.app], let text = requirement([app]),
-              connection.effectiveUserIdentifier == geteuid()
+    public func admitsSetup(_ connection: NSXPCConnection, for call: SetupCall) -> Bool {
+        guard let text = setupRequirement(for: call), connection.effectiveUserIdentifier == geteuid()
         else { return false }
         var code: SecCode?
         var parsed: SecRequirement?
@@ -76,6 +81,15 @@ public struct CodeSigningPeerTrust: PeerTrust {
               SecRequirementCreateWithString(text as CFString, [], &parsed) == errSecSuccess, let parsed
         else { return false }
         return SecCodeCheckValidity(code, [], parsed) == errSecSuccess
+    }
+
+    /// The requirement that names the team and the app's identifier for
+    /// `create`, or the app's or the CLI's for `unlock`. Nil without a team
+    /// ID or one of those identifiers.
+    public func setupRequirement(for call: SetupCall) -> String? {
+        let kinds: [ClientKind] = call == .create ? [.app] : [.app, .cli]
+        let names = kinds.compactMap { identifiers[$0] }
+        return names.count == kinds.count ? requirement(names) : nil
     }
 
     /// Admits an owner signed with the owner's identifier. A client checks

@@ -20,6 +20,8 @@ let package = Package(
         .library(name: "CurrentsApproval", targets: ["CurrentsApproval"]),
         // macOS only: the app's owner status and read layer, without Rust.
         .library(name: "CurrentsClient", targets: ["CurrentsClient"]),
+        // macOS only: the `currents` command, without Rust.
+        .library(name: "CurrentsCLI", targets: ["CurrentsCLI"]),
         .executable(name: "currents-platform-probe", targets: ["CurrentsPlatformProbe"])
     ],
     targets: [
@@ -56,6 +58,7 @@ let package = Package(
             linkerSettings: [.linkedFramework("LocalAuthentication")]
         ),
         .target(name: "CurrentsClient", dependencies: ["CurrentsTransport"]),
+        .target(name: "CurrentsCLI", dependencies: ["CurrentsTransport"]),
         .target(
             name: "CurrentsOwner",
             dependencies: ["CurrentsEngine", "CurrentsTransport"],

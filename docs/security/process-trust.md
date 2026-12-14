@@ -26,10 +26,12 @@ the Rust registry's `flock` refuses any other engine's open with `Refused`.
 
 ### Bundle layout
 
-The app bundle holds the owner, its LaunchAgent and the authorization helper:
+The app bundle holds the owner, its LaunchAgent, the authorization helper and
+the `currents` command:
 
 - `Contents/MacOS/currentsd`, the owner process.
 - `Contents/MacOS/currents-approve`, the authorization helper.
+- `Contents/MacOS/currents`, the command-line client (`docs/cli.md`).
 - `Contents/Library/LaunchAgents/com.currents.owner.plist`, where
   `SMAppService.agent(plistName:)` looks for it. Its `Label` and its one
   `MachServices` name are both `com.currents.owner`, and its `BundleProgram`
@@ -134,13 +136,16 @@ bootstrap connection. `create(reply:)` makes the user's one dataset, and
 a new bootstrap connection after the same check on the owner that `connect()`
 makes.
 
-Only the app may ask. The bootstrap's code-signing requirement admits any
+`create` admits only the app, and `unlock` admits the app or the CLI, so the
+`currents` command can open a locked dataset after the owner's own prompt but
+can never make one. The bootstrap's code-signing requirement admits any
 Currents identifier, and a connection takes one requirement, so
-`PeerTrust.admitsSetup` checks the peer when the call arrives.
+`PeerTrust.admitsSetup(_:for:)` checks the peer when the call arrives.
 `CodeSigningPeerTrust` refuses a peer whose user ID differs from the owner's,
-and otherwise checks the code of the peer's process against a requirement that
-names the Currents team and the app's identifier. A peer it refuses gets
-`refused`, and the owner opens nothing.
+and otherwise checks the code of the peer's process against
+`setupRequirement(for:)`: a requirement that names the Currents team and the
+app's identifier for `create`, or the app's or the CLI's for `unlock`. A peer
+it refuses gets `refused`, and the owner opens nothing.
 
 `create` makes a random dataset ID and key ID, makes the key, creates the
 dataset, and then writes `<Application Support>/Currents/owner.json` at 0600.
@@ -332,6 +337,7 @@ These checks prove the peer's user and signing identity, not the owner's
 intent. Malware running as the user, root, and a malicious signed update stay
 outside this boundary. The OS checks the requirement on messages the owner
 receives, so the owner sends no private payload before a peer passes it.
-The app check on `create` and `unlock` reads the peer's code by process ID,
-so it relies on the bootstrap's requirement to keep code outside Currents off
-that connection.
+The check on `create` and `unlock` reads the peer's code by process ID, so it
+relies on the bootstrap's requirement to keep code outside Currents off that
+connection. A process signed as the CLI can unlock the dataset, but only after
+the owner's Keychain prompt, which the user answers.

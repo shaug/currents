@@ -10,11 +10,11 @@ import Testing
 // in-process anonymous listeners stand in for `com.currents.owner`. All data
 // is synthetic.
 
-/// Admits every peer on both ends.
-private struct AdmitAll: PeerTrust {
+/// Admits every peer on both ends. CLITests uses it too.
+struct AdmitAll: PeerTrust {
     func admitsBootstrap(_ connection: NSXPCConnection) -> Bool { true }
     func admits(_ connection: NSXPCConnection, as client: ClientKind) -> Bool { true }
-    func admitsSetup(_ connection: NSXPCConnection) -> Bool { true }
+    func admitsSetup(_ connection: NSXPCConnection, for call: SetupCall) -> Bool { true }
     func admitsOwner(_ connection: NSXPCConnection) -> Bool { true }
 }
 
