@@ -312,9 +312,9 @@ extension KeyedDecodingContainer {
     }
 }
 
-// The `PositionResponseV1` parts the app shows. A struct decodes only the
-// fields it names; its enums and tagged unions throw on a value they do not
-// know.
+// The `PositionResponseV1` and `ExplanationV1` parts the app shows. A
+// struct decodes only the fields it names; its enums and tagged unions throw
+// on a value they do not know.
 
 /// A `PositionResponseV1`, which a `QueryPosition` answers.
 public struct PositionV1: QueryOutput {
@@ -521,6 +521,35 @@ public struct Seconds: Decodable, Equatable, Sendable {
         }
         self.value = value
     }
+}
+
+/// An `ExplanationV1`, which an `Explain` query answers: the evidence,
+/// decisions and policies behind a component's position, and how each
+/// leads to another, in the engine's order.
+public struct ExplanationV1: QueryOutput {
+    public static let kind = "Explanation"
+
+    public struct Node: Decodable, Equatable, Sendable {
+        public enum Kind: String, Decodable, Sendable { case evidence = "Evidence", decision = "Decision", policy = "Policy" }
+
+        public let id: UUID
+        public let kind: Kind
+        public let summary: String
+    }
+
+    public struct Edge: Decodable, Equatable, Sendable {
+        public enum Relationship: String, Decodable, Sendable {
+            case selected, conflictsWith = "conflicts_with", anchors, governs, labels, converts
+        }
+
+        public let from: UUID
+        public let to: UUID
+        public let relationship: Relationship
+    }
+
+    public let roots: [UUID]
+    public let nodes: [Node]
+    public let edges: [Edge]
 }
 
 /// One page of the review inbox and the next page's cursor, nil on the
