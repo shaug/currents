@@ -48,8 +48,8 @@ tests` JSON, rejects missing/skipped/failed or duplicate test cases, and require
 `cur_035_client_create()`, `cur_035_client_unlock()`,
 `cur_035_client_unlock_kind()`, `cur_036_bind_after_check()`,
 `cur_036_lock_before_handshake()`, `cur_036_client_scopes()`,
-`cur_036_host_session_renewal()`, `cur_036_helper_approval()` and
-`cur_036_helper_refusals()`. The
+`cur_036_host_session_renewal()`, `cur_036_helper_approval()`,
+`cur_036_helper_refusals()` and `cur_036_helper_bundle()`. The
 `CurrentsSynthetic` plan turns on Address
 Sanitizer for every test it runs. A macOS entry without exactly one
 `rust_build` receipt that has those arguments and exit 0 fails evaluation. The
@@ -144,6 +144,10 @@ commits. `cur_036_helper_refusals()`, over a fake engine, checks that a
 decline, a failed authentication or a missing preview ends the run before
 the next step and records no approval, and that a CLI connection's `approve`
 gets no reply.
+`cur_036_helper_bundle()` in `native/Tests/OwnerHostTests.swift` runs the
+built CurrentsApp's `currents-approve`. With no arguments it exits 64, and
+with two synthetic UUIDs it exits 69 within ten seconds, because the synthetic
+build's trust refuses every owner. Neither run writes to standard output.
 None of these tests proves a real Keychain, LocalAuthentication, signing
 identity, launch by launchd or registration with macOS.
 `CurrentsPlatform`, the app fixtures' own executables and the iOS targets link
