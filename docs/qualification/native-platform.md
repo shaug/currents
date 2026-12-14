@@ -52,7 +52,8 @@ tests` JSON, rejects missing/skipped/failed or duplicate test cases, and require
 `cur_036_helper_refusals()`, `cur_036_helper_bundle()`,
 `cur_037_owner_states()`, `cur_037_app_bundle()`,
 `cur_037_directory_wire()`, `cur_037_directory_engine()`, `cur_039_4()`,
-`cur_039_exit_statuses()`, `cur_039_app_quit()`, `cur_039_cli_bundle()`,
+`cur_039_3()`, `cur_039_exit_statuses()`, `cur_039_app_quit()`,
+`cur_039_cli_bundle()`,
 `cur_040_agent_scope()`, `cur_037_read_parity()`, `cur_037_4()`,
 `cur_037_capability_renewal()`, `cur_037_3()`, `cur_037_helper_launch()`,
 `cur_037_1()`, `cur_037_1_evidence()`, `cur_037_2()`, `cur_037_2_mark()`,
@@ -172,7 +173,15 @@ build's trust refuses every owner. Neither run writes to standard output.
 `_currents_` symbol. The other `cur_039_*` tests, in
 `native/Tests/CLITests.swift`, run `CLIRunner` over fake engines and the
 synthetic agent service, and check the exit statuses, output and requests
-that `docs/cli.md` gives.
+that `docs/cli.md` gives. `cur_039_3()` runs `submit` over the Rust engine
+and one synthetic dataset, with fake launchers and with a launcher that runs
+`ApprovalHelper` in process behind a presenter and an authenticator that both
+accept. It checks that no flag approves a command, that only an approved
+preview commits and only under the `cli` client ID, that each other helper
+outcome sends no `Submit`, and that a dropped session names `currents result`
+and submits nothing more. It also runs `BundledHelper` on the built
+`currents-approve`, which exits 69 within ten seconds, on a missing path and
+on a script that a signal stops.
 `cur_037_owner_states()` in `native/Tests/ClientStatusTests.swift` drives
 `CurrentsClient`'s `OwnerStatusModel` over a fake `OwnerLink` and the
 synthetic agent service. It checks the status each registration state and

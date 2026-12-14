@@ -598,6 +598,7 @@ pub(crate) const GATES: &[Gate] = &[
             "native/CLI/Info.plist",
             "native/CurrentsPlatform/Package.swift",
             "native/CurrentsPlatform/Sources/CurrentsCLI/CLIRunner.swift",
+            "native/CurrentsPlatform/Sources/CurrentsClient/ApprovalLauncher.swift",
             "native/CurrentsPlatform/Sources/CurrentsOwner/OwnerHost.swift",
             "native/CurrentsPlatform/Sources/CurrentsOwner/OwnerService.swift",
             "native/CurrentsPlatform/Sources/CurrentsTransport/OwnerProtocol.swift",

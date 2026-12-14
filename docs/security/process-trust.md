@@ -316,6 +316,16 @@ approval. The flow stores nothing, so a relaunched app sends nothing. A Debug
 build over a fixture file approves without the helper, because the fixture has
 no owner for the helper to reach.
 
+The `currents` command's `submit` ([the CLI](../cli.md#submitting-a-command))
+takes the same steps on one session. It previews the command, `BundledHelper`
+launches the `currents-approve` in its own `Contents/MacOS` directory with the
+CLI's session and the command's ID, and the CLI submits the identical body
+with the approval text `helper` only after the helper exits 0. The CLI exits
+77 when the helper exits 1 or 2, 1 when it exits 3, and 69 when it exits 69.
+Exit 69 also covers a helper that did not run: any other status, a signal, or
+an executable that could not start. In each of those cases the CLI sends
+nothing more.
+
 ### Reconnection and retries
 
 `XPCClient.connect()` drops any session it holds, runs a new bootstrap and
