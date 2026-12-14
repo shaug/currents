@@ -4,8 +4,9 @@ import CurrentsTransport
 import Foundation
 import Testing
 
-// CUR-037: the position rows' model over the position journey the Rust
-// test `cur_037_native_fixtures` records. This test opens no dataset.
+// CUR-037: the position rows' and explanations' models over the position
+// journey the Rust test `cur_037_native_fixtures` records. These tests open
+// no dataset.
 
 /// The parsed `fixtures/native/v1/position-journey.json` and its link.
 private func positionJourney() throws -> ([NSDictionary], FixtureLink) {
@@ -114,5 +115,61 @@ private actor PagedPositionLink: OwnerLink {
     #expect(try row("Synthetic joint account").text.contains("Conflict between 700.00 USD and 750.00 USD"))
     #expect(try row("Synthetic card").text.contains("No selected balance. Unknown opening"))
     #expect(try row("Synthetic euro account").text.contains("Rate 1.10 USD per EUR observed 2026-11-10. Fresh within 30 days"))
+}
+
+/// The last request `link` received, parsed.
+@MainActor private func lastRequest(_ link: FixtureLink) async throws -> NSDictionary {
+    let requests = await link.requests
+    let request = try #require(requests.last)
+    return try #require(JSONSerialization.jsonObject(with: request) as? NSDictionary)
+}
+
+@MainActor @Test func cur_037_1_evidence() async throws {
+    let (pairs, link) = try positionJourney()
+    let read = ReadClient(link: link, clock: { Date(timeIntervalSince1970: 1_794_744_000) })
+    let directory = DirectoryModel(read: read)
+    let positions = PositionModel(read: read, directory: directory)
+    await positions.load(effectiveEnd: CivilDate(year: 2026, month: 11, day: 15))
+    let rows = try #require(positions.reading.value)
+    let basis = try #require(positions.reading.basis)
+    let components = try #require(directory.reading.value).accounts.flatMap(\.components)
+    let component = { (name: String) throws -> UUID in
+        let id = try #require(components.first { $0.displayName == name }).id
+        #expect(rows.contains { $0.component == id })
+        return id
+    }
+    let positionBasis: NSDictionary = try journeyValue(pairs[1]["request"], "value.value.basis")
+
+    // Opening a component sends `Explain` for it at the position's basis.
+    let explanation = ExplanationModel(read: read)
+    let joint = try component("Synthetic joint account")
+    await explanation.load(component: joint, at: basis)
+    var sent = try await lastRequest(link)
+    #expect(try journeyValue(sent, "value.kind") as String == "Explain")
+    #expect(try journeyValue(sent, "value.value.component") as String == joint.uuidString.lowercased())
+    #expect(try journeyValue(sent, "value.value.basis") as NSDictionary == positionBasis)
+
+    // The conflicting component's explanation lists both observations and
+    // the `conflicts_with` edge between them.
+    let answer: NSDictionary = try journeyValue(pairs[1]["response"], "value.output.value")
+    let listed = try (journeyValue(answer, "assertions") as [NSDictionary]) + journeyValue(answer, "manual_assertions")
+    let balances = try listed.filter { $0["component"] as? String == joint.uuidString.lowercased() }
+        .map { try #require(UUID(uuidString: $0["id"] as? String ?? "")) }
+    let conflict = try #require(explanation.reading.value)
+    #expect(balances.count == 2)
+    #expect(balances.allSatisfy { id in conflict.nodes.contains { $0.id == id && $0.kind == .evidence } })
+    #expect(conflict.edges.contains { $0.relationship == .conflictsWith && Set([$0.from, $0.to]) == Set(balances) })
+
+    // The stale component's explanation lists the policy node and its
+    // `labels` edge, and the evidence view's groups put the policy under it.
+    let savings = try component("Synthetic savings")
+    await explanation.load(component: savings, at: basis)
+    sent = try await lastRequest(link)
+    #expect(try journeyValue(sent, "value.value.component") as String == savings.uuidString.lowercased())
+    #expect(try journeyValue(sent, "value.value.basis") as NSDictionary == positionBasis)
+    let stale = try #require(explanation.reading.value)
+    let policy = try #require(stale.nodes.first { $0.kind == .policy })
+    #expect(stale.edges.contains { $0.from == policy.id && $0.relationship == .labels })
+    #expect(stale.groups.contains { $0.relationship == .labels && $0.nodes.contains(policy) })
 }
 #endif

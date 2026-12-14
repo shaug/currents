@@ -3,9 +3,10 @@ import CurrentsTransport
 import SwiftUI
 
 /// The Mac app: one window that shows the owner's status, the accounts it
-/// reads, the review inbox and the register, and a sheet for each change it makes. It
-/// reaches the owner only through `XPCClient` as the `app` kind, and it
-/// restores no window content at launch.
+/// reads, their positions and the evidence behind each, the review inbox
+/// and the register, and a sheet for each change it makes. It reaches the
+/// owner only through `XPCClient` as the `app` kind, and it restores no
+/// window content at launch.
 @main
 struct CurrentsApp: App {
     @State private var model: OwnerStatusModel
@@ -13,7 +14,11 @@ struct CurrentsApp: App {
     @State private var commands: CommandFlow
     @State private var review: ReviewModel
     @State private var register: HistoryModel
+    @State private var positions: PositionModel
+    @State private var explanation: ExplanationModel
     @State private var selection: Sidebar?
+    /// The row whose evidence the detail shows, and the basis it read at.
+    @State private var opened: (row: PositionRow, basis: ReadBasis)?
 
     init() {
         let link = Self.link()
@@ -34,6 +39,8 @@ struct CurrentsApp: App {
         _directory = State(initialValue: directory)
         _review = State(initialValue: ReviewModel(read: read, directory: directory, settings: .standard))
         _register = State(initialValue: HistoryModel(read: read, directory: directory, today: today))
+        _positions = State(initialValue: PositionModel(read: read, directory: directory))
+        _explanation = State(initialValue: ExplanationModel(read: read))
         _commands = State(initialValue: CommandFlow(read: read, link: link, launcher: Self.launcher(for: link)))
     }
 
@@ -64,9 +71,11 @@ struct CurrentsApp: App {
     var body: some Scene {
         Window("Currents", id: "main") {
             NavigationSplitView { sidebar } detail: { detail }
+            .onChange(of: selection) { opened = nil }
             .task {
                 await model.refresh()
                 await directory.load()
+                await positions.load(effectiveEnd: Self.today)
             }
             .sheet(isPresented: Binding { commands.state != .idle } set: { if !$0 { commands.cancel() } }) {
                 ApprovalSheet(flow: commands, directory: directory.reading.value)
@@ -81,7 +90,7 @@ struct CurrentsApp: App {
                 }
             }
             CommandGroup(before: .toolbar) {
-                Button("Refresh") { Task { await directory.load() } }
+                Button("Refresh") { Task { await read(after: .refresh) } }
                     .keyboardShortcut("r")
             }
         }
@@ -107,7 +116,8 @@ struct CurrentsApp: App {
     }
 
     /// The review inbox or the register when the sidebar selects it, and
-    /// otherwise the owner's status and the directory's reading.
+    /// otherwise the owner's status, the directory's reading and the
+    /// positions.
     @ViewBuilder private var detail: some View {
         if selection == .review {
             ReviewView(model: review, units: directory.reading.value?.units ?? [], today: Self.today)
@@ -122,6 +132,25 @@ struct CurrentsApp: App {
             VStack(spacing: 16) {
                 OwnerStatusView(model: model)
                 ReadingStateView(reading: directory.reading) { action in Task { await read(after: action) } }
+                positionsOrEvidence
+            }
+        }
+    }
+
+    /// The opened row's evidence, or else the selected account's positions.
+    @ViewBuilder private var positionsOrEvidence: some View {
+        if let opened, let component = opened.row.component {
+            EvidenceView(model: explanation, row: opened.row) { self.opened = nil } perform: { action in
+                Task {
+                    guard action == .retry else { return await read(after: action) }
+                    await model.retry()
+                    await explanation.load(component: component, at: opened.basis)
+                }
+            }
+        } else {
+            let account = directory.reading.value?.accounts.first { Sidebar.account($0.id) == selection }
+            PositionView(model: positions, account: account) { row in open(row) } perform: { action in
+                Task { await read(after: action) }
             }
         }
     }
@@ -132,14 +161,24 @@ struct CurrentsApp: App {
         return CivilDate(year: day.year ?? 1970, month: day.month ?? 1, day: day.day ?? 1)
     }
 
-    /// Unlocks or reconnects as `action` asks, then reads the directory again.
+    /// Unlocks or reconnects as `action` asks, closes any evidence, then
+    /// reads the directory and the positions again.
     private func read(after action: ReadingAction) async {
         switch action {
         case .unlock: await model.unlock()
         case .retry: await model.retry()
         case .refresh: break
         }
+        opened = nil
         await directory.load()
+        await positions.load(effectiveEnd: Self.today)
+    }
+
+    /// Shows `row`'s evidence, read at the basis of the positions it is in.
+    private func open(_ row: PositionRow) {
+        guard let component = row.component, let basis = positions.reading.basis else { return }
+        opened = (row, basis)
+        Task { await explanation.load(component: component, at: basis) }
     }
 }
 
