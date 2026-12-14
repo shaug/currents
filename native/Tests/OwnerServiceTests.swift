@@ -22,7 +22,7 @@ private struct Trust: PeerTrust {
 
     func admitsBootstrap(_ connection: NSXPCConnection) -> Bool { bootstrap }
     func admits(_ connection: NSXPCConnection, as client: ClientKind) -> Bool { kinds.contains(client) }
-    func admitsSetup(_ connection: NSXPCConnection) -> Bool { kinds.contains(.app) }
+    func admitsSetup(_ connection: NSXPCConnection, for call: SetupCall) -> Bool { kinds.contains(.app) }
     func admitsOwner(_ connection: NSXPCConnection) -> Bool { false }
 }
 
@@ -43,14 +43,16 @@ private final class RecordingTrust: PeerTrust {
         if dropsAdmitted { connection.invalidate() }
         return true
     }
-    func admitsSetup(_ connection: NSXPCConnection) -> Bool { false }
+    func admitsSetup(_ connection: NSXPCConnection, for call: SetupCall) -> Bool { false }
     func admitsOwner(_ connection: NSXPCConnection) -> Bool { false }
 }
 
-/// An engine that records the session calls the owner makes for clients and
-/// each close, over the real engine when it has one. Without one, its
-/// sessions answer an empty `Query`, `pendingApproval` answers `pending`, and
-/// `approve` answers true. XPCClientTests and OwnerApprovalTests use it too.
+/// An engine that records the session calls the owner makes for clients,
+/// each request's bytes, each close and the number of opens, over the real
+/// engine when it has one. Without one, its sessions answer the answer a test
+/// sets or an empty `Query`, `pendingApproval` answers `pending`, and
+/// `approve` answers true. XPCClientTests, OwnerApprovalTests and CLITests use
+/// it too.
 actor Recorder: DatasetEngine, SessionEngine {
     enum Event: Hashable {
         case bind(client: UUID, session: UUID), revoke(UUID), send(UUID), pending(UUID), approve(UUID), close
@@ -70,11 +72,17 @@ actor Recorder: DatasetEngine, SessionEngine {
     let real: EngineActor?
     private(set) var events: [Event] = []
     private(set) var pending: Data? = canned
+    private(set) var requests: [Data] = []
+    private(set) var opens = 0
+    private var reply: EngineAnswer?
     private var sessions: [EngineSession: UUID] = [:]
 
     init(real: EngineActor?) { self.real = real }
 
-    func open(request: Data, key: Data) async throws { try await real?.open(request: request, key: key) }
+    func open(request: Data, key: Data) async throws {
+        opens += 1
+        try await real?.open(request: request, key: key)
+    }
 
     func bind(_ host: HostSession) async throws -> EngineSession {
         let session = try await real?.bind(host) ?? EngineSession(handle: UInt64(sessions.count + 1))
@@ -93,6 +101,8 @@ actor Recorder: DatasetEngine, SessionEngine {
 
     func send(_ request: Data, on session: EngineSession) async -> EngineAnswer {
         events.append(.send(sessions[session]!))
+        requests.append(request)
+        if let reply { return reply }
         return await real?.send(request, on: session) ?? .response(Data(#"{"kind":"Query","value":{}}"#.utf8))
     }
 
@@ -108,6 +118,7 @@ actor Recorder: DatasetEngine, SessionEngine {
     }
 
     func answer(pending: Data?) { self.pending = pending }
+    func answer(_ reply: EngineAnswer?) { self.reply = reply }
 
     // The schedule never starts a replay check.
     func maintain(_ request: Data, on session: EngineSession) -> EngineAnswer { .locked }

@@ -29,7 +29,6 @@ The [constitution](docs/constitution.md) governs every design. Four of its princ
 | `currents-acquisition` | Bounded synthetic evidence acquisition. |
 | `currents-verify` | Offline archive verifier. |
 | `currents-ffi` | Swift bridge. |
-| `currents-cli` | Command-line client. |
 | `currents-mcp` | MCP server. |
 
 ## Build and check

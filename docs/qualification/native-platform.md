@@ -51,7 +51,8 @@ tests` JSON, rejects missing/skipped/failed or duplicate test cases, and require
 `cur_036_host_session_renewal()`, `cur_036_helper_approval()`,
 `cur_036_helper_refusals()`, `cur_036_helper_bundle()`,
 `cur_037_owner_states()`, `cur_037_app_bundle()`,
-`cur_037_directory_wire()` and `cur_037_directory_engine()`. The
+`cur_037_directory_wire()`, `cur_037_directory_engine()`, `cur_039_4()`,
+`cur_039_exit_statuses()`, `cur_039_app_quit()` and `cur_039_cli_bundle()`. The
 `CurrentsSynthetic` plan turns on Address
 Sanitizer for every test it runs. A macOS entry without exactly one
 `rust_build` receipt that has those arguments and exit 0 fails evaluation. The
@@ -139,8 +140,10 @@ The `cur_035_*` tests in `native/Tests/XPCClientTests.swift` run
 each message, and `cur_035_endpoint_change()` drops and restarts a real
 `OwnerService` over the Rust engine. `cur_035_client_create()` and
 `cur_035_client_unlock()` ask an `OwnerHost` over the Rust engine to create
-and unlock its dataset, and `cur_035_client_unlock_kind()` asks one over a
-fake engine with a peer check that refuses the app.
+and unlock its dataset. `cur_035_client_unlock_kind()`, over a fake engine,
+has a CLI peer unlock a locked dataset but not create one, has an MCP peer
+create and unlock nothing, and reads the requirement text
+`CodeSigningPeerTrust` checks for each call.
 `cur_035_registration_adapter()` in `native/Tests/OwnerRegistrationTests.swift`
 drives `OwnerRegistration` over a synthetic agent service, never
 `SMAppService`, and checks that the built CurrentsApp holds the plist
@@ -157,6 +160,12 @@ gets no reply.
 built CurrentsApp's `currents-approve`. With no arguments it exits 64, and
 with two synthetic UUIDs it exits 69 within ten seconds, because the synthetic
 build's trust refuses every owner. Neither run writes to standard output.
+`cur_039_cli_bundle()` runs the built CurrentsApp's `currents` as
+`cur_036_helper_bundle()` runs the helper, and checks that it has no
+`_currents_` symbol. The other `cur_039_*` tests, in
+`native/Tests/CLITests.swift`, run `CLIRunner` over fake engines and the
+synthetic agent service, and check the exit statuses, output and requests
+that `docs/cli.md` gives.
 `cur_037_owner_states()` in `native/Tests/ClientStatusTests.swift` drives
 `CurrentsClient`'s `OwnerStatusModel` over a fake `OwnerLink` and the
 synthetic agent service. It checks the status each registration state and

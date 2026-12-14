@@ -37,8 +37,8 @@ public enum HelloCode: Int, Sendable {
 public enum SetupCode: Int, Sendable {
     /// The dataset is open.
     case ok
-    /// The owner opened nothing: the client is not the app, the user refused
-    /// the prompt, a dataset exists for `create`, or the open failed.
+    /// The owner opened nothing: the client may not make the call, the user
+    /// refused the prompt, a dataset exists for `create`, or the open failed.
     case refused
     /// `unlock` found no dataset to open.
     case noDataset
@@ -61,11 +61,12 @@ public enum SendCode: Int, Sendable {
     /// `HelloCode` raw value.
     func hello(version: Int, client: String, reply: @escaping @Sendable (NSXPCListenerEndpoint?, Int) -> Void)
     /// Makes the user's one dataset, with a new dataset ID and key, and
-    /// opens it. Only the app may ask. The reply is a `SetupCode` raw value.
+    /// opens it. The owner runs it only for the app. The reply is a
+    /// `SetupCode` raw value.
     func create(reply: @escaping @Sendable (Int) -> Void)
     /// Asks the user to authenticate for `reason`, loads the dataset's key
-    /// and opens the dataset. Only the app may ask. The reply is a
-    /// `SetupCode` raw value.
+    /// and opens the dataset. The owner runs it only for the app or the CLI.
+    /// The reply is a `SetupCode` raw value.
     func unlock(reason: String, reply: @escaping @Sendable (Int) -> Void)
 }
 
