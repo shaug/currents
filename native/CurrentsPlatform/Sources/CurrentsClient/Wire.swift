@@ -35,6 +35,8 @@ enum Response<Query: Decodable>: Decodable {
     }
 }
 
+extension Response: Sendable where Query: Sendable {}
+
 /// An owner's decoded answer, or why it gave none.
 typealias Answer<Query: Decodable> = Result<Response<Query>, NotCurrent>
 
@@ -52,6 +54,16 @@ extension OwnerAnswer {
         case .resultUnknown: return .failure(.resultUnknown)
         case .failed(let status): return .failure(.failed(status))
         }
+    }
+}
+
+/// Why `answer` holds no answer of the kind asked for: its failure, its
+/// refusal's reason, or `unreadable` for an answer of another kind.
+func reason<Query>(_ answer: Answer<Query>) -> NotCurrent {
+    switch answer {
+    case .failure(let reason): reason
+    case .success(.error(let refusal)): NotCurrent(refusal)
+    case .success: .unreadable
     }
 }
 

@@ -89,7 +89,7 @@ public final class CommandFlow {
         case .success(.error(let refusal)) where refusal.errorClass == .unauthorized && refusal.nextAction == .authenticate:
             // The preview must be made again on a new session and approved again.
             if let reason = await reconnect() { return state = .stopped(reason) }
-            await send(command.body, renewed: true)
+            await send(command.body)
         case .success(.error(let refusal)) where refusal.errorClass != .resultUnknown:
             state = .stopped(NotCurrent(refusal))
         case .failure(let reason) where reason == .locked || reason == .offline(.disconnected):
@@ -139,31 +139,23 @@ public final class CommandFlow {
         let body = Data(#"{"protocol_version":1,"dataset_id":"\#(text(head.dataset))","command_id":"\#(text(id))","#.utf8)
             + Data(#""expected_head":"\#(head.commit)","operation":"#.utf8) + operation + Data("}".utf8)
         (self.operation, command, preview) = (operation, (head.dataset, id, body), nil)
-        await send(body, renewed: false)
+        await send(body)
     }
 
-    /// Sends `Preview` with `body` and holds the answer and the session that
-    /// sent it. A refusal of class `unauthorized` with next action
-    /// `authenticate` makes the flow connect and send once more, unless it
-    /// just did.
-    private func send(_ body: Data, renewed: Bool) async {
+    /// Sends `Preview` with `body`, renewing the session once as every
+    /// request does, and holds the answer and the session that sent it.
+    private func send(_ body: Data) async {
         state = .sending
         let request = Data(#"{"kind":"Preview","value":"#.utf8) + body + Data("}".utf8)
-        switch await link.send(request).decoded(as: Never.self) {
+        let answer = await link.exchange(request, as: Never.self)
+        switch answer {
         case .success(.preview(let preview)):
             guard let session = await link.session else { return state = .stopped(.offline(.connectionLost)) }
             (self.preview, self.session, state) = (preview, session, .previewed)
         case .success(.error(let refusal)) where refusal.errorClass == .staleBasis:
             state = .stalePreview
-        case .success(.error(let refusal)) where !renewed && refusal.errorClass == .unauthorized && refusal.nextAction == .authenticate:
-            if let reason = await reconnect() { return state = .stopped(reason) }
-            await send(body, renewed: true)
-        case .success(.error(let refusal)):
-            state = .stopped(NotCurrent(refusal))
-        case .success:
-            state = .stopped(.unreadable)
-        case .failure(let reason):
-            state = .stopped(reason)
+        default:
+            state = .stopped(reason(answer))
         }
     }
 

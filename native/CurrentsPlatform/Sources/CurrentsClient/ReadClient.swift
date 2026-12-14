@@ -37,7 +37,7 @@ public actor ReadClient {
         var entries: [DirectoryEntry] = []
         var cursor: String?
         repeat {
-            let answer = await exchange(DirectoryRequest.encoded(pageCursor: cursor), as: Never.self)
+            let answer = await link.exchange(DirectoryRequest.encoded(pageCursor: cursor), as: Never.self)
             guard case .success(.directory(let next)) = answer else {
                 return .notCurrent(reason(answer), lastCommit: lastCommit)
             }
@@ -81,37 +81,7 @@ public actor ReadClient {
         fields["basis"] = basis(page, end: effectiveEnd).json
         let request: [String: Any] = ["kind": "Query", "value": ["kind": query.kind, "value": fields]]
         let bytes = (try? JSONSerialization.data(withJSONObject: request)) ?? Data()
-        return await exchange(bytes, as: QueryResponse<Output>.self)
-    }
-
-    /// Sends `request` and decodes its answer, or gives the reason there is
-    /// none. A refusal of class `unauthorized` with next action
-    /// `authenticate` makes the client connect once and send `request` once
-    /// more.
-    private func exchange<Query: Decodable>(_ request: Data, as: Query.Type) async -> Answer<Query> {
-        var renewed = false
-        while true {
-            let answer = await link.send(request).decoded(as: Query.self)
-            guard !renewed, case .success(.error(let refusal)) = answer, refusal.errorClass == .unauthorized,
-                  refusal.nextAction == .authenticate
-            else { return answer }
-            renewed = true
-            do {
-                _ = try await link.connect()
-            } catch {
-                return .failure(NotCurrent(connecting: error))
-            }
-        }
-    }
-
-    /// Why `answer` gives no reading: its failure, its refusal's reason, or
-    /// `unreadable` for an answer of another kind.
-    private func reason<Query>(_ answer: Answer<Query>) -> NotCurrent {
-        switch answer {
-        case .failure(let reason): reason
-        case .success(.error(let refusal)): NotCurrent(refusal)
-        case .success: .unreadable
-        }
+        return await link.exchange(bytes, as: QueryResponse<Output>.self)
     }
 
     /// The reading of a decoded answer: not current when its health says
