@@ -19,6 +19,8 @@ struct CurrentsApp: App {
     @State private var selection: Sidebar?
     /// The row whose evidence the detail shows, and the basis it read at.
     @State private var opened: (row: PositionRow, basis: ReadBasis)?
+    /// The fixture's effective end in Debug fixture mode, or nil.
+    private let fixtureEnd: CivilDate?
     /// Where each report's effective scope ends: today, or a fixture's date.
     private let reportEnd: CivilDate
 
@@ -27,19 +29,26 @@ struct CurrentsApp: App {
         _model = State(initialValue: OwnerStatusModel(
             registration: OwnerRegistration(service: SystemAgentService()), link: link
         ))
+        var fixtureEnd: CivilDate?
         var read = ReadClient(link: link)
-        var today = Self.today
+        var newID: () -> UUID = UUID.init
         #if DEBUG
         // A fixture answers only the requests it recorded, so the app sends
-        // them at the fixture's instant and date.
+        // them at the fixture's instant and date and with its command IDs.
         if let fixture = link as? FixtureLink, let instant = fixture.instant {
             read = ReadClient(link: link, clock: { instant })
-            today = fixture.end ?? today
+            fixtureEnd = fixture.end
+            var recorded = fixture.commands.makeIterator()
+            newID = { recorded.next() ?? UUID() }
         }
         #endif
+        self.fixtureEnd = fixtureEnd
         let directory = DirectoryModel(read: read)
+        let commands = CommandFlow(read: read, link: link, launcher: Self.launcher(for: link), newID: newID)
         _directory = State(initialValue: directory)
-        _review = State(initialValue: ReviewModel(read: read, directory: directory, settings: .standard))
+        _commands = State(initialValue: commands)
+        _review = State(initialValue: ReviewModel(read: read, directory: directory, flow: commands, settings: .standard))
+        let today = fixtureEnd ?? Self.calendarToday
         _register = State(initialValue: HistoryModel(read: read, directory: directory, today: today))
         let reports = ReportModel(read: read, directory: directory)
         (reports.start, reports.end) = (CivilDate(year: today.year, month: today.month, day: 1), today)
@@ -47,7 +56,6 @@ struct CurrentsApp: App {
         reportEnd = today
         _positions = State(initialValue: PositionModel(read: read, directory: directory))
         _explanation = State(initialValue: ExplanationModel(read: read))
-        _commands = State(initialValue: CommandFlow(read: read, link: link, launcher: Self.launcher(for: link)))
     }
 
     /// The bundled authorization helper. Over a `FixtureLink`, which has no
@@ -78,12 +86,13 @@ struct CurrentsApp: App {
         Window("Currents", id: "main") {
             NavigationSplitView { sidebar } detail: { detail }
             .onChange(of: selection) { opened = nil }
+            .onChange(of: commands.state) { Task { await review.afterCommand() } }
             .task {
                 await model.refresh()
                 await directory.load()
-                await positions.load(effectiveEnd: Self.today)
+                await positions.load(effectiveEnd: today)
             }
-            .sheet(isPresented: Binding { commands.state != .idle } set: { if !$0 { commands.cancel() } }) {
+            .sheet(isPresented: Binding { commands.state != .idle } set: { if !$0 { _ = commands.close() } }) {
                 ApprovalSheet(flow: commands, directory: directory.reading.value)
             }
         }
@@ -93,6 +102,13 @@ struct CurrentsApp: App {
                 ForEach(OwnerAction.allCases, id: \.self) { action in
                     Button(action.title) { Task { await model.perform(action) } }
                         .disabled(model.status.action != action)
+                }
+            }
+            CommandMenu("Review") {
+                ForEach(Array(Self.marks.enumerated()), id: \.element) { index, disposition in
+                    Button("Mark \(disposition.rawValue)") { Task { await review.mark(disposition, reason: review.reason) } }
+                        .keyboardShortcut(KeyEquivalent(Character("\(index + 1)")))
+                        .disabled(selection != .review || review.selection.isEmpty || commands.state != .idle)
                 }
             }
             CommandGroup(before: .toolbar) {
@@ -129,7 +145,7 @@ struct CurrentsApp: App {
     /// positions.
     @ViewBuilder private var detail: some View {
         if selection == .review {
-            ReviewView(model: review, units: directory.reading.value?.units ?? [], today: Self.today)
+            ReviewView(model: review, units: directory.reading.value?.units ?? [], today: today)
         } else if selection == .register {
             RegisterView(model: register) { action in
                 Task {
@@ -171,11 +187,18 @@ struct CurrentsApp: App {
         }
     }
 
-    /// Today in the owner's calendar, where each read's effective scope ends.
-    private static var today: CivilDate {
+    /// Where the positions' and the inbox's effective scope ends: the
+    /// fixture's date, or else today in the owner's calendar at each read.
+    private var today: CivilDate { fixtureEnd ?? Self.calendarToday }
+
+    /// Today in the owner's calendar.
+    private static var calendarToday: CivilDate {
         let day = Calendar.current.dateComponents([.year, .month, .day], from: Date())
         return CivilDate(year: day.year ?? 1970, month: day.month ?? 1, day: day.day ?? 1)
     }
+
+    /// The Review menu's marks, on Command-1 to Command-4.
+    private static let marks: [ReviewDisposition] = [.reviewed, .flagged, .resolved, .unreviewed]
 
     /// Unlocks or reconnects as `action` asks, closes any evidence, then
     /// reads the directory and the positions again.
@@ -187,7 +210,7 @@ struct CurrentsApp: App {
         }
         opened = nil
         await directory.load()
-        await positions.load(effectiveEnd: Self.today)
+        await positions.load(effectiveEnd: today)
     }
 
     /// Shows `row`'s evidence, read at the basis of the positions it is in.

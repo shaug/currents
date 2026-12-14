@@ -4,11 +4,13 @@ import SwiftUI
 
 /// A command's preview and where the command stands. Approve runs the
 /// authorization helper, and the flow submits only after the owner approves
-/// there.
+/// there. Close closes the sheet, or says why it cannot yet.
 struct ApprovalSheet: View {
     let flow: CommandFlow
     /// The directory that names the preview's accounts and units.
     let directory: Directory?
+    /// Whether Close was pressed while the flow held its command.
+    @State private var held = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -21,8 +23,11 @@ struct ApprovalSheet: View {
                 ForEach(preview.warnings, id: \.self) { Text("Warning: \($0.rawValue)") }
             }
             Text(flow.state.line)
+            if held, let reason = flow.state.holdReason {
+                Text(reason)
+            }
             HStack {
-                Button(flow.state == .previewed ? "Cancel" : "Close") { flow.cancel() }
+                Button(flow.state == .previewed ? "Cancel" : "Close") { held = flow.close() != nil }
                     .keyboardShortcut(.cancelAction)
                 switch flow.state {
                 case .outcomeUnknown, .pending:
@@ -36,6 +41,7 @@ struct ApprovalSheet: View {
             }
         }
         .padding()
+        .interactiveDismissDisabled(flow.state.holdReason != nil)
     }
 
     /// The account's name, or its ID when the directory does not list it.
