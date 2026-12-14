@@ -615,6 +615,22 @@ public enum ResolvedValueV1: Decodable, Equatable, Sendable {
     }
 }
 
+extension ResolvedValueV1 {
+    /// The value's words: its names in `listed`, the provider's text, or
+    /// "Conflict", "Split" or "Unknown".
+    func words(_ listed: [DirectoryOrganization]?) -> String {
+        let named = { (id: UUID) in listed?.first { $0.id == id }?.text ?? id.uuidString.lowercased() }
+        return switch self {
+        case .reference(let id): named(id)
+        case .text(let text): text
+        case .tags(let ids): ids.map(named).joined(separator: ", ")
+        case .conflict: "Conflict"
+        case .split: "Split"
+        case .unknown: "Unknown"
+        }
+    }
+}
+
 /// One page of the register: a `HistoryResponseV1` of the `Legs` listing.
 /// It decodes only the lists that listing fills.
 public struct HistoryResponseV1: QueryOutput {

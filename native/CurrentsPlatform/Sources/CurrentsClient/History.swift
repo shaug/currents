@@ -138,8 +138,8 @@ public final class HistoryModel {
                 } ?? "Unknown amount"
                 let count = item.evidence.count
                 let words = [
-                    date, account(item.account), amount, name(item.values.party, names?.parties),
-                    name(item.values.category, names?.categories), item.values.description.known ?? "No description",
+                    date, account(item.account), amount, item.values.party.words(names?.parties),
+                    item.values.category.words(names?.categories), item.values.description.known ?? "No description",
                     "\(count) evidence \(count == 1 ? "record" : "records")"
                 ]
                 return RegisterRow(id: item.leg, text: words.joined(separator: ", "))
@@ -163,20 +163,6 @@ public final class HistoryModel {
             incomplete: earlier.incomplete, dated: earlier.dated + dated, unknownDate: earlier.unknownDate + unknown,
             empty: earlier.empty
         )
-    }
-
-    /// A party's or category's words: the directory's name, the provider's
-    /// text, or "Conflict", "Split" or "Unknown".
-    private static func name(_ value: ResolvedValueV1, _ listed: [DirectoryOrganization]?) -> String {
-        let named = { (id: UUID) in listed?.first { $0.id == id }?.text ?? id.uuidString.lowercased() }
-        return switch value {
-        case .reference(let id): named(id)
-        case .text(let text): text
-        case .tags(let ids): ids.map(named).joined(separator: ", ")
-        case .conflict: "Conflict"
-        case .split: "Split"
-        case .unknown: "Unknown"
-        }
     }
 }
 
