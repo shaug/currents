@@ -600,10 +600,11 @@ impl CommandPlanner for Altered {
     fn query(
         &self,
         query: &QueryV1,
+        scope: &currents_service::ReadScope,
         state: &DomainState,
         trail: &AuditTrail,
     ) -> Result<QueryResponseV1, EngineError> {
-        Planner.query(query, state, trail)
+        Planner.query(query, scope, state, trail)
     }
 }
 
@@ -627,10 +628,11 @@ impl CommandPlanner for Padded {
     fn query(
         &self,
         query: &QueryV1,
+        scope: &currents_service::ReadScope,
         state: &DomainState,
         trail: &AuditTrail,
     ) -> Result<QueryResponseV1, EngineError> {
-        let mut response = Planner.query(query, state, trail)?;
+        let mut response = Planner.query(query, scope, state, trail)?;
         if let QueryOutputV1::Review(rows) = &mut response.output {
             for item in &mut rows.items {
                 let ReviewItemV1::Recorded(row) = item else {
@@ -655,7 +657,12 @@ async fn an_oversized_response_names_the_limit() {
         let padded = Arc::new(Padded { targets, reason });
         let f = Fixture::with_planner(padded.clone()).await;
         let answer = padded
-            .query(&f.query(), &f.state(), &AuditTrail::default())
+            .query(
+                &f.query(),
+                &currents_service::ReadScope::Every,
+                &f.state(),
+                &AuditTrail::default(),
+            )
             .unwrap();
         let bytes = serde_json::to_vec(&answer).unwrap().len();
         assert_eq!(bytes < MAX_MESSAGE_BYTES, under_byte_limit, "{bytes} bytes");
@@ -954,10 +961,11 @@ impl CommandPlanner for Alarmed {
     fn query(
         &self,
         query: &QueryV1,
+        scope: &currents_service::ReadScope,
         state: &DomainState,
         trail: &AuditTrail,
     ) -> Result<QueryResponseV1, EngineError> {
-        let mut response = Planner.query(query, state, trail)?;
+        let mut response = Planner.query(query, scope, state, trail)?;
         response.health = vec![Health::IntegrityFailed];
         Ok(response)
     }

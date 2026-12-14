@@ -33,7 +33,7 @@ use currents_types::{
     ledger::AuthorityKind,
     organization::RuleAdoptionRequestV1,
     planning::{ForecastRequestV1, ForecastRunV1, OccurrenceStatusV1},
-    queries::{DirectoryRequestV1, DirectoryV1},
+    queries::{DirectoryRequestV1, DirectoryV1, HistoryListingV1},
     records::{AuthoritativeRecordV1, DecisionEnvelopeV1},
     results::{CommandResultV1, CommandState, DomainCommitV1, NativeHead, RuleRunV1},
     state::DomainState,
@@ -181,6 +181,15 @@ fn at_basis<T>(
     match verified.trail.at(&verified.state, &earlier) {
         Some(trail) => answer(&earlier, &trail),
         None => answer(&earlier, &verified.trail),
+    }
+}
+/// Whether a session that reads only some accounts may send `query`: the
+/// history query's `Legs` listing and the reports filter by account.
+fn account_scoped(query: &QueryV1) -> bool {
+    match query {
+        QueryV1::QueryHistory(history) => history.filter.listing == HistoryListingV1::Legs,
+        QueryV1::QueryReport(_) => true,
+        _ => false,
     }
 }
 /// The forecast run `state` saves under `run`, refused on `run` when it
@@ -1546,6 +1555,10 @@ impl Service {
         let _writer = self.inner.serial.lock().await;
         self.authenticate(&ctx, None)?;
         self.inner.host.authorize_query(&ctx, &query)?;
+        let scope = self.inner.host.read_scope(&ctx)?;
+        if scope != ReadScope::Every && !account_scoped(&query) {
+            return Err(error(ErrorClass::Unauthorized));
+        }
         // A forecast restores calendars, which have no basis without a
         // verified prefix.
         let prefix = match &query {
@@ -1587,7 +1600,7 @@ impl Service {
         let answer = |state: &DomainState, trail: &AuditTrail| {
             let planner = &self.inner.planner;
             let Some(request) = &request else {
-                return planner.query(&query, state, trail);
+                return planner.query(&query, &scope, state, trail);
             };
             let saved = match &query {
                 QueryV1::CompareForecast(compare) => Some(saved_run(state, compare.run)?),
@@ -1639,6 +1652,11 @@ impl Service {
     ) -> Result<DirectoryV1, EngineError> {
         self.authenticate(&ctx, None)?;
         self.inner.host.authorize_directory(&ctx)?;
+        // The directory names accounts of every kind, so a session that
+        // reads only some accounts gets none.
+        if self.inner.host.read_scope(&ctx)? != ReadScope::Every {
+            return Err(error(ErrorClass::Unauthorized));
+        }
         let cursor = request.page_cursor.as_deref();
         let commit = cursor
             .map(|cursor| Pager::basis_of(Listing::Directory, cursor))

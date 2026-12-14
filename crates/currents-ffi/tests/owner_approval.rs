@@ -17,7 +17,7 @@ const HELPER: u64 = 803;
 
 /// The authorization helper's scope.
 fn approver() -> Value {
-    json!({"reads": false, "operations": {"Only": []}, "approves": true})
+    json!({"reads": false, "accounts": "Every", "operations": {"Only": []}, "approves": true})
 }
 
 /// The lookup of session `on`'s command `n`.

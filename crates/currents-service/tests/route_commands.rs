@@ -1566,10 +1566,11 @@ impl CommandPlanner for Longer {
     fn query(
         &self,
         query: &QueryV1,
+        scope: &currents_service::ReadScope,
         state: &DomainState,
         trail: &AuditTrail,
     ) -> Result<currents_protocol::QueryResponseV1, EngineError> {
-        DomainPlanner.query(query, state, trail)
+        DomainPlanner.query(query, scope, state, trail)
     }
 }
 
@@ -2013,10 +2014,11 @@ impl CommandPlanner for RefusesAdoption {
     fn query(
         &self,
         query: &QueryV1,
+        scope: &currents_service::ReadScope,
         state: &DomainState,
         trail: &AuditTrail,
     ) -> Result<currents_protocol::QueryResponseV1, EngineError> {
-        DomainPlanner.query(query, state, trail)
+        DomainPlanner.query(query, scope, state, trail)
     }
 }
 
