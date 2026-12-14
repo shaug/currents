@@ -3,7 +3,7 @@ import CurrentsTransport
 import SwiftUI
 
 /// The Mac app: one window that shows the owner's status, the accounts it
-/// reads and the review inbox, and a sheet for each change it makes. It
+/// reads, the review inbox and reports, and a sheet for each change it makes. It
 /// reaches the owner only through `XPCClient` as the `app` kind, and it
 /// restores no window content at launch.
 @main
@@ -12,6 +12,7 @@ struct CurrentsApp: App {
     @State private var directory: DirectoryModel
     @State private var commands: CommandFlow
     @State private var review: ReviewModel
+    @State private var reports: ReportModel
     @State private var selection: Sidebar?
 
     init() {
@@ -23,6 +24,9 @@ struct CurrentsApp: App {
         let directory = DirectoryModel(read: read)
         _directory = State(initialValue: directory)
         _review = State(initialValue: ReviewModel(read: read, directory: directory, settings: .standard))
+        let reports = ReportModel(read: read, directory: directory)
+        (reports.start, reports.end) = (CivilDate(year: Self.today.year, month: Self.today.month, day: 1), Self.today)
+        _reports = State(initialValue: reports)
         _commands = State(initialValue: CommandFlow(read: read, link: link, launcher: Self.launcher(for: link)))
     }
 
@@ -76,7 +80,7 @@ struct CurrentsApp: App {
         }
     }
 
-    /// The accounts, and the review inbox.
+    /// The accounts, the review inbox and reports.
     private var sidebar: some View {
         List(selection: $selection) {
             Section("Accounts") {
@@ -89,14 +93,19 @@ struct CurrentsApp: App {
             Section("Review") {
                 Text("Inbox").tag(Sidebar.review)
             }
+            Section("Reports") {
+                Text("Reports").tag(Sidebar.reports)
+            }
         }
     }
 
-    /// The review inbox when the sidebar selects it, and otherwise the
-    /// owner's status and the directory's reading.
+    /// The review inbox or reports when the sidebar selects them, and
+    /// otherwise the owner's status and the directory's reading.
     @ViewBuilder private var detail: some View {
         if selection == .review {
             ReviewView(model: review, units: directory.reading.value?.units ?? [], today: Self.today)
+        } else if selection == .reports {
+            ReportsView(model: reports, accounts: directory.reading.value?.accounts ?? [], today: Self.today)
         } else {
             VStack(spacing: 16) {
                 OwnerStatusView(model: model)
@@ -105,7 +114,7 @@ struct CurrentsApp: App {
         }
     }
 
-    /// Today in the owner's calendar, where the inbox's effective scope ends.
+    /// Today in the owner's calendar, where each read's effective scope ends.
     private static var today: CivilDate {
         let day = Calendar.current.dateComponents([.year, .month, .day], from: Date())
         return CivilDate(year: day.year ?? 1970, month: day.month ?? 1, day: day.day ?? 1)
@@ -122,10 +131,10 @@ struct CurrentsApp: App {
     }
 }
 
-/// What the sidebar selects: an account or the review inbox.
+/// What the sidebar selects: an account, the review inbox or reports.
 private enum Sidebar: Hashable {
     case account(UUID)
-    case review
+    case review, reports
 }
 
 #if DEBUG

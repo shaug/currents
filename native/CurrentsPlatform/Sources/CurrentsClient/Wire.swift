@@ -614,3 +614,82 @@ public enum ResolvedValueV1: Decodable, Equatable, Sendable {
         }
     }
 }
+
+/// One page of a `ReportResponseV1`, which a `QueryReport` answers: its
+/// rows, its rows without a date, the ranges its sources do not cover and
+/// the next page's cursor, nil on the last.
+public struct ReportResponseV1: QueryOutput {
+    public static let kind = "Report"
+
+    /// The accounts the report read, in ID order, its date basis and its
+    /// refund dating. `amounts` decodes only `WholeLegPerUnit`.
+    public struct Disclosure: Decodable, Sendable {
+        public let accounts: [UUID]
+        public let dateBasis: DateBasis
+        public let refunds: RefundDating
+        private let amounts: AmountBasis
+
+        private enum AmountBasis: String, Decodable { case wholeLegPerUnit = "WholeLegPerUnit" }
+
+        private enum CodingKeys: String, CodingKey { case accounts, dateBasis = "date_basis", refunds, amounts }
+    }
+
+    /// A range of read accounts that the sources do not cover.
+    public struct IncompleteBucket: Decodable, Sendable {
+        public let accounts: [UUID]
+        public let scope: DateScope
+    }
+
+    public let disclosure: Disclosure
+    public let rows: [ReportRowV1]
+    public let unknownDate: [ReportRowV1]
+    public let incompleteBuckets: [IncompleteBucket]
+    public let nextCursor: String?
+
+    private enum CodingKeys: String, CodingKey {
+        case disclosure, rows, unknownDate = "unknown_date", incompleteBuckets = "incomplete_buckets"
+        case nextCursor = "next_cursor"
+    }
+}
+
+/// One group's legs in one unit: their negative amounts, positive amounts,
+/// net and count.
+public struct ReportRowV1: Decodable, Sendable {
+    public let group: ReportGroupV1
+    public let outflow: Amount
+    public let inflow: Amount
+    public let net: Amount
+    public let legs: Int
+}
+
+/// What a report row groups by: a party, a category or an account, a value
+/// that names no definition, or no value.
+public enum ReportGroupV1: Decodable, Equatable, Sendable {
+    case party(UUID), category(UUID), account(UUID)
+    case unresolved, unknown
+
+    private enum Key: String, CodingKey { case kind, value }
+
+    public init(from decoder: any Decoder) throws {
+        let group = try decoder.container(keyedBy: Key.self)
+        switch try group.decode(String.self, forKey: .kind) {
+        case "Party": self = .party(try group.decode(UUID.self, forKey: .value))
+        case "Category": self = .category(try group.decode(UUID.self, forKey: .value))
+        case "Account": self = .account(try group.decode(UUID.self, forKey: .value))
+        case "Unresolved": self = .unresolved
+        case "Unknown": self = .unknown
+        default: throw DecodingError.dataCorruptedError(forKey: .kind, in: group, debugDescription: "unknown group")
+        }
+    }
+}
+
+/// Which of a leg's dates a range reads.
+public enum DateBasis: String, CaseIterable, Decodable, Sendable {
+    case effective = "Effective", posting = "Posting"
+}
+
+/// Where a report counts a refund linked to its purchase: at its own date
+/// or at its purchase's.
+public enum RefundDating: String, CaseIterable, Decodable, Sendable {
+    case actualDate = "ActualDate", restated = "Restated"
+}
