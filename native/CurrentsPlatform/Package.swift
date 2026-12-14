@@ -13,11 +13,12 @@ let package = Package(
         // macOS only: no iOS build of the Rust library exists.
         .library(name: "CurrentsEngine", targets: ["CurrentsEngine"]),
         .library(name: "CurrentsOwner", targets: ["CurrentsOwner"]),
-        // macOS only: the owner's XPC protocol and peer checks, without Rust.
+        // macOS only: the owner's XPC protocol, peer checks and directory
+        // wire types, without Rust.
         .library(name: "CurrentsTransport", targets: ["CurrentsTransport"]),
         // macOS only: the authorization helper's approval steps, without Rust.
         .library(name: "CurrentsApproval", targets: ["CurrentsApproval"]),
-        // macOS only: the app's owner status, without Rust.
+        // macOS only: the app's owner status and read layer, without Rust.
         .library(name: "CurrentsClient", targets: ["CurrentsClient"]),
         .executable(name: "currents-platform-probe", targets: ["CurrentsPlatformProbe"])
     ],
