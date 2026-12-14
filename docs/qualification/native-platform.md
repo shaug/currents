@@ -52,7 +52,8 @@ tests` JSON, rejects missing/skipped/failed or duplicate test cases, and require
 `cur_036_helper_refusals()`, `cur_036_helper_bundle()`,
 `cur_037_owner_states()`, `cur_037_app_bundle()`,
 `cur_037_directory_wire()`, `cur_037_directory_engine()`, `cur_039_4()`,
-`cur_039_exit_statuses()`, `cur_039_app_quit()` and `cur_039_cli_bundle()`. The
+`cur_039_exit_statuses()`, `cur_039_app_quit()`, `cur_039_cli_bundle()` and
+`cur_037_read_parity()`. The
 `CurrentsSynthetic` plan turns on Address
 Sanitizer for every test it runs. A macOS entry without exactly one
 `rust_build` receipt that has those arguments and exit 0 fails evaluation. The
@@ -88,8 +89,8 @@ sessions on it, sends requests and keyless maintenance requests, and closes it.
 It runs each blocking C call on its own serial dispatch queue, one call at a
 time. `CurrentsPlatformTests` links `CurrentsEngine`, and `currentsd` links it
 through `CurrentsOwner`. The macOS-only `CurrentsTransport` target holds the
-owner's XPC protocol, its peer checks and its LaunchAgent registration, and
-links no Rust. In the tests,
+owner's XPC protocol, its peer checks, its LaunchAgent registration and the
+directory's wire types, and links no Rust. In the tests,
 `cur_034_engine_opens_and_closes()` creates, closes, reopens and closes a
 synthetic dataset, and the `cur_034_engine_*` tests in
 `native/Tests/EngineBridgeTests.swift` drive requests, faults after a commit and
@@ -178,6 +179,13 @@ QuickLookThumbnailing, its Info.plist has no `NSUserActivityTypes` or
 `NSServices`, it has no `Contents/PlugIns`, and it still holds `currentsd` and
 the LaunchAgent plist. The tests never open the app's window; the owner
 checks it by hand.
+`cur_037_read_parity()` in `native/Tests/ReadLayerTests.swift` reads the
+directory through `CurrentsClient`'s `ReadClient` and `DirectoryModel` over a
+`FixtureLink` that replays `fixtures/native/v1/directory.json`, which the
+Rust test `cur_037_native_fixtures` records from the engine. It checks each
+account's name and unit code against the fixture, that every request the
+client sent is one the fixture holds, three `AmountText` renderings, and that
+an answer of `failed(1)` leaves only the earlier commit. It opens no dataset.
 None of these tests proves a real Keychain, LocalAuthentication, signing
 identity, launch by launchd or registration with macOS.
 `CurrentsPlatform`, `CurrentsClient`, the CurrentsApp and CurrentsOwner

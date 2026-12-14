@@ -10,6 +10,8 @@
         "crates/currents-protocol/**",
         "crates/currents-types/**",
         "fixtures/contracts/**",
+        "fixtures/native/**",
+        "crates/currents-service/tests/native_journeys.rs",
         "tools/native-supplemental.py",
         "tools/test_native_supplemental.py",
         ".github/workflows/native-supplemental.yml",
