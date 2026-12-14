@@ -152,3 +152,51 @@ fn cur_036_4() {
     committed(&send_bytes(reconnected, &submit(10, 0, 3)), 10, 1);
     finish(service);
 }
+
+/// A `Directory` request for the page after `cursor`.
+fn directory(cursor: Option<&str>) -> Value {
+    json!({"kind": "Directory", "value": {"page_cursor": cursor}})
+}
+
+/// A history query whose basis takes its dataset, commit and versions from
+/// the `Directory` answer `page`.
+fn query_from(page: &Value) -> Value {
+    let mut request = query(0, "2026-11-09T12:00:00Z");
+    let basis = &mut request["value"]["value"]["basis"];
+    for field in [
+        "dataset_id",
+        "through_commit",
+        "query_semantics_version",
+        "selection_policy_version",
+        "unit_catalog_version",
+    ] {
+        basis[field] = page[field].clone();
+    }
+    request
+}
+
+#[test]
+fn cur_037_directory_scope() {
+    let _serial = serial();
+    let home = Home::new();
+    let service = home.open("Create");
+    let app = bind(service, APP, 1, full());
+    let answer = send(app, directory(None));
+    assert_eq!(answer["kind"], "Directory", "{answer}");
+    assert_eq!(answer["value"]["dataset_id"], DATASET, "{answer}");
+    let queried = send(app, query_from(&answer["value"]));
+    assert_eq!(queried["kind"], "Query", "{queried}");
+
+    let imports =
+        json!({"reads": false, "operations": {"Only": ["PublishImport"]}, "approves": false});
+    let nothing = json!({"reads": false, "operations": {"Only": []}, "approves": false});
+    unauthorized(send(bind(service, IMPORTER, 2, imports), directory(None)));
+    unauthorized(send(bind(service, 803, 3, nothing), directory(None)));
+
+    assert_eq!(advance_clock(service, LIFETIME), Status::Ok);
+    unauthorized(send(app, directory(None)));
+    let renewed = bind(service, APP, 4, full());
+    let answer = send(renewed, directory(None));
+    assert_eq!(answer["kind"], "Directory", "{answer}");
+    finish(service);
+}

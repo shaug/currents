@@ -222,6 +222,12 @@ impl Schema for RecordedInstant {
         serde_json::json!({"type":"string","format":"date-time"})
     }
 }
+/// The query semantics version a `ReadBasis` names: the one this engine
+/// answers.
+pub const QUERY_SEMANTICS_VERSION: u32 = 1;
+/// The selection policy version a `ReadBasis` names: the one this engine
+/// answers.
+pub const SELECTION_POLICY_VERSION: u32 = 1;
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ReadBasis {

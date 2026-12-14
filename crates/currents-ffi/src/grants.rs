@@ -368,6 +368,9 @@ impl HostGrants for SessionGrants {
     fn authorize_query(&self, ctx: &RequestContext, _: &QueryV1) -> Result<(), EngineError> {
         self.admits(ctx, |capability| capability.scope.reads)
     }
+    fn authorize_directory(&self, ctx: &RequestContext) -> Result<(), EngineError> {
+        self.admits(ctx, |capability| capability.scope.reads)
+    }
     fn authorize_staging(&self, ctx: &RequestContext) -> Result<(), EngineError> {
         self.admits(ctx, |capability| {
             capability.scope.operations.lists("PublishImport")

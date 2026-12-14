@@ -26,6 +26,7 @@ pub enum Listing {
     ManualObservations,
     OwnershipEffects,
     Report,
+    Directory,
 }
 
 impl Listing {
@@ -37,6 +38,7 @@ impl Listing {
             Self::ManualObservations => "ManualObservations",
             Self::OwnershipEffects => "OwnershipEffects",
             Self::Report => "Report",
+            Self::Directory => "Directory",
         }
     }
 }
@@ -53,6 +55,11 @@ impl Pager {
     /// The pager of a query of `listing` at `basis`. `filter` is the query's
     /// filter with its cursor removed.
     pub fn new(listing: Listing, basis: &ReadBasis, filter: &Value) -> Result<Self, EngineError> {
+        Self::at(listing, basis.through_commit, filter)
+    }
+
+    /// The pager of a listing of `listing` read at commit `basis`.
+    pub fn at(listing: Listing, basis: CommitSeq, filter: &Value) -> Result<Self, EngineError> {
         let bytes = serde_json::to_vec(filter).map_err(|_| EngineError::refused("filter"))?;
         let mut hash = Sha256::new();
         hash.update(b"currents/page-filter/v1\0");
@@ -61,9 +68,21 @@ impl Pager {
         hash.update(&bytes);
         Ok(Self {
             listing,
-            basis: basis.through_commit,
+            basis,
             filter: Digest(hash.finalize().into()),
         })
+    }
+
+    /// The basis commit `cursor` records, which `listing` issued. A cursor
+    /// that does not decode, or that another listing issued, is refused.
+    pub fn basis_of(listing: Listing, cursor: &str) -> Result<CommitSeq, EngineError> {
+        let refused = || EngineError::refused("page_cursor");
+        let value: Value = serde_json::from_slice(&decode_hex(cursor).ok_or_else(refused)?)
+            .map_err(|_| refused())?;
+        if value.get("listing") != Some(&json!(listing.name())) {
+            return Err(refused());
+        }
+        serde_json::from_value(value["basis"].clone()).map_err(|_| refused())
     }
 
     /// The sort key of the last item before this page, which `cursor`
