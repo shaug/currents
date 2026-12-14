@@ -1608,6 +1608,461 @@
   },
   {
     "request": {
+      "kind": "Query",
+      "value": {
+        "kind": "QueryReview",
+        "value": {
+          "basis": {
+            "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+            "effective_scope": {
+              "basis": "Effective",
+              "end": "2026-11-15",
+              "start": null
+            },
+            "evaluation_instant": "2026-11-15T12:00:00Z",
+            "query_semantics_version": 1,
+            "selection_policy_version": 1,
+            "through_commit": "13",
+            "unit_catalog_version": 1
+          },
+          "filter": {
+            "dispositions": [],
+            "min_amount": null,
+            "new_counterparty": true,
+            "page_cursor": null,
+            "suspected_duplicate": false,
+            "targets": []
+          }
+        }
+      }
+    },
+    "response": {
+      "kind": "Query",
+      "value": {
+        "basis": {
+          "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+          "effective_scope": {
+            "basis": "Effective",
+            "end": "2026-11-15",
+            "start": null
+          },
+          "evaluation_instant": "2026-11-15T12:00:00Z",
+          "query_semantics_version": 1,
+          "selection_policy_version": 1,
+          "through_commit": "13",
+          "unit_catalog_version": 1
+        },
+        "health": [
+          "healthy"
+        ],
+        "output": {
+          "kind": "Review",
+          "value": {
+            "items": [
+              {
+                "kind": "Unreviewed",
+                "value": {
+                  "account": "00000000-0000-0000-0000-000000000010",
+                  "amount": {
+                    "coefficient": "-30",
+                    "scale": 0,
+                    "unit_id": "00000000-0000-0000-0000-000000000001"
+                  },
+                  "effective": {
+                    "civil": "2026-11-02",
+                    "kind": "Date",
+                    "original_text": "2026-11-02"
+                  },
+                  "leg": "00000000-0000-0000-0000-000000003101",
+                  "posting": {
+                    "civil": "2026-11-02",
+                    "kind": "Date",
+                    "original_text": "2026-11-02"
+                  },
+                  "values": {
+                    "category": {
+                      "kind": "Known",
+                      "value": {
+                        "tier": "Owner",
+                        "value": {
+                          "kind": "Reference",
+                          "value": "00000000-0000-0000-0000-000000000610"
+                        }
+                      }
+                    },
+                    "description": {
+                      "state": "Missing"
+                    },
+                    "party": {
+                      "kind": "Known",
+                      "value": {
+                        "tier": "Owner",
+                        "value": {
+                          "kind": "Reference",
+                          "value": "00000000-0000-0000-0000-000000000601"
+                        }
+                      }
+                    },
+                    "tags": {
+                      "kind": "Tags",
+                      "value": {
+                        "tags": [
+                          "00000000-0000-0000-0000-000000000620"
+                        ],
+                        "tier": "Owner"
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "kind": "Unreviewed",
+                "value": {
+                  "account": "00000000-0000-0000-0000-000000000010",
+                  "amount": {
+                    "coefficient": "-12",
+                    "scale": 0,
+                    "unit_id": "00000000-0000-0000-0000-000000000001"
+                  },
+                  "effective": {
+                    "civil": "2026-11-03",
+                    "kind": "Date",
+                    "original_text": "2026-11-03"
+                  },
+                  "leg": "00000000-0000-0000-0000-000000003141",
+                  "posting": {
+                    "civil": "2026-11-03",
+                    "kind": "Date",
+                    "original_text": "2026-11-03"
+                  },
+                  "values": {
+                    "category": {
+                      "kind": "Unknown"
+                    },
+                    "description": {
+                      "state": "Known",
+                      "value": "CORNER CAFE"
+                    },
+                    "party": {
+                      "kind": "Known",
+                      "value": {
+                        "tier": "Provider",
+                        "value": {
+                          "kind": "Reference",
+                          "value": "00000000-0000-0000-0000-000000000600"
+                        }
+                      }
+                    },
+                    "tags": {
+                      "kind": "Unknown"
+                    }
+                  }
+                }
+              }
+            ],
+            "next_cursor": null
+          }
+        },
+        "processed_head": "13"
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "Query",
+      "value": {
+        "kind": "QueryReview",
+        "value": {
+          "basis": {
+            "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+            "effective_scope": {
+              "basis": "Effective",
+              "end": "2026-11-15",
+              "start": null
+            },
+            "evaluation_instant": "2026-11-15T12:00:00Z",
+            "query_semantics_version": 1,
+            "selection_policy_version": 1,
+            "through_commit": "13",
+            "unit_catalog_version": 1
+          },
+          "filter": {
+            "dispositions": [],
+            "min_amount": null,
+            "new_counterparty": false,
+            "page_cursor": null,
+            "suspected_duplicate": true,
+            "targets": []
+          }
+        }
+      }
+    },
+    "response": {
+      "kind": "Query",
+      "value": {
+        "basis": {
+          "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+          "effective_scope": {
+            "basis": "Effective",
+            "end": "2026-11-15",
+            "start": null
+          },
+          "evaluation_instant": "2026-11-15T12:00:00Z",
+          "query_semantics_version": 1,
+          "selection_policy_version": 1,
+          "through_commit": "13",
+          "unit_catalog_version": 1
+        },
+        "health": [
+          "healthy"
+        ],
+        "output": {
+          "kind": "Review",
+          "value": {
+            "items": [
+              {
+                "kind": "Unreviewed",
+                "value": {
+                  "account": "00000000-0000-0000-0000-000000000010",
+                  "amount": {
+                    "coefficient": "-42",
+                    "scale": 0,
+                    "unit_id": "00000000-0000-0000-0000-000000000001"
+                  },
+                  "effective": {
+                    "civil": "2026-11-10",
+                    "kind": "Date",
+                    "original_text": "2026-11-10"
+                  },
+                  "leg": "00000000-0000-0000-0000-000000003111",
+                  "posting": {
+                    "civil": "2026-11-10",
+                    "kind": "Date",
+                    "original_text": "2026-11-10"
+                  },
+                  "values": {
+                    "category": {
+                      "kind": "Unknown"
+                    },
+                    "description": {
+                      "state": "Missing"
+                    },
+                    "party": {
+                      "kind": "Unknown"
+                    },
+                    "tags": {
+                      "kind": "Unknown"
+                    }
+                  }
+                }
+              },
+              {
+                "kind": "Unreviewed",
+                "value": {
+                  "account": "00000000-0000-0000-0000-000000000010",
+                  "amount": {
+                    "coefficient": "-42",
+                    "scale": 0,
+                    "unit_id": "00000000-0000-0000-0000-000000000001"
+                  },
+                  "effective": {
+                    "civil": "2026-11-12",
+                    "kind": "Date",
+                    "original_text": "2026-11-12"
+                  },
+                  "leg": "00000000-0000-0000-0000-000000003121",
+                  "posting": {
+                    "civil": "2026-11-12",
+                    "kind": "Date",
+                    "original_text": "2026-11-12"
+                  },
+                  "values": {
+                    "category": {
+                      "kind": "Unknown"
+                    },
+                    "description": {
+                      "state": "Missing"
+                    },
+                    "party": {
+                      "kind": "Unknown"
+                    },
+                    "tags": {
+                      "kind": "Unknown"
+                    }
+                  }
+                }
+              }
+            ],
+            "next_cursor": null
+          }
+        },
+        "processed_head": "13"
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "Query",
+      "value": {
+        "kind": "QueryReview",
+        "value": {
+          "basis": {
+            "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+            "effective_scope": {
+              "basis": "Effective",
+              "end": "2026-11-15",
+              "start": null
+            },
+            "evaluation_instant": "2026-11-15T12:00:00Z",
+            "query_semantics_version": 1,
+            "selection_policy_version": 1,
+            "through_commit": "13",
+            "unit_catalog_version": 1
+          },
+          "filter": {
+            "dispositions": [],
+            "min_amount": {
+              "coefficient": "100",
+              "scale": 0,
+              "unit_id": "00000000-0000-0000-0000-000000000001"
+            },
+            "new_counterparty": false,
+            "page_cursor": null,
+            "suspected_duplicate": false,
+            "targets": []
+          }
+        }
+      }
+    },
+    "response": {
+      "kind": "Query",
+      "value": {
+        "basis": {
+          "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+          "effective_scope": {
+            "basis": "Effective",
+            "end": "2026-11-15",
+            "start": null
+          },
+          "evaluation_instant": "2026-11-15T12:00:00Z",
+          "query_semantics_version": 1,
+          "selection_policy_version": 1,
+          "through_commit": "13",
+          "unit_catalog_version": 1
+        },
+        "health": [
+          "healthy"
+        ],
+        "output": {
+          "kind": "Review",
+          "value": {
+            "items": [
+              {
+                "kind": "Recorded",
+                "value": {
+                  "disposition": "Flagged",
+                  "id": "00000000-0000-0000-0000-000000064f80",
+                  "reason": "Synthetic: larger than usual",
+                  "targets": [
+                    "00000000-0000-0000-0000-000000003131"
+                  ]
+                }
+              }
+            ],
+            "next_cursor": null
+          }
+        },
+        "processed_head": "13"
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "Query",
+      "value": {
+        "kind": "QueryReview",
+        "value": {
+          "basis": {
+            "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+            "effective_scope": {
+              "basis": "Effective",
+              "end": "2026-11-15",
+              "start": null
+            },
+            "evaluation_instant": "2026-11-15T12:00:00Z",
+            "query_semantics_version": 1,
+            "selection_policy_version": 1,
+            "through_commit": "13",
+            "unit_catalog_version": 1
+          },
+          "filter": {
+            "dispositions": [
+              "Flagged"
+            ],
+            "min_amount": null,
+            "new_counterparty": false,
+            "page_cursor": null,
+            "suspected_duplicate": false,
+            "targets": []
+          }
+        }
+      }
+    },
+    "response": {
+      "kind": "Query",
+      "value": {
+        "basis": {
+          "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+          "effective_scope": {
+            "basis": "Effective",
+            "end": "2026-11-15",
+            "start": null
+          },
+          "evaluation_instant": "2026-11-15T12:00:00Z",
+          "query_semantics_version": 1,
+          "selection_policy_version": 1,
+          "through_commit": "13",
+          "unit_catalog_version": 1
+        },
+        "health": [
+          "healthy"
+        ],
+        "output": {
+          "kind": "Review",
+          "value": {
+            "items": [
+              {
+                "kind": "Recorded",
+                "value": {
+                  "disposition": "Flagged",
+                  "id": "00000000-0000-0000-0000-000000064f80",
+                  "reason": "Synthetic: larger than usual",
+                  "targets": [
+                    "00000000-0000-0000-0000-000000003131"
+                  ]
+                }
+              },
+              {
+                "kind": "Recorded",
+                "value": {
+                  "disposition": "Flagged",
+                  "id": "00000000-0000-0000-0000-00000006b6d6",
+                  "reason": "Synthetic: unknown merchant",
+                  "targets": [
+                    "00000000-0000-0000-0000-000000003151"
+                  ]
+                }
+              }
+            ],
+            "next_cursor": null
+          }
+        },
+        "processed_head": "13"
+      }
+    }
+  },
+  {
+    "request": {
       "kind": "Directory",
       "value": {
         "page_cursor": null

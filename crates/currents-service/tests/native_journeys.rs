@@ -737,7 +737,7 @@ async fn review_journey(path: &Path) -> Vec<Value> {
             ..every.clone()
         },
     ];
-    for filter in filters {
+    for filter in filters.clone() {
         exchange(&f, &mut pairs, inbox(&basis, filter)).await;
     }
 
@@ -769,6 +769,11 @@ async fn review_journey(path: &Path) -> Vec<Value> {
     assert_eq!(flagged.through_commit.0, basis.through_commit.0 + 1);
     exchange(&f, &mut pairs, inbox(&flagged, every.clone())).await;
     exchange(&f, &mut pairs, positions(&flagged, &page)).await;
+    // A Debug app that flags under a filter reads the inbox again through
+    // it.
+    for filter in filters.into_iter().skip(1) {
+        exchange(&f, &mut pairs, inbox(&flagged, filter)).await;
+    }
 
     // The provider revises the cafe's 12 dollars to 15, a correction adopts
     // the revision with a new leg, and the app reads the inbox again.

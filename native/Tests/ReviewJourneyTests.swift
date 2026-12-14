@@ -201,7 +201,7 @@ private func object(_ data: Data) -> NSDictionary? {
     await directory.load()
     await review.load(effectiveEnd: end)
     #expect(review.reading.basis?.throughCommit == 14)
-    #expect(review.reading.value?.map { $0.id.uuidString.lowercased() } == ids(13))
+    #expect(review.reading.value?.map { $0.id.uuidString.lowercased() } == ids(17))
     #expect(review.reading.value?.contains { $0.text.hasPrefix("Unreviewed; Synthetic checking; -15.00 USD;") } == true)
 
     // A reason of 1,025 bytes sends nothing and names the limit.
