@@ -329,6 +329,18 @@ fn grant_sample(w: &mut World) -> Pin<Box<dyn Future<Output = ()> + '_>> {
     })
 }
 
+/// Lists the unadopted rows at the head.
+fn unadopted_read(w: &mut World) -> Pin<Box<dyn Future<Output = ()> + '_>> {
+    Box::pin(async move {
+        let unadopted = UnadoptedQueryV1 {
+            basis: read_basis(w.f.state().through()),
+            page_cursor: None,
+        };
+        w.query("QueryUnadopted@head", QueryV1::QueryUnadopted(unadopted))
+            .await;
+    })
+}
+
 /// Answers each investment read of Q and of P, once a SECA price values P.
 fn investment_reads(w: &mut World) -> Pin<Box<dyn Future<Output = ()> + '_>> {
     Box::pin(async move {
@@ -1215,12 +1227,7 @@ async fn only_named_cases_run_the_full_audit() {
     };
     w.query("CompareForecast@head", QueryV1::CompareForecast(compare))
         .await;
-    let unadopted = UnadoptedQueryV1 {
-        basis: read_basis(w.f.state().through()),
-        page_cursor: None,
-    };
-    w.query("QueryUnadopted@head", QueryV1::QueryUnadopted(unadopted))
-        .await;
+    unadopted_read(&mut w).await;
 
     // Every fixture kind has a sample or is refused as unrouted.
     let trail = AuditTrail::verified(&state).unwrap();
