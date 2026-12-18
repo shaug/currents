@@ -498,16 +498,26 @@ async fn cur_038_unadopted_versions() {
     };
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("versions.db");
-    let (f, _) = bootstrap_genesis(&path, &evidence, shape, Arc::new(DomainPlanner), &[]).await;
+    let (mut f, _) = bootstrap_genesis(&path, &evidence, shape, Arc::new(DomainPlanner), &[]).await;
+    // Line 300 is published, then parsed again with parser version 2, which
+    // keeps its observation and facet and adds parse product 10300.
+    publish_csv(&mut f, 300, "1", "2026-11-01").await;
+    publish_csv(&mut f, 300, "2", "2026-11-01").await;
     let page = unadopted(&f, head(&f), None).await.unwrap();
     let listed: Vec<_> = (page.rows.iter())
-        .map(|row| (row.observation, row.facet.lineage_key))
+        .map(|row| (row.observation, row.parse_product, row.facet.lineage_key))
         .collect();
-    assert_eq!(listed, [(fixture::id(220), fixture::id(223))]);
+    assert_eq!(
+        listed,
+        [
+            (fixture::id(220), fixture::id(221), fixture::id(223)),
+            (fixture::id(300), fixture::id(10300), fixture::id(900)),
+        ]
+    );
     assert!(
         !listed
             .iter()
-            .any(|(o, _)| *o == fixture::id::<ObservationId>(200))
+            .any(|(o, ..)| *o == fixture::id::<ObservationId>(200))
     );
 }
 

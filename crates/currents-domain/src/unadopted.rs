@@ -7,26 +7,28 @@ use crate::paging::{Listing, Pager};
 use currents_types::{
     errors::EngineError,
     evidence::ObservationVersionV1,
-    ids::{FacetId, ObservationId, ParseProductId},
+    ids::{FacetId, ObservationId},
     queries::{UnadoptedPageV1, UnadoptedRowV1},
     state::DomainState,
     time::ReadBasis,
 };
 use serde_json::Value;
+use std::collections::BTreeMap;
 
 pub struct UnadoptedEngine;
 
-/// A row's sort key: its observation, its facet, then its parse product.
-type Key = (ObservationId, FacetId, ParseProductId);
+/// A row's sort key: its observation, then its facet.
+type Key = (ObservationId, FacetId);
 
 impl UnadoptedEngine {
     /// One page of the rows of `state` that no record cites, starting after
-    /// `cursor`: one row per facet of each parse product of an observation
-    /// that is its row's current version and not a tombstone, when
-    /// `Records::binding` finds no record for the facet. Rows sort by
-    /// observation ID, then facet ID, then parse product ID. A basis other
-    /// than `state`'s commit is stale, and a cursor that another basis or
-    /// listing issued is refused on `page_cursor`.
+    /// `cursor`: one row per facet of an observation that is its row's
+    /// current version and not a tombstone, when `Records::binding` finds no
+    /// record for the facet. A reparse adds a parse product with the same
+    /// facets, so each row names the facet's parse product with the greatest
+    /// ID and holds that product's facet. Rows sort by observation ID, then
+    /// facet ID. A basis other than `state`'s commit is stale, and a cursor
+    /// that another basis or listing issued is refused on `page_cursor`.
     pub fn query(
         state: &DomainState,
         basis: &ReadBasis,
@@ -40,16 +42,17 @@ impl UnadoptedEngine {
         let current = records
             .of::<ObservationVersionV1>()
             .filter(|o| o.tombstone_of.is_none() && current_version(state, o) == o.id);
-        let mut found: Vec<(Key, UnadoptedRowV1)> = Vec::new();
+        // Parse products arrive in ID order, so a later one replaces an
+        // earlier one's row for the same facet.
+        let mut found: BTreeMap<Key, UnadoptedRowV1> = BTreeMap::new();
         for observation in current {
             for product in records.parse_products(observation.id) {
                 for facet in &product.product.facets {
                     if records.binding(facet.lineage_key).next().is_some() {
                         continue;
                     }
-                    let key = (observation.id, facet.lineage_key, product.id);
-                    found.push((
-                        key,
+                    found.insert(
+                        (observation.id, facet.lineage_key),
                         UnadoptedRowV1 {
                             observation: observation.id,
                             parse_product: product.id,
@@ -57,11 +60,11 @@ impl UnadoptedEngine {
                             reported_fields: observation.reported_fields.clone(),
                             facet: facet.clone(),
                         },
-                    ));
+                    );
                 }
             }
         }
-        let (rows, next_cursor) = paged(&pager, cursor, found)?;
+        let (rows, next_cursor) = paged(&pager, cursor, found.into_iter().collect())?;
         Ok(UnadoptedPageV1 { rows, next_cursor })
     }
 }

@@ -1081,16 +1081,17 @@ when it is empty. A component ID that names no component fails with
 next_cursor:Option<String> }` in `QueryOutputV1::Unadopted`, which
 `UnadoptedEngine::query` gives. It lists the imported rows that no record
 cites yet, with the IDs a client puts in an `AdoptActivity`'s
-`SourceFacetBindingV1`. A row is one facet of one parse product,
+`SourceFacetBindingV1`. A row is one facet of one observation,
 `UnadoptedRowV1 { observation:ObservationId, parse_product:ParseProductId,
 source:SourceIdentityV1, reported_fields:Vec<ReportedFieldV1>,
 facet:MovementFacetV1 }`. The query lists a row when its observation is the
 current version of its row (`dependencies::current_version`) and not a
-tombstone, and `Records::binding` finds no record for its facet.
-`source` and `reported_fields` are the observation's. `facet` is the facet as
-stored, so its `lineage_key` is the facet ID and its amount may be unknown.
-Rows sort by observation ID, then facet ID, then parse product ID. The query
-has no filter. It is not account-scoped, so a session that reads only some
+tombstone, and `Records::binding` finds no record for its facet. A reparse
+adds a parse product with the same facets, so a row names the facet's parse
+product with the greatest ID and holds that product's facet as stored: its
+`lineage_key` is the facet ID, and its amount may be unknown. `source` and
+`reported_fields` are the observation's. Rows sort by observation ID, then
+facet ID. The query has no filter. It is not account-scoped, so a session that reads only some
 accounts gets `Unauthorized` (C03).
 
 Every paged query follows these paging rules, which
