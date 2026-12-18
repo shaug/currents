@@ -459,7 +459,7 @@ async fn cur_038_unadopted_rows() {
         assert_eq!(row.source, stored.source);
         assert_eq!(row.reported_fields, stored.reported_fields);
         let parsed = records.find(row.parse_product).unwrap();
-        assert_eq!(parsed.product.facets, [row.facet.clone()]);
+        assert_eq!(parsed.product.facets, std::slice::from_ref(&row.facet));
     }
     submit(&mut f, 3, adopt(&page.rows[1])).await;
     let after = unadopted(&f, head(&f), None).await.unwrap();
