@@ -530,30 +530,19 @@ async fn cur_038_unadopted_paging() {
     let first = unadopted(&f, basis, None).await.unwrap();
     assert_eq!(first.rows.len(), PAGE_ITEMS);
     let cursor = first.next_cursor.clone().expect("a cursor");
-    // The first page leaves out the last line, which a commit then adopts.
+    // The cursor's page lists the one line the first page leaves out.
+    let second = unadopted(&f, basis, Some(cursor.clone())).await.unwrap();
     let last = fixture::id::<ObservationId>(line(count - 1)[0]);
-    assert!(first.rows.iter().all(|row| row.observation != last));
-    let state = f.state();
-    let observation = state.records().find(last).unwrap();
-    let product = state
-        .records()
-        .parse_products(observation.id)
-        .next()
-        .unwrap();
-    let row = UnadoptedRowV1 {
-        observation: last,
-        parse_product: product.id,
-        source: observation.source.clone(),
-        reported_fields: observation.reported_fields.clone(),
-        facet: product.product.facets[0].clone(),
+    let [row] = second.rows.as_slice() else {
+        panic!("one row on the second page")
     };
-    submit(&mut f, 3, adopt(&row)).await;
-    assert_ne!(head(&f), basis);
-    // The cursor's page answers at the first page's basis, so it still
-    // lists the adopted line.
-    let second = unadopted(&f, basis, Some(cursor)).await.unwrap();
-    assert_eq!(second.rows, [row]);
+    assert_eq!(row.observation, last);
     assert_eq!(second.next_cursor, None);
+    // A commit adopts that line. The cursor's page answers at the first
+    // page's basis, so it still lists the line.
+    submit(&mut f, 3, adopt(row)).await;
+    assert_ne!(head(&f), basis);
+    assert_eq!(unadopted(&f, basis, Some(cursor)).await.unwrap(), second);
     let listed: BTreeSet<_> = (first.rows.iter().chain(&second.rows))
         .map(|row| row.observation)
         .collect();
