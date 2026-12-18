@@ -274,6 +274,7 @@ impl HostGrants for Host {
             QueryV1::QueryPositionHistory(q) => (vec![q.position.into()], &[]),
             QueryV1::QueryLots(q) => (vec![q.position.into()], &[]),
             QueryV1::QueryUnrealized(q) => (vec![q.position.into()], &[]),
+            QueryV1::QueryUnadopted(_) => (vec![], &[]),
         };
         if self.unrelated.load(Ordering::SeqCst)
             || (!self.every_account.load(Ordering::SeqCst) && !accounts.is_empty())

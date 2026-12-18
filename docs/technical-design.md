@@ -295,6 +295,7 @@ Validation order: authenticate and authorize; check protocol and dataset; return
 | `SetAgentAccess` | Record the owner's grant to the MCP bridge: the accounts it reads and whether it may propose. It needs an owner approval, and it revokes every open bridge session. |
 | `Export`, `Verify`, `Rebuild`, `Migrate` | Privileged maintenance operations with explicit destination, coherent basis, and recovery state. |
 | `QueryPosition`, `QueryHistory`, `Explain`, `QueryReview`, `QueryClaim`, `QueryReport`, `QuerySuggestions`, `RunForecast`, `CompareForecast` | Read-only outputs with basis/coverage/freshness; running a forecast is transient until explicitly saved, and comparing a saved forecast writes nothing. |
+| `QueryUnadopted` | List the imported rows that no record cites yet, with the IDs to put in an adoption's source binding. |
 
 Stable error classes are unauthorized, locked, unsupported_version, stale_basis, invalid_reference, duplicate_recognition, allocation_conflict, unbalanced, precision_or_overflow, incomplete_basis, integrity_failure, storage_failure, canceled, result_unknown, and response_too_large. Errors identify affected scope and safe next action without exposing secrets. Successful queries identify processed commit and healthy/degraded/unavailable state. An older projection can be returned only as explicitly historical; it cannot satisfy a request for the current head.
 

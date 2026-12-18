@@ -27,6 +27,7 @@ pub enum Listing {
     OwnershipEffects,
     Report,
     Directory,
+    Unadopted,
 }
 
 impl Listing {
@@ -39,6 +40,7 @@ impl Listing {
             Self::OwnershipEffects => "OwnershipEffects",
             Self::Report => "Report",
             Self::Directory => "Directory",
+            Self::Unadopted => "Unadopted",
         }
     }
 }

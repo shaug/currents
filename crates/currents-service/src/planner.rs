@@ -22,6 +22,7 @@ use currents_domain::review::ReviewEngine;
 use currents_domain::rules::{HeldLegV1, RuleEvaluator};
 use currents_domain::segments::SegmentEngine;
 use currents_domain::suggestion_inputs;
+use currents_domain::unadopted::UnadoptedEngine;
 use currents_planning::{
     calendar::CalendarEngine,
     commitments::CommitmentEngine,
@@ -596,6 +597,11 @@ impl CommandPlanner for DomainPlanner {
                 q.position,
                 q.currency,
                 q.on.0,
+            )?),
+            QueryV1::QueryUnadopted(q) => QueryOutputV1::Unadopted(UnadoptedEngine::query(
+                state,
+                &q.basis,
+                q.page_cursor.as_deref(),
             )?),
             _ => return Err(EngineError::version()),
         };

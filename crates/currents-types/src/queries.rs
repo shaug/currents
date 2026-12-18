@@ -1,15 +1,15 @@
-//! Position, history, explanation, review and report query outputs, and the
-//! history and review filters and the report request.
+//! Position, history, explanation, review, report and unadopted-row query
+//! outputs, and the history and review filters and the report request.
 use crate::schema::Schema;
 use crate::{
     amount::Amount,
     choices, codes, dto,
     errors::Health,
-    evidence::{BalanceKindV1, CoverageV1, SourceIdentityV1},
+    evidence::{BalanceKindV1, CoverageV1, MovementFacetV1, ReportedFieldV1, SourceIdentityV1},
     ids::{
         AccountId, AssociationId, ClaimId, CommitSeq, ComponentId, DatasetId, Fraction, LegId,
-        ManualObservationId, ObservationId, OrganizationId, PositionId, ReceiptId, RecognitionId,
-        RecordId, Seconds, UnitId,
+        ManualObservationId, ObservationId, OrganizationId, ParseProductId, PositionId, ReceiptId,
+        RecognitionId, RecordId, Seconds, UnitId,
     },
     ledger::{AccountClass, Lifecycle, UnitKind},
     measure::{Money, Quantity, Rate},
@@ -203,6 +203,14 @@ tagged!(ReviewItemV1 { Recorded(ReviewRecordV1), Unreviewed(Box<UnreviewedActivi
 // One page of the inbox items a review query selects, and the cursor of the
 // next page, absent on the last (C09).
 dto!(ReviewResponseV1 { items:Vec<ReviewItemV1>, next_cursor:Option<String> });
+// One imported row that no record cites (C09): a facet of a parse product
+// of the current version of an observation, with the IDs and amount an
+// adoption's `SourceFacetBindingV1` names. `facet` is the facet as stored,
+// so its `lineage_key` is the facet ID and its amount may be unknown.
+dto!(UnadoptedRowV1 { observation:ObservationId, parse_product:ParseProductId, source:SourceIdentityV1, reported_fields:Vec<ReportedFieldV1>, facet:MovementFacetV1 });
+// One page of the unadopted rows, and the cursor of the next page, absent
+// on the last (C09).
+dto!(UnadoptedPageV1 { rows:Vec<UnadoptedRowV1>, next_cursor:Option<String> });
 dto!(HistoryItemV1 { leg:LegId, account:AccountId, amount:SourceValue<Amount>, effective:TemporalValue, posting:TemporalValue, organization:Vec<RecordId>, evidence:Vec<RecordId>, values:LegValuesV1 });
 dto!(IncompleteBucketV1 { accounts:Vec<AccountId>, scope:DateScope, missing_inputs:Vec<MissingInputV1> });
 // One page of a history query: the lists its listing names are filled and
