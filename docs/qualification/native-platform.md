@@ -55,7 +55,8 @@ tests` JSON, rejects missing/skipped/failed or duplicate test cases, and require
 `cur_039_3()`, `cur_039_1()`, `cur_039_exit_statuses()`, `cur_039_app_quit()`,
 `cur_039_cli_bundle()`,
 `cur_040_agent_scope()`, `cur_040_mcp_tools()`, `cur_040_3()`, `cur_040_4()`,
-`cur_040_mcp_bundle()`, `cur_037_read_parity()`, `cur_037_4()`,
+`cur_040_mcp_bundle()`, `cur_040_mcp_end_to_end()`, `cur_037_read_parity()`,
+`cur_037_4()`,
 `cur_037_capability_renewal()`, `cur_037_3()`, `cur_037_helper_launch()`,
 `cur_037_1()`, `cur_037_1_evidence()`, `cur_037_2()`, `cur_037_2_mark()`,
 `cur_037_history_register()`, `cur_037_history_reports()`,
@@ -192,7 +193,8 @@ equals the bytes a raw `cli` client gets for the same request, with a
 `Committed` result and exit 0, a `stale_basis` error and exit 1, and an
 answer that lists `unknown_opening` and exits 0.
 The `cur_040_*` tests in `native/Tests/MCPBridgeTests.swift` run
-`MCPServer` over a fake `OwnerChannel` and open no dataset.
+`MCPServer` over a fake `OwnerChannel` and open no dataset, except
+`cur_040_mcp_bundle()` and `cur_040_mcp_end_to_end()`.
 `cur_040_mcp_tools()` checks that `tools/list` gives exactly the tools in
 `fixtures/contracts/v1/mcp-tools.json`, none offering SQL, a shell, files,
 export, approval or scope changes, that an unknown tool, unknown method,
@@ -210,6 +212,18 @@ proposal's `Submit` answer and checks that the bridge reconnects and sends
 `tools/list` gives the tools file, and a `query_history_v1` call answers a
 tool error naming the owner unavailable, because the synthetic build's trust
 refuses every owner.
+`cur_040_mcp_end_to_end()` runs `MCPServer` on an `mcp` `XPCClient` over
+the Rust engine and one dataset. An `app` client sets up the dataset with
+`DefineDataset`, declares accounts A and B, stages and publishes a two-line
+CSV import, reads each line's source binding from `QueryUnadopted`, adopts
+one line onto A as leg L and the other onto B, and commits a grant of A with
+proposals. `ApprovalHelper` approves each of those commands in process. The
+test checks that `directory_v1` lists A and not B, that `query_history_v1`
+lists L and none of B's legs, and that `propose_organization_v1` commits a
+proposal of a category for L. `CLIRunner` then submits the
+`SetOrganization` that adopts the proposal, with a launcher that runs
+`ApprovalHelper` in process, and exits 0, and `query_history_v1` lists L in
+the category.
 `cur_037_owner_states()` in `native/Tests/ClientStatusTests.swift` drives
 `CurrentsClient`'s `OwnerStatusModel` over a fake `OwnerLink` and the
 synthetic agent service. It checks the status each registration state and

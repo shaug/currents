@@ -125,6 +125,7 @@ pub(super) const MACOS_TESTS: &[&str] = &[
     "cur_040_3()",
     "cur_040_4()",
     "cur_040_mcp_bundle()",
+    "cur_040_mcp_end_to_end()",
 ];
 
 pub(super) fn linux_build_args(target: &str) -> Vec<&str> {
