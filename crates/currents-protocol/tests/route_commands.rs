@@ -4,8 +4,8 @@
 //! reinvestment and security revision commands and the investment queries,
 //! CUR-023 currency exchanges, CUR-024 manual observations and loan
 //! payments, CUR-019 organization changes, rules and rule grants, and CUR-016
-//! recognition corrections and segment replacements, and CUR-038 dataset setup
-//! and currency declarations.
+//! recognition corrections and segment replacements, and CUR-038 dataset setup,
+//! currency declarations and the unadopted-rows query.
 #[path = "../../currents-domain/tests/support/refusal.rs"]
 mod refusal;
 use currents_protocol::{
@@ -352,10 +352,38 @@ fn cur_016_route_wire_vectors() {
 }
 
 /// Each vector decodes, re-encodes to its canonical bytes, has its recorded
-/// digest and satisfies the schema, which refuses it with a nil ID.
+/// digest and satisfies the schema, which refuses it with a nil ID. The
+/// unadopted-rows query and its output sample decode, re-encode to their
+/// canonical bytes and satisfy the schema.
 #[test]
 fn cur_038_wire_vectors_round_trip() {
     round_trip(&CUR_038);
+    let schema: Value =
+        serde_json::from_slice(include_bytes!("../../../schemas/v1/contracts.json")).unwrap();
+    let queries = fixture("queries.json");
+    let query = (queries.as_array().unwrap().iter())
+        .find(|q| q["kind"] == "QueryUnadopted")
+        .unwrap();
+    let decoded: QueryV1 = decode(&serde_json::to_vec(query).unwrap()).unwrap();
+    assert_eq!(
+        canonical_bytes(&decoded).unwrap(),
+        canonical_bytes(query).unwrap()
+    );
+    assert!(accepts(&schema["$defs"]["QueryV1"], query));
+    let output = &fixture("query-outputs.json")["unadopted"];
+    let decoded: QueryOutputV1 = decode(&serde_json::to_vec(output).unwrap()).unwrap();
+    let QueryOutputV1::Unadopted(page) = &decoded else {
+        panic!("an unadopted page")
+    };
+    assert_eq!(page.rows.len(), 2);
+    assert_eq!(
+        canonical_bytes(&decoded).unwrap(),
+        canonical_bytes(output).unwrap()
+    );
+    assert!(accepts(
+        &schema["$defs"]["QueryResponseV1"]["properties"]["output"],
+        output
+    ));
 }
 
 fn round_trip(vectors: &[Vector]) {

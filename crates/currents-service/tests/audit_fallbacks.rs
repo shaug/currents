@@ -10,8 +10,8 @@ use currents_planning::calendar::CalendarEngine;
 use currents_protocol::{
     AccountHistoryQueryV1, CommandBodyV1, ExplainQueryV1, HistoryQueryV1, LotsQueryV1, OperationV1,
     PositionHistoryQueryV1, PositionQueryV1, ProposalOutputV1, ProposeOrganizationV1,
-    QueryOutputV1, QueryV1, ReportQueryV1, ReviewQueryV1, SuggestionQueryV1, UnrealizedQueryV1,
-    ValuationQueryV1, decode,
+    QueryOutputV1, QueryV1, ReportQueryV1, ReviewQueryV1, SuggestionQueryV1, UnadoptedQueryV1,
+    UnrealizedQueryV1, ValuationQueryV1, decode,
 };
 // The lifecycle support names the service crate this way.
 use currents_service::{
@@ -1214,6 +1214,12 @@ async fn only_named_cases_run_the_full_audit() {
         run: run.id,
     };
     w.query("CompareForecast@head", QueryV1::CompareForecast(compare))
+        .await;
+    let unadopted = UnadoptedQueryV1 {
+        basis: read_basis(w.f.state().through()),
+        page_cursor: None,
+    };
+    w.query("QueryUnadopted@head", QueryV1::QueryUnadopted(unadopted))
         .await;
 
     // Every fixture kind has a sample or is refused as unrouted.

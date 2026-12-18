@@ -1581,6 +1581,132 @@
         "denominator": "1",
         "numerator": "1"
       }
+    },
+    "unadopted": {
+      "kind": "Unadopted",
+      "value": {
+        "rows": [
+          {
+            "observation": "00000000-0000-0000-0000-000000000200",
+            "parse_product": "00000000-0000-0000-0000-000000000201",
+            "source": {
+              "source": "synthetic",
+              "connection_id": "00000000-0000-0000-0000-000000000102",
+              "device_id": null
+            },
+            "reported_fields": [
+              {
+                "name": "original_id",
+                "value": {
+                  "state": "Known",
+                  "value": "synthetic-200"
+                }
+              },
+              {
+                "name": "amount",
+                "value": {
+                  "state": "Known",
+                  "value": "-96"
+                }
+              },
+              {
+                "name": "unit",
+                "value": {
+                  "state": "Known",
+                  "value": "USD"
+                }
+              },
+              {
+                "name": "effective",
+                "value": {
+                  "state": "Known",
+                  "value": "2026-11-01"
+                }
+              },
+              {
+                "name": "description",
+                "value": {
+                  "state": "Absent"
+                }
+              }
+            ],
+            "facet": {
+              "lineage_key": "00000000-0000-0000-0000-000000000202",
+              "kind": "Movement",
+              "amount": {
+                "state": "Known",
+                "value": {
+                  "coefficient": "-96",
+                  "scale": 0,
+                  "unit_id": "00000000-0000-0000-0000-000000000001"
+                }
+              },
+              "temporal": {
+                "kind": "Date",
+                "civil": "2026-11-01",
+                "original_text": "2026-11-01"
+              }
+            }
+          },
+          {
+            "observation": "00000000-0000-0000-0000-000000000220",
+            "parse_product": "00000000-0000-0000-0000-000000000221",
+            "source": {
+              "source": "synthetic",
+              "connection_id": "00000000-0000-0000-0000-000000000102",
+              "device_id": null
+            },
+            "reported_fields": [
+              {
+                "name": "original_id",
+                "value": {
+                  "state": "Known",
+                  "value": "synthetic-220"
+                }
+              },
+              {
+                "name": "amount",
+                "value": {
+                  "state": "Unknown"
+                }
+              },
+              {
+                "name": "unit",
+                "value": {
+                  "state": "Known",
+                  "value": "USD"
+                }
+              },
+              {
+                "name": "effective",
+                "value": {
+                  "state": "Known",
+                  "value": "2026-11-01"
+                }
+              },
+              {
+                "name": "description",
+                "value": {
+                  "state": "Absent"
+                }
+              }
+            ],
+            "facet": {
+              "lineage_key": "00000000-0000-0000-0000-000000000222",
+              "kind": "Movement",
+              "amount": {
+                "state": "Unknown"
+              },
+              "temporal": {
+                "kind": "Date",
+                "civil": "2026-11-01",
+                "original_text": "2026-11-01"
+              }
+            }
+          }
+        ],
+        "next_cursor": null
+      }
     }
   },
   "dtos": {

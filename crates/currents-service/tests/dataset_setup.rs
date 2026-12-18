@@ -1,25 +1,36 @@
 //! CUR-038: the owner sets up a new dataset with `DefineDataset` and adds a
-//! currency later with `DeclareCurrency`. Each test starts from an empty
+//! currency later with `DeclareCurrency`, and a client lists the imported
+//! rows that no record cites yet. Each setup test starts from an empty
 //! dataset, which holds only its schema as an owner-created one does, and
 //! runs its commands through the service and the domain planner. All data is
 //! synthetic.
-use currents_domain::audit_trail::AuditTrail;
+use currents_acquisition::{capture::BoundedEvidence, parse::FileParser};
+use currents_domain::{audit_trail::AuditTrail, paging::PAGE_ITEMS};
 use currents_protocol::{
-    CommandBodyV1, OperationV1, PositionQueryV1, PreviewV1, QueryOutputV1, QueryV1, canonical_bytes,
+    CommandBodyV1, OperationV1, PositionQueryV1, PreviewV1, QueryOutputV1, QueryV1,
+    UnadoptedQueryV1, canonical_bytes,
 };
 // The lifecycle support names the service crate this way.
-use currents_service::{self as service_api, CommandPlanner, DomainPlanner};
+use currents_service::{
+    self as service_api, CommandPlanner, DomainPlanner, ImportEvidence, ReadScope,
+};
 use currents_types::{
     amount::Amount,
     errors::{EngineError, ErrorClass},
-    ids::{CommandId, CommitSeq, Fraction, UnitId},
+    evidence::{
+        AddressedParseProductV1, ImportContext, ImportFormat, ImportRowIds, ObservationKind,
+        ObservationVersionV1, ParserProfile, SourceIdentityV1,
+    },
+    ids::{CommandId, CommitSeq, Fraction, ObservationId, UnitId},
     ledger::{DecisionKind, UnitDefinition, UnitKind},
     manual::ManualPositionV1,
     policy::{DeclareCurrencyV1, DefineDatasetV1},
-    queries::{AccountScope, AggregateV1, DirectoryRequestV1},
-    recognition::CatalogRequestV1,
+    queries::{AccountScope, AggregateV1, DirectoryRequestV1, UnadoptedPageV1, UnadoptedRowV1},
+    recognition::{CatalogRequestV1, SourceFacetBindingV1},
+    records::RevisionV1,
     time::SourceValue,
 };
+use std::collections::BTreeSet;
 use std::sync::{Arc, atomic::Ordering::SeqCst};
 
 #[path = "../../currents-domain/tests/support/recognition.rs"]
@@ -322,4 +333,232 @@ async fn cur_038_declare_currency() {
         preview(&f, 4, OperationV1::DeclareCurrency(again)).await,
         "unit",
     );
+}
+
+/// The first observation ID of an import's lines, and the import's receipt.
+const LINES: u32 = 100_000;
+const RECEIPT: u32 = 99_000;
+/// The first ID of the adoption a test commits.
+const ADOPTED: u32 = 300;
+
+/// The observation, parse product and facet IDs of line `i` of the import
+/// `import_lines` publishes.
+fn line(i: u32) -> [u32; 3] {
+    let n = LINES + 3 * i;
+    [n, n + 1, n + 2]
+}
+
+/// Publishes one synthetic CSV import of `count` lines as command `serial`.
+/// Line `i` has its own observation, parse product and facet IDs (`line`)
+/// and an amount of -(i + 1) USD.
+async fn import_lines(f: &mut support::Fixture, serial: u128, count: u32) {
+    let context = ImportContext {
+        receipt_id: fixture::id(RECEIPT),
+        source: SourceIdentityV1 {
+            source: "synthetic".into(),
+            connection_id: fixture::id(102),
+            device_id: None,
+        },
+        captured_at: serde_json::from_str("\"2026-11-01T12:00:00Z\"").unwrap(),
+        received_at: serde_json::from_str("\"2026-11-02T12:00:00Z\"").unwrap(),
+        coverage: vec![],
+        row_ids: (0..count)
+            .map(|i| {
+                let [observation, product, facet] = line(i);
+                ImportRowIds {
+                    observation: fixture::id(observation),
+                    product: fixture::id(product),
+                    facet: fixture::id(facet),
+                }
+            })
+            .collect(),
+    };
+    let mut text = String::from("original_id,amount,unit,effective,description\n");
+    for i in 0..count {
+        let amount = i + 1;
+        text += &format!("synthetic-{i},-{amount},USD,2026-11-01,synthetic line\n");
+    }
+    let capture = FileParser::parse(
+        BoundedEvidence::new("lines.csv", text.into_bytes(), context).unwrap(),
+        ParserProfile {
+            format: ImportFormat::SyntheticCsv,
+            parser_version: "1".into(),
+            unit: currency(USD, "USD"),
+        },
+    )
+    .unwrap();
+    submit_import(f, serial, ImportEvidence::new(capture).unwrap()).await;
+}
+
+/// The page of unadopted rows at commit `through` after `cursor`.
+async fn unadopted(
+    f: &support::Fixture,
+    through: CommitSeq,
+    cursor: Option<String>,
+) -> Result<UnadoptedPageV1, EngineError> {
+    let query = QueryV1::QueryUnadopted(UnadoptedQueryV1 {
+        basis: f.basis(through),
+        page_cursor: cursor,
+    });
+    let QueryOutputV1::Unadopted(page) = f.service.query(f.ctx(), query).await?.output else {
+        panic!("an unadopted page")
+    };
+    Ok(page)
+}
+
+fn head(f: &support::Fixture) -> CommitSeq {
+    f.state().through()
+}
+
+/// The posted adoption into checking of the row `row` lists, with IDs from
+/// `ADOPTED`.
+fn adopt(row: &UnadoptedRowV1) -> OperationV1 {
+    let SourceValue::Known(amount) = row.facet.amount else {
+        panic!("a known amount")
+    };
+    let binding = SourceFacetBindingV1 {
+        observation: row.observation,
+        parse_product: row.parse_product,
+        facet: row.facet.lineage_key,
+        amount,
+    };
+    OperationV1::AdoptActivity(fixture::posted(binding, ADOPTED, EXPENSE))
+}
+
+/// A dataset set up with `DefineDataset` and the fixture's USD checking
+/// account and its control accounts.
+async fn defined() -> support::Fixture {
+    let mut f = empty().await;
+    submit(&mut f, 1, OperationV1::DefineDataset(setup())).await;
+    declare_template(&mut f, &fixture::monetary_state()).await;
+    f
+}
+
+#[tokio::test]
+async fn cur_038_unadopted_rows() {
+    let mut f = defined().await;
+    let none = UnadoptedPageV1 {
+        rows: vec![],
+        next_cursor: None,
+    };
+    assert_eq!(unadopted(&f, head(&f), None).await.unwrap(), none);
+    import_lines(&mut f, 2, 3).await;
+    let page = unadopted(&f, head(&f), None).await.unwrap();
+    assert_eq!(page.next_cursor, None);
+    // Each row holds its line's IDs and the stored observation's source and
+    // fields and parse product's facet.
+    let state = f.state();
+    let records = state.records();
+    assert_eq!(page.rows.len(), 3);
+    for (i, row) in (0..).zip(&page.rows) {
+        let [observation, product, facet] = line(i);
+        assert_eq!(row.observation, fixture::id(observation));
+        assert_eq!(row.parse_product, fixture::id(product));
+        assert_eq!(row.facet.lineage_key, fixture::id(facet));
+        let stored = records.find(row.observation).unwrap();
+        assert_eq!(row.source, stored.source);
+        assert_eq!(row.reported_fields, stored.reported_fields);
+        let parsed = records.find(row.parse_product).unwrap();
+        assert_eq!(parsed.product.facets, [row.facet.clone()]);
+    }
+    submit(&mut f, 3, adopt(&page.rows[1])).await;
+    let after = unadopted(&f, head(&f), None).await.unwrap();
+    assert_eq!(after.rows, [page.rows[0].clone(), page.rows[2].clone()]);
+    assert_eq!(after.next_cursor, None);
+}
+
+#[tokio::test]
+async fn cur_038_unadopted_versions() {
+    // Line 200 has a later version 220, and line 240 a tombstone 260. Each
+    // version's facet ID is its observation's plus 3.
+    let texts = [200, 220, 240, 260].map(|n| format!("synthetic {n}"));
+    let evidence = [200, 220, 240, 260].map(|n| RetainedEvidence {
+        n,
+        value: -96,
+        day: "2026-11-01",
+        kind: ObservationKind::Movement,
+        text: &texts[(n as usize - 200) / 20],
+    });
+    let later = |o: &mut ObservationVersionV1, first: u32| {
+        o.revision = RevisionV1 {
+            identity: fixture::id(first),
+            version: 2,
+            prior: Some(fixture::id(first)),
+        };
+    };
+    let shape = |n: u32, o: &mut ObservationVersionV1, p: &mut AddressedParseProductV1| {
+        p.product.facets[0].lineage_key = fixture::id(n + 3);
+        if n == 220 {
+            later(o, 200);
+        }
+        if n == 260 {
+            later(o, 240);
+            o.tombstone_of = Some(fixture::id(240));
+        }
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("versions.db");
+    let (f, _) = bootstrap_genesis(&path, &evidence, shape, Arc::new(DomainPlanner), &[]).await;
+    let page = unadopted(&f, head(&f), None).await.unwrap();
+    let listed: Vec<_> = (page.rows.iter())
+        .map(|row| (row.observation, row.facet.lineage_key))
+        .collect();
+    assert_eq!(listed, [(fixture::id(220), fixture::id(223))]);
+    assert!(
+        !listed
+            .iter()
+            .any(|(o, _)| *o == fixture::id::<ObservationId>(200))
+    );
+}
+
+#[tokio::test]
+async fn cur_038_unadopted_paging() {
+    let mut f = defined().await;
+    let count = u32::try_from(PAGE_ITEMS).unwrap() + 1;
+    import_lines(&mut f, 2, count).await;
+    let basis = head(&f);
+    let first = unadopted(&f, basis, None).await.unwrap();
+    assert_eq!(first.rows.len(), PAGE_ITEMS);
+    let cursor = first.next_cursor.clone().expect("a cursor");
+    // The first page leaves out the last line, which a commit then adopts.
+    let last = fixture::id::<ObservationId>(line(count - 1)[0]);
+    assert!(first.rows.iter().all(|row| row.observation != last));
+    let state = f.state();
+    let observation = state.records().find(last).unwrap();
+    let product = state
+        .records()
+        .parse_products(observation.id)
+        .next()
+        .unwrap();
+    let row = UnadoptedRowV1 {
+        observation: last,
+        parse_product: product.id,
+        source: observation.source.clone(),
+        reported_fields: observation.reported_fields.clone(),
+        facet: product.product.facets[0].clone(),
+    };
+    submit(&mut f, 3, adopt(&row)).await;
+    assert_ne!(head(&f), basis);
+    // The cursor's page answers at the first page's basis, so it still
+    // lists the adopted line.
+    let second = unadopted(&f, basis, Some(cursor)).await.unwrap();
+    assert_eq!(second.rows, [row]);
+    assert_eq!(second.next_cursor, None);
+    let listed: BTreeSet<_> = (first.rows.iter().chain(&second.rows))
+        .map(|row| row.observation)
+        .collect();
+    assert_eq!(listed.len(), PAGE_ITEMS + 1);
+}
+
+#[tokio::test]
+async fn cur_038_unadopted_scope() {
+    let f = empty().await;
+    *f.host.read_scope.lock().unwrap() = ReadScope::Accounts([fixture::id(CHECKING)].into());
+    refuses(
+        unadopted(&f, head(&f), None).await,
+        ErrorClass::Unauthorized,
+    );
+    // The scope is what refuses it.
+    *f.host.read_scope.lock().unwrap() = ReadScope::Every;
+    assert!(unadopted(&f, head(&f), None).await.unwrap().rows.is_empty());
 }
