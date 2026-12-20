@@ -1,13 +1,13 @@
 //! CUR-038: the owner sets up a new dataset with `DefineDataset` and adds a
-//! currency later with `DeclareCurrency`, and a client lists the imported
-//! rows that no record cites yet. Each setup test starts from an empty
+//! currency later with `DeclareCurrency`, and a client reads the setup back
+//! and lists the imported rows that no record cites yet. Each setup test starts from an empty
 //! dataset, which holds only its schema as an owner-created one does, and
 //! runs its commands through the service and the domain planner. All data is
 //! synthetic.
 use currents_acquisition::{capture::BoundedEvidence, parse::FileParser};
 use currents_domain::{audit_trail::AuditTrail, paging::PAGE_ITEMS};
 use currents_protocol::{
-    CommandBodyV1, OperationV1, PositionQueryV1, PreviewV1, QueryOutputV1, QueryV1,
+    CommandBodyV1, DatasetQueryV1, OperationV1, PositionQueryV1, PreviewV1, QueryOutputV1, QueryV1,
     UnadoptedQueryV1, canonical_bytes,
 };
 // The lifecycle support names the service crate this way.
@@ -21,14 +21,17 @@ use currents_types::{
         AddressedParseProductV1, ImportContext, ImportFormat, ImportRowIds, ObservationKind,
         ObservationVersionV1, ParserProfile, SourceIdentityV1,
     },
-    ids::{CommandId, CommitSeq, Fraction, ObservationId, UnitId},
+    ids::{CommandId, CommitSeq, DatasetPolicyId, DatePolicyId, Fraction, ObservationId, UnitId},
     ledger::{DecisionKind, UnitDefinition, UnitKind},
     manual::ManualPositionV1,
-    policy::{DeclareCurrencyV1, DefineDatasetV1},
+    policy::{
+        DatasetDefinitionV1, DatasetPolicyRevisionV1, DatasetV1, DatePolicyReferenceV1,
+        DeclareCurrencyV1, DefineDatasetV1, PolicyChangeV1, PolicyReferenceV1, SetDatasetPolicyV1,
+    },
     queries::{AccountScope, AggregateV1, DirectoryRequestV1, UnadoptedPageV1, UnadoptedRowV1},
     recognition::{CatalogRequestV1, SourceFacetBindingV1},
     records::RevisionV1,
-    time::SourceValue,
+    time::{DateBasis, DateScope, ReadBasis, SourceValue},
 };
 use std::collections::BTreeSet;
 use std::sync::{Arc, atomic::Ordering::SeqCst};
@@ -158,12 +161,17 @@ async fn unapproved(
         .map(|_| ())
 }
 
+/// The basis at commit `through` that reads through November 15, as a
+/// position and a policy change read through a day.
+fn dated(f: &support::Fixture, through: CommitSeq) -> ReadBasis {
+    let mut basis = serde_json::to_value(f.basis(through)).unwrap();
+    basis["effective_scope"]["end"] = "2026-11-15".into();
+    serde_json::from_value(basis).unwrap()
+}
+
 /// The household position of checking and the EUR account at the head.
 async fn household(f: &support::Fixture) -> Vec<u8> {
-    // A position reads through a day.
-    let mut basis = serde_json::to_value(f.basis(f.state().through())).unwrap();
-    basis["effective_scope"]["end"] = "2026-11-15".into();
-    let basis = serde_json::from_value(basis).unwrap();
+    let basis = dated(f, f.state().through());
     let query = QueryV1::QueryPosition(PositionQueryV1 {
         basis,
         scope: AccountScope {
@@ -560,4 +568,87 @@ async fn cur_038_unadopted_scope() {
     // The scope is what refuses it.
     *f.host.read_scope.lock().unwrap() = ReadScope::Every;
     assert!(unadopted(&f, head(&f), None).await.unwrap().rows.is_empty());
+}
+
+/// The dataset's setup at commit `through`.
+async fn dataset(f: &support::Fixture, through: CommitSeq) -> Result<DatasetV1, EngineError> {
+    let query = QueryV1::QueryDataset(DatasetQueryV1 {
+        basis: f.basis(through),
+    });
+    let QueryOutputV1::Dataset(dataset) = f.service.query(f.ctx(), query).await?.output else {
+        panic!("a dataset")
+    };
+    Ok(dataset)
+}
+
+#[tokio::test]
+async fn cur_038_dataset_query() {
+    let mut f = empty().await;
+    // An owner-created dataset with no commit yet has no setup to read.
+    refuses(dataset(&f, head(&f)).await, ErrorClass::IncompleteBasis);
+    let mut request = setup();
+    request.household_timezone = "America/New_York".into();
+    submit(&mut f, 1, OperationV1::DefineDataset(request)).await;
+    let defined = head(&f);
+    let state = f.state();
+    let records = state.records();
+    // The versions `DefineDataset` wrote.
+    let written = records.current(fixture::id::<DatasetPolicyId>(POLICY));
+    let date_written = records.current(fixture::id::<DatePolicyId>(DATE_POLICY));
+    let first = DatasetV1 {
+        definition: DatasetDefinitionV1 {
+            id: f.basis(defined).dataset_id,
+            household_timezone: SourceValue::Known("America/New_York".into()),
+            reporting_currency: fixture::id(USD),
+            unit_catalog: fixture::id(CATALOG),
+        },
+        dataset_policy: PolicyReferenceV1 {
+            identity: fixture::id(POLICY),
+            version: written.unwrap().revision.version,
+        },
+        date_conversion_policy: DatePolicyReferenceV1 {
+            identity: fixture::id(DATE_POLICY),
+            version: date_written.unwrap().revision.version,
+        },
+    };
+    assert_eq!(dataset(&f, defined).await.unwrap(), first);
+
+    // A revision of P: the answer at the new head names P at the revision's
+    // version, and the answer at the earlier basis is unchanged.
+    let revision = SetDatasetPolicyV1 {
+        policy_id: fixture::id(POLICY),
+        prior_version: None,
+        effective_scope: DateScope {
+            start: None,
+            end: None,
+            basis: DateBasis::Effective,
+        },
+        ownership_perimeter: None,
+        source_priority: None,
+        freshness_thresholds: None,
+        reporting_currency: Some(PolicyChangeV1 {
+            value: SourceValue::Known(fixture::id(USD)),
+            basis: dated(&f, defined),
+        }),
+    };
+    submit(&mut f, 2, OperationV1::SetDatasetPolicy(revision)).await;
+    let state = f.state();
+    let [revised] = state
+        .records()
+        .of::<DatasetPolicyRevisionV1>()
+        .collect::<Vec<_>>()[..]
+    else {
+        panic!("one revision")
+    };
+    let mut after = first.clone();
+    after.dataset_policy.version = revised.version;
+    assert_eq!(dataset(&f, head(&f)).await.unwrap(), after);
+    assert_eq!(dataset(&f, defined).await.unwrap(), first);
+
+    // A session that reads one account, as an MCP session under an agent
+    // grant of one account does, may not read the setup.
+    *f.host.read_scope.lock().unwrap() = ReadScope::Accounts([fixture::id(CHECKING)].into());
+    refuses(dataset(&f, head(&f)).await, ErrorClass::Unauthorized);
+    *f.host.read_scope.lock().unwrap() = ReadScope::Every;
+    assert_eq!(dataset(&f, head(&f)).await.unwrap(), after);
 }

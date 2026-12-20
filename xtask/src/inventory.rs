@@ -2093,6 +2093,7 @@ pub(crate) const SUITES: &[Suite] = &[
         "dataset_setup",
         "cur_038_",
         &[
+            "cur_038_dataset_query",
             "cur_038_dataset_setup",
             "cur_038_dataset_setup_refusals",
             "cur_038_dataset_setup_replay",

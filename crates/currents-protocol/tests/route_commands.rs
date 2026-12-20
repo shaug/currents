@@ -5,13 +5,13 @@
 //! CUR-023 currency exchanges, CUR-024 manual observations and loan
 //! payments, CUR-019 organization changes, rules and rule grants, and CUR-016
 //! recognition corrections and segment replacements, and CUR-038 dataset setup,
-//! currency declarations and the unadopted-rows query.
+//! currency declarations, the unadopted-rows query and the dataset query.
 #[path = "../../currents-domain/tests/support/refusal.rs"]
 mod refusal;
 use currents_protocol::{
     CommandBodyV1, QueryOutputV1, QueryV1, canonical_bytes, command_digest, decode,
 };
-use currents_types::errors::ErrorClass;
+use currents_types::{errors::ErrorClass, time::SourceValue};
 use refusal::refuses;
 use serde_json::Value;
 
@@ -353,37 +353,51 @@ fn cur_016_route_wire_vectors() {
 
 /// Each vector decodes, re-encodes to its canonical bytes, has its recorded
 /// digest and satisfies the schema, which refuses it with a nil ID. The
-/// unadopted-rows query and its output sample decode, re-encode to their
-/// canonical bytes and satisfy the schema.
+/// unadopted-rows and dataset queries and their output samples decode,
+/// re-encode to their canonical bytes and satisfy the schema.
 #[test]
 fn cur_038_wire_vectors_round_trip() {
     round_trip(&CUR_038);
     let schema: Value =
         serde_json::from_slice(include_bytes!("../../../schemas/v1/contracts.json")).unwrap();
     let queries = fixture("queries.json");
-    let query = (queries.as_array().unwrap().iter())
-        .find(|q| q["kind"] == "QueryUnadopted")
-        .unwrap();
-    let decoded: QueryV1 = decode(&serde_json::to_vec(query).unwrap()).unwrap();
-    assert_eq!(
-        canonical_bytes(&decoded).unwrap(),
-        canonical_bytes(query).unwrap()
-    );
-    assert!(accepts(&schema["$defs"]["QueryV1"], query));
-    let output = &fixture("query-outputs.json")["unadopted"];
-    let decoded: QueryOutputV1 = decode(&serde_json::to_vec(output).unwrap()).unwrap();
-    let QueryOutputV1::Unadopted(page) = &decoded else {
+    let outputs = fixture("query-outputs.json");
+    for (kind, sample) in [("QueryUnadopted", "unadopted"), ("QueryDataset", "dataset")] {
+        let query = (queries.as_array().unwrap().iter())
+            .find(|q| q["kind"] == kind)
+            .unwrap();
+        let decoded: QueryV1 = decode(&serde_json::to_vec(query).unwrap()).unwrap();
+        assert_eq!(
+            canonical_bytes(&decoded).unwrap(),
+            canonical_bytes(query).unwrap()
+        );
+        assert!(accepts(&schema["$defs"]["QueryV1"], query));
+        let output = &outputs[sample];
+        let decoded: QueryOutputV1 = decode(&serde_json::to_vec(output).unwrap()).unwrap();
+        assert_eq!(
+            canonical_bytes(&decoded).unwrap(),
+            canonical_bytes(output).unwrap()
+        );
+        assert!(accepts(
+            &schema["$defs"]["QueryResponseV1"]["properties"]["output"],
+            output
+        ));
+    }
+    let QueryOutputV1::Unadopted(page) =
+        decode(&serde_json::to_vec(&outputs["unadopted"]).unwrap()).unwrap()
+    else {
         panic!("an unadopted page")
     };
     assert_eq!(page.rows.len(), 2);
+    let QueryOutputV1::Dataset(dataset) =
+        decode(&serde_json::to_vec(&outputs["dataset"]).unwrap()).unwrap()
+    else {
+        panic!("a dataset")
+    };
     assert_eq!(
-        canonical_bytes(&decoded).unwrap(),
-        canonical_bytes(output).unwrap()
+        dataset.definition.household_timezone,
+        SourceValue::Known("America/New_York".into())
     );
-    assert!(accepts(
-        &schema["$defs"]["QueryResponseV1"]["properties"]["output"],
-        output
-    ));
 }
 
 fn round_trip(vectors: &[Vector]) {

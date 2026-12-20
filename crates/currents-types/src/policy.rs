@@ -25,6 +25,14 @@ dto!(DatePolicyReferenceV1 {
     version: u32
 });
 dto!(DatasetDefinitionV1 { id:DatasetId, household_timezone:SourceValue<String>, reporting_currency:UnitId, unit_catalog:UnitCatalogId });
+// A dataset's setup at a basis: its definition, and the identity and latest
+// version of its dataset policy and of its date conversion policy, which an
+// adoption's `governing_policy` and `date_policy` name.
+dto!(DatasetV1 {
+    definition: DatasetDefinitionV1,
+    dataset_policy: PolicyReferenceV1,
+    date_conversion_policy: DatePolicyReferenceV1
+});
 // Each version has its own ID; `revision` names the policy's identity, the
 // version and the revision it replaces.
 dto!(DatasetPolicyV1 { id:DatasetPolicyId, revision:RevisionV1<DatasetPolicyId> });
