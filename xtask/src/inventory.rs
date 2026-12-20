@@ -597,10 +597,12 @@ pub(crate) const GATES: &[Gate] = &[
             "crates/currents-protocol/tests/route_commands.rs",
             "crates/currents-service/src/planner.rs",
             "crates/currents-service/tests/dataset_setup.rs",
+            "crates/currents-service/tests/native_journeys.rs",
             "crates/currents-types/src/policy.rs",
             "crates/currents-types/src/queries.rs",
             "docs/cli.md",
             "docs/planning/contracts.md",
+            "docs/qualification/native-platform.md",
             "docs/serialized-commands.md",
             "docs/technical-design.md",
             "fixtures/contracts/v1/curated.json",
@@ -608,7 +610,16 @@ pub(crate) const GATES: &[Gate] = &[
             "fixtures/contracts/v1/queries.json",
             "fixtures/contracts/v1/query-outputs.json",
             "fixtures/contracts/v1/specified-commands.json",
+            "fixtures/native/v1/setup-journey.json",
+            "native/App/CurrentsApp.swift",
+            "native/App/DatasetSetupView.swift",
+            "native/CurrentsPlatform/Sources/CurrentsClient/DatasetSetup.swift",
+            "native/CurrentsPlatform/Sources/CurrentsClient/FixtureLink.swift",
+            "native/Currents.xcodeproj/project.pbxproj",
+            "native/Tests/DatasetSetupTests.swift",
             "schemas/v1/contracts.json",
+            "xtask/src/native.rs",
+            "xtask/src/native/evidence.rs",
         ],
     ),
     Gate::suites(
@@ -2070,7 +2081,7 @@ pub(crate) const SUITES: &[Suite] = &[
         "CUR-037",
         "currents-service",
         "native_journeys",
-        "",
+        "cur_037_",
         &["cur_037_native_fixtures"],
     ),
     Suite::exact(
@@ -2109,6 +2120,22 @@ pub(crate) const SUITES: &[Suite] = &[
         "route_commands",
         "cur_038_",
         &["cur_038_wire_vectors_round_trip"],
+    ),
+    // The app's setup journey, and the native evidence refuses a macOS
+    // entry that lacks a CUR-038 test.
+    Suite::exact(
+        "CUR-038",
+        "currents-service",
+        "native_journeys",
+        "cur_038_",
+        &["cur_038_setup_fixture"],
+    ),
+    Suite::exact(
+        "CUR-038",
+        "xtask",
+        "xtask",
+        "cur_038_",
+        &["native::tests::cur_038_native_report"],
     ),
     // The native evidence refuses a macOS entry that lacks a CUR-039 test.
     Suite::exact(
