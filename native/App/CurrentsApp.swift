@@ -18,6 +18,8 @@ struct CurrentsApp: App {
     @State private var explanation: ExplanationModel
     @State private var setup: DatasetSetupModel
     @State private var addingCurrency = false
+    @State private var accounts: AccountSetupModel
+    @State private var addingAccount = false
     @State private var selection: Sidebar?
     /// The row whose evidence the detail shows, and the basis it read at.
     @State private var opened: (row: PositionRow, basis: ReadBasis)?
@@ -68,6 +70,7 @@ struct CurrentsApp: App {
             directory: directory, flow: commands, timezone: TimeZone.current.identifier,
             currency: Locale.current.currency?.identifier, newID: newRecordID
         ))
+        _accounts = State(initialValue: AccountSetupModel(directory: directory, flow: commands, newID: newRecordID))
     }
 
     /// The bundled authorization helper. Over a `FixtureLink`, which has no
@@ -101,6 +104,7 @@ struct CurrentsApp: App {
             .onChange(of: commands.state) {
                 Task {
                     await setup.afterCommand()
+                    if await accounts.afterCommand() { await positions.load(effectiveEnd: today) }
                     await review.afterCommand()
                 }
             }
@@ -130,6 +134,8 @@ struct CurrentsApp: App {
             }
             CommandMenu("Dataset") {
                 Button("Add Currency…") { addingCurrency = true }
+                    .disabled(directory.reading.value == nil || setup.needed || commands.state != .idle)
+                Button("New Account…") { addingAccount = true }
                     .disabled(directory.reading.value == nil || setup.needed || commands.state != .idle)
             }
             CommandGroup(before: .toolbar) {
@@ -164,6 +170,9 @@ struct CurrentsApp: App {
         }
         .sheet(isPresented: $addingCurrency) {
             AddCurrencyView(model: setup) { addingCurrency = false }
+        }
+        .sheet(isPresented: $addingAccount) {
+            AccountSetupView(model: accounts) { addingAccount = false }
         }
     }
 
