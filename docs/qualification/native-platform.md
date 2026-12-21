@@ -62,8 +62,8 @@ tests` JSON, rejects missing/skipped/failed or duplicate test cases, and require
 `cur_037_history_register()`, `cur_037_history_reports()`,
 `cur_037_report_paging()`, `cur_037_history_trends()`, `cur_038_setup()`,
 `cur_038_accounts()`, `cur_038_account_revisions()`, `cur_038_import()`,
-`cur_038_adoption()`, `cur_038_loan_payment()`, `cur_038_forecast()` and
-`cur_038_reconciliation()`. The
+`cur_038_adoption()`, `cur_038_loan_payment()`, `cur_038_manual_values()`,
+`cur_038_forecast()` and `cur_038_reconciliation()`. The
 `CurrentsSynthetic` plan turns on Address
 Sanitizer for every test it runs. A macOS entry without exactly one
 `rust_build` receipt that has those arguments and exit 0 fails evaluation. The
@@ -397,6 +397,17 @@ unresolved"; the preview then puts 180.00 USD on it, and the loan's position
 moves by 1,000.00 USD. The owner refuses a third row as principal 1,200.00,
 interest 0.00 and fee 20.00 at `unresolved_account`; the sheet stays open with
 the refusal and nothing is submitted. It opens no dataset.
+`cur_038_manual_values()` in `native/Tests/ManualValuesTests.swift` replays
+`fixtures/native/v1/manual-journey.json`, which `cur_038_manual_fixture`
+records on a dataset with "Synthetic house", an External USD asset the
+household owns half of, with the fixture's command and record IDs and a fake
+helper that approves. With no share chosen, Record sends nothing. Recording
+450,000.00 USD as of 1 November by "Synthetic appraisal" with share 1/2 sends
+one `Preview` of `RecordManualPosition` with no prior observation and one
+`Submit`, and the Values list shows it. Correcting it to 440,000.00 USD sends
+the first value as `prior_observation`; the list then shows 440,000.00 USD, and
+the list read at the earlier basis shows 450,000.00 USD. A value with share
+"Unknown" sends an unknown share, and the list shows it. It opens no dataset.
 `cur_038_forecast()` in `native/Tests/ForecastTests.swift` replays
 `fixtures/native/v1/forecast-journey.json`, which `cur_038_forecast_fixture`
 records: checking holds 2,500.00 USD on 31 December and 1,000.00 USD on
