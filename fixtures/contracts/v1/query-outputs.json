@@ -395,6 +395,51 @@
       "next_cursor": null
     }
   },
+  "import_formats": {
+    "kind": "ImportFormats",
+    "value": {
+      "formats": [
+        {
+          "kind": "SyntheticCsv",
+          "parser_versions": [
+            "1",
+            "2"
+          ],
+          "parameters": "Unit"
+        },
+        {
+          "kind": "SyntheticManual",
+          "parser_versions": [
+            "1",
+            "2"
+          ],
+          "parameters": "Unit"
+        },
+        {
+          "kind": "InertText",
+          "parser_versions": [
+            "1",
+            "2"
+          ],
+          "parameters": "Unit"
+        },
+        {
+          "kind": "SyntheticHoldings",
+          "parser_versions": [
+            "1"
+          ],
+          "parameters": "Holdings"
+        },
+        {
+          "kind": "SyntheticRates",
+          "parser_versions": [
+            "1"
+          ],
+          "parameters": "Rates"
+        }
+      ]
+    }
+  },
   "investments": [
     {
       "kind": "Valuation",

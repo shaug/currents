@@ -60,8 +60,8 @@ tests` JSON, rejects missing/skipped/failed or duplicate test cases, and require
 `cur_037_capability_renewal()`, `cur_037_3()`, `cur_037_helper_launch()`,
 `cur_037_1()`, `cur_037_1_evidence()`, `cur_037_2()`, `cur_037_2_mark()`,
 `cur_037_history_register()`, `cur_037_history_reports()`,
-`cur_037_report_paging()`, `cur_037_history_trends()` and
-`cur_038_setup()`. The
+`cur_037_report_paging()`, `cur_037_history_trends()`, `cur_038_setup()` and
+`cur_038_accounts()`. The
 `CurrentsSynthetic` plan turns on Address
 Sanitizer for every test it runs. A macOS entry without exactly one
 `rust_build` receipt that has those arguments and exit 0 fails evaluation. The
@@ -327,6 +327,15 @@ the directory then lists GBP. A timezone the owner refuses keeps the setup,
 sends no `Submit`, and puts the refusal in the timezone's accessibility value;
 a helper that declines keeps the setup and where it stopped. It opens no
 dataset.
+`cur_038_accounts()` in `native/Tests/AccountSetupTests.swift` replays
+`fixtures/native/v1/accounts-journey.json`, which `cur_038_accounts_fixture`
+records on a dataset set up with EUR and USD, with the fixture's command and
+record IDs and a fake helper. The currency picker of `AccountSetupModel`
+offers only the directory's currency units. With no share, or a share outside
+0 to 1, Create is disabled and sends nothing. Create with "Synthetic checking",
+Asset, USD and share 1 sends the recorded `Preview` and `Submit` of an
+External `SetAccountCatalog`. The directory then lists the account, and its
+position row names an unknown opening. It opens no dataset.
 None of these tests proves a real Keychain, LocalAuthentication, signing
 identity, launch by launchd or registration with macOS.
 `CurrentsPlatform`, `CurrentsClient`, the CurrentsApp and CurrentsOwner

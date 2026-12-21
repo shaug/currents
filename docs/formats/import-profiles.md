@@ -43,7 +43,9 @@ in `StagedImportV1`. `ImportProfileV1` names a format and its parser version
 and units by ID: `SyntheticCsv`, `SyntheticManual` and `InertText` name a
 parser version and one unit, `SyntheticHoldings` names the currency and each
 declared security by identifier and security ID, and `SyntheticRates` names
-the currencies. Holdings and rates use parser version `1`. `ImportContextV1`
+the currencies. Holdings and rates use parser version `1`. `QueryImportFormats`
+lists each format, its parser versions and the kind of values its profile
+holds (C09). `ImportContextV1`
 gives the source, the capture instant and the coverage. The owner builds
 `ParserProfile`, `HoldingsProfile` or `RatesProfile` and `ImportContext` from
 them: it resolves each unit from the dataset's catalog and each security's

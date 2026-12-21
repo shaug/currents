@@ -385,7 +385,7 @@ impl FileParser {
         input: BoundedEvidence,
         profile: ParserProfile,
     ) -> Result<CaptureBatch, EngineError> {
-        if !matches!(profile.parser_version.as_str(), "1" | "2") {
+        if !(profile.format.parser_versions()).contains(&profile.parser_version.as_str()) {
             return Err(EngineError::version());
         }
         profile.unit.validate()?;
@@ -472,7 +472,9 @@ impl FileParser {
         input: BoundedEvidence,
         profile: HoldingsProfile,
     ) -> Result<CaptureBatch, EngineError> {
-        if profile.parser_version != "1" {
+        if !(ImportFormat::SyntheticHoldings.parser_versions())
+            .contains(&profile.parser_version.as_str())
+        {
             return Err(EngineError::version());
         }
         profile.currency.validate()?;
@@ -649,7 +651,9 @@ impl FileParser {
         input: BoundedEvidence,
         profile: RatesProfile,
     ) -> Result<CaptureBatch, EngineError> {
-        if profile.parser_version != "1" {
+        if !(ImportFormat::SyntheticRates.parser_versions())
+            .contains(&profile.parser_version.as_str())
+        {
             return Err(EngineError::version());
         }
         let mut codes = BTreeMap::new();
