@@ -63,10 +63,7 @@ public struct AccountValuationV1: QueryOutput {
 public struct AllocationV1: QueryOutput {
     public static let kind = "Allocation"
 
-    public struct Share: Decodable, Sendable {
-        public struct Fraction: Decodable, Sendable { public let numerator: String, denominator: String }
-        public let security: UUID, value: Amount, share: Fraction
-    }
+    public struct Share: Decodable, Sendable { public let security: UUID, value: Amount, share: Fraction }
 
     public let shares: [Share], unknown: [UUID]
 }
