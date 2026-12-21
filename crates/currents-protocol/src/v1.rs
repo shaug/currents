@@ -23,7 +23,7 @@ use currents_types::{
     planning::{
         CivilDateV1, CommitmentV1, ForecastAssumptionV1, ForecastComparisonRequestV1,
         ForecastComparisonV1, ForecastRequestV1, ForecastRunV1, OccurrenceMatchV1,
-        RecurrenceProposalV1, ScenarioV1, VariableAssumptionV1,
+        PlanningListingV1, PlanningPageV1, RecurrenceProposalV1, ScenarioV1, VariableAssumptionV1,
     },
     policy::{DatasetV1, DeclareCurrencyV1, DefineDatasetV1, SetAgentAccessV1, SetDatasetPolicyV1},
     queries::{
@@ -260,9 +260,17 @@ dto!(UnadoptedQueryV1 {
 // The dataset's setup at the basis: its timezone, reporting currency and
 // unit catalog, and the latest version of its two policies.
 dto!(DatasetQueryV1 { basis: ReadBasis });
+// The current revision of each commitment, forecast assumption or scenario,
+// or each saved forecast run, as `listing` names, one page at a time (C09).
+// `page_cursor` is the `next_cursor` of the page before.
+dto!(PlanningQueryV1 {
+    basis: ReadBasis,
+    listing: PlanningListingV1,
+    page_cursor: Option<String>
+});
 // The staged import formats a client can name in a `PublishImport`.
 dto!(ImportFormatsQueryV1 { basis: ReadBasis });
-tagged!(QueryV1 { QueryPosition(PositionQueryV1), QueryHistory(HistoryQueryV1), Explain(ExplainQueryV1), QueryReview(ReviewQueryV1), RunForecast(ForecastRequestV1), CompareForecast(ForecastComparisonRequestV1), QueryClaim(ClaimQueryV1), QueryReport(ReportQueryV1), QuerySuggestions(SuggestionQueryV1), QueryValuation(ValuationQueryV1), QueryAllocation(ValuationQueryV1), QueryAccountHistory(AccountHistoryQueryV1), QueryPositionHistory(PositionHistoryQueryV1), QueryLots(LotsQueryV1), QueryUnrealized(UnrealizedQueryV1), QueryUnadopted(UnadoptedQueryV1), QueryDataset(DatasetQueryV1), QueryImportFormats(ImportFormatsQueryV1) });
+tagged!(QueryV1 { QueryPosition(PositionQueryV1), QueryHistory(HistoryQueryV1), Explain(ExplainQueryV1), QueryReview(ReviewQueryV1), RunForecast(ForecastRequestV1), CompareForecast(ForecastComparisonRequestV1), QueryClaim(ClaimQueryV1), QueryReport(ReportQueryV1), QuerySuggestions(SuggestionQueryV1), QueryValuation(ValuationQueryV1), QueryAllocation(ValuationQueryV1), QueryAccountHistory(AccountHistoryQueryV1), QueryPositionHistory(PositionHistoryQueryV1), QueryLots(LotsQueryV1), QueryUnrealized(UnrealizedQueryV1), QueryUnadopted(UnadoptedQueryV1), QueryDataset(DatasetQueryV1), QueryPlanning(PlanningQueryV1), QueryImportFormats(ImportFormatsQueryV1) });
 impl QueryV1 {
     /// The basis the query reads at.
     pub fn basis(&self) -> &ReadBasis {
@@ -283,6 +291,7 @@ impl QueryV1 {
             Self::QueryUnrealized(query) => &query.basis,
             Self::QueryUnadopted(query) => &query.basis,
             Self::QueryDataset(query) => &query.basis,
+            Self::QueryPlanning(query) => &query.basis,
             Self::QueryImportFormats(query) => &query.basis,
         }
     }
@@ -301,7 +310,7 @@ pub const PREVIEW_SAMPLE_LEGS: usize = 1000;
 // One account's recurrence proposals and its variable-rate estimate for
 // each known category, which the query stores nowhere.
 dto!(SuggestionsV1 { recurrence:Vec<RecurrenceProposalV1>, variable_rates:Vec<VariableAssumptionV1> });
-tagged!(QueryOutputV1 { Position(PositionResponseV1), History(HistoryResponseV1), Explanation(ExplanationV1), Review(ReviewResponseV1), Forecast(ForecastRunV1), ForecastComparison(ForecastComparisonV1), Claim(ClaimReadV1), Report(ReportResponseV1), Suggestions(SuggestionsV1), Valuation(AccountValuationV1), Allocation(AllocationV1), ReportedValues(Vec<ReportedValueV1>), Lots(Vec<LotV1>), Unrealized(UnrealizedV1), Unadopted(UnadoptedPageV1), Dataset(DatasetV1), ImportFormats(ImportFormatsV1) });
+tagged!(QueryOutputV1 { Position(PositionResponseV1), History(HistoryResponseV1), Explanation(ExplanationV1), Review(ReviewResponseV1), Forecast(ForecastRunV1), ForecastComparison(ForecastComparisonV1), Claim(ClaimReadV1), Report(ReportResponseV1), Suggestions(SuggestionsV1), Valuation(AccountValuationV1), Allocation(AllocationV1), ReportedValues(Vec<ReportedValueV1>), Lots(Vec<LotV1>), Unrealized(UnrealizedV1), Unadopted(UnadoptedPageV1), Dataset(DatasetV1), Planning(PlanningPageV1), ImportFormats(ImportFormatsV1) });
 dto!(QueryResponseV1 { processed_head:CommitSeq, basis:ReadBasis, health:Vec<Health>, output:QueryOutputV1 });
 // The answer to one `RequestV1`: `Preview` answers a preview, `Result` a
 // submit, result lookup or cancel, `Query` a query, `Staged` an evidence
