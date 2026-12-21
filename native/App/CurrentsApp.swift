@@ -106,13 +106,16 @@ struct CurrentsApp: App {
             .onChange(of: selection) { opened = nil }
             .onChange(of: commands.state) {
                 Task {
-                    await setup.afterCommand()
-                    if await accounts.afterCommand() { await positions.load(effectiveEnd: today) }
-                    await review.afterCommand()
+                    // The organization model reads the flow's state first,
+                    // before any reload awaits, so a Close in the meantime
+                    // cannot drop its commit's inverse.
                     if await organization.afterCommand() {
                         await register.load()
                         organization.reselect(from: register)
                     }
+                    await setup.afterCommand()
+                    if await accounts.afterCommand() { await positions.load(effectiveEnd: today) }
+                    await review.afterCommand()
                 }
             }
             .task {
