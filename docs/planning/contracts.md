@@ -1126,16 +1126,21 @@ facet ID. The query has no filter. It is not account-scoped, so a session that r
 accounts gets `Unauthorized` (C03).
 
 `QueryDataset` answers `DatasetV1 { definition:DatasetDefinitionV1,
-dataset_policy:PolicyReferenceV1, date_conversion_policy:DatePolicyReferenceV1 }`
+dataset_policy:PolicyReferenceV1, date_conversion_policy:DatePolicyReferenceV1,
+reporting_currency:SourceValue<UnitId> }`
 in `QueryOutputV1::Dataset`, which `DatasetEngine::query` gives. It reads the
 dataset's household timezone, household calendar, reporting currency and
 unit catalog from its definition, and names the identity and latest version at the basis of the
 `DatasetPolicyV1` and of the date conversion policy. These are the versions an
 `AdoptActivity`'s `governing_policy` and `date_policy` name. A
 `SetDatasetPolicy` revision is a `DatasetPolicyRevisionV1` record and writes no
-`DatasetPolicyV1` version. The query answers `IncompleteBasis` before
-`DefineDataset` commits, and `StaleBasis` for a basis other than the state's
-commit. A second identity of either policy is refused on `dataset_policy` or
+`DatasetPolicyV1` version. `reporting_currency` is the currency that governs
+on the basis's effective end day, as a valuation in the reporting currency
+reads it: the highest-version revision in effect that day that sets one, or
+else the definition's. The query answers `IncompleteBasis` before
+`DefineDataset` commits, `StaleBasis` for a basis other than the state's
+commit, and refuses a basis with no effective end day on
+`basis.effective_scope`. A second identity of either policy is refused on `dataset_policy` or
 `date_conversion_policy`. The query is not account-scoped, so a session that
 reads only some accounts gets `Unauthorized` (C03).
 
@@ -3099,7 +3104,7 @@ ConvertedValueV1 { value, remainder, rate:ObservationId, observed:CivilDateV1 }
 ComputedValueV1 { value, remainder, price, observed:CivilDateV1, converted:Option<ConvertedValueV1> }
 UnknownValueV1 = NoPrice | BasisMismatch { price, price_basis, position_basis } | MissingRate { price }
 HoldingValueV1 = Computed(Box<ComputedValueV1>) | Unknown(UnknownValueV1)
-PositionValueV1 { position, security, quantity, basis, value:HoldingValueV1, reported:Option<ReportedValueV1> }
+PositionValueV1 { position, security, quantity_account:AccountId, quantity, basis, value:HoldingValueV1, reported:Option<ReportedValueV1> }
 CashValueV1 { account, balance, converted:Option<ConvertedValueV1> }
 AccountValuationV1 { on:CivilDateV1, currency, cash, positions, known, unknown:Vec<PositionId>, unconverted:Vec<AccountId>, source_total:Option<ReportedValueV1> }
 ShareV1 { security, value, share:Fraction }

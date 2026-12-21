@@ -388,11 +388,13 @@ enum JSONValue: Decodable, Equatable, Sendable {
 
 /// A `DatasetV1`, which a `QueryDataset` answers: the latest version of
 /// the dataset policy and of the date conversion policy, which an adoption
-/// names.
+/// names, and the reporting currency that governs on the basis's effective
+/// end day.
 public struct DatasetV1: QueryOutput {
     public static let kind = "Dataset"
     public let datasetPolicy: PolicyReference
     public let dateConversionPolicy: PolicyReference
+    public let reportingCurrency: SourceValue<UUID>
 
     /// A policy's identity and version.
     public struct PolicyReference: Decodable, Equatable, Sendable {
@@ -402,6 +404,7 @@ public struct DatasetV1: QueryOutput {
 
     private enum CodingKeys: String, CodingKey {
         case datasetPolicy = "dataset_policy", dateConversionPolicy = "date_conversion_policy"
+        case reportingCurrency = "reporting_currency"
     }
 }
 

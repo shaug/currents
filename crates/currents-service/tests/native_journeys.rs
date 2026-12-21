@@ -17,7 +17,8 @@ use currents_types::{
         ImportRowIds, ObservationKind, ParserProfile, RatesProfile, RelationshipKind,
         ReportedFieldV1, SourceAliasV1, SourceIdentityV1,
     },
-    ids::{ComponentId, Count, Digest, Fraction, LegId, RecordId, Seconds},
+    ids::{ComponentId, Count, Digest, Fraction, LegId, RecordId, Seconds, UnitId},
+    investments::{SplitAdjustmentRequestV1, TradeSideV1},
     ledger::{
         AccountClass, CorrectionChangeV1, CorrectionRequestV1, CorrectionV1, InterpretationV1,
         NormalSign, UnitDefinition, UnitKind,
@@ -41,7 +42,7 @@ use currents_types::{
         AccountOriginV1, CatalogRequestV1, ControlRoleV1, InternalAccountV1, OpeningBasisV1,
         SourceFacetBindingV1,
     },
-    records::{ReviewDisposition, RevisionV1},
+    records::{AuthoritativeRecordV1, ReviewDisposition, RevisionV1},
     requests::{
         ImportContextV1, ImportProfileV1, PublishImportV1, ReviewDispositionV1, RowProfileV1,
         StagedImportV1,
@@ -66,6 +67,12 @@ mod support;
 #[allow(dead_code)]
 mod support_financial;
 use support_financial::*;
+#[path = "../../currents-domain/tests/support/admission.rs"]
+#[allow(dead_code)]
+mod admission;
+#[path = "../../currents-domain/tests/support/investments.rs"]
+#[allow(dead_code)]
+mod investments;
 
 const USD: u32 = 1;
 const EUR: u32 = 7000;
@@ -1411,10 +1418,10 @@ async fn rows(
     (dataset, rows["rows"][0].clone())
 }
 
-/// Publishes `csv`, a synthetic CSV in `usd`, from "synthetic" as command
+/// Publishes `csv`, a synthetic CSV in `unit`, from "synthetic" as command
 /// `n`, with receipt `n + 1`. Row `i` is observation `rows + 3 * i`, with
 /// its parse product and facet next.
-async fn import_csv(f: &mut support::Fixture, n: u32, rows: u32, csv: &str, usd: u32) {
+async fn import_csv(f: &mut support::Fixture, n: u32, rows: u32, csv: &str, unit: UnitDefinition) {
     let at = || serde_json::from_value(json!("2026-11-15T12:00:00Z")).unwrap();
     let count = u32::try_from(csv.lines().count() - 1).unwrap();
     let context = ImportContext {
@@ -1438,7 +1445,7 @@ async fn import_csv(f: &mut support::Fixture, n: u32, rows: u32, csv: &str, usd:
     let profile = ParserProfile {
         format: ImportFormat::SyntheticCsv,
         parser_version: "1".into(),
-        unit: currency(usd, "USD"),
+        unit,
     };
     let input = BoundedEvidence::new("rows.csv", csv.into(), context).unwrap();
     let capture = FileParser::parse(input, profile).unwrap();
@@ -1469,7 +1476,8 @@ async fn adoption_journey() -> Vec<Value> {
     ] {
         submit(&mut f, n.into(), operation).await;
     }
-    import_csv(&mut f, ADOPTION_IMPORT, ROWS, ADOPTION_CSV, usd).await;
+    let unit = currency(usd, "USD");
+    import_csv(&mut f, ADOPTION_IMPORT, ROWS, ADOPTION_CSV, unit).await;
     let mut pairs = vec![];
     let page = directory(&f, &mut pairs).await;
     let (dataset, first) = rows(&f, &mut pairs, &page, false).await;
@@ -1655,7 +1663,8 @@ async fn loan_journey() -> Vec<Value> {
     ] {
         submit(&mut f, n.into(), OperationV1::SetAccountCatalog(request)).await;
     }
-    import_csv(&mut f, LOAN_IMPORT, LOAN_ROWS, LOAN_CSV, usd).await;
+    let unit = currency(usd, "USD");
+    import_csv(&mut f, LOAN_IMPORT, LOAN_ROWS, LOAN_CSV, unit).await;
     let mut pairs = vec![];
     let mut page = directory(&f, &mut pairs).await;
     let (dataset, mut row) = rows(&f, &mut pairs, &page, false).await;
@@ -2193,6 +2202,147 @@ async fn reconciliation_journey(path: &Path) -> Vec<Value> {
     pairs
 }
 
+/// The investments journey's accounts beside the investment support's
+/// cash account B, SECA's quantity account Q, carrying account K and
+/// quantity control, and SECB's quantity account QB: SECA's second quantity
+/// and carrying accounts, SECB's quantity control and carrying account, and
+/// the deposits' income account. Position P holds SECA on Q, PY SECA on QY
+/// and PB SECB on QB.
+const QY: u32 = 6160;
+const KY: u32 = 6170;
+const QB_CONTROL: u32 = 6180;
+const KB: u32 = 6190;
+const DEPOSITS: u32 = 6195;
+const PY: u32 = 6210;
+const PB: u32 = 6220;
+/// B's deposit and P's buy, and the buy's quantity.
+const INVESTMENT_CASH: &str = "original_id,amount,unit,effective,description\n\
+                               deposit,4000.00,USD,2026-11-01,synthetic deposit\n\
+                               buy,-1000.00,USD,2026-11-03,synthetic buy of 10 SYNA\n";
+const INVESTMENT_QUANTITY: &str = "original_id,amount,unit,effective,description\n\
+                                   buy,10,SCA,2026-11-03,synthetic buy of 10 SYNA\n";
+/// Y's snapshot on 2026-10-31: 25 SECA in QY. B's snapshot on 2026-11-02:
+/// 6 SECB in QB, priced at 40.00 on basis 1.
+const QY_SNAPSHOT: &str = r#"{"as_of": "2026-10-31", "scope": ["00000000-0000-0000-0000-000000006160"],
+  "completeness": "Complete", "market_value": "2500.00", "prices": [],
+  "positions": [{"source": "synthetic-broker", "identifier": "SYN-0001", "symbol": "SYNA", "quantity": "25", "market_value": "2500.00"}]}"#;
+const QB_SNAPSHOT: &str = r#"{"as_of": "2026-11-02", "scope": ["00000000-0000-0000-0000-000000006150"],
+  "completeness": "Complete", "market_value": "240.00",
+  "positions": [{"source": "synthetic-broker", "identifier": "SYN-0002", "symbol": "SYNB", "quantity": "6", "market_value": "240.00"}],
+  "prices": [{"source": "synthetic-broker", "identifier": "SYN-0002", "venue": "synthetic-exchange", "price": "40", "currency": "USD", "observed": "2026-11-02", "precision": 2, "basis": 1}]}"#;
+
+/// The investments journey. B holds 3,000.00 USD: a 4,000.00 deposit less
+/// P's buy of 10 SECA for 1,000.00 on 2026-11-03. A price of 111.00 on
+/// 2026-11-19 values SECA on basis 1. QY opens at Y's 25 SECA with an
+/// unknown cost, and QB at 6 SECB, which split 2-for-1 on 2026-11-20 and
+/// has only its 40.00 price on basis 1. On 30 November the app reads the
+/// directory and the dataset, values B, Q and QB and opens P's lots and
+/// unrealized amount, then values QY and opens PY's.
+async fn investments_journey(path: &Path) -> Vec<Value> {
+    use TradeSideV1::Buy;
+    use investments::*;
+    let (mut f, _) = bootstrap_genesis(path, &[], |_, _, _| {}, Arc::new(DomainPlanner), &[]).await;
+    f.host.every_account.store(true, SeqCst);
+    f.host.every_record.store(true, SeqCst);
+    submit(&mut f, 22_100, OperationV1::DeclareSecurity(seca())).await;
+    submit(&mut f, 22_101, OperationV1::DeclareSecurity(secb())).await;
+    let (dollars, a, b) = (unit_id(1), unit_id(SECA_UNIT), unit_id(SECB_UNIT));
+    let carrying = control(ControlRoleV1::InvestmentCarrying);
+    let quantity = control(ControlRoleV1::QuantityControl);
+    let named = |n: u32, unit: UnitId, name: &str| {
+        let mut request = investments::account(n, unit, AccountOriginV1::External);
+        request.catalog.display_name = name.into();
+        request
+    };
+    let accounts = [
+        named(B, dollars, "Synthetic brokerage cash"),
+        named(Q, a, "Synthetic SYNA"),
+        named(QB, b, "Synthetic SYNB"),
+        named(QY, a, "Synthetic SYNA at Y"),
+        investments::account(K, dollars, carrying.clone()),
+        investments::account(KY, dollars, carrying.clone()),
+        investments::account(KB, dollars, carrying),
+        investments::account(QUANTITY_CONTROL, a, quantity.clone()),
+        investments::account(QB_CONTROL, b, quantity),
+        investments::account(DEPOSITS, dollars, control(ControlRoleV1::IncomeFlow)),
+    ];
+    for (n, request) in (22_110..).zip(accounts) {
+        submit(&mut f, n, OperationV1::SetAccountCatalog(request)).await;
+    }
+    let positions = [
+        position(P, SECA, Q, K),
+        position(PY, SECA, QY, KY),
+        position(PB, SECB, QB, KB),
+    ];
+    for (n, held) in (22_120..).zip(positions) {
+        submit(&mut f, n, OperationV1::DeclarePosition(held)).await;
+    }
+    import_csv(&mut f, 8000, 8010, INVESTMENT_CASH, usd()).await;
+    import_csv(&mut f, 8100, 8110, INVESTMENT_QUANTITY, seca().unit).await;
+    // The imported row that observation `n` holds, of `amount`.
+    let row = |n: u32, amount| SourceFacetBindingV1 {
+        observation: fixture::id(n),
+        parse_product: fixture::id(n + 1),
+        facet: fixture::id(n + 2),
+        amount,
+    };
+    let deposit = fixture::posted(row(8010, fixture::amount(4000)), 8150, DEPOSITS);
+    submit(&mut f, 22_130, OperationV1::AdoptActivity(deposit)).await;
+    let paid = row(8013, fixture::amount(-1000));
+    let bought = row(8110, units(10, SECA_UNIT));
+    let buy = trade(&f.state(), 8200, Buy, Some(&paid), Some(&bought), 0);
+    submit(&mut f, 22_140, OperationV1::RecordTrade(buy)).await;
+    let path = "investments/quantity/prices-2026-11-19.json";
+    let prices = holdings_batch(path, 9300, 9300, &[(SECA, "SYN-0001", seca().unit)]);
+    submit_import(&mut f, 22_150, ImportEvidence::new(prices).unwrap()).await;
+    for (n, (text, security, held, control, day)) in (9400..).step_by(100).zip([
+        (QY_SNAPSHOT, SECA, QY, QUANTITY_CONTROL, "2026-10-31"),
+        (QB_SNAPSHOT, SECB, QB, QB_CONTROL, "2026-11-02"),
+    ]) {
+        let declared = if security == SECA { seca() } else { secb() };
+        let identifier = declared.security.source_identifiers[0].identifier.as_str();
+        let held_security = [(security, identifier, declared.unit.clone())];
+        let batch = holdings_batch_of(text.into(), n, n, usd(), &held_security);
+        let command = u128::from(n) + 20_000;
+        submit_import(&mut f, command, ImportEvidence::new(batch).unwrap()).await;
+        let state = f.state();
+        let Some(AuthoritativeRecordV1::HoldingsSnapshot(snapshot)) =
+            state.records().get(&fixture::id(n + 90))
+        else {
+            panic!("a snapshot")
+        };
+        let mut opening = quantity_opening(&holding_binding(&state, snapshot), n + 50, day, held);
+        opening.terms_mut().postings[1].account_id = account_id(control);
+        submit(&mut f, command + 1, OperationV1::AdoptActivity(opening)).await;
+    }
+    let mut split = action_on(8500, SECB, investments::split(2, 1), "2026-11-20");
+    let doubled = action_terms_on(8501, (QB, QB_CONTROL), units(6, SECB_UNIT), "2026-11-20");
+    let adjustment = SplitAdjustmentRequestV1 {
+        position: fixture::id(PB),
+        terms: doubled,
+    };
+    split.split_mut().adjustments.push(adjustment);
+    submit(&mut f, 22_170, OperationV1::RecordCorporateAction(split)).await;
+
+    let mut pairs = vec![];
+    let page = directory(&f, &mut pairs).await;
+    let basis = read_basis_on(&page, "2026-11-30");
+    query(&f, &mut pairs, &basis, "QueryDataset", json!({})).await;
+    let on = json!({"currency": dollars, "on": "2026-11-30"});
+    for (scope, opened) in [(vec![B, Q, QB], P), (vec![QY], PY)] {
+        let mut fields = on.clone();
+        fields["accounts"] = json!(scope.into_iter().map(account_id).collect::<Vec<_>>());
+        query(&f, &mut pairs, &basis, "QueryValuation", fields.clone()).await;
+        query(&f, &mut pairs, &basis, "QueryAllocation", fields).await;
+        let mut fields = on.clone();
+        fields["position"] = json!(fixture::id::<RecordId>(opened));
+        query(&f, &mut pairs, &basis, "QueryUnrealized", fields.clone()).await;
+        fields.as_object_mut().unwrap().remove("currency");
+        query(&f, &mut pairs, &basis, "QueryLots", fields).await;
+    }
+    pairs
+}
+
 /// Records `pairs` as `name` and checks that they equal the committed
 /// fixture byte for byte. With `CURRENTS_NATIVE_FIXTURE_OUTPUT` set to a
 /// folder, it also writes the recorded file there for review.
@@ -2301,4 +2451,13 @@ async fn cur_038_reconciliation_fixture() {
     let dir = tempfile::tempdir().unwrap();
     let pairs = reconciliation_journey(&dir.path().join("reconciliation.db")).await;
     matches_fixture("reconciliation-journey.json", &pairs);
+}
+
+/// The investments journey's recorded pairs equal
+/// `fixtures/native/v1/investments-journey.json` byte for byte.
+#[tokio::test(flavor = "multi_thread")]
+async fn cur_038_investments_fixture() {
+    let dir = tempfile::tempdir().unwrap();
+    let pairs = investments_journey(&dir.path().join("investments.db")).await;
+    matches_fixture("investments-journey.json", &pairs);
 }
