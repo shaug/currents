@@ -59,7 +59,8 @@ private func text(_ id: UUID) -> String { id.uuidString.lowercased() }
     let (preview, submit) = (requests[requests.count - 2], requests[requests.count - 1])
     #expect([preview["kind"], submit["kind"]] as? [String] == ["Preview", "Submit"])
     #expect(submit.value(forKeyPath: "value.body") as? NSDictionary == preview["value"] as? NSDictionary)
-    #expect(values(preview)?.map { $0["legs"] as? [String] } == [[text(bread), text(lamp)]])
+    let previewed: [[String]] = values(preview)?.map { $0["legs"] as? [String] ?? [] } ?? []
+    #expect(previewed == [[text(bread), text(lamp)]])
     #expect(await organization.afterCommand() && organization.canUndo)
     await register.load()
     #expect(row(bread).contains("Synthetic groceries") && row(lamp).contains("Synthetic groceries"))
@@ -68,11 +69,12 @@ private func text(_ id: UUID) -> String { id.uuidString.lowercased() }
     // category and clears the second, which had none.
     await organization.undo()
     requests = await sent()
-    let set: NSDictionary = ["kind": "Set", "value": ["value": ["kind": "Definition", "value": text(dining)], "action": "Replace"]]
-    #expect(values(requests[requests.count - 1]) == [
-        ["field": "Category", "legs": [text(bread)], "change": set, "adopts": NSNull()],
-        ["field": "Category", "legs": [text(lamp)], "change": ["kind": "Clear"], "adopts": NSNull()]
-    ])
+    let definition: NSDictionary = ["kind": "Definition", "value": text(dining)]
+    let set: NSDictionary = ["kind": "Set", "value": ["value": definition, "action": "Replace"] as NSDictionary]
+    let clear: NSDictionary = ["kind": "Clear"]
+    let restored: NSDictionary = ["field": "Category", "legs": [text(bread)], "change": set, "adopts": NSNull()]
+    let cleared: NSDictionary = ["field": "Category", "legs": [text(lamp)], "change": clear, "adopts": NSNull()]
+    #expect(values(requests[requests.count - 1]) == [restored, cleared])
     await flow.approve()
     #expect(flow.state == .committed(9))
     #expect(await organization.afterCommand() && !organization.canUndo)
@@ -85,10 +87,12 @@ private func text(_ id: UUID) -> String { id.uuidString.lowercased() }
     organization.legs = register.legs([refund])
     organization.portions = [SplitPortion(category: groceries, text: "60.00"), SplitPortion(text: "40.00")]
     let before = await link.requests.count
-    #expect(await !organization.split() && organization.refusal != nil)
+    let incomplete = await organization.split()
+    #expect(!incomplete && organization.refusal != nil)
     #expect(await link.requests.count == before)
     organization.portions[1] = SplitPortion(category: household, text: "30.00")
-    #expect(await !organization.split())
+    let uneven = await organization.split()
+    #expect(!uneven)
     #expect(organization.refusal == "The owner refused this change (invalid_reference at value).")
     #expect(flow.state == .idle && organization.portions[1].text == "30.00")
     #expect(await sent().suffix(1).map { $0["kind"] as? String } == ["Preview"])
@@ -96,14 +100,17 @@ private func text(_ id: UUID) -> String { id.uuidString.lowercased() }
     // Splitting the 100.00 USD leg into 60.00 and 40.00 sends `Amounts`
     // with both portions.
     organization.portions[1].text = "40.00"
-    #expect(await organization.split())
+    let even = await organization.split()
+    #expect(even)
     requests = await sent()
     let usd = text(try #require(register.legs([refund]).first?.amount.known?.unitID))
     let portion = { (category: UUID, coefficient: String) -> NSDictionary in
-        ["category": text(category), "amount": ["coefficient": coefficient, "scale": 0, "unit_id": usd]]
+        let amount: NSDictionary = ["coefficient": coefficient, "scale": 0, "unit_id": usd]
+        return ["category": text(category), "amount": amount]
     }
-    #expect(values(requests[requests.count - 1])?.first?.value(forKeyPath: "change.value.value") as? NSDictionary
-        == ["kind": "Amounts", "value": [portion(groceries, "60"), portion(household, "40")]])
+    let amounts: NSDictionary = ["kind": "Amounts", "value": [portion(groceries, "60"), portion(household, "40")]]
+    let split = values(requests[requests.count - 1])?.first?.value(forKeyPath: "change.value.value") as? NSDictionary
+    #expect(split == amounts)
     await flow.approve()
     #expect(await organization.afterCommand())
     await register.load()
@@ -120,7 +127,8 @@ private func text(_ id: UUID) -> String { id.uuidString.lowercased() }
     await organization.set(.party, to: [grocer])
     let shown = try #require(flow.preview)
     #expect(shown.partyChangesCount == 2 && shown.partyChanges == [bread, lamp])
-    #expect(shown.legLines(row) == ["Party changes: 2", "  " + row(bread), "  " + row(lamp)])
+    let lines = shown.legLines { row($0) }
+    #expect(lines == ["Party changes: 2", "  " + row(bread), "  " + row(lamp)])
     flow.cancel()
     #expect(await sent() == recorded)
 }

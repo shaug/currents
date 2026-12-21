@@ -124,10 +124,10 @@ struct CurrentsApp: App {
                 await positions.load(effectiveEnd: today)
             }
             .sheet(isPresented: Binding { commands.state != .idle && !organizing } set: { if !$0 { _ = commands.close() } }) {
-                ApprovalSheet(flow: commands, directory: directory.reading.value, legName: legName)
+                ApprovalSheet(flow: commands, directory: directory.reading.value) { legName($0) }
             }
             .sheet(isPresented: $organizing) {
-                OrganizeView(model: organization, flow: commands, directory: directory.reading.value, legName: legName) {
+                OrganizeView(model: organization, flow: commands, directory: directory.reading.value) { legName($0) } close: {
                     organizing = false
                 }
             }
