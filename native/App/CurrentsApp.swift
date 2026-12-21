@@ -5,8 +5,9 @@ import SwiftUI
 /// The Mac app: one window that shows the owner's status, a new dataset's
 /// setup or else the accounts, their positions and evidence, the review
 /// inbox, the register, reports and the imported rows, and a sheet for each
-/// change it makes, renaming and closing the selected account included. It reaches the owner only through
-/// `XPCClient` as the `app` kind, and it restores no window content at launch.
+/// change it makes, renaming and closing the selected account included. It
+/// reaches the owner only through `XPCClient` as the `app` kind, and it
+/// restores no window content at launch.
 @main
 struct CurrentsApp: App {
     @State private var model: OwnerStatusModel
@@ -117,7 +118,7 @@ struct CurrentsApp: App {
                     await setup.afterCommand()
                     if await accounts.afterCommand() { await positions.load(effectiveEnd: today) }
                     await imports.afterCommand()
-                    await importedRows.afterCommand()
+                    if await importedRows.afterCommand() { await positions.load(effectiveEnd: today) }
                     await review.afterCommand()
                 }
             }
@@ -127,7 +128,10 @@ struct CurrentsApp: App {
                 await positions.load(effectiveEnd: today)
                 await accounts.loadCatalog(effectiveEnd: today)
             }
-            .sheet(isPresented: Binding { commands.state != .idle } set: { if !$0 { _ = commands.close() } }) {
+            // The Adopt as Loan Payment sheet shows its own refusals.
+            .sheet(isPresented: Binding { commands.state != .idle && importedRows.loanPayment == nil } set: {
+                if !$0 { _ = commands.close() }
+            }) {
                 ApprovalSheet(flow: commands, directory: directory.reading.value)
             }
         }

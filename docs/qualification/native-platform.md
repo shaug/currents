@@ -61,8 +61,8 @@ tests` JSON, rejects missing/skipped/failed or duplicate test cases, and require
 `cur_037_1()`, `cur_037_1_evidence()`, `cur_037_2()`, `cur_037_2_mark()`,
 `cur_037_history_register()`, `cur_037_history_reports()`,
 `cur_037_report_paging()`, `cur_037_history_trends()`, `cur_038_setup()`,
-`cur_038_accounts()`, `cur_038_account_revisions()`, `cur_038_import()` and
-`cur_038_adoption()`. The
+`cur_038_accounts()`, `cur_038_account_revisions()`, `cur_038_import()`,
+`cur_038_adoption()` and `cur_038_loan_payment()`. The
 `CurrentsSynthetic` plan turns on Address
 Sanitizer for every test it runs. A macOS entry without exactly one
 `rust_build` receipt that has those arguments and exit 0 fails evaluation. The
@@ -383,6 +383,19 @@ and Undo is disabled, as it is before the adoption. The owner refuses an
 adoption on dining against checking, and the list keeps both rows. Over a
 fake link, a row with an unknown amount says "Unknown amount" and offers no
 Adopt. It opens no dataset.
+`cur_038_loan_payment()` in `native/Tests/LoanPaymentTests.swift` replays
+`fixtures/native/v1/loan-journey.json`, which `cur_038_loan_fixture` records
+on a dataset with checking, a loan, `ExpenseFlow` interest and fee accounts,
+"Synthetic unresolved" and three imported 1,200.00 USD payments, with the
+fixture's command and record IDs and a fake helper that approves. Adopting the
+first row as principal 1,000.00, interest 180.00 and fee 20.00 sends the
+recorded `Preview` of `RecordLoanPayment` and closes the sheet, and approval
+sends one `Submit`. With the interest unknown, the sheet asks for an
+unresolved account and Record sends nothing until the owner picks "Synthetic
+unresolved"; the preview then puts 180.00 USD on it, and the loan's position
+moves by 1,000.00 USD. The owner refuses a third row as principal 1,200.00,
+interest 0.00 and fee 20.00 at `unresolved_account`; the sheet stays open with
+the refusal and nothing is submitted. It opens no dataset.
 None of these tests proves a real Keychain, LocalAuthentication, signing
 identity, launch by launchd or registration with macOS.
 `CurrentsPlatform`, `CurrentsClient`, the CurrentsApp and CurrentsOwner

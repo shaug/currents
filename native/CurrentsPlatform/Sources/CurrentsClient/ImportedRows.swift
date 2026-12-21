@@ -38,15 +38,19 @@ public struct ImportedRow: Identifiable, Sendable {
 /// The imported rows that no record cites. Adopt previews one
 /// `AdoptActivity` that binds a row to an account and the account on the
 /// other side, and Undo previews the `Withdraw` of the last adoption this
-/// model committed; `CommandFlow` and the approval sheet do the rest.
+/// model committed. Adopt as Loan Payment opens a `LoanPaymentForm` for a
+/// row, and Record previews its `RecordLoanPayment`, which Undo does not
+/// withdraw. `CommandFlow` and the approval sheet do the rest.
 @MainActor @Observable
 public final class ImportedRowsModel {
     public private(set) var reading: Reading<[ImportedRow]> = .loading
     /// The recognition of the last adoption this model committed, which
-    /// Undo withdraws, until Undo commits.
+    /// Undo withdraws, until Undo or a loan payment commits.
     public private(set) var undoable: UUID?
+    /// The open Adopt as Loan Payment sheet's form, or nil.
+    public private(set) var loanPayment: LoanPaymentForm?
     /// The command this model started and the flow has not ended: an
-    /// adoption with its recognition, or an Undo.
+    /// adoption with its recognition, an Undo or a loan payment.
     private var open: Command?
 
     @ObservationIgnored private let read: ReadClient
@@ -58,11 +62,11 @@ public final class ImportedRowsModel {
     /// Where the last read's effective scope ends.
     @ObservationIgnored private var end: CivilDate?
 
-    private enum Command { case adoption(UUID), undo }
+    private enum Command { case adoption(UUID), undo, loanPayment }
 
     /// `newID` gives each adoption's adoption, leg, event, recognition,
-    /// lineage and two postings their IDs in that order, and each Undo its
-    /// revision ID.
+    /// lineage and two postings their IDs in that order, each Undo its
+    /// revision ID, and each loan payment the IDs `LoanPaymentForm` names.
     public init(read: ReadClient, directory: DirectoryModel, flow: CommandFlow, newID: @escaping () -> UUID = UUID.init) {
         (self.read, self.directory, self.flow, self.newID) = (read, directory, flow, newID)
     }
@@ -142,6 +146,37 @@ public final class ImportedRowsModel {
         await start(.undo, ["kind": "CorrectRecognition", "value": request])
     }
 
+    /// Opens the Adopt as Loan Payment sheet for `row`, unless its amount is
+    /// unknown.
+    public func payLoan(from row: ImportedRow) {
+        if row.adoptable { loanPayment = LoanPaymentForm(row: row) }
+    }
+
+    /// Previews the open form's `RecordLoanPayment` on the loan's first
+    /// component. It sends nothing while the form says something is
+    /// missing, before a read, or while this model's last command is open.
+    /// Once the owner previews it, the sheet closes; once the owner stops
+    /// it, the sheet stays open and the form says why.
+    public func recordLoanPayment() async {
+        guard open == nil, let form = loanPayment, let dataset, let loan = form.loan,
+              let component = directory.reading.value?.accounts.first(where: { $0.id == loan })?.components.first?.id,
+              let operation = form.operation(component: component, dataset: dataset, newID: newID) else { return }
+        form.stopped = nil
+        await start(.loanPayment, ["kind": "RecordLoanPayment", "value": operation])
+        switch flow.state {
+        case .stopped(let reason): form.stopped = reason
+        case .sending: break
+        default: loanPayment = nil
+        }
+    }
+
+    /// Closes the Adopt as Loan Payment sheet, and drops a preview the owner
+    /// stopped.
+    public func closeLoanPayment() {
+        if loanPayment?.stopped != nil { flow.cancel() }
+        loanPayment = nil
+    }
+
     /// Once this model's command commits, keeps an adoption's recognition
     /// for Undo or clears it after Undo, reads the directory and the rows
     /// again at the new head and answers true. Once the command ends without
@@ -178,7 +213,7 @@ public final class ImportedRowsModel {
     }
 
     /// A policy reference as the engine writes it.
-    private static func json(_ policy: DatasetV1.PolicyReference) -> [String: Any] {
+    static func json(_ policy: DatasetV1.PolicyReference) -> [String: Any] {
         ["identity": policy.identity.uuidString.lowercased(), "version": policy.version]
     }
 

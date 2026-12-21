@@ -20,7 +20,7 @@ use currents_types::{
     ids::{ComponentId, Count, Digest, Fraction, LegId, RecordId, Seconds},
     ledger::{
         AccountClass, CorrectionChangeV1, CorrectionRequestV1, CorrectionV1, InterpretationV1,
-        UnitDefinition, UnitKind,
+        NormalSign, UnitDefinition, UnitKind,
     },
     manual::ManualPositionV1,
     organization::{
@@ -1404,6 +1404,40 @@ async fn rows(
     (dataset, rows["rows"][0].clone())
 }
 
+/// Publishes `csv`, a synthetic CSV in `usd`, from "synthetic" as command
+/// `n`, with receipt `n + 1`. Row `i` is observation `rows + 3 * i`, with
+/// its parse product and facet next.
+async fn import_csv(f: &mut support::Fixture, n: u32, rows: u32, csv: &str, usd: u32) {
+    let at = || serde_json::from_value(json!("2026-11-15T12:00:00Z")).unwrap();
+    let count = u32::try_from(csv.lines().count() - 1).unwrap();
+    let context = ImportContext {
+        receipt_id: fixture::id(n + 1),
+        source: SourceIdentityV1 {
+            source: "synthetic".into(),
+            connection_id: serde_json::from_value(json!(SYNTHETIC)).unwrap(),
+            device_id: None,
+        },
+        captured_at: at(),
+        received_at: at(),
+        coverage: vec![],
+        row_ids: (0..count)
+            .map(|i| ImportRowIds {
+                observation: fixture::id(rows + 3 * i),
+                product: fixture::id(rows + 1 + 3 * i),
+                facet: fixture::id(rows + 2 + 3 * i),
+            })
+            .collect(),
+    };
+    let profile = ParserProfile {
+        format: ImportFormat::SyntheticCsv,
+        parser_version: "1".into(),
+        unit: currency(usd, "USD"),
+    };
+    let input = BoundedEvidence::new("rows.csv", csv.into(), context).unwrap();
+    let capture = FileParser::parse(input, profile).unwrap();
+    submit_import(f, n.into(), ImportEvidence::new(capture).unwrap()).await;
+}
+
 /// The adoption journey on a dataset set up in New York with EUR and USD,
 /// with "Synthetic checking", an External USD asset, "Synthetic dining", an
 /// internal `ExpenseFlow` account, and a published two-row `SyntheticCsv`.
@@ -1428,38 +1462,7 @@ async fn adoption_journey() -> Vec<Value> {
     ] {
         submit(&mut f, n.into(), operation).await;
     }
-    let at = || serde_json::from_value(json!("2026-11-15T12:00:00Z")).unwrap();
-    let context = ImportContext {
-        receipt_id: fixture::id(ADOPTION_IMPORT + 1),
-        source: SourceIdentityV1 {
-            source: "synthetic".into(),
-            connection_id: serde_json::from_value(json!(SYNTHETIC)).unwrap(),
-            device_id: None,
-        },
-        captured_at: at(),
-        received_at: at(),
-        coverage: vec![],
-        row_ids: (0..2)
-            .map(|i| ImportRowIds {
-                observation: fixture::id(ROWS + 3 * i),
-                product: fixture::id(ROWS + 1 + 3 * i),
-                facet: fixture::id(ROWS + 2 + 3 * i),
-            })
-            .collect(),
-    };
-    let profile = ParserProfile {
-        format: ImportFormat::SyntheticCsv,
-        parser_version: "1".into(),
-        unit: currency(usd, "USD"),
-    };
-    let input = BoundedEvidence::new("rows.csv", ADOPTION_CSV.into(), context).unwrap();
-    let capture = FileParser::parse(input, profile).unwrap();
-    submit_import(
-        &mut f,
-        ADOPTION_IMPORT.into(),
-        ImportEvidence::new(capture).unwrap(),
-    )
-    .await;
+    import_csv(&mut f, ADOPTION_IMPORT, ROWS, ADOPTION_CSV, usd).await;
     let mut pairs = vec![];
     let page = directory(&f, &mut pairs).await;
     let (dataset, first) = rows(&f, &mut pairs, &page, false).await;
@@ -1483,6 +1486,184 @@ async fn adoption_journey() -> Vec<Value> {
     rows(&f, &mut pairs, &page, true).await;
     let reversed = adoption(REVERSED, &first, &dataset, against, on);
     command(&f, &mut pairs, &page, REVERSED, reversed).await;
+    pairs
+}
+
+/// The loan journey's commands: the unrecorded setup, accounts and import,
+/// then three loan payments, whose new record IDs follow their command IDs
+/// in the order the app draws them. The import's rows are observations
+/// `LOAN_ROWS`, `LOAN_ROWS + 3` and `LOAN_ROWS + 6`.
+const LOAN_SETUP: u32 = 3940;
+const LOAN_CHECKING: u32 = 3950;
+const LOAN: u32 = 3955;
+const LOAN_INTEREST: u32 = 3960;
+const LOAN_FEES: u32 = 3965;
+const LOAN_UNRESOLVED: u32 = 3970;
+const LOAN_IMPORT: u32 = 3975;
+const LOAN_ROWS: u32 = 3977;
+const PAID: u32 = 3990;
+const PART_UNKNOWN: u32 = 4005;
+const OVERPAID: u32 = 4020;
+
+/// The three 1,200-dollar payments the loan journey imports.
+const LOAN_CSV: &str = "original_id,amount,unit,effective,description\n\
+    loan-1,-1200.00,USD,2026-11-03,synthetic loan payment\n\
+    loan-2,-1200.00,USD,2026-11-06,synthetic loan payment\n\
+    loan-3,-1200.00,USD,2026-11-09,synthetic loan payment\n";
+
+/// The app's `RecordLoanPayment` as command `n`, with records from `n + 1`
+/// in the order the app draws them: `row`, an unadopted row, paid from
+/// checking on the loan with `principal`, `interest` and `fee` in cents,
+/// `None` when unknown, under the policies `dataset` names. With a portion
+/// unknown, the rest of the payment posts to "Synthetic unresolved".
+fn loan_payment(
+    n: u32,
+    row: &Value,
+    dataset: &Value,
+    (principal, interest, fee): (Option<i128>, Option<i128>, i128),
+) -> OperationV1 {
+    let mut last = n;
+    let mut draw = || {
+        last += 1;
+        json!(fixture::id::<RecordId>(last))
+    };
+    let payment = &row["facet"]["amount"]["value"];
+    let paid: Amount = serde_json::from_value(payment.clone()).unwrap();
+    let money = |cents: i128| json!(Amount::new(cents, 2, paid.unit_id()).unwrap());
+    let portion = |cents: Option<i128>| match cents {
+        Some(cents) => json!({"state": "Known", "value": money(cents)}),
+        None => json!({"state": "Unknown"}),
+    };
+    let account = |n: u32| json!(fixture::id::<RecordId>(n + 1));
+    let (day, observation) = (&row["facet"]["temporal"], &row["observation"]);
+    let facet = &row["facet"]["lineage_key"];
+    let (id, event, cash) = (draw(), draw(), draw());
+    let principal_leg = principal.filter(|&cents| cents != 0).map(|cents| {
+        let leg = json!({
+            "id": draw(), "event_id": event, "account_id": account(LOAN), "movement": money(cents),
+            "allocations": [], "effective": day, "posting": day
+        });
+        json!({"leg": leg, "sources": []})
+    });
+    let (recognition, lineage) = (draw(), draw());
+    let mut postings = vec![(account(LOAN_CHECKING), payment.clone())];
+    for (on, cents) in [
+        (LOAN, principal),
+        (LOAN_INTEREST, interest),
+        (LOAN_FEES, Some(fee)),
+    ] {
+        if let Some(cents) = cents.filter(|&cents| cents != 0) {
+            postings.push((account(on), money(cents)));
+        }
+    }
+    let unknown = principal.is_none() || interest.is_none();
+    if unknown {
+        let known = principal.unwrap_or(0) + interest.unwrap_or(0) + fee;
+        let rest = -paid.coefficient_at(2).unwrap() - known;
+        postings.push((account(LOAN_UNRESOLVED), money(rest)));
+    }
+    let postings: Vec<Value> = (postings.into_iter())
+        .map(|(on, amount)| {
+            json!({"id": draw(), "account_id": on, "amount": amount, "effective": day, "posting": day})
+        })
+        .collect();
+    let mut legs = vec![cash.clone()];
+    legs.extend(principal_leg.as_ref().map(|item| item["leg"]["id"].clone()));
+    let cash = json!({
+        "id": cash, "event_id": event, "account_id": account(LOAN_CHECKING), "movement": payment,
+        "allocations": [{"observation": observation, "facet": facet, "amount": payment}],
+        "effective": day, "posting": day
+    });
+    let source = json!({
+        "observation": observation, "parse_product": row["parse_product"], "facet": facet,
+        "amount": payment
+    });
+    let request = json!({
+        "id": id, "loan": fixture::id::<RecordId>(LOAN + 2), "event": {"id": event, "legs": legs},
+        "cash": {"leg": cash, "sources": [source]}, "principal_leg": principal_leg,
+        "portions": {
+            "principal": portion(principal),
+            "interest": {"account": account(LOAN_INTEREST), "amount": portion(interest)},
+            "fees": [{"account": account(LOAN_FEES), "amount": money(fee)}]
+        },
+        "unresolved_account": unknown.then(|| account(LOAN_UNRESOLVED)),
+        "terms": {
+            "recognition_id": recognition, "lineage": lineage, "postings": postings,
+            "bookkeeping_date": day, "date_policy": dataset["date_conversion_policy"]
+        },
+        "interpretation": {
+            "kind": "Interpretation", "authority": "Owner", "evidence": [observation],
+            "reason": "Owner loan payment"
+        },
+        "governing_policy": dataset["dataset_policy"]
+    });
+    serde_json::from_value(json!({"kind": "RecordLoanPayment", "value": request})).unwrap()
+}
+
+/// The loan journey on a dataset set up in New York with EUR and USD, with
+/// "Synthetic checking", an External USD asset, "Synthetic loan", an
+/// External USD liability, "Synthetic interest" and "Synthetic loan fees",
+/// `ExpenseFlow` accounts, "Synthetic unresolved", an `UnresolvedEquity`
+/// account, and a published `SyntheticCsv` of three 1,200-dollar payments.
+/// The app reads the directory, the dataset and the unadopted rows, and pays
+/// the first row from checking as principal 1,000, interest 180 and fee 20.
+/// It reads the directory, the rows and the positions again, pays the next
+/// row as principal 1,000, unknown interest and fee 20, and reads them
+/// again. Last, the owner refuses the third row as principal 1,200,
+/// interest 0 and fee 20, which overpays it.
+async fn loan_journey() -> Vec<Value> {
+    let mut f = support::Fixture::with_planner(Arc::new(DomainPlanner)).await;
+    f.host.every_record.store(true, SeqCst);
+    f.host.every_account.store(true, SeqCst);
+    f.host.helper.store(true, SeqCst);
+    let usd = LOAN_SETUP + 3;
+    let checking = account(LOAN_CHECKING + 1, usd, "Synthetic checking", &[]);
+    let mut loan = account(LOAN + 1, usd, "Synthetic loan", &[]);
+    (loan.catalog.account_class, loan.catalog.normal_sign) =
+        (AccountClass::Liability, NormalSign::Credit);
+    let (expense, flow) = (AccountClass::Expense, ControlRoleV1::ExpenseFlow);
+    let interest = internal(LOAN_INTEREST + 1, usd, "Synthetic interest", expense, flow);
+    let fees = internal(LOAN_FEES + 1, usd, "Synthetic loan fees", expense, flow);
+    let (equity, role) = (AccountClass::Equity, ControlRoleV1::UnresolvedEquity);
+    let mut unresolved = internal(
+        LOAN_UNRESOLVED + 1,
+        usd,
+        "Synthetic unresolved",
+        equity,
+        role,
+    );
+    unresolved.catalog.normal_sign = NormalSign::Credit;
+    submit(
+        &mut f,
+        LOAN_SETUP.into(),
+        define(LOAN_SETUP, "America/New_York"),
+    )
+    .await;
+    for (n, request) in [
+        (LOAN_CHECKING, checking),
+        (LOAN, loan),
+        (LOAN_INTEREST, interest),
+        (LOAN_FEES, fees),
+        (LOAN_UNRESOLVED, unresolved),
+    ] {
+        submit(&mut f, n.into(), OperationV1::SetAccountCatalog(request)).await;
+    }
+    import_csv(&mut f, LOAN_IMPORT, LOAN_ROWS, LOAN_CSV, usd).await;
+    let mut pairs = vec![];
+    let mut page = directory(&f, &mut pairs).await;
+    let (dataset, mut row) = rows(&f, &mut pairs, &page, false).await;
+    for (n, portions) in [
+        (PAID, (Some(100_000), Some(18_000), 2_000)),
+        (PART_UNKNOWN, (Some(100_000), None, 2_000)),
+    ] {
+        let payment = loan_payment(n, &row, &dataset, portions);
+        command(&f, &mut pairs, &page, n, payment).await;
+        page = directory(&f, &mut pairs).await;
+        row = rows(&f, &mut pairs, &page, false).await.1;
+        exchange(&f, &mut pairs, positions(&read_basis(&page), &page)).await;
+    }
+    let overpaid = loan_payment(OVERPAID, &row, &dataset, (Some(120_000), Some(0), 2_000));
+    command(&f, &mut pairs, &page, OVERPAID, overpaid).await;
     pairs
 }
 
@@ -1715,6 +1896,13 @@ async fn cur_038_import_fixture() {
 #[tokio::test(flavor = "multi_thread")]
 async fn cur_038_adoption_fixture() {
     matches_fixture("adoption-journey.json", &adoption_journey().await);
+}
+
+/// The loan journey's recorded pairs equal
+/// `fixtures/native/v1/loan-journey.json` byte for byte.
+#[tokio::test(flavor = "multi_thread")]
+async fn cur_038_loan_fixture() {
+    matches_fixture("loan-journey.json", &loan_journey().await);
 }
 
 /// The account revisions journey's recorded pairs equal
