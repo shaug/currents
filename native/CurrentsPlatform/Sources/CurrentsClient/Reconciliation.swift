@@ -144,19 +144,21 @@ public final class ReconciliationModel {
     }
 
     /// Reads the position of the account's components through `periodEnd`
-    /// and lists the posted balances it selects there.
+    /// and lists the posted balances it selects there. An answer arriving
+    /// after the owner picks another period or account is dropped.
     public func loadStatements(through periodEnd: CivilDate) async {
         guard let account, let components = directory.reading.value?.accounts.first(where: { $0.id == account })?.components
         else { return }
-        self.periodEnd = periodEnd
+        (self.periodEnd, statements) = (periodEnd, .loading)
         let scope = components.map { $0.id.uuidString.lowercased() }
         let query = ReadQuery<PositionV1>(kind: "QueryPosition", fields: ["scope": ["accounts": [String](), "components": scope]])
         let units = directory.reading.value?.units ?? []
-        statements = await read.query(query, effectiveEnd: periodEnd).map { position in
+        let reading = await read.query(query, effectiveEnd: periodEnd).map { position in
             position.assertions.filter { $0.kind == "Posted" }.map {
                 StatementBalance(id: $0.id, amount: ClaimRow.words($0.amount, units), asOf: $0.asOf.text)
             }
         }
+        if self.account == account, self.periodEnd == periodEnd { statements = reading }
     }
 
     /// Opens `claim` in the detail.
@@ -166,10 +168,17 @@ public final class ReconciliationModel {
 
     /// Previews `EvaluateReconciliation` of a Balance claim on the account
     /// through the period's end against `statement`, at the basis the
-    /// statements were read at. Once it commits, the new claim opens. It
-    /// sends nothing while this model's last command is open.
+    /// statements were read at. When a commit has moved the directory's head
+    /// past that basis, it reads the statements again first, and sends
+    /// nothing unless they still list `statement`. Once it commits, the new
+    /// claim opens. It sends nothing while this model's last command is open.
     public func reconcile(_ statement: StatementBalance) async {
-        guard open == nil, let account, let periodEnd, let basis = statements.basis else { return }
+        guard open == nil, let account, let periodEnd else { return }
+        if let head = await read.head?.commit, let basis = statements.basis, basis.throughCommit < head {
+            await loadStatements(through: periodEnd)
+        }
+        guard self.account == account, self.periodEnd == periodEnd, let basis = statements.basis,
+              statements.value?.contains(statement) == true else { return }
         let request: [String: Any] = [
             "kind": "Balance", "scope": ["accounts": [text(account)], "components": [String]()],
             "cutoffs": ["start": NSNull(), "end": periodEnd.text, "basis": "Effective"],

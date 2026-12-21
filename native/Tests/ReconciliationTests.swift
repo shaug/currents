@@ -54,7 +54,7 @@ private func object(_ data: Data) -> NSDictionary? {
     }
     /// Reconciles against the period's one statement balance, which reads
     /// `amount`: a Balance claim on checking through the period's end.
-    func reconcile(_ period: CivilDate, amount: String) async throws {
+    func reconcile(_ period: CivilDate, amount: String) async throws -> StatementBalance {
         await model.loadStatements(through: period)
         let statement = try #require(model.statements.value?.first)
         #expect(model.statements.value?.count == 1 && statement.amount == amount && statement.asOf == period.text)
@@ -65,11 +65,12 @@ private func object(_ data: Data) -> NSDictionary? {
         #expect(claim.value(forKeyPath: "scope.accounts") as? [String] == [checking.uuidString.lowercased()])
         #expect(claim.value(forKeyPath: "cutoffs.end") as? String == period.text && claim.value(forKeyPath: "cutoffs.start") is NSNull)
         #expect(claim["evidence"] as? [String] == [statement.id.uuidString.lowercased()])
+        return statement
     }
 
     // The 1,000.00 USD statement for November: one `Preview` of a Balance
     // claim, then one `Submit`. The claim is Proposed and offers Confirm.
-    try await reconcile(periods[0], amount: "1000.00 USD")
+    _ = try await reconcile(periods[0], amount: "1000.00 USD")
     let proposed = try #require(model.opened)
     #expect(proposed.status == "Proposed" && proposed.canConfirm && proposed.differences.isEmpty)
 
@@ -85,7 +86,7 @@ private func object(_ data: Data) -> NSDictionary? {
     // The 1,020.00 USD statement for October differs from the journal by
     // 20.00 USD: Partially supported, with the difference and its reason,
     // Dispute and no Confirm.
-    try await reconcile(periods[1], amount: "1020.00 USD")
+    let october = try await reconcile(periods[1], amount: "1020.00 USD")
     let partial = try #require(model.opened)
     #expect(partial.status == "Partially supported" && partial.differences == ["20.00 USD"])
     #expect(partial.reasons == ["Unexplained residual"])
@@ -114,6 +115,18 @@ private func object(_ data: Data) -> NSDictionary? {
     let recorded = try #require(answer.first { $0.value(forKeyPath: "claim.id") as? String == older.id.uuidString.lowercased() })
     #expect(recorded["status"] as? String == "Superseded")
     #expect(recorded.value(forKeyPath: "claim.differences.coefficient") as? [String] == ["20"])
-    #expect(await link.requests.compactMap(object) == pairs.compactMap { $0["request"] as? NSDictionary })
+    let sent = await link.requests.compactMap(object)
+    #expect(sent == pairs.compactMap { $0["request"] as? NSDictionary })
+
+    // The dispute moved the head past the statements' basis, so reconciling
+    // October again reads the position at the new head before it previews.
+    // The journey holds no answer to that read, so nothing is previewed.
+    let head = pairs.last { $0.value(forKeyPath: "response.kind") as? String == "Directory" }?
+        .value(forKeyPath: "response.value.through_commit") as? String
+    await model.reconcile(october)
+    let again = await link.requests.compactMap(object).dropFirst(sent.count)
+    #expect(again.map { $0.value(forKeyPath: "value.kind") as? String } == ["QueryPosition"])
+    #expect(again.first?.value(forKeyPath: "value.value.basis.through_commit") as? String == head)
+    #expect(model.statements.value == nil)
 }
 #endif
