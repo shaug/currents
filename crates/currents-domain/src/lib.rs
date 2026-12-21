@@ -44,6 +44,7 @@ pub mod directory;
 pub mod history;
 pub mod holdings;
 pub mod paging;
+pub mod planning;
 pub mod position;
 pub mod reconciliation;
 pub mod reports;

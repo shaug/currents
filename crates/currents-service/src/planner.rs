@@ -11,6 +11,7 @@ use currents_domain::history::HistoryEngine;
 use currents_domain::investments::{BasisEngine, InvestmentEngine, ValuationEngine};
 use currents_domain::matches::MatchEngine;
 use currents_domain::organization::OrganizationEngine;
+use currents_domain::planning::PlanningEngine;
 use currents_domain::policy::PolicyEngine;
 use currents_domain::position::PositionEngine;
 use currents_domain::proposals::{
@@ -606,6 +607,12 @@ impl CommandPlanner for DomainPlanner {
             QueryV1::QueryDataset(q) => {
                 QueryOutputV1::Dataset(DatasetEngine::query(state, &q.basis)?)
             }
+            QueryV1::QueryPlanning(q) => QueryOutputV1::Planning(PlanningEngine::query(
+                state,
+                &q.basis,
+                q.listing,
+                q.page_cursor.as_deref(),
+            )?),
             _ => return Err(EngineError::version()),
         };
         Ok(QueryResponseV1 {
