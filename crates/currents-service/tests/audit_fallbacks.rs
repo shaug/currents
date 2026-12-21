@@ -58,8 +58,8 @@ use currents_types::{
         InternalAccountV1, PendingExpiryV1,
     },
     reconciliation::{
-        ClaimQueryV1, ConfirmReconciliationV1, DisputeReconciliationV1, ReconciliationClaimV1,
-        ReconciliationKindV1, ReconciliationRequestV1,
+        ClaimQueryV1, ClaimsQueryV1, ConfirmReconciliationV1, DisputeReconciliationV1,
+        ReconciliationClaimV1, ReconciliationKindV1, ReconciliationRequestV1,
     },
     records::{ReviewDisposition, RevisionV1},
     requests::ReviewDispositionV1,
@@ -332,8 +332,8 @@ fn grant_sample(w: &mut World) -> Pin<Box<dyn Future<Output = ()> + '_>> {
 }
 
 /// Lists the unadopted rows, reads the dataset's setup and lists the saved
-/// forecast runs, the staged import formats and the catalog entries at the
-/// head.
+/// forecast runs, the staged import formats, the catalog entries and the
+/// claims on C at the head.
 fn setup_reads(w: &mut World) -> Pin<Box<dyn Future<Output = ()> + '_>> {
     Box::pin(async move {
         let unadopted = UnadoptedQueryV1 {
@@ -367,6 +367,13 @@ fn setup_reads(w: &mut World) -> Pin<Box<dyn Future<Output = ()> + '_>> {
             page_cursor: None,
         };
         w.query("QueryCatalog@head", QueryV1::QueryCatalog(catalog))
+            .await;
+        let claims = ClaimsQueryV1 {
+            basis: read_basis(w.f.state().through()),
+            accounts: vec![account(C)],
+            page_cursor: None,
+        };
+        w.query("QueryClaims@head", QueryV1::QueryClaims(claims))
             .await;
     })
 }

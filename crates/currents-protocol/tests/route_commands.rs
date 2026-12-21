@@ -6,14 +6,19 @@
 //! payments, CUR-019 organization changes, rules and rule grants, and CUR-016
 //! recognition corrections and segment replacements, and CUR-038 dataset setup,
 //! currency declarations, the withdrawal of an adoption, the unadopted-rows
-//! query, the dataset query, the planning query, the import formats query and
-//! the catalog query.
+//! query, the dataset query, the planning query, the import formats query,
+//! the catalog query and the claims query.
 #[path = "../../currents-domain/tests/support/refusal.rs"]
 mod refusal;
 use currents_protocol::{
     CommandBodyV1, QueryOutputV1, QueryV1, canonical_bytes, command_digest, decode,
 };
-use currents_types::{errors::ErrorClass, recognition::AccountOriginV1, time::SourceValue};
+use currents_types::{
+    errors::ErrorClass,
+    recognition::AccountOriginV1,
+    reconciliation::{ClaimApplicabilityV1, ReconciliationStatus},
+    time::SourceValue,
+};
 use refusal::refuses;
 use serde_json::Value;
 
@@ -372,8 +377,8 @@ fn cur_016_route_wire_vectors() {
 /// Each vector decodes, re-encodes to its canonical bytes, has its recorded
 /// digest and satisfies the schema, which refuses it with a nil ID. The
 /// staged import's context holds no row count. The unadopted-rows, dataset,
-/// planning, import formats and catalog queries and their output samples
-/// decode, re-encode to their canonical bytes and satisfy the schema.
+/// planning, import formats, catalog and claims queries and their output
+/// samples decode, re-encode to their canonical bytes and satisfy the schema.
 #[test]
 fn cur_038_wire_vectors_round_trip() {
     round_trip(&CUR_038);
@@ -395,6 +400,7 @@ fn cur_038_wire_vectors_round_trip() {
         ("QueryPlanning", "planning"),
         ("QueryImportFormats", "import_formats"),
         ("QueryCatalog", "catalog"),
+        ("QueryClaims", "claims"),
     ] {
         let query = (queries.as_array().unwrap().iter())
             .find(|q| q["kind"] == kind)
@@ -462,6 +468,18 @@ fn cur_038_wire_vectors_round_trip() {
     assert!(created.revision.is_some() && created.origin == Some(AccountOriginV1::External));
     assert!(declared.revision.is_none() && declared.origin.is_none());
     assert!(catalog.next_cursor.is_none());
+    let QueryOutputV1::Claims(claims) =
+        decode(&serde_json::to_vec(&outputs["claims"]).unwrap()).unwrap()
+    else {
+        panic!("a claims page")
+    };
+    let [superseded, current] = claims.claims.as_slice() else {
+        panic!("two claims")
+    };
+    assert!(superseded.claim.id < current.claim.id);
+    assert_eq!(superseded.status, ReconciliationStatus::Superseded);
+    assert_eq!(current.applicability, ClaimApplicabilityV1::Current);
+    assert_eq!(claims.next_cursor, None);
 }
 
 fn round_trip(vectors: &[Vector]) {
