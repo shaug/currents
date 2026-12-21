@@ -126751,6 +126751,188 @@
                 "value"
               ],
               "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "kind": {
+                  "const": "Dataset"
+                },
+                "value": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "dataset_policy": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "identity": {
+                          "format": "uuid",
+                          "not": {
+                            "const": "00000000-0000-0000-0000-000000000000"
+                          },
+                          "type": "string"
+                        },
+                        "version": {
+                          "maximum": 4294967295,
+                          "minimum": 0,
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "identity",
+                        "version"
+                      ],
+                      "type": "object"
+                    },
+                    "date_conversion_policy": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "identity": {
+                          "format": "uuid",
+                          "not": {
+                            "const": "00000000-0000-0000-0000-000000000000"
+                          },
+                          "type": "string"
+                        },
+                        "version": {
+                          "maximum": 4294967295,
+                          "minimum": 0,
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "identity",
+                        "version"
+                      ],
+                      "type": "object"
+                    },
+                    "definition": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "household_timezone": {
+                          "oneOf": [
+                            {
+                              "additionalProperties": false,
+                              "properties": {
+                                "state": {
+                                  "const": "Missing"
+                                }
+                              },
+                              "required": [
+                                "state"
+                              ],
+                              "type": "object"
+                            },
+                            {
+                              "additionalProperties": false,
+                              "properties": {
+                                "state": {
+                                  "const": "Unknown"
+                                }
+                              },
+                              "required": [
+                                "state"
+                              ],
+                              "type": "object"
+                            },
+                            {
+                              "additionalProperties": false,
+                              "properties": {
+                                "state": {
+                                  "const": "Null"
+                                }
+                              },
+                              "required": [
+                                "state"
+                              ],
+                              "type": "object"
+                            },
+                            {
+                              "additionalProperties": false,
+                              "properties": {
+                                "state": {
+                                  "const": "Absent"
+                                }
+                              },
+                              "required": [
+                                "state"
+                              ],
+                              "type": "object"
+                            },
+                            {
+                              "additionalProperties": false,
+                              "properties": {
+                                "state": {
+                                  "const": "Deleted"
+                                }
+                              },
+                              "required": [
+                                "state"
+                              ],
+                              "type": "object"
+                            },
+                            {
+                              "additionalProperties": false,
+                              "properties": {
+                                "state": {
+                                  "const": "Known"
+                                },
+                                "value": {
+                                  "maxLength": 1048576,
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "state",
+                                "value"
+                              ],
+                              "type": "object"
+                            }
+                          ]
+                        },
+                        "id": {
+                          "format": "uuid",
+                          "not": {
+                            "const": "00000000-0000-0000-0000-000000000000"
+                          },
+                          "type": "string"
+                        },
+                        "reporting_currency": {
+                          "format": "uuid",
+                          "not": {
+                            "const": "00000000-0000-0000-0000-000000000000"
+                          },
+                          "type": "string"
+                        },
+                        "unit_catalog": {
+                          "format": "uuid",
+                          "not": {
+                            "const": "00000000-0000-0000-0000-000000000000"
+                          },
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "household_timezone",
+                        "reporting_currency",
+                        "unit_catalog"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "definition",
+                    "dataset_policy",
+                    "date_conversion_policy"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "kind",
+                "value"
+              ],
+              "type": "object"
             }
           ]
         },
@@ -128968,6 +129150,106 @@
               "required": [
                 "basis",
                 "page_cursor"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "kind",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "QueryDataset"
+            },
+            "value": {
+              "additionalProperties": false,
+              "properties": {
+                "basis": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "dataset_id": {
+                      "format": "uuid",
+                      "not": {
+                        "const": "00000000-0000-0000-0000-000000000000"
+                      },
+                      "type": "string"
+                    },
+                    "effective_scope": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "basis": {
+                          "enum": [
+                            "Effective",
+                            "Posting"
+                          ],
+                          "type": "string"
+                        },
+                        "end": {
+                          "format": "date",
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "start": {
+                          "format": "date",
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "start",
+                        "end",
+                        "basis"
+                      ],
+                      "type": "object"
+                    },
+                    "evaluation_instant": {
+                      "format": "date-time",
+                      "type": "string"
+                    },
+                    "query_semantics_version": {
+                      "maximum": 4294967295,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "selection_policy_version": {
+                      "maximum": 4294967295,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "through_commit": {
+                      "maxLength": 20,
+                      "pattern": "^(0|[1-9][0-9]{0,19})$",
+                      "type": "string"
+                    },
+                    "unit_catalog_version": {
+                      "maximum": 4294967295,
+                      "minimum": 0,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "dataset_id",
+                    "through_commit",
+                    "effective_scope",
+                    "evaluation_instant",
+                    "query_semantics_version",
+                    "selection_policy_version",
+                    "unit_catalog_version"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "basis"
               ],
               "type": "object"
             }
@@ -197925,6 +198207,106 @@
                     "value"
                   ],
                   "type": "object"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "kind": {
+                      "const": "QueryDataset"
+                    },
+                    "value": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "basis": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "dataset_id": {
+                              "format": "uuid",
+                              "not": {
+                                "const": "00000000-0000-0000-0000-000000000000"
+                              },
+                              "type": "string"
+                            },
+                            "effective_scope": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "basis": {
+                                  "enum": [
+                                    "Effective",
+                                    "Posting"
+                                  ],
+                                  "type": "string"
+                                },
+                                "end": {
+                                  "format": "date",
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
+                                },
+                                "start": {
+                                  "format": "date",
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "start",
+                                "end",
+                                "basis"
+                              ],
+                              "type": "object"
+                            },
+                            "evaluation_instant": {
+                              "format": "date-time",
+                              "type": "string"
+                            },
+                            "query_semantics_version": {
+                              "maximum": 4294967295,
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "selection_policy_version": {
+                              "maximum": 4294967295,
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "through_commit": {
+                              "maxLength": 20,
+                              "pattern": "^(0|[1-9][0-9]{0,19})$",
+                              "type": "string"
+                            },
+                            "unit_catalog_version": {
+                              "maximum": 4294967295,
+                              "minimum": 0,
+                              "type": "integer"
+                            }
+                          },
+                          "required": [
+                            "dataset_id",
+                            "through_commit",
+                            "effective_scope",
+                            "evaluation_instant",
+                            "query_semantics_version",
+                            "selection_policy_version",
+                            "unit_catalog_version"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "basis"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "value"
+                  ],
+                  "type": "object"
                 }
               ]
             }
@@ -215200,6 +215582,188 @@
                           "required": [
                             "rows",
                             "next_cursor"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "kind",
+                        "value"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "kind": {
+                          "const": "Dataset"
+                        },
+                        "value": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "dataset_policy": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "identity": {
+                                  "format": "uuid",
+                                  "not": {
+                                    "const": "00000000-0000-0000-0000-000000000000"
+                                  },
+                                  "type": "string"
+                                },
+                                "version": {
+                                  "maximum": 4294967295,
+                                  "minimum": 0,
+                                  "type": "integer"
+                                }
+                              },
+                              "required": [
+                                "identity",
+                                "version"
+                              ],
+                              "type": "object"
+                            },
+                            "date_conversion_policy": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "identity": {
+                                  "format": "uuid",
+                                  "not": {
+                                    "const": "00000000-0000-0000-0000-000000000000"
+                                  },
+                                  "type": "string"
+                                },
+                                "version": {
+                                  "maximum": 4294967295,
+                                  "minimum": 0,
+                                  "type": "integer"
+                                }
+                              },
+                              "required": [
+                                "identity",
+                                "version"
+                              ],
+                              "type": "object"
+                            },
+                            "definition": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "household_timezone": {
+                                  "oneOf": [
+                                    {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "state": {
+                                          "const": "Missing"
+                                        }
+                                      },
+                                      "required": [
+                                        "state"
+                                      ],
+                                      "type": "object"
+                                    },
+                                    {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "state": {
+                                          "const": "Unknown"
+                                        }
+                                      },
+                                      "required": [
+                                        "state"
+                                      ],
+                                      "type": "object"
+                                    },
+                                    {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "state": {
+                                          "const": "Null"
+                                        }
+                                      },
+                                      "required": [
+                                        "state"
+                                      ],
+                                      "type": "object"
+                                    },
+                                    {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "state": {
+                                          "const": "Absent"
+                                        }
+                                      },
+                                      "required": [
+                                        "state"
+                                      ],
+                                      "type": "object"
+                                    },
+                                    {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "state": {
+                                          "const": "Deleted"
+                                        }
+                                      },
+                                      "required": [
+                                        "state"
+                                      ],
+                                      "type": "object"
+                                    },
+                                    {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "state": {
+                                          "const": "Known"
+                                        },
+                                        "value": {
+                                          "maxLength": 1048576,
+                                          "type": "string"
+                                        }
+                                      },
+                                      "required": [
+                                        "state",
+                                        "value"
+                                      ],
+                                      "type": "object"
+                                    }
+                                  ]
+                                },
+                                "id": {
+                                  "format": "uuid",
+                                  "not": {
+                                    "const": "00000000-0000-0000-0000-000000000000"
+                                  },
+                                  "type": "string"
+                                },
+                                "reporting_currency": {
+                                  "format": "uuid",
+                                  "not": {
+                                    "const": "00000000-0000-0000-0000-000000000000"
+                                  },
+                                  "type": "string"
+                                },
+                                "unit_catalog": {
+                                  "format": "uuid",
+                                  "not": {
+                                    "const": "00000000-0000-0000-0000-000000000000"
+                                  },
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "id",
+                                "household_timezone",
+                                "reporting_currency",
+                                "unit_catalog"
+                              ],
+                              "type": "object"
+                            }
+                          },
+                          "required": [
+                            "definition",
+                            "dataset_policy",
+                            "date_conversion_policy"
                           ],
                           "type": "object"
                         }

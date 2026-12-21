@@ -1,16 +1,22 @@
 //! The owner's setup of a new dataset (CUR-038): its definition, its first
-//! unit catalog and its starting policies, and each currency declared after.
+//! unit catalog and its starting policies, each currency declared after, and
+//! the setup a client reads back.
+use crate::catalog::incomplete;
+use crate::dependencies::stale;
 use crate::policy::dataset;
 use currents_types::{
     accounting::{BookkeepingFallbackV1, DateConversionPolicyV1, DateConversionV1},
     errors::EngineError,
     ids::{CommitSeq, DatasetId, RecordId},
     ledger::{UnitCatalogV1, UnitKind},
-    policy::{DatasetDefinitionV1, DatasetPolicyV1, DeclareCurrencyV1, DefineDatasetV1},
+    policy::{
+        DatasetDefinitionV1, DatasetPolicyV1, DatasetV1, DatePolicyReferenceV1, DeclareCurrencyV1,
+        DefineDatasetV1, PolicyReferenceV1,
+    },
     records::{AuthoritativeRecordV1, RevisionV1},
     results::{AccountingIntent, DecisionPlan, MetadataDeclarationV1},
-    state::DomainState,
-    time::SourceValue,
+    state::{DomainState, Revised},
+    time::{ReadBasis, SourceValue},
 };
 use std::collections::BTreeSet;
 
@@ -108,6 +114,51 @@ impl DatasetEngine {
         unit.validate()?;
         crate::catalog::new_unit(state, request.unit_catalog, unit)
     }
+
+    /// The setup of the dataset `state` holds: its definition, and the
+    /// identity and latest version of its dataset policy and of its date
+    /// conversion policy. A basis other than `state`'s commit is stale. A
+    /// state without a definition or either policy is incomplete, and one
+    /// with a second identity of either policy is refused on that policy's
+    /// field.
+    pub fn query(state: &DomainState, basis: &ReadBasis) -> Result<DatasetV1, EngineError> {
+        if basis.through_commit != state.through() {
+            return Err(stale());
+        }
+        let definition = dataset(state)?.clone();
+        let policy = latest::<DatasetPolicyV1>(state, "dataset_policy")?;
+        let date_policy = latest::<DateConversionPolicyV1>(state, "date_conversion_policy")?;
+        Ok(DatasetV1 {
+            definition,
+            dataset_policy: PolicyReferenceV1 {
+                identity: policy.identity,
+                version: policy.version,
+            },
+            date_conversion_policy: DatePolicyReferenceV1 {
+                identity: date_policy.identity,
+                version: date_policy.version,
+            },
+        })
+    }
+}
+
+/// The latest revision of the one policy of kind `K` that `state` holds,
+/// refused on `field` when a second identity has a revision.
+fn latest<'s, K: Revised>(
+    state: &'s DomainState,
+    field: &'static str,
+) -> Result<&'s RevisionV1<K::Id>, EngineError> {
+    let mut revisions = state.records().of::<K>().map(Revised::revision);
+    let mut latest = revisions.next().ok_or_else(incomplete)?;
+    for revision in revisions {
+        if revision.identity != latest.identity {
+            return Err(EngineError::refused(field).naming(revision.identity));
+        }
+        if revision.version > latest.version {
+            latest = revision;
+        }
+    }
+    Ok(latest)
 }
 
 /// The setup request a commit's dataset definition records: the currencies
