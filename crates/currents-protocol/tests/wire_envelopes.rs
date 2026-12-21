@@ -76,7 +76,8 @@ fn each_query_kind_carries_its_own_payload() {
             "QueryUnadopted",
             "QueryDataset",
             "QueryPlanning",
-            "QueryImportFormats"
+            "QueryImportFormats",
+            "QueryClaims"
         ]
     );
     let queries = fixture("queries.json");
@@ -100,6 +101,7 @@ fn each_query_kind_carries_its_own_payload() {
         dataset,
         planning,
         import_formats,
+        claims,
     ] = queries.as_array().unwrap().as_slice()
     else {
         panic!("one vector per query kind")
@@ -111,7 +113,8 @@ fn each_query_kind_carries_its_own_payload() {
     // allocation reads a valuation's arguments, each history its scope, and
     // a lot or unrealized read a position on a day. An unadopted-rows query
     // reads only its basis and cursor, a dataset or import formats query
-    // only its basis, and a planning query its listing beside them.
+    // only its basis, a planning query its listing beside them, and a
+    // claims query its accounts beside them.
     for (kind, payload) in [
         ("QueryHistory", &position["value"]),
         ("QueryReview", &history["value"]),
@@ -139,6 +142,8 @@ fn each_query_kind_carries_its_own_payload() {
         ("QueryUnadopted", &planning["value"]),
         ("QueryImportFormats", &unadopted["value"]),
         ("QueryReview", &import_formats["value"]),
+        ("QueryClaims", &unadopted["value"]),
+        ("QueryClaim", &claims["value"]),
     ] {
         assert!(!decodes::<QueryV1>(
             &json!({"kind": kind, "value": payload})

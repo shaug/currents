@@ -58,8 +58,8 @@ use currents_types::{
         InternalAccountV1, PendingExpiryV1,
     },
     reconciliation::{
-        ClaimQueryV1, ConfirmReconciliationV1, DisputeReconciliationV1, ReconciliationClaimV1,
-        ReconciliationKindV1, ReconciliationRequestV1,
+        ClaimQueryV1, ClaimsQueryV1, ConfirmReconciliationV1, DisputeReconciliationV1,
+        ReconciliationClaimV1, ReconciliationKindV1, ReconciliationRequestV1,
     },
     records::{ReviewDisposition, RevisionV1},
     requests::ReviewDispositionV1,
@@ -1207,13 +1207,19 @@ async fn only_named_cases_run_the_full_audit() {
         },
     });
     w.query("QueryReport@head", report).await;
-    // A suggestion query names its account.
+    // A suggestion query and a claims query name their accounts.
     w.f.host.every_account.store(true, SeqCst);
     let suggestions = QueryV1::QuerySuggestions(SuggestionQueryV1 {
         basis: read_basis(head),
         account: account(C),
     });
     w.query("QuerySuggestions@head", suggestions).await;
+    let claims = QueryV1::QueryClaims(ClaimsQueryV1 {
+        basis: read_basis(head),
+        accounts: vec![account(C)],
+        page_cursor: None,
+    });
+    w.query("QueryClaims@head", claims).await;
     investment_reads(&mut w).await;
 
     // A forecast of the commitment, through a scenario that names it.

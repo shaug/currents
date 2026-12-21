@@ -32,6 +32,7 @@ pub enum Listing {
     Assumptions,
     Scenarios,
     Runs,
+    Claims,
 }
 
 impl Listing {
@@ -49,6 +50,7 @@ impl Listing {
             Self::Assumptions => "Assumptions",
             Self::Scenarios => "Scenarios",
             Self::Runs => "Runs",
+            Self::Claims => "Claims",
         }
     }
 }
