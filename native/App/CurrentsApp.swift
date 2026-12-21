@@ -2,9 +2,9 @@ import CurrentsClient
 import CurrentsTransport
 import SwiftUI
 
-/// The Mac app: one window that shows the owner's status, the accounts, their
-/// positions and evidence, the review inbox, the register and reports, and a
-/// sheet for each change it makes. It reaches the owner only through
+/// The Mac app: one window that shows the owner's status, a new dataset's
+/// setup or else the accounts, their positions and evidence, the review
+/// inbox, the register and reports, and a sheet for each change it makes. It reaches the owner only through
 /// `XPCClient` as the `app` kind, and it restores no window content at launch.
 @main
 struct CurrentsApp: App {
@@ -16,6 +16,8 @@ struct CurrentsApp: App {
     @State private var reports: ReportModel
     @State private var positions: PositionModel
     @State private var explanation: ExplanationModel
+    @State private var setup: DatasetSetupModel
+    @State private var addingCurrency = false
     @State private var selection: Sidebar?
     /// The row whose evidence the detail shows, and the basis it read at.
     @State private var opened: (row: PositionRow, basis: ReadBasis)?
@@ -32,14 +34,20 @@ struct CurrentsApp: App {
         var fixtureEnd: CivilDate?
         var read = ReadClient(link: link)
         var newID: () -> UUID = UUID.init
+        var newRecordID: () -> UUID = UUID.init
         #if DEBUG
         // A fixture answers only the requests it recorded, so the app sends
-        // them at the fixture's instant and date and with its command IDs.
-        if let fixture = link as? FixtureLink, let instant = fixture.instant {
-            read = ReadClient(link: link, clock: { instant })
+        // them at the fixture's instant and date and with its command and
+        // record IDs.
+        if let fixture = link as? FixtureLink {
+            if let instant = fixture.instant {
+                read = ReadClient(link: link, clock: { instant })
+            }
             fixtureEnd = fixture.end
             var recorded = fixture.commands.makeIterator()
             newID = { recorded.next() ?? UUID() }
+            var records = fixture.records.makeIterator()
+            newRecordID = { records.next() ?? UUID() }
         }
         #endif
         self.fixtureEnd = fixtureEnd
@@ -56,6 +64,10 @@ struct CurrentsApp: App {
         reportEnd = today
         _positions = State(initialValue: PositionModel(read: read, directory: directory))
         _explanation = State(initialValue: ExplanationModel(read: read))
+        _setup = State(initialValue: DatasetSetupModel(
+            directory: directory, flow: commands, timezone: TimeZone.current.identifier,
+            currency: Locale.current.currency?.identifier, newID: newRecordID
+        ))
     }
 
     /// The bundled authorization helper. Over a `FixtureLink`, which has no
@@ -86,7 +98,12 @@ struct CurrentsApp: App {
         Window("Currents", id: "main") {
             NavigationSplitView { sidebar } detail: { detail }
             .onChange(of: selection) { opened = nil }
-            .onChange(of: commands.state) { Task { await review.afterCommand() } }
+            .onChange(of: commands.state) {
+                Task {
+                    await setup.afterCommand()
+                    await review.afterCommand()
+                }
+            }
             .task {
                 await model.refresh()
                 await directory.load()
@@ -111,6 +128,10 @@ struct CurrentsApp: App {
                         .disabled(selection != .review || review.selection.isEmpty || commands.state != .idle)
                 }
             }
+            CommandMenu("Dataset") {
+                Button("Add Currency…") { addingCurrency = true }
+                    .disabled(directory.reading.value == nil || setup.needed || commands.state != .idle)
+            }
             CommandGroup(before: .toolbar) {
                 Button("Refresh") { Task { await read(after: .refresh) } }
                     .keyboardShortcut("r")
@@ -118,14 +139,17 @@ struct CurrentsApp: App {
         }
     }
 
-    /// The accounts, the review inbox, the register and reports.
+    /// The accounts once the dataset is set up, the review inbox, the
+    /// register and reports.
     private var sidebar: some View {
         List(selection: $selection) {
-            Section("Accounts") {
-                ForEach(directory.reading.value?.accounts ?? []) { account in
-                    Text(account.displayName)
-                        .accessibilityLabel(account.displayName)
-                        .tag(Sidebar.account(account.id))
+            if !setup.needed {
+                Section("Accounts") {
+                    ForEach(directory.reading.value?.accounts ?? []) { account in
+                        Text(account.displayName)
+                            .accessibilityLabel(account.displayName)
+                            .tag(Sidebar.account(account.id))
+                    }
                 }
             }
             Section("Review") {
@@ -138,11 +162,14 @@ struct CurrentsApp: App {
                 Text("Reports").tag(Sidebar.reports)
             }
         }
+        .sheet(isPresented: $addingCurrency) {
+            AddCurrencyView(model: setup) { addingCurrency = false }
+        }
     }
 
     /// The review inbox, the register or reports when the sidebar selects
     /// them, and otherwise the owner's status, the directory's reading and the
-    /// positions.
+    /// dataset's setup or else the positions.
     @ViewBuilder private var detail: some View {
         if selection == .review {
             ReviewView(model: review, units: directory.reading.value?.units ?? [], today: today)
@@ -164,7 +191,11 @@ struct CurrentsApp: App {
             VStack(spacing: 16) {
                 OwnerStatusView(model: model)
                 ReadingStateView(reading: directory.reading) { action in Task { await read(after: action) } }
-                positionsOrEvidence
+                if setup.needed {
+                    DatasetSetupView(model: setup, idle: commands.state == .idle)
+                } else {
+                    positionsOrEvidence
+                }
             }
         }
     }

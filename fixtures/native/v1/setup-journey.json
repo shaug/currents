@@ -1,0 +1,396 @@
+[
+  {
+    "request": {
+      "kind": "Directory",
+      "value": {
+        "page_cursor": null
+      }
+    },
+    "response": {
+      "kind": "Directory",
+      "value": {
+        "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+        "entries": [],
+        "health": [
+          "healthy"
+        ],
+        "next_cursor": null,
+        "processed_head": "0",
+        "query_semantics_version": 1,
+        "selection_policy_version": 1,
+        "through_commit": "0",
+        "unit_catalog_version": 1
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "Preview",
+      "value": {
+        "command_id": "00000000-0000-0000-0000-000000003810",
+        "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+        "expected_head": "0",
+        "operation": {
+          "kind": "DefineDataset",
+          "value": {
+            "currencies": [
+              {
+                "exponent": 2,
+                "id": "00000000-0000-0000-0000-000000003812",
+                "kind": "Currency",
+                "native_code": "EUR"
+              },
+              {
+                "exponent": 2,
+                "id": "00000000-0000-0000-0000-000000003813",
+                "kind": "Currency",
+                "native_code": "USD"
+              }
+            ],
+            "dataset_policy": "00000000-0000-0000-0000-000000003814",
+            "date_conversion_policy": "00000000-0000-0000-0000-000000003815",
+            "household_timezone": "America/New_York",
+            "reporting_currency": "00000000-0000-0000-0000-000000003813",
+            "unit_catalog": "00000000-0000-0000-0000-000000003811"
+          }
+        },
+        "protocol_version": 1
+      }
+    },
+    "response": {
+      "kind": "Preview",
+      "value": {
+        "approval_scope": {
+          "accounts": [],
+          "operation": "Policy"
+        },
+        "closure_digest": "7108c2f76fa86ffb87c91f07aff2a19ba24cc6c5f25199b2d447c2febf348782",
+        "conflicts": [],
+        "conflicts_count": "0",
+        "digest": "c3d45619f276193584f9685b3a9ae6476c873b76c09b0d9c747eef65a58db439",
+        "effects": {
+          "accounts": [],
+          "amounts": [],
+          "invalidations": [],
+          "records": [
+            "00000000-0000-0000-0000-000000003811",
+            "00000000-0000-0000-0000-000000003814",
+            "00000000-0000-0000-0000-000000003815"
+          ]
+        },
+        "expected_head": "0",
+        "party_changes": [],
+        "party_changes_count": "0",
+        "skipped": [],
+        "skipped_count": "0",
+        "warnings": []
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "Submit",
+      "value": {
+        "authorization": {
+          "approval": "helper",
+          "capability": "",
+          "session": "00000000-0000-0000-0000-000000000321"
+        },
+        "body": {
+          "command_id": "00000000-0000-0000-0000-000000003810",
+          "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+          "expected_head": "0",
+          "operation": {
+            "kind": "DefineDataset",
+            "value": {
+              "currencies": [
+                {
+                  "exponent": 2,
+                  "id": "00000000-0000-0000-0000-000000003812",
+                  "kind": "Currency",
+                  "native_code": "EUR"
+                },
+                {
+                  "exponent": 2,
+                  "id": "00000000-0000-0000-0000-000000003813",
+                  "kind": "Currency",
+                  "native_code": "USD"
+                }
+              ],
+              "dataset_policy": "00000000-0000-0000-0000-000000003814",
+              "date_conversion_policy": "00000000-0000-0000-0000-000000003815",
+              "household_timezone": "America/New_York",
+              "reporting_currency": "00000000-0000-0000-0000-000000003813",
+              "unit_catalog": "00000000-0000-0000-0000-000000003811"
+            }
+          },
+          "protocol_version": 1
+        }
+      }
+    },
+    "response": {
+      "kind": "Result",
+      "value": {
+        "command_id": "00000000-0000-0000-0000-000000003810",
+        "commit": "1",
+        "digest": "c3d45619f276193584f9685b3a9ae6476c873b76c09b0d9c747eef65a58db439",
+        "effects": {
+          "accounts": [],
+          "amounts": [],
+          "invalidations": [],
+          "records": [
+            "00000000-0000-0000-0000-000000003811",
+            "00000000-0000-0000-0000-000000003814",
+            "00000000-0000-0000-0000-000000003815"
+          ]
+        },
+        "health": [
+          "healthy"
+        ],
+        "rule_runs": [],
+        "state": "Committed"
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "Directory",
+      "value": {
+        "page_cursor": null
+      }
+    },
+    "response": {
+      "kind": "Directory",
+      "value": {
+        "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+        "entries": [
+          {
+            "kind": "Unit",
+            "value": {
+              "exponent": 2,
+              "kind": "Currency",
+              "native_code": "EUR",
+              "unit_id": "00000000-0000-0000-0000-000000003812"
+            }
+          },
+          {
+            "kind": "Unit",
+            "value": {
+              "exponent": 2,
+              "kind": "Currency",
+              "native_code": "USD",
+              "unit_id": "00000000-0000-0000-0000-000000003813"
+            }
+          }
+        ],
+        "health": [
+          "healthy"
+        ],
+        "next_cursor": null,
+        "processed_head": "1",
+        "query_semantics_version": 1,
+        "selection_policy_version": 1,
+        "through_commit": "1",
+        "unit_catalog_version": 1
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "Preview",
+      "value": {
+        "command_id": "00000000-0000-0000-0000-000000003820",
+        "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+        "expected_head": "1",
+        "operation": {
+          "kind": "DeclareCurrency",
+          "value": {
+            "unit": {
+              "exponent": 2,
+              "id": "00000000-0000-0000-0000-000000003822",
+              "kind": "Currency",
+              "native_code": "GBP"
+            },
+            "unit_catalog": "00000000-0000-0000-0000-000000003821"
+          }
+        },
+        "protocol_version": 1
+      }
+    },
+    "response": {
+      "kind": "Preview",
+      "value": {
+        "approval_scope": {
+          "accounts": [],
+          "operation": "Catalog"
+        },
+        "closure_digest": "7e8d1694f5897de1d939e23f35d02836e9ccf5a6933a59f09747b9481d6e3b41",
+        "conflicts": [],
+        "conflicts_count": "0",
+        "digest": "fe9a844341ae63727d4d5a7aba0693f66ce6b9ebaa109def48c722ac8990f9dd",
+        "effects": {
+          "accounts": [],
+          "amounts": [],
+          "invalidations": [],
+          "records": [
+            "00000000-0000-0000-0000-000000003821"
+          ]
+        },
+        "expected_head": "1",
+        "party_changes": [],
+        "party_changes_count": "0",
+        "skipped": [],
+        "skipped_count": "0",
+        "warnings": []
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "Submit",
+      "value": {
+        "authorization": {
+          "approval": "helper",
+          "capability": "",
+          "session": "00000000-0000-0000-0000-000000000321"
+        },
+        "body": {
+          "command_id": "00000000-0000-0000-0000-000000003820",
+          "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+          "expected_head": "1",
+          "operation": {
+            "kind": "DeclareCurrency",
+            "value": {
+              "unit": {
+                "exponent": 2,
+                "id": "00000000-0000-0000-0000-000000003822",
+                "kind": "Currency",
+                "native_code": "GBP"
+              },
+              "unit_catalog": "00000000-0000-0000-0000-000000003821"
+            }
+          },
+          "protocol_version": 1
+        }
+      }
+    },
+    "response": {
+      "kind": "Result",
+      "value": {
+        "command_id": "00000000-0000-0000-0000-000000003820",
+        "commit": "2",
+        "digest": "fe9a844341ae63727d4d5a7aba0693f66ce6b9ebaa109def48c722ac8990f9dd",
+        "effects": {
+          "accounts": [],
+          "amounts": [],
+          "invalidations": [],
+          "records": [
+            "00000000-0000-0000-0000-000000003821"
+          ]
+        },
+        "health": [
+          "healthy"
+        ],
+        "rule_runs": [],
+        "state": "Committed"
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "Directory",
+      "value": {
+        "page_cursor": null
+      }
+    },
+    "response": {
+      "kind": "Directory",
+      "value": {
+        "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+        "entries": [
+          {
+            "kind": "Unit",
+            "value": {
+              "exponent": 2,
+              "kind": "Currency",
+              "native_code": "EUR",
+              "unit_id": "00000000-0000-0000-0000-000000003812"
+            }
+          },
+          {
+            "kind": "Unit",
+            "value": {
+              "exponent": 2,
+              "kind": "Currency",
+              "native_code": "USD",
+              "unit_id": "00000000-0000-0000-0000-000000003813"
+            }
+          },
+          {
+            "kind": "Unit",
+            "value": {
+              "exponent": 2,
+              "kind": "Currency",
+              "native_code": "GBP",
+              "unit_id": "00000000-0000-0000-0000-000000003822"
+            }
+          }
+        ],
+        "health": [
+          "healthy"
+        ],
+        "next_cursor": null,
+        "processed_head": "2",
+        "query_semantics_version": 1,
+        "selection_policy_version": 1,
+        "through_commit": "2",
+        "unit_catalog_version": 1
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "Preview",
+      "value": {
+        "command_id": "00000000-0000-0000-0000-000000003830",
+        "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+        "expected_head": "0",
+        "operation": {
+          "kind": "DefineDataset",
+          "value": {
+            "currencies": [
+              {
+                "exponent": 2,
+                "id": "00000000-0000-0000-0000-000000003832",
+                "kind": "Currency",
+                "native_code": "EUR"
+              },
+              {
+                "exponent": 2,
+                "id": "00000000-0000-0000-0000-000000003833",
+                "kind": "Currency",
+                "native_code": "USD"
+              }
+            ],
+            "dataset_policy": "00000000-0000-0000-0000-000000003834",
+            "date_conversion_policy": "00000000-0000-0000-0000-000000003835",
+            "household_timezone": "Synthetic/Nowhere",
+            "reporting_currency": "00000000-0000-0000-0000-000000003833",
+            "unit_catalog": "00000000-0000-0000-0000-000000003831"
+          }
+        },
+        "protocol_version": 1
+      }
+    },
+    "response": {
+      "kind": "Error",
+      "value": {
+        "affected_scope": [],
+        "class": "invalid_reference",
+        "detail": null,
+        "field": "household_timezone",
+        "next_action": "correct_input"
+      }
+    }
+  }
+]

@@ -60,7 +60,8 @@ tests` JSON, rejects missing/skipped/failed or duplicate test cases, and require
 `cur_037_capability_renewal()`, `cur_037_3()`, `cur_037_helper_launch()`,
 `cur_037_1()`, `cur_037_1_evidence()`, `cur_037_2()`, `cur_037_2_mark()`,
 `cur_037_history_register()`, `cur_037_history_reports()`,
-`cur_037_report_paging()` and `cur_037_history_trends()`. The
+`cur_037_report_paging()`, `cur_037_history_trends()` and
+`cur_038_setup()`. The
 `CurrentsSynthetic` plan turns on Address
 Sanitizer for every test it runs. A macOS entry without exactly one
 `rust_build` receipt that has those arguments and exit 0 fails evaluation. The
@@ -313,6 +314,19 @@ checks that a trend from January to March sends their first and last days,
 that the account trend offers no restated refund dating, and over a fake link
 that the next page appends its summaries and keeps the first page's months.
 None of the three opens a dataset.
+`cur_038_setup()` in `native/Tests/DatasetSetupTests.swift` replays
+`fixtures/native/v1/setup-journey.json`, which `cur_038_setup_fixture` records
+on an owner-created dataset, with the fixture's command and record IDs and a
+fake helper. While the directory lists no currency unit, `DatasetSetupModel`
+asks for setup in place of the accounts. The setup starts in the given zone
+with the given locale currency chosen, its search narrows the currency list,
+and the reporting currency can only be a chosen one. Set Up sends the recorded
+`Preview` and `Submit` of `DefineDataset`, and the accounts show only after the
+directory reads again. Add Currency sends the recorded `DeclareCurrency`, and
+the directory then lists GBP. A timezone the owner refuses keeps the setup,
+sends no `Submit`, and puts the refusal in the timezone's accessibility value;
+a helper that declines keeps the setup and where it stopped. It opens no
+dataset.
 None of these tests proves a real Keychain, LocalAuthentication, signing
 identity, launch by launchd or registration with macOS.
 `CurrentsPlatform`, `CurrentsClient`, the CurrentsApp and CurrentsOwner

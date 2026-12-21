@@ -760,6 +760,11 @@ mod tests {
     }
 
     #[test]
+    fn cur_038_native_report() {
+        refuses_each_missing("cur_038_");
+    }
+
+    #[test]
     fn cur_040_native_report() {
         refuses_each_missing("cur_040_");
     }
