@@ -1486,6 +1486,162 @@ async fn adoption_journey() -> Vec<Value> {
     pairs
 }
 
+/// The account revisions journey's commands: the unrecorded setup,
+/// accounts, import and adoption, the app's rename and close, another
+/// client's unrecorded rename and the app's refused rename. Each new record
+/// ID follows its command ID in the order the app draws them.
+const REVISIONS_SETUP: u32 = 4200;
+const REVISIONS_CHECKING: u32 = 4210;
+const REVISIONS_DINING: u32 = 4215;
+const REVISIONS_IMPORT: u32 = 4220;
+const REVISIONS_ROWS: u32 = 4222;
+const REVISIONS_ADOPT: u32 = 4230;
+const RENAME: u32 = 4240;
+const CLOSE: u32 = 4250;
+const OTHER_RENAME: u32 = 4260;
+const STALE_RENAME: u32 = 4270;
+
+/// The app's catalog query at the basis of the directory `page`, and its
+/// answer's page.
+async fn catalog(f: &support::Fixture, pairs: &mut Vec<Value>, page: &Value) -> Value {
+    let basis = read_basis(page);
+    query(
+        f,
+        pairs,
+        &basis,
+        "QueryCatalog",
+        json!({"page_cursor": null}),
+    )
+    .await
+}
+
+/// The account revisions journey on a dataset set up in New York with EUR
+/// and USD, with "Synthetic checking", an External USD asset with one
+/// alias, "Synthetic dining", an internal `ExpenseFlow` account, and one
+/// imported row adopted on checking against dining. The app reads the
+/// directory and the catalog, renames checking to "Synthetic joint
+/// checking", reads both again, closes it, reads both again and reads
+/// checking's register. Another client then renames checking, and the app
+/// reads the directory, sends a rename that names the catalog revision it
+/// read before, which the owner refuses on `prior_revision`, and reads the
+/// catalog again.
+async fn account_revisions_journey() -> Vec<Value> {
+    let mut f = support::Fixture::with_planner(Arc::new(DomainPlanner)).await;
+    f.host.every_record.store(true, SeqCst);
+    f.host.every_account.store(true, SeqCst);
+    f.host.helper.store(true, SeqCst);
+    let usd = REVISIONS_SETUP + 3;
+    let (checking, dining) = (REVISIONS_CHECKING + 1, REVISIONS_DINING + 1);
+    let created = account(checking, usd, "Synthetic checking", &[(4290, "checking-1")]);
+    let (expense, flow) = (AccountClass::Expense, ControlRoleV1::ExpenseFlow);
+    let expenses = internal(dining, usd, "Synthetic dining", expense, flow);
+    for (n, operation) in [
+        (REVISIONS_SETUP, define(REVISIONS_SETUP, "America/New_York")),
+        (REVISIONS_CHECKING, OperationV1::SetAccountCatalog(created)),
+        (REVISIONS_DINING, OperationV1::SetAccountCatalog(expenses)),
+    ] {
+        submit(&mut f, n.into(), operation).await;
+    }
+    let at = || serde_json::from_value(json!("2026-11-15T12:00:00Z")).unwrap();
+    let context = ImportContext {
+        receipt_id: fixture::id(REVISIONS_IMPORT + 1),
+        source: SourceIdentityV1 {
+            source: "synthetic".into(),
+            connection_id: serde_json::from_value(json!(SYNTHETIC)).unwrap(),
+            device_id: None,
+        },
+        captured_at: at(),
+        received_at: at(),
+        coverage: vec![],
+        row_ids: vec![ImportRowIds {
+            observation: fixture::id(REVISIONS_ROWS),
+            product: fixture::id(REVISIONS_ROWS + 1),
+            facet: fixture::id(REVISIONS_ROWS + 2),
+        }],
+    };
+    let profile = ParserProfile {
+        format: ImportFormat::SyntheticCsv,
+        parser_version: "1".into(),
+        unit: currency(usd, "USD"),
+    };
+    let input = BoundedEvidence::new("rows.csv", IMPORT_CSV.into(), context).unwrap();
+    let capture = FileParser::parse(input, profile).unwrap();
+    submit_import(
+        &mut f,
+        REVISIONS_IMPORT.into(),
+        ImportEvidence::new(capture).unwrap(),
+    )
+    .await;
+    let mut unrecorded = vec![];
+    let page = directory(&f, &mut unrecorded).await;
+    let (dataset, row) = rows(&f, &mut unrecorded, &page, false).await;
+    let adopt = adoption(REVISIONS_ADOPT, &row, &dataset, checking, dining);
+    submit(&mut f, REVISIONS_ADOPT.into(), adopt).await;
+
+    let mut pairs = vec![];
+    // A revision of checking's catalog entry in `entries` as command `n`:
+    // `change` gives the new catalog fields.
+    let revise = |n: u32, entries: &Value, change: Value| {
+        let entry = (entries["entries"].as_array().unwrap().iter())
+            .find(|entry| {
+                entry["catalog"]["account_id"] == json!(fixture::id::<RecordId>(checking))
+            })
+            .unwrap();
+        let mut catalog = entry["catalog"].clone();
+        for (field, value) in change.as_object().unwrap() {
+            catalog[field] = value.clone();
+        }
+        let request = json!({
+            "revision_id": fixture::id::<RecordId>(n + 1), "prior_revision": entry["revision"],
+            "catalog": catalog, "ownership": entry["ownership"], "origin": entry["origin"],
+            "overlaps": []
+        });
+        OperationV1::SetAccountCatalog(serde_json::from_value(request).unwrap())
+    };
+    let page = directory(&f, &mut pairs).await;
+    let read = catalog(&f, &mut pairs, &page).await;
+    let rename = revise(
+        RENAME,
+        &read,
+        json!({"display_name": "Synthetic joint checking"}),
+    );
+    command(&f, &mut pairs, &page, RENAME, rename).await;
+    let page = directory(&f, &mut pairs).await;
+    let read = catalog(&f, &mut pairs, &page).await;
+    let close = revise(CLOSE, &read, json!({"lifecycle": "Closed"}));
+    command(&f, &mut pairs, &page, CLOSE, close).await;
+    let page = directory(&f, &mut pairs).await;
+    let read = catalog(&f, &mut pairs, &page).await;
+    let filter = json!({
+        "listing": "Legs", "accounts": [fixture::id::<RecordId>(checking)],
+        "components": [], "parties": [], "categories": [], "tags": [], "page_cursor": null,
+        "dates": {"start": null, "end": null, "basis": "Effective"}
+    });
+    query(
+        &f,
+        &mut pairs,
+        &read_basis(&page),
+        "QueryHistory",
+        json!({"filter": filter}),
+    )
+    .await;
+    let other = revise(
+        OTHER_RENAME,
+        &read,
+        json!({"display_name": "Synthetic old checking"}),
+    );
+    submit(&mut f, OTHER_RENAME.into(), other).await;
+    let page = directory(&f, &mut pairs).await;
+    let stale = revise(
+        STALE_RENAME,
+        &read,
+        json!({"display_name": "Synthetic shared checking"}),
+    );
+    command(&f, &mut pairs, &page, STALE_RENAME, stale).await;
+    catalog(&f, &mut pairs, &page).await;
+    pairs
+}
+
 /// Records `pairs` as `name` and checks that they equal the committed
 /// fixture byte for byte. With `CURRENTS_NATIVE_FIXTURE_OUTPUT` set to a
 /// folder, it also writes the recorded file there for review.
@@ -1559,4 +1715,14 @@ async fn cur_038_import_fixture() {
 #[tokio::test(flavor = "multi_thread")]
 async fn cur_038_adoption_fixture() {
     matches_fixture("adoption-journey.json", &adoption_journey().await);
+}
+
+/// The account revisions journey's recorded pairs equal
+/// `fixtures/native/v1/account-revisions-journey.json` byte for byte.
+#[tokio::test(flavor = "multi_thread")]
+async fn cur_038_account_revisions_fixture() {
+    matches_fixture(
+        "account-revisions-journey.json",
+        &account_revisions_journey().await,
+    );
 }

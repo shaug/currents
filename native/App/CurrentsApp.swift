@@ -5,7 +5,7 @@ import SwiftUI
 /// The Mac app: one window that shows the owner's status, a new dataset's
 /// setup or else the accounts, their positions and evidence, the review
 /// inbox, the register, reports and the imported rows, and a sheet for each
-/// change it makes. It reaches the owner only through
+/// change it makes, renaming and closing the selected account included. It reaches the owner only through
 /// `XPCClient` as the `app` kind, and it restores no window content at launch.
 @main
 struct CurrentsApp: App {
@@ -21,6 +21,9 @@ struct CurrentsApp: App {
     @State private var addingCurrency = false
     @State private var accounts: AccountSetupModel
     @State private var addingAccount = false
+    /// The account the Rename sheet renames, and the name it shows.
+    @State private var renaming: UUID?
+    @State private var newName = ""
     @State private var imports: ImportModel
     @State private var importing = false
     @State private var importedRows: ImportedRowsModel
@@ -74,7 +77,7 @@ struct CurrentsApp: App {
             directory: directory, flow: commands, timezone: TimeZone.current.identifier,
             currency: Locale.current.currency?.identifier, newID: newRecordID
         ))
-        _accounts = State(initialValue: AccountSetupModel(directory: directory, flow: commands, newID: newRecordID))
+        _accounts = State(initialValue: AccountSetupModel(read: read, directory: directory, flow: commands, newID: newRecordID))
         _imports = State(initialValue: ImportModel(read: read, directory: directory, flow: commands, newID: newRecordID))
         _importedRows = State(initialValue: ImportedRowsModel(
             read: read, directory: directory, flow: commands, newID: newRecordID
@@ -122,6 +125,7 @@ struct CurrentsApp: App {
                 await model.refresh()
                 await directory.load()
                 await positions.load(effectiveEnd: today)
+                await accounts.loadCatalog(effectiveEnd: today)
             }
             .sheet(isPresented: Binding { commands.state != .idle } set: { if !$0 { _ = commands.close() } }) {
                 ApprovalSheet(flow: commands, directory: directory.reading.value)
@@ -147,6 +151,14 @@ struct CurrentsApp: App {
                     .disabled(directory.reading.value == nil || setup.needed || commands.state != .idle)
                 Button("New Account…") { addingAccount = true }
                     .disabled(directory.reading.value == nil || setup.needed || commands.state != .idle)
+                Button("Rename Account…") {
+                    (renaming, newName) = (selectedAccount, revisable?.displayName ?? "")
+                }
+                .disabled(revisable == nil || commands.state != .idle)
+                Button("Close Account") {
+                    if let account = selectedAccount { Task { await accounts.close(account) } }
+                }
+                .disabled(revisable?.lifecycle != "Open" || commands.state != .idle)
                 Button("Import File…") {
                     importing = true
                     Task { await imports.loadFormats(effectiveEnd: today) }
@@ -198,6 +210,14 @@ struct CurrentsApp: App {
         .sheet(isPresented: $addingAccount) {
             AccountSetupView(model: accounts) { addingAccount = false }
         }
+        .sheet(isPresented: Binding { renaming != nil } set: { if !$0 { renaming = nil } }) {
+            RenameAccountView(name: $newName) {
+                if let account = renaming {
+                    let name = newName
+                    Task { await accounts.rename(account, to: name) }
+                }
+            } close: { renaming = nil }
+        }
         .sheet(isPresented: $importing) {
             ImportView(model: imports) { importing = false }
         }
@@ -238,6 +258,7 @@ struct CurrentsApp: App {
                 if setup.needed {
                     DatasetSetupView(model: setup, idle: commands.state == .idle)
                 } else {
+                    if let changed = accounts.changed { Text(changed) }
                     positionsOrEvidence
                 }
             }
@@ -261,6 +282,15 @@ struct CurrentsApp: App {
             }
         }
     }
+
+    /// The account the sidebar selects, or nil.
+    private var selectedAccount: UUID? {
+        if case .account(let id) = selection { id } else { nil }
+    }
+
+    /// The selected account's catalog entry, which Rename and Close revise,
+    /// or nil.
+    private var revisable: CatalogEntryV1? { selectedAccount.flatMap { accounts.entry($0) } }
 
     /// Where the positions' and the inbox's effective scope ends: the
     /// fixture's date, or else today in the owner's calendar at each read.
@@ -286,6 +316,7 @@ struct CurrentsApp: App {
         opened = nil
         await directory.load()
         await positions.load(effectiveEnd: today)
+        await accounts.loadCatalog(effectiveEnd: today)
     }
 
     /// Shows `row`'s evidence, read at the basis of the positions it is in.
