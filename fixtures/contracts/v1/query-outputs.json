@@ -503,6 +503,103 @@
       "next_cursor": null
     }
   },
+  "claims": {
+    "kind": "Claims",
+    "value": {
+      "claims": [
+        {
+          "claim": {
+            "accounting_dependencies": [],
+            "basis": {
+              "dataset_id": "00000000-0000-0000-0000-000000000001",
+              "effective_scope": {
+                "basis": "Effective",
+                "end": "2026-11-09",
+                "start": "2026-11-09"
+              },
+              "evaluation_instant": "2026-11-09T12:00:00Z",
+              "query_semantics_version": 1,
+              "selection_policy_version": 1,
+              "through_commit": "1",
+              "unit_catalog_version": 1
+            },
+            "cutoffs": {
+              "basis": "Effective",
+              "start": "2026-11-01",
+              "end": "2026-11-30"
+            },
+            "decision_dependencies": [],
+            "dependency_digest": "0000000000000000000000000000000000000000000000000000000000000000",
+            "differences": [],
+            "evidence_dependencies": [],
+            "exclusions": [],
+            "id": "00000000-0000-0000-0000-000000000301",
+            "kind": "Activity",
+            "matched_allocations": [],
+            "reason": "Activity coverage is partial for the listed reasons.",
+            "reasons": [],
+            "scope": [
+              "00000000-0000-0000-0000-000000000010"
+            ],
+            "status": "PartiallySupported",
+            "unit": "00000000-0000-0000-0000-000000000001"
+          },
+          "status": "Superseded",
+          "applicability": {
+            "kind": "Invalidated",
+            "value": [
+              "ScopeActivity"
+            ]
+          },
+          "disposition": null
+        },
+        {
+          "claim": {
+            "accounting_dependencies": [],
+            "basis": {
+              "dataset_id": "00000000-0000-0000-0000-000000000001",
+              "effective_scope": {
+                "basis": "Effective",
+                "end": "2026-11-09",
+                "start": "2026-11-09"
+              },
+              "evaluation_instant": "2026-11-09T12:00:00Z",
+              "query_semantics_version": 1,
+              "selection_policy_version": 1,
+              "through_commit": "2",
+              "unit_catalog_version": 1
+            },
+            "cutoffs": {
+              "basis": "Effective",
+              "start": "2026-11-01",
+              "end": "2026-11-30"
+            },
+            "decision_dependencies": [],
+            "dependency_digest": "0000000000000000000000000000000000000000000000000000000000000000",
+            "differences": [],
+            "evidence_dependencies": [],
+            "exclusions": [],
+            "id": "00000000-0000-0000-0000-000000000304",
+            "kind": "Activity",
+            "matched_allocations": [],
+            "reason": "Activity coverage is partial for the listed reasons.",
+            "reasons": [],
+            "scope": [
+              "00000000-0000-0000-0000-000000000010"
+            ],
+            "status": "PartiallySupported",
+            "unit": "00000000-0000-0000-0000-000000000001"
+          },
+          "status": "PartiallySupported",
+          "applicability": {
+            "kind": "Current"
+          },
+          "disposition": null
+        }
+      ],
+      "next_cursor": null
+    }
+  },
   "investments": [
     {
       "kind": "Valuation",

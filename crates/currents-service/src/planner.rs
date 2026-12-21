@@ -46,7 +46,6 @@ use currents_types::{
     organization::{OrganizationAssignmentV1, OrganizationProposalV1, RuleScopeV1},
     planning::{CommitmentV1, ForecastRequestV1},
     policy::SetDatasetPolicyV1,
-    reconciliation::ReconciliationClaimV1,
     records::AuthoritativeRecordV1,
     results::EffectsV1,
     state::DomainState,
@@ -409,13 +408,13 @@ impl CommandPlanner for DomainPlanner {
                 // A claim posts nothing, so it names the accounts it
                 // compares, and a confirmation or dispute those of its claim.
                 AuthoritativeRecordV1::ReconciliationClaim(claim) => {
-                    accounts.extend(claim_accounts(state, claim)?);
+                    accounts.extend(ReconciliationEngine::accounts(state, claim)?);
                 }
                 AuthoritativeRecordV1::ReconciliationDisposition(d) => {
                     let Some(claim) = state.records().find(d.claim) else {
                         return Err(EngineError::refused("claim").naming(d.claim));
                     };
-                    accounts.extend(claim_accounts(state, claim)?);
+                    accounts.extend(ReconciliationEngine::accounts(state, claim)?);
                 }
                 // A scenario names the accounts of the current revisions of
                 // its commitments and assumptions.
@@ -627,6 +626,12 @@ impl CommandPlanner for DomainPlanner {
                 &q.basis,
                 q.page_cursor.as_deref(),
             )?),
+            QueryV1::QueryClaims(q) => QueryOutputV1::Claims(ReconciliationEngine::list(
+                state,
+                &q.basis,
+                &q.accounts,
+                q.page_cursor.as_deref(),
+            )?),
             _ => return Err(EngineError::version()),
         };
         Ok(QueryResponseV1 {
@@ -731,29 +736,6 @@ fn adopted_bases(request: &SetDatasetPolicyV1) -> Vec<&ReadBasis> {
         }
     }
     bases
-}
-
-/// The accounts a reconciliation claim compares: its scope, or for a
-/// Relationship claim, whose scope is empty, the account of each leg of the
-/// association revision its accounting dependencies list.
-fn claim_accounts(
-    state: &DomainState,
-    claim: &ReconciliationClaimV1,
-) -> Result<Vec<AccountId>, EngineError> {
-    let mut accounts = claim.scope.clone();
-    for id in &claim.accounting_dependencies {
-        let Some(AuthoritativeRecordV1::AssociationRevision(revision)) = state.records().get(id)
-        else {
-            continue;
-        };
-        for leg in &revision.legs {
-            let Some(leg) = state.records().find(*leg) else {
-                return Err(EngineError::refused("legs").naming(*leg));
-            };
-            accounts.push(leg.account_id);
-        }
-    }
-    Ok(accounts)
 }
 
 /// The account of each leg and exception leg of `commitment`.
