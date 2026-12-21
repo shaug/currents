@@ -28,6 +28,10 @@ pub enum Listing {
     Report,
     Directory,
     Unadopted,
+    Commitments,
+    Assumptions,
+    Scenarios,
+    Runs,
 }
 
 impl Listing {
@@ -41,6 +45,10 @@ impl Listing {
             Self::Report => "Report",
             Self::Directory => "Directory",
             Self::Unadopted => "Unadopted",
+            Self::Commitments => "Commitments",
+            Self::Assumptions => "Assumptions",
+            Self::Scenarios => "Scenarios",
+            Self::Runs => "Runs",
         }
     }
 }

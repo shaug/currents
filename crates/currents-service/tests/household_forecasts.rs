@@ -1,20 +1,23 @@
 //! CUR-027: `RunForecast`, `SaveForecast` and `CompareForecast` through the
 //! real encrypted service, over inputs the service gathers from its verified
-//! state. All input is synthetic.
+//! state, and CUR-038: the planning query that lists those inputs and the
+//! saved runs. All input is synthetic.
+use currents_domain::paging::{Listing, Pager};
 use currents_planning::{
     calendar::CalendarEngine, commitments::CommitmentEngine, forecast::ForecastEngine,
 };
 use currents_protocol::{
-    CommandBodyV1, OperationV1, PreviewV1, QueryOutputV1, QueryV1, canonical_bytes, decode,
+    CommandBodyV1, OperationV1, PlanningQueryV1, PreviewV1, QueryOutputV1, QueryV1,
+    canonical_bytes, decode,
 };
 // The lifecycle support names the service crate this way.
-use currents_service::{self as service_api, DomainPlanner};
+use currents_service::{self as service_api, DomainPlanner, ReadScope};
 use currents_types::{
     errors::{EngineError, ErrorClass},
     evidence::{
         BalanceFacetKindV1, BalanceKindV1, ObservationKind, SourceAliasV1, SourceIdentityV1,
     },
-    ids::{AccountId, CommitSeq, DatasetId, ForecastRunId, Ordinal, RecordId},
+    ids::{AccountId, CommitSeq, CommitmentId, DatasetId, ForecastRunId, Ordinal, RecordId},
     ledger::{
         AccountClass, CorrectionChangeV1, CorrectionRequestV1, CorrectionV1, DecisionKind,
         NormalSign,
@@ -26,8 +29,8 @@ use currents_types::{
         ForecastStartingPositionV1, ForecastVariantV1, MonthlyRecurrenceV1, OccurrenceKeyV1,
         OccurrenceMatchV1, OccurrenceRemapV1, OccurrenceStatusV1, OccurrenceV1,
         PlannedLegConsumptionV1, PlanningAmountsV1, PlanningEmptyV1, PlanningExceptionActionV1,
-        PlanningExceptionV1, RecurrenceDayV1, RecurrenceV1, ScenarioV1, StartingInclusionV1,
-        StartingUncertaintyKindV1,
+        PlanningExceptionV1, PlanningListingV1, PlanningPageV1, RecurrenceDayV1, RecurrenceV1,
+        SavedRunV1, ScenarioV1, StartingInclusionV1, StartingUncertaintyKindV1,
     },
     recognition::ActivityRequestV1,
     records::{AuthoritativeRecordV1, RevisionV1},
@@ -1367,4 +1370,188 @@ async fn cur_027_instant_balance_next_day() {
     assert_eq!(position.as_of, day("2026-11-15"));
     assert_eq!(position.selected_basis, [fixture::id::<RecordId>(707)]);
     assert_eq!(position.uncertainty, []);
+}
+
+/// The page of `listing` the service answers at `through`, after `cursor`.
+async fn planning(
+    f: &support::Fixture,
+    through: CommitSeq,
+    listing: PlanningListingV1,
+    cursor: Option<String>,
+) -> Result<PlanningPageV1, EngineError> {
+    let query = QueryV1::QueryPlanning(PlanningQueryV1 {
+        basis: read_basis(through),
+        listing,
+        page_cursor: cursor,
+    });
+    let QueryOutputV1::Planning(page) = f.service.query(f.ctx(), query).await?.output else {
+        panic!("a planning page")
+    };
+    Ok(page)
+}
+
+/// The four listings' first pages at `through`, in listing order.
+async fn listings(f: &support::Fixture, through: CommitSeq) -> [PlanningPageV1; 4] {
+    let mut pages = vec![];
+    for listing in [
+        PlanningListingV1::Commitments,
+        PlanningListingV1::Assumptions,
+        PlanningListingV1::Scenarios,
+        PlanningListingV1::Runs,
+    ] {
+        let page = planning(f, through, listing, None).await.unwrap();
+        assert_eq!(page.next_cursor, None);
+        pages.push(page);
+    }
+    pages.try_into().unwrap()
+}
+
+#[tokio::test]
+async fn cur_038_planning_query() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("planning.db");
+    let water = bill(9730, CHECKING, -60, 10);
+    let balance = balance(BALANCE, 1000, "2026-11-05");
+    let (mut f, scenario) = planned_with(&path, &[transfer(), water.clone()], &[balance]).await;
+    let (_, run) = forecast(&f, request(f.state().through())).await.unwrap();
+    save(&mut f, 61_300, &run).await;
+    let before = f.state().through();
+    let cheaper = revised(&water, 9735, |c| {
+        c.amounts = PlanningAmountsV1::Nominal(fixture::dollars(-45));
+        c.legs[0].amounts = c.amounts.clone();
+    });
+    set_revision(&mut f, &cheaper).await;
+    let head = f.state().through();
+
+    // Each listing holds its current revisions in identity order, the
+    // revised commitment at version 2, and leaves the other vectors empty.
+    let empty = PlanningPageV1 {
+        commitments: vec![],
+        assumptions: vec![],
+        scenarios: vec![],
+        runs: vec![],
+        next_cursor: None,
+    };
+    let [commitments, assumptions, scenarios, runs] = listings(&f, head).await;
+    assert_eq!(
+        commitments,
+        PlanningPageV1 {
+            commitments: vec![transfer(), cheaper.clone()],
+            ..empty.clone()
+        }
+    );
+    assert_eq!(cheaper.revision.version, 2);
+    assert_eq!(
+        assumptions,
+        PlanningPageV1 {
+            assumptions: vec![assumption()],
+            ..empty.clone()
+        }
+    );
+    assert_eq!(
+        scenarios,
+        PlanningPageV1 {
+            scenarios: vec![scenario.clone()],
+            ..empty.clone()
+        }
+    );
+    let saved = SavedRunV1 {
+        id: run.id,
+        request: run.request.clone(),
+    };
+    assert_eq!(
+        runs,
+        PlanningPageV1 {
+            runs: vec![saved],
+            ..empty.clone()
+        }
+    );
+
+    // A forecast built only from the listings answers as one built from the
+    // IDs the test committed.
+    let listed = ForecastRequestV1 {
+        commitment_versions: (commitments.commitments.iter())
+            .map(|c| CommitmentVersionV1 {
+                identity: c.revision.identity,
+                version: c.revision.version,
+            })
+            .collect(),
+        assumption_versions: (assumptions.assumptions.iter())
+            .map(|a| AssumptionVersionV1 {
+                identity: a.revision.identity,
+                version: a.revision.version,
+            })
+            .collect(),
+        scenario: scenarios.scenarios[0].revision.identity,
+        ..request(head)
+    };
+    let committed = ForecastRequestV1 {
+        commitment_versions: vec![
+            CommitmentVersionV1 {
+                identity: fixture::id(9700),
+                version: 1,
+            },
+            CommitmentVersionV1 {
+                identity: fixture::id(9730),
+                version: 2,
+            },
+        ],
+        ..request(head)
+    };
+    assert_eq!(
+        forecast(&f, listed).await.unwrap(),
+        forecast(&f, committed).await.unwrap()
+    );
+
+    // The listed run compares by its ID.
+    f.host.every_record.store(true, SeqCst);
+    let compared = compare(&f, head, runs.runs[0].id).await.unwrap();
+    assert_eq!(compared.run, run.id);
+
+    // Before the revision the commitment lists at version 1, and the other
+    // listings are as they are at the head.
+    let [earlier, rest @ ..] = listings(&f, before).await;
+    assert_eq!(earlier.commitments, [transfer(), water.clone()]);
+    assert_eq!(rest, [assumptions, scenarios, runs]);
+
+    // A cursor pages after the item it records, at the basis it records,
+    // and only in the listing that issued it.
+    let pager = Pager::at(Listing::Commitments, before, &serde_json::Value::Null).unwrap();
+    let identities = [fixture::id::<CommitmentId>(9700), fixture::id(9730)];
+    let (_, cursor) = pager
+        .page(identities, |c| serde_json::json!(c), |_| 0, |_| false)
+        .unwrap();
+    let cursor = cursor.expect("a cursor after the first commitment");
+    let second = planning(
+        &f,
+        before,
+        PlanningListingV1::Commitments,
+        Some(cursor.clone()),
+    )
+    .await
+    .unwrap();
+    assert_eq!(second.commitments, [water]);
+    assert_eq!(second.next_cursor, None);
+    refuses(
+        planning(
+            &f,
+            head,
+            PlanningListingV1::Commitments,
+            Some(cursor.clone()),
+        )
+        .await,
+        "page_cursor",
+    );
+    refuses(
+        planning(&f, before, PlanningListingV1::Runs, Some(cursor)).await,
+        "page_cursor",
+    );
+
+    // A session that reads only some accounts, as an MCP session does, may
+    // not list planning records.
+    *f.host.read_scope.lock().unwrap() = ReadScope::Accounts([fixture::id(CHECKING)].into());
+    refuses(
+        planning(&f, head, PlanningListingV1::Commitments, None).await,
+        ErrorClass::Unauthorized,
+    );
 }
