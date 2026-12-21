@@ -29,20 +29,20 @@ private func file(_ bytes: Data) throws -> URL {
     return url
 }
 
-/// A link that answers each `StageEvidence` with the bytes sent so far,
-/// with `short` once a chunk after the first arrives, or with the file's
-/// length when it `holds` the file already. It answers each `Preview` with
-/// `preview` when one is given, and passes every other request to the
-/// import journey's fixture. It records what it sends.
+/// A link that answers each `StageEvidence` with the bytes sent so far, or
+/// the `held` bytes it kept from an earlier try when those are more, or
+/// with `short` once a chunk after the first arrives. It answers each
+/// `Preview` with `preview` when one is given, and passes every other
+/// request to the import journey's fixture. It records what it sends.
 private actor StagingLink: OwnerLink {
     private let fixture: FixtureLink
     private let short: UInt64?
-    private let holds: Bool
+    private let held: UInt64
     private let preview: Data?
     private(set) var sent: [Data] = []
 
-    init(short: UInt64? = nil, holds: Bool = false, preview: String? = nil) throws {
-        (fixture, self.short, self.holds) = (try FixtureLink(contentsOf: journey), short, holds)
+    init(short: UInt64? = nil, held: UInt64 = 0, preview: String? = nil) throws {
+        (fixture, self.short, self.held) = (try FixtureLink(contentsOf: journey), short, held)
         self.preview = preview.map { Data($0.utf8) }
     }
 
@@ -57,9 +57,9 @@ private actor StagingLink: OwnerLink {
         if kind == "Preview", let preview { return .response(preview) }
         guard kind == "StageEvidence", let chunk = object(request)?["value"] as? NSDictionary,
               let file = chunk["file"] as? String, let offset = UInt64(chunk["offset"] as? String ?? ""),
-              let bytes = chunk["bytes"] as? String, let length = UInt64(chunk["length"] as? String ?? "")
+              let bytes = chunk["bytes"] as? String
         else { return await fixture.send(request) }
-        let received = holds ? length : offset > 0 && short != nil ? short! : offset + UInt64(bytes.count / 2)
+        let received = offset > 0 && short != nil ? short! : max(held, offset + UInt64(bytes.count / 2))
         return .response(Data(#"{"kind":"Staged","value":{"file":"\#(file)","received":"\#(received)"}}"#.utf8))
     }
 }
@@ -189,14 +189,17 @@ private struct Unadopted: QueryOutput {
     #expect(stopped.problem == "Currents sent 524288 bytes of this file, but the owner holds 100000. Nothing was imported.")
 
     // When the owner already holds the whole file, as after a refused
-    // preview, the first chunk's answer ends staging and the import goes on
-    // to its preview.
-    let held = try StagingLink(holds: true)
-    let (again, _) = try await csvImport(held, source: "Synthetic bank")
-    #expect(await again.stage(try file(Data(repeating: 0x41, count: 600 * 1024))))
-    #expect(values(await held.sent, "StageEvidence").map { $0["offset"] as? String } == ["0"])
-    await again.publish()
-    #expect(values(await held.sent, "Preview").count == 1 && again.problem == nil)
+    // preview, the first chunk's answer ends staging; when it kept part of
+    // the file from an interrupted try, the next chunk starts where that
+    // part ends. Either way the import goes on to its preview.
+    for (kept, offsets) in [(614_400 as UInt64, ["0"]), (524_288, ["0", "524288"])] {
+        let held = try StagingLink(held: kept)
+        let (again, _) = try await csvImport(held, source: "Synthetic bank")
+        #expect(await again.stage(try file(Data(repeating: 0x41, count: 600 * 1024))))
+        #expect(values(await held.sent, "StageEvidence").map { $0["offset"] as? String } == offsets)
+        await again.publish()
+        #expect(values(await held.sent, "Preview").count == 1 && again.problem == nil)
+    }
 }
 
 /// A preview the owner refuses over a fake link.

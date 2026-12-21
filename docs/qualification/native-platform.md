@@ -348,7 +348,8 @@ the engine's order and no `Holdings` format. Importing the one-row CSV as
 no row count, and `QueryUnadopted` then lists the row. Over fake links, a
 600 KiB file goes in chunks at offsets 0, 262,144 and 524,288; an answer that
 holds fewer bytes than were sent stops the import before the next chunk and
-says how many each side holds; two imports from "Synthetic bank" name the
+says how many each side holds, and one that holds more, kept from an earlier
+try, moves the next chunk past them; two imports from "Synthetic bank" name the
 same connection ID, the UUID version 5 of that name; and a refused preview
 leaves the flow stopped with the refusal and sends no `Submit`. It opens no
 dataset.
