@@ -63,8 +63,8 @@ tests` JSON, rejects missing/skipped/failed or duplicate test cases, and require
 `cur_037_report_paging()`, `cur_037_history_trends()`, `cur_038_setup()`,
 `cur_038_accounts()`, `cur_038_account_revisions()`, `cur_038_import()`,
 `cur_038_adoption()`, `cur_038_loan_payment()`, `cur_038_manual_values()`,
-`cur_038_forecast()`, `cur_038_planning()`, `cur_038_reconciliation()` and
-`cur_038_backup_host()`. The
+`cur_038_forecast()`, `cur_038_planning()`, `cur_038_reconciliation()`,
+`cur_038_backup_host()` and `cur_038_backup_helper()`. The
 `CurrentsSynthetic` plan turns on Address
 Sanitizer for every test it runs. A macOS entry without exactly one
 `rust_build` receipt that has those arguments and exit 0 fails evaluation. The
@@ -131,7 +131,13 @@ which asks the owner to set up backups again. `cur_038_backup_host()` in
 and the in-memory Keychain, and opens no dataset. It reads `protection` as the
 app, the CLI and the MCP bridge, sets backups up and backs up with a typed key
 over a helper connection, and checks that a stored key backs up after unlock
-and that a lock stops the scheduler. The macOS-only `CurrentsOwner` library holds `OwnerHost`, the
+and that a lock stops the scheduler. `cur_038_backup_helper()`, in the same
+file, runs `BackupHelper` against a fake owner process, with a fake presenter
+and a fake authenticator, and opens no dataset. It checks that a failed
+authentication or a cancelled folder panel sends the owner nothing and exits
+2 or 1, that set-up shows the owner's key and passes the typed key and the
+Keychain answer once each, that back-up passes the typed key once and exits
+4 for a wrong key, and that standard output stays empty. The macOS-only `CurrentsOwner` library holds `OwnerHost`, the
 owner process's lock and shutdown. The `cur_035_*` tests in
 `native/Tests/OwnerHostTests.swift` run two hosts against one directory, shut
 one down over the Rust engine, and read the plist in the built CurrentsApp.

@@ -1,4 +1,5 @@
 #if os(macOS)
+import CurrentsApproval
 @testable import CurrentsEngine
 @testable import CurrentsOwner
 import CurrentsTransport
@@ -6,9 +7,10 @@ import Foundation
 import Synchronization
 import Testing
 
-// CUR-038: the owner runs backups, and answers the authorization helper's
-// backup calls. A fake engine and an in-memory Keychain stand in for the real
-// ones. All data is synthetic.
+// CUR-038: the owner runs backups, and the authorization helper sets them up
+// and backs up with a typed key. A fake engine, an in-memory Keychain, fake
+// owner processes and a fake person at the helper's panels stand in for the
+// real ones. All data is synthetic.
 
 private let reason = "Open the synthetic dataset"
 private let destination = "/private/tmp/synthetic-backups"
@@ -161,5 +163,152 @@ private func bytes(_ key: String) -> Data {
     #expect(await engine.keys.count == 4)
     #expect(await protection(owner) == nil)
     await host.shutdown()
+}
+
+/// An owner process that answers `hello` with its endpoint and each backup
+/// call with `code`, and records each call it receives.
+private final class FakeOwner: NSObject, NSXPCListenerDelegate, OwnerBootstrap, OwnerApproval, @unchecked Sendable {
+    static let key = Array(repeating: "5a5a", count: 16).joined(separator: " ")
+    let bootstrap = NSXPCListener.anonymous()
+    private let endpoint = NSXPCListener.anonymous()
+    private let state = Mutex((calls: [String](), code: BackupCode.ok))
+    var calls: [String] { state.withLock { $0.calls } }
+    func answer(_ code: BackupCode) { state.withLock { $0.code = code } }
+
+    override init() {
+        super.init()
+        for listener in [bootstrap, endpoint] {
+            listener.delegate = self
+            listener.activate()
+        }
+    }
+
+    func close() { [bootstrap, endpoint].forEach { $0.invalidate() } }
+
+    func listener(_ listener: NSXPCListener, shouldAcceptNewConnection connection: NSXPCConnection) -> Bool {
+        connection.exportedInterface = NSXPCInterface(with: listener === bootstrap ? OwnerBootstrap.self : OwnerApproval.self)
+        connection.exportedObject = self
+        connection.activate()
+        return true
+    }
+
+    /// Records `call` and answers the code's raw value.
+    private func record(_ call: String) -> Int {
+        state.withLock { state in
+            state.calls.append(call)
+            return state.code.rawValue
+        }
+    }
+
+    func hello(version: Int, client: String, reply: @escaping @Sendable (NSXPCListenerEndpoint?, Int) -> Void) {
+        _ = record("hello")
+        reply(endpoint.endpoint, HelloCode.ok.rawValue)
+    }
+
+    func create(reply: @escaping @Sendable (Int) -> Void) { reply(record("create")) }
+    func unlock(reason: String, reply: @escaping @Sendable (Int) -> Void) { reply(record("unlock")) }
+    func protection(reply: @escaping @Sendable (Data?) -> Void) { _ = record("protection"); reply(nil) }
+    func handshake(reply: @escaping @Sendable (UUID) -> Void) { _ = record("handshake"); reply(UUID()) }
+    func pending(session: UUID, command: UUID, reply: @escaping @Sendable (Data?) -> Void) { _ = record("pending"); reply(nil) }
+
+    func approve(session: UUID, command: UUID, nonce: UUID, digest: String, reply: @escaping @Sendable (Bool) -> Void) {
+        _ = record("approve")
+        reply(false)
+    }
+
+    func setUpBackups(destination: String, reply: @escaping @Sendable (String?, Int) -> Void) {
+        reply(Self.key, record("setUpBackups \(destination)"))
+    }
+
+    func proveRecoveryKey(_ key: String, reply: @escaping @Sendable (Int) -> Void) { reply(record("prove \(key)")) }
+    func keepDeviceCopy(_ keep: Bool, reply: @escaping @Sendable (Int) -> Void) { reply(record("keep \(keep)")) }
+    func backUp(typed key: String, reply: @escaping @Sendable (Int) -> Void) { reply(record("backUp \(key)")) }
+}
+
+/// The owner at the helper's panels. It authenticates when `authenticates`
+/// is set, chooses `folder`, types `typed`, keeps a Keychain copy, and
+/// records each step.
+private actor Person: BackupPresenter, OwnerAuthenticator {
+    static let typed = Array(repeating: "3c3c", count: 16).joined(separator: " ")
+    let authenticates: Bool
+    let folder: URL?
+    private(set) var steps: [String] = []
+
+    init(authenticates: Bool = true, folder: URL? = URL(fileURLWithPath: destination)) {
+        (self.authenticates, self.folder) = (authenticates, folder)
+    }
+
+    func authenticate(reason: String) -> Bool {
+        steps.append("authenticate")
+        return authenticates
+    }
+
+    func chooseFolder() -> URL? {
+        steps.append("folder")
+        return folder
+    }
+
+    func show(recoveryKey: String) { steps.append("key \(recoveryKey)") }
+
+    func typeRecoveryKey() -> String? {
+        steps.append("type")
+        return Self.typed
+    }
+
+    func keepsDeviceCopy() -> Bool {
+        steps.append("keep")
+        return true
+    }
+}
+
+/// Runs `body` with standard output sent to a pipe, and answers what was
+/// written there.
+private func standardOutput(_ body: () async -> Void) async -> Data {
+    let pipe = Pipe()
+    fflush(nil)
+    let saved = dup(STDOUT_FILENO)
+    dup2(pipe.fileHandleForWriting.fileDescriptor, STDOUT_FILENO)
+    await body()
+    fflush(nil)
+    dup2(saved, STDOUT_FILENO)
+    close(saved)
+    try? pipe.fileHandleForWriting.close()
+    return pipe.fileHandleForReading.readDataToEndOfFile()
+}
+
+@Test func cur_038_backup_helper() async throws {
+    let owner = FakeOwner()
+    defer { owner.close() }
+    let helper = { (person: Person) in
+        let client = XPCClient(client: .authorizationHelper, trust: AdmitAll()) {
+            NSXPCConnection(listenerEndpoint: owner.bootstrap.endpoint)
+        }
+        return BackupHelper(client: client, presenter: person, authenticator: person)
+    }
+    let output = await standardOutput {
+        // Without authentication, or with the folder panel cancelled, the
+        // owner process hears nothing.
+        let refusing = Person(authenticates: false)
+        #expect(await helper(refusing).setUp().rawValue == 2)
+        #expect(await helper(refusing).backUp().rawValue == 2)
+        #expect(await refusing.steps == ["authenticate", "authenticate"])
+        let cancelling = Person(folder: nil)
+        #expect(await helper(cancelling).setUp().rawValue == 1)
+        #expect(await cancelling.steps == ["authenticate", "folder"])
+        #expect(owner.calls.isEmpty)
+
+        // Set-up shows the owner process's key, and sends the typed key and
+        // the Keychain answer once each.
+        let person = Person()
+        #expect(await helper(person).setUp().rawValue == 0)
+        #expect(await person.steps == ["authenticate", "folder", "key \(FakeOwner.key)", "type", "keep"])
+        #expect(owner.calls == ["hello", "handshake", "setUpBackups \(destination)", "prove \(Person.typed)", "keep true"])
+
+        // Back-up sends the typed key once, and a wrong key exits with 4.
+        owner.answer(.wrongKey)
+        #expect(await helper(Person()).backUp().rawValue == 4)
+        #expect(owner.calls.dropFirst(5) == ["hello", "handshake", "backUp \(Person.typed)"])
+    }
+    #expect(output.isEmpty)
 }
 #endif

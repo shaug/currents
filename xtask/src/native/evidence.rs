@@ -125,6 +125,7 @@ pub(super) const MACOS_TESTS: &[&str] = &[
     "cur_038_planning()",
     "cur_038_reconciliation()",
     "cur_038_backup_host()",
+    "cur_038_backup_helper()",
     "cur_039_4()",
     "cur_039_3()",
     "cur_039_1()",
