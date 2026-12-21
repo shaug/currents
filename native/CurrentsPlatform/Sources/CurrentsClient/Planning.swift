@@ -40,7 +40,8 @@ public struct PlanningAmounts: Equatable, Sendable {
 }
 
 /// One leg of a commitment as the owner edits it: its account and amounts.
-/// A listed leg keeps its ID and settlement rule.
+/// A listed leg keeps its ID, and its settlement rule unless it shared the
+/// commitment's rule and the owner changes that.
 public struct PlanningLeg: Sendable {
     public var account: UUID?
     public var amounts = PlanningAmounts()
@@ -142,12 +143,16 @@ public final class CommitmentForm {
             ?? ["series_generation": 1, "supersession": NSNull(), "payment": NSNull(), "exceptions": [Any]()]
         (record["id"], record["revision"]) = context.revision(listed.map { ($0.id, $0.revision) })
         let rule: [String: Any] = ["kind": settlement, "value": [String: Any]()]
-        if settlement != listed?.wire["settlement"]["kind"].text { record["settlement"] = rule }
+        let old = listed?.wire["settlement"]
+        let changed = settlement != old?["kind"].text
+        if changed { record["settlement"] = rule }
         var legs: [Any] = []
         for leg in self.legs {
             guard let account = leg.account, let unit = context.unit(account), let amounts = leg.amounts.json(unit) else { return nil }
             var json = leg.wire?.json as? [String: Any] ?? ["id": text(context.newID()), "settlement": rule]
             (json["account_id"], json["amounts"]) = (text(account), amounts)
+            // A listed leg that shared the old rule takes the new one.
+            if changed, let wire = leg.wire, wire["settlement"] == old { json["settlement"] = rule }
             legs.append(json)
         }
         if listed == nil {

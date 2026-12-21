@@ -93,5 +93,13 @@ private func object(_ data: Data) -> NSDictionary? {
     model.close()
     #expect(model.editor == nil && flow.state == .idle)
     #expect(await link.requests.compactMap(object) == pairs.compactMap { $0["request"] as? NSDictionary })
+
+    // A new settlement rule reaches the legs that shared the old one. The
+    // journey holds no answer to this preview.
+    let settled = CommitmentForm(editing: current)
+    settled.settlement = "NextWeekday"
+    let moved = try await save(settled)
+    #expect(moved.value(forKeyPath: "value.settlement.kind") as? String == "NextWeekday")
+    #expect(moved.value(forKeyPath: "value.legs.settlement.kind") as? [String] == ["NextWeekday"])
 }
 #endif
