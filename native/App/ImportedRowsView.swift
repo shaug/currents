@@ -5,8 +5,8 @@ import SwiftUI
 /// amount and reported fields, and the reading's state, whose action
 /// `perform` takes. The owner picks the account a row belongs to and the
 /// account on the other side, and a row's Adopt previews its adoption; the
-/// approval sheet does the rest. A row whose amount is unknown offers no
-/// Adopt.
+/// approval sheet does the rest. Loan Payment opens the Adopt as Loan
+/// Payment sheet for a row. A row whose amount is unknown offers neither.
 struct ImportedRowsView: View {
     let model: ImportedRowsModel
     let accounts: [Directory.Account]
@@ -36,6 +36,8 @@ struct ImportedRowsView: View {
                             Task { await model.adopt(row, account: account, against: other) }
                         }
                         .disabled(!idle || account == nil || other == nil || account == other)
+                        Button("Loan Payment…") { model.payLoan(from: row) }
+                            .disabled(!idle)
                     }
                 }
             }
@@ -43,6 +45,15 @@ struct ImportedRowsView: View {
         }
         .padding()
         .task { await model.load(effectiveEnd: today) }
+        .sheet(isPresented: Binding { model.loanPayment != nil } set: { if !$0 { model.closeLoanPayment() } }) {
+            if let form = model.loanPayment {
+                LoanPaymentView(form: form, accounts: accounts) {
+                    Task { await model.recordLoanPayment() }
+                } close: {
+                    model.closeLoanPayment()
+                }
+            }
+        }
     }
 
     /// A picker of the directory's accounts, or none.
