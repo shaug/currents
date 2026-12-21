@@ -144,8 +144,10 @@ fn each_query_kind_carries_its_own_payload() {
         ("QueryUnadopted", &planning["value"]),
         ("QueryImportFormats", &unadopted["value"]),
         ("QueryReview", &import_formats["value"]),
-        "QueryCatalog",
-        "QueryClaims",
+        ("QueryCatalog", &dataset["value"]),
+        ("QueryDataset", &catalog["value"]),
+        ("QueryClaims", &unadopted["value"]),
+        ("QueryClaim", &claims["value"]),
     ] {
         assert!(!decodes::<QueryV1>(
             &json!({"kind": kind, "value": payload})
