@@ -13,11 +13,14 @@ public actor FixtureLink: OwnerLink {
     private let id: UUID
     private var used: Set<Int> = []
     /// What the file's requests name, so a Debug app sends them again: the
-    /// first query's evaluation instant and effective end, and each
-    /// `Preview`'s command ID in order.
+    /// first query's evaluation instant and effective end, each `Preview`'s
+    /// command ID in order, and each `Preview`'s new record IDs in order.
+    /// A `Preview`'s new record IDs are the UUIDs its operation names and
+    /// no earlier pair names, in ascending order.
     public nonisolated let instant: Date?
     public nonisolated let end: CivilDate?
     public nonisolated let commands: [UUID]
+    public nonisolated let records: [UUID]
 
     /// The requests sent so far, in order.
     public private(set) var requests: [Data] = []
@@ -38,8 +41,28 @@ public actor FixtureLink: OwnerLink {
         let basis = pairs.lazy.compactMap { $0.request.value(forKeyPath: "value.value.basis") as? NSDictionary }.first
         instant = (basis?["evaluation_instant"] as? String).flatMap { try? Date($0, strategy: .iso8601) }
         end = (basis?.value(forKeyPath: "effective_scope.end") as? String).flatMap(CivilDate.init(text:))
-        commands = pairs.filter { $0.request["kind"] as? String == "Preview" }
-            .compactMap { ($0.request.value(forKeyPath: "value.command_id") as? String).flatMap(UUID.init(uuidString:)) }
+        let previews = pairs.filter { $0.request["kind"] as? String == "Preview" }
+        commands = previews.compactMap { ($0.request.value(forKeyPath: "value.command_id") as? String).flatMap(UUID.init(uuidString:)) }
+        var (named, records) = (Set<String>(), [UUID]())
+        for pair in pairs {
+            if pair.request["kind"] as? String == "Preview" {
+                let new = Self.uuids(in: pair.request.value(forKeyPath: "value.operation") as Any).subtracting(named)
+                records += new.sorted().compactMap(UUID.init(uuidString:))
+            }
+            named.formUnion(Self.uuids(in: pair.request))
+            named.formUnion(Self.uuids(in: (try? JSONSerialization.jsonObject(with: pair.response)) as Any))
+        }
+        self.records = records
+    }
+
+    /// Every string in `json` that reads as a UUID.
+    private static func uuids(in json: Any) -> Set<String> {
+        switch json {
+        case let text as String: UUID(uuidString: text) == nil ? [] : [text]
+        case let array as [Any]: array.reduce(into: []) { $0.formUnion(uuids(in: $1)) }
+        case let object as NSDictionary: (object.allValues as [Any]).reduce(into: []) { $0.formUnion(uuids(in: $1)) }
+        default: []
+        }
     }
 
     public func connect() -> UUID { id }

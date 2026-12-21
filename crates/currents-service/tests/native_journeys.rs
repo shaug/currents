@@ -27,7 +27,10 @@ use currents_types::{
         OrganizationFieldV1, OrganizationKindV1, OrganizationRecordV1, OverrideActionV1,
         ValueChangeV1,
     },
-    policy::{FreshnessSourceV1, FreshnessThresholdV1, PolicyChangeV1, SetDatasetPolicyV1},
+    policy::{
+        DeclareCurrencyV1, DefineDatasetV1, FreshnessSourceV1, FreshnessThresholdV1,
+        PolicyChangeV1, SetDatasetPolicyV1,
+    },
     queries::{
         AccountScope, DirectoryRequestV1, RefundDatingV1, ReportGroupingV1, ReportKindV1,
         ReportRequestV1, ReviewFilterV1,
@@ -1068,9 +1071,116 @@ async fn report_journey(path: &Path) -> Vec<Value> {
     pairs
 }
 
+/// The setup journey's commands: the app's setup, its added GBP and the
+/// setup the owner refuses. Each command's new record IDs follow its own ID
+/// in the order the app draws them.
+const SETUP: u32 = 3810;
+const ADD_GBP: u32 = 3820;
+const REFUSED: u32 = 3830;
+
+/// The app's `DefineDataset` as command `n`: `timezone`, reporting in USD
+/// and using EUR and USD in code order, with the unit catalog, the two
+/// units and the two policies as records `n + 1` to `n + 5`.
+fn define(n: u32, timezone: &str) -> OperationV1 {
+    OperationV1::DefineDataset(DefineDatasetV1 {
+        household_timezone: timezone.into(),
+        reporting_currency: fixture::id(n + 3),
+        unit_catalog: fixture::id(n + 1),
+        currencies: vec![currency(n + 2, "EUR"), currency(n + 3, "USD")],
+        dataset_policy: fixture::id(n + 4),
+        date_conversion_policy: fixture::id(n + 5),
+    })
+}
+
+/// Previews `operation` as command `n` at `page`'s head and, unless the
+/// preview refuses, submits it with the helper's approval.
+async fn command(
+    f: &support::Fixture,
+    pairs: &mut Vec<Value>,
+    page: &Value,
+    n: u32,
+    operation: OperationV1,
+) {
+    let body = CommandBodyV1 {
+        protocol_version: ProtocolVersion,
+        dataset_id: support::id(1000),
+        command_id: fixture::id(n),
+        expected_head: serde_json::from_value(page["processed_head"].clone()).unwrap(),
+        operation,
+    };
+    exchange(f, pairs, RequestV1::Preview(body.clone())).await;
+    if pairs.last().unwrap()["response"]["kind"] != "Preview" {
+        return;
+    }
+    let authorization = AuthorizationEnvelope {
+        session: f.ctx().session,
+        capability: String::new(),
+        approval: Some("helper".into()),
+    };
+    exchange(
+        f,
+        pairs,
+        RequestV1::Submit {
+            body,
+            authorization,
+        },
+    )
+    .await;
+}
+
+/// The setup journey on an owner-created dataset, which holds no
+/// definition: the app reads the directory, sets the dataset up in New
+/// York with USD and EUR, reads it again, adds GBP and reads it again. Last
+/// comes a setup the owner refuses for its timezone, which the app sent on
+/// the empty dataset after the first read; it comes last so that a Debug
+/// app meets the setup's command and record IDs first.
+async fn setup_journey() -> Vec<Value> {
+    let f = support::Fixture::with_planner(Arc::new(DomainPlanner)).await;
+    f.host.every_record.store(true, SeqCst);
+    f.host.every_account.store(true, SeqCst);
+    f.host.helper.store(true, SeqCst);
+    let mut pairs = vec![];
+    let empty = directory(&f, &mut pairs).await;
+    let mut refused = vec![];
+    let nowhere = define(REFUSED, "Synthetic/Nowhere");
+    command(&f, &mut refused, &empty, REFUSED, nowhere).await;
+    assert_eq!(refused.len(), 1);
+    command(
+        &f,
+        &mut pairs,
+        &empty,
+        SETUP,
+        define(SETUP, "America/New_York"),
+    )
+    .await;
+    let set_up = directory(&f, &mut pairs).await;
+    let gbp = OperationV1::DeclareCurrency(DeclareCurrencyV1 {
+        unit_catalog: fixture::id(ADD_GBP + 1),
+        unit: currency(ADD_GBP + 2, "GBP"),
+    });
+    command(&f, &mut pairs, &set_up, ADD_GBP, gbp).await;
+    directory(&f, &mut pairs).await;
+    pairs.extend(refused);
+    pairs
+}
+
+/// Records `pairs` as `name` and checks that they equal the committed
+/// fixture byte for byte. With `CURRENTS_NATIVE_FIXTURE_OUTPUT` set to a
+/// folder, it also writes the recorded file there for review.
+fn matches_fixture(name: &str, pairs: &[Value]) {
+    let committed = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/native/v1");
+    let recorded = format!("{}\n", serde_json::to_string_pretty(pairs).unwrap());
+    if let Some(output) = std::env::var_os("CURRENTS_NATIVE_FIXTURE_OUTPUT") {
+        std::fs::write(Path::new(&output).join(name), &recorded).unwrap();
+    }
+    let fixture = std::fs::read_to_string(committed.join(name)).unwrap_or_default();
+    assert!(
+        fixture == recorded,
+        "fixtures/native/v1/{name} differs from the recorded pairs"
+    );
+}
+
 /// Each journey's recorded pairs equal its committed fixture byte for byte.
-/// With `CURRENTS_NATIVE_FIXTURE_OUTPUT` set to a folder, the test also
-/// writes each recorded file there for review.
 #[tokio::test(flavor = "multi_thread")]
 async fn cur_037_native_fixtures() {
     let dir = tempfile::tempdir().unwrap();
@@ -1096,17 +1206,14 @@ async fn cur_037_native_fixtures() {
             report_journey(&dir.path().join("report.db")).await,
         ),
     ];
-    let committed = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/native/v1");
-    let output = std::env::var_os("CURRENTS_NATIVE_FIXTURE_OUTPUT");
     for (name, pairs) in journeys {
-        let recorded = format!("{}\n", serde_json::to_string_pretty(&pairs).unwrap());
-        if let Some(output) = &output {
-            std::fs::write(Path::new(output).join(name), &recorded).unwrap();
-        }
-        let fixture = std::fs::read_to_string(committed.join(name)).unwrap_or_default();
-        assert!(
-            fixture == recorded,
-            "fixtures/native/v1/{name} differs from the recorded pairs"
-        );
+        matches_fixture(name, &pairs);
     }
+}
+
+/// The setup journey's recorded pairs equal
+/// `fixtures/native/v1/setup-journey.json` byte for byte.
+#[tokio::test(flavor = "multi_thread")]
+async fn cur_038_setup_fixture() {
+    matches_fixture("setup-journey.json", &setup_journey().await);
 }
