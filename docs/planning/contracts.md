@@ -275,13 +275,13 @@ holding `RowProfileV1 { parser_version, unit:UnitId }`,
 `SyntheticHoldings(HoldingsProfileV1 { currency:UnitId, securities:Vec<HoldingsSecurityV1> })`
 with `HoldingsSecurityV1 { identifier:SecuritySourceIdV1, security:SecurityId }`,
 or `SyntheticRates(RatesProfileV1 { currencies:Vec<UnitId> })`. Holdings and
-rates use parser version 1. `ImportContextV1 { source:SourceIdentityV1, captured_at:RecordedInstant, coverage:Vec<CoverageV1>, rows:Count }`
-gives the number of rows the parser reads; a `rows` over 10,000 is refused
-naming `rows`. The owner resolves each unit in the
-dataset's unit catalog and each security to its declared unit, or refuses
-naming `profile`. It sets the receipt ID from the request's `receipt` and the
-receipt time from the trusted clock, and allocates each row's observation,
-product and facet IDs and the snapshot or rates ID. It parses the file with
+rates use parser version 1. `ImportContextV1 { source:SourceIdentityV1, captured_at:RecordedInstant, coverage:Vec<CoverageV1> }`
+gives the source, the capture instant and the coverage. The owner resolves
+each unit in the dataset's unit catalog and each security to its declared
+unit, or refuses naming `profile`. It sets the receipt ID from the request's
+`receipt` and the receipt time from the trusted clock. It counts the file's
+rows with `FileParser::count` under the profile's format, and allocates each
+row's observation, product and facet IDs and the snapshot or rates ID. It parses the file with
 `FileParser::parse`, `parse_holdings` or `parse_rates` under the file digest's
 lowercase hexadecimal name, and a parser refusal answers as the parser gives it.
 
@@ -310,7 +310,7 @@ rate.
 service's `PublishImport` route publishes it too; see
 [CUR-023 FX rates](#cur-023-fx-rates).
 
-`BoundedEvidence::new(name:&str,bytes:Vec<u8>,context:ImportContext)->Result<BoundedEvidence,EngineError>` bounds the input; `FileParser::parse(input:BoundedEvidence,profile:ParserProfile)->Result<CaptureBatch,EngineError>`; `EvidenceEngine::publish(state:&DomainState,batch:&ValidatedEvidenceBatchV1)->Result<DecisionPlan,EngineError>`; `EvidenceEngine::similarity_candidates(state:&DomainState,batch:&ValidatedEvidenceBatchV1)->Vec<ImportSimilarityCandidateV1>` lists review-only matches with no merge authority; `IdentityEngine::associate(state:&DomainState,request:&AssociationRequestV1)->Result<DecisionPlan,EngineError>` and `IdentityEngine::audit(state:&DomainState)->Result<(),EngineError>`; the CUR015 relationship route below defines the request. `ReadOnlyAdapter` methods `describe_capabilities()->AdapterCapabilitiesV1`, `async fetch_changes(cursor:Option<String>)->Result<CaptureBatch,EngineError>`, `async fetch_snapshot(scope:SourceScopeV1)->Result<CaptureBatch,EngineError>`, `async resume_import(receipt:ReceiptId)->Result<CaptureBatch,EngineError>`; source scope is explicit accounts/time/type. No write institution methods. `RefreshCoordinator::next_attempt(state:&ConnectionState,now:OffsetDateTime)->RefreshDecision` is deterministic; 24 hours schedule opt-in,1/5/30 minutes retry then next scheduled, Retry-After, lock/auth failures suppress attempts.
+`BoundedEvidence::new(name:&str,bytes:Vec<u8>,context:ImportContext)->Result<BoundedEvidence,EngineError>` bounds the input; `FileParser::parse(input:BoundedEvidence,profile:ParserProfile)->Result<CaptureBatch,EngineError>`; `FileParser::count(bytes:&[u8],format:ImportFormat)->Result<usize,EngineError>` gives the number of rows that format's parser reads from `bytes`, or its refusal; `EvidenceEngine::publish(state:&DomainState,batch:&ValidatedEvidenceBatchV1)->Result<DecisionPlan,EngineError>`; `EvidenceEngine::similarity_candidates(state:&DomainState,batch:&ValidatedEvidenceBatchV1)->Vec<ImportSimilarityCandidateV1>` lists review-only matches with no merge authority; `IdentityEngine::associate(state:&DomainState,request:&AssociationRequestV1)->Result<DecisionPlan,EngineError>` and `IdentityEngine::audit(state:&DomainState)->Result<(),EngineError>`; the CUR015 relationship route below defines the request. `ReadOnlyAdapter` methods `describe_capabilities()->AdapterCapabilitiesV1`, `async fetch_changes(cursor:Option<String>)->Result<CaptureBatch,EngineError>`, `async fetch_snapshot(scope:SourceScopeV1)->Result<CaptureBatch,EngineError>`, `async resume_import(receipt:ReceiptId)->Result<CaptureBatch,EngineError>`; source scope is explicit accounts/time/type. No write institution methods. `RefreshCoordinator::next_attempt(state:&ConnectionState,now:OffsetDateTime)->RefreshDecision` is deterministic; 24 hours schedule opt-in,1/5/30 minutes retry then next scheduled, Retry-After, lock/auth failures suppress attempts.
 
 ### CUR015 relationship route
 

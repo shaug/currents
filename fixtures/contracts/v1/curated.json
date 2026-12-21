@@ -443,6 +443,31 @@
         "components": []
       }
     },
+    "PublishImport": {
+      "checkpoint": {
+        "state": "Missing"
+      },
+      "receipt": "00000000-0000-0000-0000-000000000001",
+      "staged": {
+        "context": {
+          "captured_at": "2026-11-09T12:00:00Z",
+          "coverage": [],
+          "source": {
+            "connection_id": "00000000-0000-0000-0000-000000000001",
+            "device_id": null,
+            "source": "synthetic"
+          }
+        },
+        "profile": {
+          "kind": "SyntheticCsv",
+          "value": {
+            "parser_version": "1",
+            "unit": "00000000-0000-0000-0000-000000000001"
+          }
+        }
+      },
+      "staged_batch_digest": "0000000000000000000000000000000000000000000000000000000000000000"
+    },
     "RecordCorporateAction": {
       "id": "00000000-0000-0000-0000-000000008500",
       "security": "00000000-0000-0000-0000-000000006000",

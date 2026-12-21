@@ -240,7 +240,7 @@ const CUR_016: [Vector; 4] = [
     ),
 ];
 
-const CUR_038: [Vector; 4] = [
+const CUR_038: [Vector; 5] = [
     (
         "specified-commands.json",
         "DefineDataset",
@@ -260,6 +260,11 @@ const CUR_038: [Vector; 4] = [
         "operations.json",
         "DeclareCurrency",
         "1fa5cf340c5cd32d69bcc466223759cafaa71db5ecadb8d71c105d6f00b0cde1",
+    ),
+    (
+        "operations.json",
+        "PublishImport",
+        "045c9468b7815d9dea8c7a1fc09e8d9be5dfef3ffcf49dbc57a254a15195d33f",
     ),
 ];
 
@@ -354,11 +359,20 @@ fn cur_016_route_wire_vectors() {
 
 /// Each vector decodes, re-encodes to its canonical bytes, has its recorded
 /// digest and satisfies the schema, which refuses it with a nil ID. The
-/// unadopted-rows, dataset and planning queries and their output samples
-/// decode, re-encode to their canonical bytes and satisfy the schema.
+/// staged import's context holds no row count. The unadopted-rows, dataset
+/// and planning queries and their output samples decode, re-encode to their
+/// canonical bytes and satisfy the schema.
 #[test]
 fn cur_038_wire_vectors_round_trip() {
     round_trip(&CUR_038);
+    let import = vector("operations.json", "PublishImport");
+    let context = import["operation"]["value"]["staged"]["context"]
+        .as_object()
+        .unwrap();
+    assert_eq!(
+        context.keys().collect::<Vec<_>>(),
+        ["captured_at", "coverage", "source"]
+    );
     let schema: Value =
         serde_json::from_slice(include_bytes!("../../../schemas/v1/contracts.json")).unwrap();
     let queries = fixture("queries.json");

@@ -44,11 +44,11 @@ and units by ID: `SyntheticCsv`, `SyntheticManual` and `InertText` name a
 parser version and one unit, `SyntheticHoldings` names the currency and each
 declared security by identifier and security ID, and `SyntheticRates` names
 the currencies. Holdings and rates use parser version `1`. `ImportContextV1`
-gives the source, the capture instant, the coverage and the row count the
-parser expects. The owner builds `ParserProfile`, `HoldingsProfile` or
-`RatesProfile` and `ImportContext` from them: it resolves each unit from the
-dataset's catalog and each security's unit from its declaration, sets the
-receipt time, and allocates the receipt's record IDs. The client never
+gives the source, the capture instant and the coverage. The owner builds
+`ParserProfile`, `HoldingsProfile` or `RatesProfile` and `ImportContext` from
+them: it resolves each unit from the dataset's catalog and each security's
+unit from its declaration, sets the receipt time, counts the file's rows as
+the profile's parser reads them, and allocates the receipt's record IDs. The client never
 supplies a receipt time or a record ID for a staged import.
 
 ## Holdings snapshots

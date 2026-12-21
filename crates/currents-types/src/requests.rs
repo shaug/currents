@@ -4,7 +4,7 @@
 use crate::{
     dto,
     evidence::{CoverageV1, SourceAliasV1, SourceIdentityV1},
-    ids::{AccountId, ComponentId, Count, Digest, ReceiptId, RecordId, SecurityId, UnitId},
+    ids::{AccountId, ComponentId, Digest, ReceiptId, RecordId, SecurityId, UnitId},
     investments::SecuritySourceIdV1,
     ledger::{AccountClass, InterpretationV1, Lifecycle, NormalSign},
     records::ReviewDisposition,
@@ -31,8 +31,8 @@ dto!(HoldingsSecurityV1 {
     security: SecurityId
 });
 dto!(RatesProfileV1 { currencies:Vec<UnitId> });
-// `rows` is the number of rows the parser reads from the file. The owner
-// sets the receipt time and allocates each row's record IDs.
-dto!(ImportContextV1 { source:SourceIdentityV1, captured_at:RecordedInstant, coverage:Vec<CoverageV1>, rows:Count });
+// The owner counts the file's rows, sets the receipt time and allocates
+// each row's record IDs.
+dto!(ImportContextV1 { source:SourceIdentityV1, captured_at:RecordedInstant, coverage:Vec<CoverageV1> });
 dto!(AdoptInterpretationV1 { targets:Vec<RecordId>, interpretation:InterpretationV1 });
 dto!(ReviewDispositionV1 { targets:Vec<RecordId>, disposition:ReviewDisposition, reason:String });
