@@ -64,8 +64,8 @@ tests` JSON, rejects missing/skipped/failed or duplicate test cases, and require
 `cur_038_accounts()`, `cur_038_account_revisions()`, `cur_038_import()`,
 `cur_038_adoption()`, `cur_038_loan_payment()`, `cur_038_manual_values()`,
 `cur_038_forecast()`, `cur_038_planning()`, `cur_038_reconciliation()`,
-`cur_038_investments()`, `cur_038_backup_host()` and
-`cur_038_backup_helper()`. The
+`cur_038_investments()`, `cur_038_backup_host()`, `cur_038_backup_helper()`
+and `cur_038_backup_status()`. The
 `CurrentsSynthetic` plan turns on Address
 Sanitizer for every test it runs. A macOS entry without exactly one
 `rust_build` receipt that has those arguments and exit 0 fails evaluation. The
@@ -138,7 +138,17 @@ and a fake authenticator, and opens no dataset. It checks that a failed
 authentication or a cancelled folder panel sends the owner nothing and exits
 2 or 1, that set-up shows the owner's key and passes the typed key and the
 Keychain answer once each, that back-up passes the typed key once and exits
-4 for a wrong key, and that standard output stays empty. The macOS-only `CurrentsOwner` library holds `OwnerHost`, the
+4 for a wrong key, and that standard output stays empty.
+`cur_038_backup_status()` in `native/Tests/BackupStatusTests.swift` drives
+`BackupStatusModel` over a fake owner link and a fake helper, and opens no
+dataset. Each report shows its headline and one sentence for each degraded
+reason in the engine's order. Set Up Backups shows whenever the dataset is
+unlocked, and Back Up Now only for `AskForRecoveryKey`. Each press runs the
+helper once in its mode and then reads the report again, and a press while
+the helper runs starts nothing. A stand-in helper script that exits 5 from
+back-up mode makes the view ask for a new setup. A rollback shows its label,
+and while the link answers nil the view says the records are locked and
+shows neither button. The macOS-only `CurrentsOwner` library holds `OwnerHost`, the
 owner process's lock and shutdown. The `cur_035_*` tests in
 `native/Tests/OwnerHostTests.swift` run two hosts against one directory, shut
 one down over the Rust engine, and read the plist in the built CurrentsApp.
