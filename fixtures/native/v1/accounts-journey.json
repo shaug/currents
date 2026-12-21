@@ -1,0 +1,373 @@
+[
+  {
+    "request": {
+      "kind": "Directory",
+      "value": {
+        "page_cursor": null
+      }
+    },
+    "response": {
+      "kind": "Directory",
+      "value": {
+        "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+        "entries": [
+          {
+            "kind": "Unit",
+            "value": {
+              "exponent": 2,
+              "kind": "Currency",
+              "native_code": "EUR",
+              "unit_id": "00000000-0000-0000-0000-000000003842"
+            }
+          },
+          {
+            "kind": "Unit",
+            "value": {
+              "exponent": 2,
+              "kind": "Currency",
+              "native_code": "USD",
+              "unit_id": "00000000-0000-0000-0000-000000003843"
+            }
+          }
+        ],
+        "health": [
+          "healthy"
+        ],
+        "next_cursor": null,
+        "processed_head": "1",
+        "query_semantics_version": 1,
+        "selection_policy_version": 1,
+        "through_commit": "1",
+        "unit_catalog_version": 1
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "Preview",
+      "value": {
+        "command_id": "00000000-0000-0000-0000-000000003850",
+        "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+        "expected_head": "1",
+        "operation": {
+          "kind": "SetAccountCatalog",
+          "value": {
+            "catalog": {
+              "account_class": "Asset",
+              "account_id": "00000000-0000-0000-0000-000000003851",
+              "aliases": [],
+              "component_id": "00000000-0000-0000-0000-000000003852",
+              "display_name": "Synthetic checking",
+              "lifecycle": "Open",
+              "normal_sign": "Debit",
+              "unit_id": "00000000-0000-0000-0000-000000003843"
+            },
+            "origin": {
+              "kind": "External"
+            },
+            "overlaps": [],
+            "ownership": {
+              "account_id": "00000000-0000-0000-0000-000000003851",
+              "share": {
+                "denominator": "1",
+                "numerator": "1"
+              }
+            },
+            "prior_revision": null,
+            "revision_id": "00000000-0000-0000-0000-000000003853"
+          }
+        },
+        "protocol_version": 1
+      }
+    },
+    "response": {
+      "kind": "Preview",
+      "value": {
+        "approval_scope": {
+          "accounts": [
+            "00000000-0000-0000-0000-000000003851"
+          ],
+          "operation": "Catalog"
+        },
+        "closure_digest": "0ed2a42a62316911e7742634a6f58b744c78c1d59b9545494255e0290d87cc93",
+        "conflicts": [],
+        "conflicts_count": "0",
+        "digest": "b4683db2e8fb396c30c80c69c776e898c11b091e70df21bc7246b1db1f03b6b9",
+        "effects": {
+          "accounts": [
+            "00000000-0000-0000-0000-000000003851"
+          ],
+          "amounts": [],
+          "invalidations": [
+            "00000000-0000-0000-0000-000000003852"
+          ],
+          "records": [
+            "00000000-0000-0000-0000-000000003852",
+            "00000000-0000-0000-0000-000000003853"
+          ]
+        },
+        "expected_head": "1",
+        "party_changes": [],
+        "party_changes_count": "0",
+        "skipped": [],
+        "skipped_count": "0",
+        "warnings": []
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "Submit",
+      "value": {
+        "authorization": {
+          "approval": "helper",
+          "capability": "",
+          "session": "00000000-0000-0000-0000-000000000321"
+        },
+        "body": {
+          "command_id": "00000000-0000-0000-0000-000000003850",
+          "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+          "expected_head": "1",
+          "operation": {
+            "kind": "SetAccountCatalog",
+            "value": {
+              "catalog": {
+                "account_class": "Asset",
+                "account_id": "00000000-0000-0000-0000-000000003851",
+                "aliases": [],
+                "component_id": "00000000-0000-0000-0000-000000003852",
+                "display_name": "Synthetic checking",
+                "lifecycle": "Open",
+                "normal_sign": "Debit",
+                "unit_id": "00000000-0000-0000-0000-000000003843"
+              },
+              "origin": {
+                "kind": "External"
+              },
+              "overlaps": [],
+              "ownership": {
+                "account_id": "00000000-0000-0000-0000-000000003851",
+                "share": {
+                  "denominator": "1",
+                  "numerator": "1"
+                }
+              },
+              "prior_revision": null,
+              "revision_id": "00000000-0000-0000-0000-000000003853"
+            }
+          },
+          "protocol_version": 1
+        }
+      }
+    },
+    "response": {
+      "kind": "Result",
+      "value": {
+        "command_id": "00000000-0000-0000-0000-000000003850",
+        "commit": "2",
+        "digest": "b4683db2e8fb396c30c80c69c776e898c11b091e70df21bc7246b1db1f03b6b9",
+        "effects": {
+          "accounts": [
+            "00000000-0000-0000-0000-000000003851"
+          ],
+          "amounts": [],
+          "invalidations": [
+            "00000000-0000-0000-0000-000000003852"
+          ],
+          "records": [
+            "00000000-0000-0000-0000-000000003852",
+            "00000000-0000-0000-0000-000000003853"
+          ]
+        },
+        "health": [
+          "healthy"
+        ],
+        "rule_runs": [],
+        "state": "Committed"
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "Directory",
+      "value": {
+        "page_cursor": null
+      }
+    },
+    "response": {
+      "kind": "Directory",
+      "value": {
+        "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+        "entries": [
+          {
+            "kind": "Unit",
+            "value": {
+              "exponent": 2,
+              "kind": "Currency",
+              "native_code": "EUR",
+              "unit_id": "00000000-0000-0000-0000-000000003842"
+            }
+          },
+          {
+            "kind": "Unit",
+            "value": {
+              "exponent": 2,
+              "kind": "Currency",
+              "native_code": "USD",
+              "unit_id": "00000000-0000-0000-0000-000000003843"
+            }
+          },
+          {
+            "kind": "Component",
+            "value": {
+              "account_class": "Asset",
+              "account_id": "00000000-0000-0000-0000-000000003851",
+              "component_id": "00000000-0000-0000-0000-000000003852",
+              "display_name": "Synthetic checking",
+              "lifecycle": "Open",
+              "unit_id": "00000000-0000-0000-0000-000000003843"
+            }
+          }
+        ],
+        "health": [
+          "healthy"
+        ],
+        "next_cursor": null,
+        "processed_head": "2",
+        "query_semantics_version": 1,
+        "selection_policy_version": 1,
+        "through_commit": "2",
+        "unit_catalog_version": 1
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "Query",
+      "value": {
+        "kind": "QueryPosition",
+        "value": {
+          "basis": {
+            "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+            "effective_scope": {
+              "basis": "Effective",
+              "end": "2026-11-15",
+              "start": null
+            },
+            "evaluation_instant": "2026-11-15T12:00:00Z",
+            "query_semantics_version": 1,
+            "selection_policy_version": 1,
+            "through_commit": "2",
+            "unit_catalog_version": 1
+          },
+          "scope": {
+            "accounts": [],
+            "components": [
+              "00000000-0000-0000-0000-000000003852"
+            ]
+          }
+        }
+      }
+    },
+    "response": {
+      "kind": "Query",
+      "value": {
+        "basis": {
+          "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+          "effective_scope": {
+            "basis": "Effective",
+            "end": "2026-11-15",
+            "start": null
+          },
+          "evaluation_instant": "2026-11-15T12:00:00Z",
+          "query_semantics_version": 1,
+          "selection_policy_version": 1,
+          "through_commit": "2",
+          "unit_catalog_version": 1
+        },
+        "health": [
+          "healthy"
+        ],
+        "output": {
+          "kind": "Position",
+          "value": {
+            "aggregate": {
+              "kind": "Indeterminate",
+              "value": {
+                "components": [
+                  {
+                    "amount": {
+                      "state": "Unknown"
+                    },
+                    "component": "00000000-0000-0000-0000-000000003852",
+                    "evidence": []
+                  }
+                ],
+                "obstructions": [
+                  "unknown_opening"
+                ]
+              }
+            },
+            "anchored_balance": [],
+            "assertions": [],
+            "basis": {
+              "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+              "effective_scope": {
+                "basis": "Effective",
+                "end": "2026-11-15",
+                "start": null
+              },
+              "evaluation_instant": "2026-11-15T12:00:00Z",
+              "query_semantics_version": 1,
+              "selection_policy_version": 1,
+              "through_commit": "2",
+              "unit_catalog_version": 1
+            },
+            "conversions": [],
+            "coverage": [],
+            "discrepancies": [],
+            "freshness": [],
+            "manual_assertions": [],
+            "missing_inputs": [
+              "unknown_opening"
+            ],
+            "movements": [
+              {
+                "account": "00000000-0000-0000-0000-000000003851",
+                "component": "00000000-0000-0000-0000-000000003852",
+                "count": 0,
+                "net_movement": {
+                  "state": "Known",
+                  "value": {
+                    "coefficient": "0",
+                    "scale": 0,
+                    "unit_id": "00000000-0000-0000-0000-000000003843"
+                  }
+                }
+              }
+            ],
+            "ownership_effects": [],
+            "pending": [],
+            "scope": {
+              "accounts": [],
+              "components": [
+                "00000000-0000-0000-0000-000000003852"
+              ]
+            },
+            "selected_basis": [],
+            "unlisted": [
+              {
+                "assertions": 0,
+                "component": "00000000-0000-0000-0000-000000003852",
+                "manual_assertions": 0,
+                "ownership_effects": 0
+              }
+            ],
+            "valuations": []
+          }
+        },
+        "processed_head": "2"
+      }
+    }
+  }
+]
