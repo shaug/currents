@@ -10150,15 +10150,47 @@
                         "ReplacedTrade"
                       ],
                       "type": "object"
+                    },
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "Withdrawn": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "adoption": {
+                              "format": "uuid",
+                              "not": {
+                                "const": "00000000-0000-0000-0000-000000000000"
+                              },
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "adoption"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "Withdrawn"
+                      ],
+                      "type": "object"
                     }
                   ]
                 },
                 "replacement_recognition": {
-                  "format": "uuid",
-                  "not": {
-                    "const": "00000000-0000-0000-0000-000000000000"
-                  },
-                  "type": "string"
+                  "anyOf": [
+                    {
+                      "format": "uuid",
+                      "not": {
+                        "const": "00000000-0000-0000-0000-000000000000"
+                      },
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
                 }
               },
               "required": [
@@ -51360,6 +51392,18 @@
                             "value"
                           ],
                           "type": "object"
+                        },
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "kind": {
+                              "const": "Withdraw"
+                            }
+                          },
+                          "required": [
+                            "kind"
+                          ],
+                          "type": "object"
                         }
                       ]
                     },
@@ -66300,15 +66344,47 @@
                               "ReplacedTrade"
                             ],
                             "type": "object"
+                          },
+                          {
+                            "additionalProperties": false,
+                            "properties": {
+                              "Withdrawn": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "adoption": {
+                                    "format": "uuid",
+                                    "not": {
+                                      "const": "00000000-0000-0000-0000-000000000000"
+                                    },
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "adoption"
+                                ],
+                                "type": "object"
+                              }
+                            },
+                            "required": [
+                              "Withdrawn"
+                            ],
+                            "type": "object"
                           }
                         ]
                       },
                       "replacement_recognition": {
-                        "format": "uuid",
-                        "not": {
-                          "const": "00000000-0000-0000-0000-000000000000"
-                        },
-                        "type": "string"
+                        "anyOf": [
+                          {
+                            "format": "uuid",
+                            "not": {
+                              "const": "00000000-0000-0000-0000-000000000000"
+                            },
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
                       }
                     },
                     "required": [
@@ -86634,15 +86710,47 @@
                               "ReplacedTrade"
                             ],
                             "type": "object"
+                          },
+                          {
+                            "additionalProperties": false,
+                            "properties": {
+                              "Withdrawn": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "adoption": {
+                                    "format": "uuid",
+                                    "not": {
+                                      "const": "00000000-0000-0000-0000-000000000000"
+                                    },
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "adoption"
+                                ],
+                                "type": "object"
+                              }
+                            },
+                            "required": [
+                              "Withdrawn"
+                            ],
+                            "type": "object"
                           }
                         ]
                       },
                       "replacement_recognition": {
-                        "format": "uuid",
-                        "not": {
-                          "const": "00000000-0000-0000-0000-000000000000"
-                        },
-                        "type": "string"
+                        "anyOf": [
+                          {
+                            "format": "uuid",
+                            "not": {
+                              "const": "00000000-0000-0000-0000-000000000000"
+                            },
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
                       }
                     },
                     "required": [
@@ -156561,6 +156669,18 @@
                                     "value"
                                   ],
                                   "type": "object"
+                                },
+                                {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "kind": {
+                                      "const": "Withdraw"
+                                    }
+                                  },
+                                  "required": [
+                                    "kind"
+                                  ],
+                                  "type": "object"
                                 }
                               ]
                             },
@@ -189621,6 +189741,18 @@
                                       "required": [
                                         "kind",
                                         "value"
+                                      ],
+                                      "type": "object"
+                                    },
+                                    {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "kind": {
+                                          "const": "Withdraw"
+                                        }
+                                      },
+                                      "required": [
+                                        "kind"
                                       ],
                                       "type": "object"
                                     }

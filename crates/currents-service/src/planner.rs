@@ -197,6 +197,11 @@ impl CommandPlanner for DomainPlanner {
                         Correction,
                         Some(adoption.governing_policy.clone()),
                     ),
+                    CorrectionChangeV1::Withdraw => (
+                        CorrectionEngine::withdraw(state, revision, correction)?,
+                        Correction,
+                        None,
+                    ),
                 }
             }
             OperationV1::ReplaceAccountingSegment(request) => (

@@ -490,14 +490,19 @@ fn owned(state: &DomainState, fact: (ObservationId, FacetId)) -> Result<bool, En
 }
 
 /// Whether an adoption, an opening's inclusion map or a recognition already
-/// binds the fact `(root, facet)`.
+/// binds the fact `(root, facet)`. An adoption a correction retired, and a
+/// recognition of only its legs, no longer bind it.
 pub(crate) fn bound(
     state: &DomainState,
     fact: (ObservationId, FacetId),
 ) -> Result<bool, EngineError> {
+    let mut released = None;
     for record in state.records().binding(fact.1) {
         if !matches!(record, AuthoritativeRecordV1::AssociationRevision(_))
             && binds(state, record, fact)?
+            && released
+                .get_or_insert_with(|| crate::correction::Released::of(state))
+                .binds(record)
         {
             return Ok(true);
         }
