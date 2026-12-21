@@ -302,6 +302,21 @@ dto!(ForecastComparisonV1 { run:ForecastRunId, balances:Vec<BalanceComparisonV1>
 // Each version has its own ID, as a commitment's does. `commitments` names
 // commitment identities and `assumptions` names assumption identities.
 dto!(ScenarioV1 { id:ScenarioId, revision:RevisionV1<ScenarioId>, basis:ReadBasis, commitments:Vec<CommitmentId>, assumptions:Vec<AssumptionId> });
+// The planning records a planning query lists (C09).
+choices!(PlanningListingV1 {
+    Commitments,
+    Assumptions,
+    Scenarios,
+    Runs
+});
+// A saved forecast run's ID and the request it ran, without its outputs.
+dto!(SavedRunV1 {
+    id: ForecastRunId,
+    request: ForecastRequestV1
+});
+// One page of a planning listing and the cursor of the next page, absent on
+// the last (C09). Only the vector of the listing the query names holds items.
+dto!(PlanningPageV1 { commitments:Vec<CommitmentV1>, assumptions:Vec<ForecastAssumptionV1>, scenarios:Vec<ScenarioV1>, runs:Vec<SavedRunV1>, next_cursor:Option<String> });
 // One qualifying leg of a variable-spending estimate: its signed amount, its
 // date and whether it is still pending.
 dto!(VariableLegV1 {

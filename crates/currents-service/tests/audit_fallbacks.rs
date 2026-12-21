@@ -9,9 +9,9 @@ use currents_domain::{
 use currents_planning::calendar::CalendarEngine;
 use currents_protocol::{
     AccountHistoryQueryV1, CommandBodyV1, DatasetQueryV1, ExplainQueryV1, HistoryQueryV1,
-    LotsQueryV1, OperationV1, PositionHistoryQueryV1, PositionQueryV1, ProposalOutputV1,
-    ProposeOrganizationV1, QueryOutputV1, QueryV1, ReportQueryV1, ReviewQueryV1, SuggestionQueryV1,
-    UnadoptedQueryV1, UnrealizedQueryV1, ValuationQueryV1, decode,
+    LotsQueryV1, OperationV1, PlanningQueryV1, PositionHistoryQueryV1, PositionQueryV1,
+    ProposalOutputV1, ProposeOrganizationV1, QueryOutputV1, QueryV1, ReportQueryV1, ReviewQueryV1,
+    SuggestionQueryV1, UnadoptedQueryV1, UnrealizedQueryV1, ValuationQueryV1, decode,
 };
 // The lifecycle support names the service crate this way.
 use currents_service::{
@@ -41,7 +41,8 @@ use currents_types::{
     },
     planning::{
         CivilDateV1, CommitmentVersionV1, ForecastAssumptionV1, ForecastComparisonRequestV1,
-        ForecastMonthsV1, ForecastRequestV1, PlanningAmountsV1, ScenarioV1, StartingInclusionV1,
+        ForecastMonthsV1, ForecastRequestV1, PlanningAmountsV1, PlanningListingV1, ScenarioV1,
+        StartingInclusionV1,
     },
     policy::{
         AgentReadsV1, FreshnessSourceV1, FreshnessThresholdV1, OwnershipV1, PolicyChangeV1,
@@ -329,7 +330,8 @@ fn grant_sample(w: &mut World) -> Pin<Box<dyn Future<Output = ()> + '_>> {
     })
 }
 
-/// Lists the unadopted rows and reads the dataset's setup at the head.
+/// Lists the unadopted rows, reads the dataset's setup and lists the saved
+/// forecast runs at the head.
 fn setup_reads(w: &mut World) -> Pin<Box<dyn Future<Output = ()> + '_>> {
     Box::pin(async move {
         let unadopted = UnadoptedQueryV1 {
@@ -342,6 +344,13 @@ fn setup_reads(w: &mut World) -> Pin<Box<dyn Future<Output = ()> + '_>> {
             basis: read_basis(w.f.state().through()),
         };
         w.query("QueryDataset@head", QueryV1::QueryDataset(dataset))
+            .await;
+        let planning = PlanningQueryV1 {
+            basis: read_basis(w.f.state().through()),
+            listing: PlanningListingV1::Runs,
+            page_cursor: None,
+        };
+        w.query("QueryPlanning@head", QueryV1::QueryPlanning(planning))
             .await;
     })
 }
