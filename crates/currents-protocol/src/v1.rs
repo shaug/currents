@@ -31,7 +31,7 @@ use currents_types::{
         HistoryResponseV1, PositionResponseV1, ReportRequestV1, ReportResponseV1, ReviewFilterV1,
         ReviewResponseV1, UnadoptedPageV1,
     },
-    recognition::{ActivityRequestV1, CatalogRequestV1, PendingExpiryV1},
+    recognition::{ActivityRequestV1, CatalogPageV1, CatalogRequestV1, PendingExpiryV1},
     reconciliation::{
         ClaimQueryV1, ClaimReadV1, ClaimsPageV1, ClaimsQueryV1, ConfirmReconciliationV1,
         DisputeReconciliationV1, ReconciliationRequestV1,
@@ -270,7 +270,10 @@ dto!(PlanningQueryV1 {
 });
 // The staged import formats a client can name in a `PublishImport`.
 dto!(ImportFormatsQueryV1 { basis: ReadBasis });
-tagged!(QueryV1 { QueryPosition(PositionQueryV1), QueryHistory(HistoryQueryV1), Explain(ExplainQueryV1), QueryReview(ReviewQueryV1), RunForecast(ForecastRequestV1), CompareForecast(ForecastComparisonRequestV1), QueryClaim(ClaimQueryV1), QueryReport(ReportQueryV1), QuerySuggestions(SuggestionQueryV1), QueryValuation(ValuationQueryV1), QueryAllocation(ValuationQueryV1), QueryAccountHistory(AccountHistoryQueryV1), QueryPositionHistory(PositionHistoryQueryV1), QueryLots(LotsQueryV1), QueryUnrealized(UnrealizedQueryV1), QueryUnadopted(UnadoptedQueryV1), QueryDataset(DatasetQueryV1), QueryPlanning(PlanningQueryV1), QueryImportFormats(ImportFormatsQueryV1), QueryClaims(ClaimsQueryV1) });
+// The current catalog entry of each account component, one page at a time
+// (C09). `page_cursor` is the `next_cursor` of the page before.
+dto!(CatalogQueryV1 { basis:ReadBasis, page_cursor:Option<String> });
+tagged!(QueryV1 { QueryPosition(PositionQueryV1), QueryHistory(HistoryQueryV1), Explain(ExplainQueryV1), QueryReview(ReviewQueryV1), RunForecast(ForecastRequestV1), CompareForecast(ForecastComparisonRequestV1), QueryClaim(ClaimQueryV1), QueryReport(ReportQueryV1), QuerySuggestions(SuggestionQueryV1), QueryValuation(ValuationQueryV1), QueryAllocation(ValuationQueryV1), QueryAccountHistory(AccountHistoryQueryV1), QueryPositionHistory(PositionHistoryQueryV1), QueryLots(LotsQueryV1), QueryUnrealized(UnrealizedQueryV1), QueryUnadopted(UnadoptedQueryV1), QueryDataset(DatasetQueryV1), QueryPlanning(PlanningQueryV1), QueryImportFormats(ImportFormatsQueryV1), QueryCatalog(CatalogQueryV1), QueryClaims(ClaimsQueryV1) });
 impl QueryV1 {
     /// The basis the query reads at.
     pub fn basis(&self) -> &ReadBasis {
@@ -293,6 +296,7 @@ impl QueryV1 {
             Self::QueryDataset(query) => &query.basis,
             Self::QueryPlanning(query) => &query.basis,
             Self::QueryImportFormats(query) => &query.basis,
+            Self::QueryCatalog(query) => &query.basis,
             Self::QueryClaims(query) => &query.basis,
         }
     }
@@ -311,7 +315,7 @@ pub const PREVIEW_SAMPLE_LEGS: usize = 1000;
 // One account's recurrence proposals and its variable-rate estimate for
 // each known category, which the query stores nowhere.
 dto!(SuggestionsV1 { recurrence:Vec<RecurrenceProposalV1>, variable_rates:Vec<VariableAssumptionV1> });
-tagged!(QueryOutputV1 { Position(PositionResponseV1), History(HistoryResponseV1), Explanation(ExplanationV1), Review(ReviewResponseV1), Forecast(ForecastRunV1), ForecastComparison(ForecastComparisonV1), Claim(ClaimReadV1), Report(ReportResponseV1), Suggestions(SuggestionsV1), Valuation(AccountValuationV1), Allocation(AllocationV1), ReportedValues(Vec<ReportedValueV1>), Lots(Vec<LotV1>), Unrealized(UnrealizedV1), Unadopted(UnadoptedPageV1), Dataset(DatasetV1), Planning(PlanningPageV1), ImportFormats(ImportFormatsV1), Claims(ClaimsPageV1) });
+tagged!(QueryOutputV1 { Position(PositionResponseV1), History(HistoryResponseV1), Explanation(ExplanationV1), Review(ReviewResponseV1), Forecast(ForecastRunV1), ForecastComparison(ForecastComparisonV1), Claim(ClaimReadV1), Report(ReportResponseV1), Suggestions(SuggestionsV1), Valuation(AccountValuationV1), Allocation(AllocationV1), ReportedValues(Vec<ReportedValueV1>), Lots(Vec<LotV1>), Unrealized(UnrealizedV1), Unadopted(UnadoptedPageV1), Dataset(DatasetV1), Planning(PlanningPageV1), ImportFormats(ImportFormatsV1), Catalog(CatalogPageV1), Claims(ClaimsPageV1) });
 dto!(QueryResponseV1 { processed_head:CommitSeq, basis:ReadBasis, health:Vec<Health>, output:QueryOutputV1 });
 // The answer to one `RequestV1`: `Preview` answers a preview, `Result` a
 // submit, result lookup or cancel, `Query` a query, `Staged` an evidence

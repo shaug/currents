@@ -621,6 +621,11 @@ impl CommandPlanner for DomainPlanner {
             QueryV1::QueryImportFormats(q) => {
                 QueryOutputV1::ImportFormats(ImportFormatsEngine::query(state, &q.basis)?)
             }
+            QueryV1::QueryCatalog(q) => QueryOutputV1::Catalog(CatalogEngine::query(
+                state,
+                &q.basis,
+                q.page_cursor.as_deref(),
+            )?),
             QueryV1::QueryClaims(q) => QueryOutputV1::Claims(ReconciliationEngine::list(
                 state,
                 &q.basis,

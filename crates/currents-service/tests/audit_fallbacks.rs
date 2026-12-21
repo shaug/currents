@@ -8,11 +8,11 @@ use currents_domain::{
 };
 use currents_planning::calendar::CalendarEngine;
 use currents_protocol::{
-    AccountHistoryQueryV1, CommandBodyV1, DatasetQueryV1, ExplainQueryV1, HistoryQueryV1,
-    ImportFormatsQueryV1, LotsQueryV1, OperationV1, PlanningQueryV1, PositionHistoryQueryV1,
-    PositionQueryV1, ProposalOutputV1, ProposeOrganizationV1, QueryOutputV1, QueryV1,
-    ReportQueryV1, ReviewQueryV1, SuggestionQueryV1, UnadoptedQueryV1, UnrealizedQueryV1,
-    ValuationQueryV1, decode,
+    AccountHistoryQueryV1, CatalogQueryV1, CommandBodyV1, DatasetQueryV1, ExplainQueryV1,
+    HistoryQueryV1, ImportFormatsQueryV1, LotsQueryV1, OperationV1, PlanningQueryV1,
+    PositionHistoryQueryV1, PositionQueryV1, ProposalOutputV1, ProposeOrganizationV1,
+    QueryOutputV1, QueryV1, ReportQueryV1, ReviewQueryV1, SuggestionQueryV1, UnadoptedQueryV1,
+    UnrealizedQueryV1, ValuationQueryV1, decode,
 };
 // The lifecycle support names the service crate this way.
 use currents_service::{
@@ -332,7 +332,8 @@ fn grant_sample(w: &mut World) -> Pin<Box<dyn Future<Output = ()> + '_>> {
 }
 
 /// Lists the unadopted rows, reads the dataset's setup and lists the saved
-/// forecast runs and the staged import formats at the head.
+/// forecast runs, the staged import formats, the catalog entries and the
+/// claims on C at the head.
 fn setup_reads(w: &mut World) -> Pin<Box<dyn Future<Output = ()> + '_>> {
     Box::pin(async move {
         let unadopted = UnadoptedQueryV1 {
@@ -361,6 +362,19 @@ fn setup_reads(w: &mut World) -> Pin<Box<dyn Future<Output = ()> + '_>> {
             QueryV1::QueryImportFormats(formats),
         )
         .await;
+        let catalog = CatalogQueryV1 {
+            basis: read_basis(w.f.state().through()),
+            page_cursor: None,
+        };
+        w.query("QueryCatalog@head", QueryV1::QueryCatalog(catalog))
+            .await;
+        let claims = ClaimsQueryV1 {
+            basis: read_basis(w.f.state().through()),
+            accounts: vec![account(C)],
+            page_cursor: None,
+        };
+        w.query("QueryClaims@head", QueryV1::QueryClaims(claims))
+            .await;
     })
 }
 
@@ -1207,19 +1221,13 @@ async fn only_named_cases_run_the_full_audit() {
         },
     });
     w.query("QueryReport@head", report).await;
-    // A suggestion query and a claims query name their accounts.
+    // A suggestion query names its account.
     w.f.host.every_account.store(true, SeqCst);
     let suggestions = QueryV1::QuerySuggestions(SuggestionQueryV1 {
         basis: read_basis(head),
         account: account(C),
     });
     w.query("QuerySuggestions@head", suggestions).await;
-    let claims = QueryV1::QueryClaims(ClaimsQueryV1 {
-        basis: read_basis(head),
-        accounts: vec![account(C)],
-        page_cursor: None,
-    });
-    w.query("QueryClaims@head", claims).await;
     investment_reads(&mut w).await;
 
     // A forecast of the commitment, through a scenario that names it.
