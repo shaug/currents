@@ -430,10 +430,17 @@ prediction of 900.00 USD beside the actual 1,000.00 USD. It opens no dataset.
 records on a dataset set up through `DefineDataset`. A monthly 1,500.00 USD
 expense on "Synthetic checking" due on the 1st from 1 January 2027 sends one
 `SetCommitment` `Preview`, whose `calendar_data` is the definition's
-`household_calendar`, and one `Submit`; the Commitments list then shows it.
-Raising it to 1,550.00 USD sends version 2, which names the listed revision as
-prior. The owner refuses an end before the start at `end`, and the editor stays
-open with End marked. It opens no dataset.
+`household_calendar`, and one `Submit`; the Commitments list then shows it as
+`AmountText` writes it. Raising it to 1,550.00 USD sends version 2, which names
+the listed revision as prior. The owner refuses an end before the start at
+`end`, and the editor stays open with End marked. Spending of 600.00 USD a month
+on checking for "Synthetic groceries" sends one `SetForecastAssumption`
+`Preview` and one `Submit`, and the Assumptions list shows it. A scenario of the
+commitment and the assumption sends `SetScenario` naming both, and the
+Scenarios list shows it. Raising the spending to 650.00 USD sends version 2,
+which names the listed revision as prior. The owner refuses an overlapping
+groceries assumption at `dates`, and the editor stays open with its dates
+marked. It opens no dataset.
 `cur_038_reconciliation()` in `native/Tests/ReconciliationTests.swift` replays
 `fixtures/native/v1/reconciliation-journey.json`, which
 `cur_038_reconciliation_fixture` records on a checking account with posted
