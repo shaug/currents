@@ -637,6 +637,7 @@ pub(crate) const GATES: &[Gate] = &[
             "fixtures/native/v1/adoption-journey.json",
             "fixtures/native/v1/forecast-journey.json",
             "fixtures/native/v1/import-journey.json",
+            "fixtures/native/v1/internal-accounts-journey.json",
             "fixtures/native/v1/loan-journey.json",
             "fixtures/native/v1/planning-journey.json",
             "fixtures/native/v1/manual-journey.json",
@@ -2224,9 +2225,10 @@ pub(crate) const SUITES: &[Suite] = &[
         "cur_038_",
         &["cur_038_wire_vectors_round_trip"],
     ),
-    // The app's setup, accounts, account revisions, import, adoption, loan,
-    // manual value, forecast, planning and reconciliation journeys, and the
-    // native evidence refuses a macOS entry that lacks a CUR-038 test.
+    // The app's setup, accounts, internal accounts, account revisions,
+    // import, adoption, loan, manual value, forecast, planning and
+    // reconciliation journeys, and the native evidence refuses a macOS entry
+    // that lacks a CUR-038 test.
     Suite::exact(
         "CUR-038",
         "currents-service",
@@ -2238,6 +2240,7 @@ pub(crate) const SUITES: &[Suite] = &[
             "cur_038_adoption_fixture",
             "cur_038_forecast_fixture",
             "cur_038_import_fixture",
+            "cur_038_internal_accounts_fixture",
             "cur_038_loan_fixture",
             "cur_038_planning_fixture",
             "cur_038_manual_fixture",
