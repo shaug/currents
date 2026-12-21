@@ -61,7 +61,7 @@ tests` JSON, rejects missing/skipped/failed or duplicate test cases, and require
 `cur_037_1()`, `cur_037_1_evidence()`, `cur_037_2()`, `cur_037_2_mark()`,
 `cur_037_history_register()`, `cur_037_history_reports()`,
 `cur_037_report_paging()`, `cur_037_history_trends()`, `cur_038_setup()`,
-`cur_038_accounts()` and `cur_038_import()`. The
+`cur_038_accounts()`, `cur_038_import()` and `cur_038_adoption()`. The
 `CurrentsSynthetic` plan turns on Address
 Sanitizer for every test it runs. A macOS entry without exactly one
 `rust_build` receipt that has those arguments and exit 0 fails evaluation. The
@@ -353,6 +353,22 @@ try, moves the next chunk past them; two imports from "Synthetic bank" name the
 same connection ID, the UUID version 5 of that name; and a refused preview
 leaves the flow stopped with the refusal and sends no `Submit`. It opens no
 dataset.
+`cur_038_adoption()` in `native/Tests/AdoptionTests.swift` replays
+`fixtures/native/v1/adoption-journey.json`, which `cur_038_adoption_fixture`
+records on a dataset with "Synthetic checking", "Synthetic dining" and a
+published two-row CSV, with the fixture's command and record IDs and a fake
+helper. `ImportedRowsModel` lists both rows with their dates, amounts and
+reported fields. Adopting the first row on checking
+against dining sends the recorded `Preview` and `Submit` of `AdoptActivity`,
+which binds the row and names the policies `QueryDataset` answered; a second
+Adopt press while the request is out, the preview waits or the helper runs
+sends nothing. The list then shows one row and checking's register the new
+leg. Undo sends the recorded `Preview` and `Submit` of `CorrectRecognition`
+with change `Withdraw`; the list then shows both rows, the register no leg,
+and Undo is disabled, as it is before the adoption. The owner refuses an
+adoption on dining against checking, and the list keeps both rows. Over a
+fake link, a row with an unknown amount says "Unknown amount" and offers no
+Adopt. It opens no dataset.
 None of these tests proves a real Keychain, LocalAuthentication, signing
 identity, launch by launchd or registration with macOS.
 `CurrentsPlatform`, `CurrentsClient`, the CurrentsApp and CurrentsOwner
