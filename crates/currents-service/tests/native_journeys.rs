@@ -1164,6 +1164,35 @@ async fn setup_journey() -> Vec<Value> {
     pairs
 }
 
+/// The accounts journey's commands: the unrecorded setup and the new
+/// account, whose account, component and catalog revision IDs follow its
+/// command ID in the order the app draws them.
+const ACCOUNTS_SETUP: u32 = 3840;
+const NEW_ACCOUNT: u32 = 3850;
+
+/// The accounts journey on a dataset set up in New York with EUR and USD:
+/// the app reads the directory, creates "Synthetic checking", an External
+/// USD asset with share 1, reads the directory again and queries the new
+/// component's position.
+async fn accounts_journey() -> Vec<Value> {
+    let f = support::Fixture::with_planner(Arc::new(DomainPlanner)).await;
+    f.host.every_record.store(true, SeqCst);
+    f.host.every_account.store(true, SeqCst);
+    f.host.helper.store(true, SeqCst);
+    let (mut unrecorded, mut pairs) = (vec![], vec![]);
+    let empty = directory(&f, &mut unrecorded).await;
+    let setup = define(ACCOUNTS_SETUP, "America/New_York");
+    command(&f, &mut unrecorded, &empty, ACCOUNTS_SETUP, setup).await;
+    let set_up = directory(&f, &mut pairs).await;
+    let usd = ACCOUNTS_SETUP + 3;
+    let checking = account(NEW_ACCOUNT + 1, usd, "Synthetic checking", &[]);
+    let create = OperationV1::SetAccountCatalog(checking);
+    command(&f, &mut pairs, &set_up, NEW_ACCOUNT, create).await;
+    let page = directory(&f, &mut pairs).await;
+    exchange(&f, &mut pairs, positions(&read_basis(&page), &page)).await;
+    pairs
+}
+
 /// Records `pairs` as `name` and checks that they equal the committed
 /// fixture byte for byte. With `CURRENTS_NATIVE_FIXTURE_OUTPUT` set to a
 /// folder, it also writes the recorded file there for review.
@@ -1216,4 +1245,11 @@ async fn cur_037_native_fixtures() {
 #[tokio::test(flavor = "multi_thread")]
 async fn cur_038_setup_fixture() {
     matches_fixture("setup-journey.json", &setup_journey().await);
+}
+
+/// The accounts journey's recorded pairs equal
+/// `fixtures/native/v1/accounts-journey.json` byte for byte.
+#[tokio::test(flavor = "multi_thread")]
+async fn cur_038_accounts_fixture() {
+    matches_fixture("accounts-journey.json", &accounts_journey().await);
 }
