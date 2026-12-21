@@ -62,7 +62,7 @@ tests` JSON, rejects missing/skipped/failed or duplicate test cases, and require
 `cur_037_history_register()`, `cur_037_history_reports()`,
 `cur_037_report_paging()`, `cur_037_history_trends()`, `cur_038_setup()`,
 `cur_038_accounts()`, `cur_038_account_revisions()`, `cur_038_import()`,
-`cur_038_adoption()` and `cur_038_loan_payment()`. The
+`cur_038_adoption()`, `cur_038_loan_payment()` and `cur_038_forecast()`. The
 `CurrentsSynthetic` plan turns on Address
 Sanitizer for every test it runs. A macOS entry without exactly one
 `rust_build` receipt that has those arguments and exit 0 fails evaluation. The
@@ -396,6 +396,17 @@ unresolved"; the preview then puts 180.00 USD on it, and the loan's position
 moves by 1,000.00 USD. The owner refuses a third row as principal 1,200.00,
 interest 0.00 and fee 20.00 at `unresolved_account`; the sheet stays open with
 the refusal and nothing is submitted. It opens no dataset.
+`cur_038_forecast()` in `native/Tests/ForecastTests.swift` replays
+`fixtures/native/v1/forecast-journey.json`, which `cur_038_forecast_fixture`
+records: checking holds 2,500.00 USD on 31 December and 1,000.00 USD on
+31 January, and the scenario names a monthly rent, a transfer to savings,
+which has no balance, and January spending. A one-month run from 1 January
+2027 sends one `RunForecast` that names each listed version and shows
+checking's minimum of 900.00 USD on 31 January, the coverage and the
+assumption. Save sends the run back in one `SaveForecast` `Preview` and one
+`Submit`, and the Saved list shows it. A 12-month run shows savings omitted
+and December's rent match unresolved. On 1 February, Compare shows each
+prediction of 900.00 USD beside the actual 1,000.00 USD. It opens no dataset.
 None of these tests proves a real Keychain, LocalAuthentication, signing
 identity, launch by launchd or registration with macOS.
 `CurrentsPlatform`, `CurrentsClient`, the CurrentsApp and CurrentsOwner
