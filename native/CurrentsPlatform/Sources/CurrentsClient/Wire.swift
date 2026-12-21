@@ -305,6 +305,68 @@ public struct ImportFormatV1: Decodable, Equatable, Sendable {
     private enum CodingKeys: String, CodingKey { case kind, parserVersions = "parser_versions", parameters }
 }
 
+/// A `DatasetV1`, which a `QueryDataset` answers: the latest version of
+/// the dataset policy and of the date conversion policy, which an adoption
+/// names.
+public struct DatasetV1: QueryOutput {
+    public static let kind = "Dataset"
+    public let datasetPolicy: PolicyReference
+    public let dateConversionPolicy: PolicyReference
+
+    /// A policy's identity and version.
+    public struct PolicyReference: Decodable, Equatable, Sendable {
+        public let identity: UUID
+        public let version: Int
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case datasetPolicy = "dataset_policy", dateConversionPolicy = "date_conversion_policy"
+    }
+}
+
+/// One page of the imported rows that no record cites, which a
+/// `QueryUnadopted` answers, and the next page's cursor, nil on the last.
+public struct UnadoptedPageV1: QueryOutput {
+    public static let kind = "Unadopted"
+    public let rows: [UnadoptedRowV1]
+    public let nextCursor: String?
+
+    private enum CodingKeys: String, CodingKey { case rows, nextCursor = "next_cursor" }
+}
+
+/// An unadopted row: the observation and parse product an adoption binds,
+/// its source, the fields the source reported and the row's facet.
+public struct UnadoptedRowV1: Decodable, Sendable {
+    public let observation: UUID
+    public let parseProduct: UUID
+    public let source: Source
+    public let reportedFields: [ReportedField]
+    public let facet: Facet
+
+    /// The source's name.
+    public struct Source: Decodable, Sendable { public let source: String }
+
+    /// A field's name and the text the source reported for it.
+    public struct ReportedField: Decodable, Sendable {
+        public let name: String
+        public let value: SourceValue<String>
+    }
+
+    /// The row's movement: its facet ID, its amount, and its `TemporalValue`
+    /// as the engine wrote it, which an adoption sends back unchanged.
+    public struct Facet: Decodable, Sendable {
+        public let lineageKey: UUID
+        public let amount: SourceValue<Amount>
+        public let temporal: [String: String?]
+
+        private enum CodingKeys: String, CodingKey { case lineageKey = "lineage_key", amount, temporal }
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case observation, parseProduct = "parse_product", source, reportedFields = "reported_fields", facet
+    }
+}
+
 /// The owner's health as an answer reports it.
 public enum Health: String, Decodable, Sendable {
     case healthy, locked

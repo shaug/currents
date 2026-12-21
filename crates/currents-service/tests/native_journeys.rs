@@ -13,9 +13,9 @@ use currents_types::{
     amount::Amount,
     associations::{AssociationRequestV1, AssociationRevisionV1, RelationshipSourceRowV1},
     evidence::{
-        BalanceFacetKindV1, BalanceKindV1, CoverageStatus, CoverageV1, ImportContext, ImportRowIds,
-        ObservationKind, RatesProfile, RelationshipKind, ReportedFieldV1, SourceAliasV1,
-        SourceIdentityV1,
+        BalanceFacetKindV1, BalanceKindV1, CoverageStatus, CoverageV1, ImportContext, ImportFormat,
+        ImportRowIds, ObservationKind, ParserProfile, RatesProfile, RelationshipKind,
+        ReportedFieldV1, SourceAliasV1, SourceIdentityV1,
     },
     ids::{ComponentId, Count, Digest, Fraction, LegId, RecordId, Seconds},
     ledger::{
@@ -45,7 +45,7 @@ use currents_types::{
         ImportContextV1, ImportProfileV1, PublishImportV1, ReviewDispositionV1, RowProfileV1,
         StagedImportV1,
     },
-    time::{DateBasis, DateScope, ReadBasis, SourceValue},
+    time::{DateBasis, DateScope, ReadBasis, SourceValue, TemporalValue},
 };
 use fixture::TermsMut;
 use serde_json::{Value, json};
@@ -1311,6 +1311,181 @@ fn fix_drawn_ids(pairs: &mut [Value]) {
     }
 }
 
+/// The adoption journey's commands: the unrecorded setup, accounts and
+/// import, then the adoption, its Undo and a refused adoption, whose new
+/// record IDs follow their command IDs in the order the app draws them.
+/// The import's rows are observations `ROWS` and `ROWS + 3`, each with its
+/// parse product and facet next.
+const ADOPTION_SETUP: u32 = 3880;
+const ADOPTION_CHECKING: u32 = 3890;
+const ADOPTION_DINING: u32 = 3895;
+const ADOPTION_IMPORT: u32 = 3900;
+const ROWS: u32 = 3902;
+const ADOPT: u32 = 3910;
+const UNDO: u32 = 3920;
+const REVERSED: u32 = 3930;
+
+/// The two-row synthetic CSV the adoption journey imports.
+const ADOPTION_CSV: &str = "original_id,amount,unit,effective,description\n\
+    syn-1,-12.50,USD,2026-11-02,synthetic coffee\n\
+    syn-2,-40.00,USD,2026-11-05,synthetic groceries\n";
+
+/// Sends the app's query `kind` with `fields` at `basis`, and answers its
+/// output.
+async fn query(
+    f: &support::Fixture,
+    pairs: &mut Vec<Value>,
+    basis: &ReadBasis,
+    kind: &str,
+    mut fields: Value,
+) -> Value {
+    fields["basis"] = json!(basis);
+    let request = json!({"kind": "Query", "value": {"kind": kind, "value": fields}});
+    exchange(f, pairs, serde_json::from_value(request).unwrap()).await;
+    pairs.last().unwrap()["response"]["value"]["output"]["value"].clone()
+}
+
+/// The app's `AdoptActivity` as command `n`, with records `n + 1` to
+/// `n + 7`: `row`, an unadopted row, posted on account `account` against
+/// `other` on its date, under the policies `dataset` names.
+fn adoption(n: u32, row: &Value, dataset: &Value, account: u32, other: u32) -> OperationV1 {
+    fn from<T: serde::de::DeserializeOwned>(value: &Value) -> T {
+        serde_json::from_value(value.clone()).unwrap()
+    }
+    let binding = SourceFacetBindingV1 {
+        observation: from(&row["observation"]),
+        parse_product: from(&row["parse_product"]),
+        facet: from(&row["facet"]["lineage_key"]),
+        amount: from(&row["facet"]["amount"]["value"]),
+    };
+    let mut request = fixture::posted(binding, n + 1, other);
+    let day: TemporalValue = from(&row["facet"]["temporal"]);
+    let leg = &mut request.legs[0].leg;
+    (leg.account_id, leg.effective, leg.posting) = (fixture::id(account), day.clone(), day.clone());
+    request.interpretation.reason = "Owner adoption".into();
+    request.governing_policy = from(&dataset["dataset_policy"]);
+    let terms = request.terms_mut();
+    (terms.bookkeeping_date, terms.date_policy) =
+        (day.clone(), from(&dataset["date_conversion_policy"]));
+    terms.postings[0].account_id = fixture::id(account);
+    for posting in &mut terms.postings {
+        (posting.effective, posting.posting) = (day.clone(), day.clone());
+    }
+    OperationV1::AdoptActivity(request)
+}
+
+/// The app's reads after the directory `page`: the dataset, every
+/// unadopted row at the same basis, then checking's register when
+/// `register` says so. Answers the dataset and the rows.
+async fn rows(
+    f: &support::Fixture,
+    pairs: &mut Vec<Value>,
+    page: &Value,
+    register: bool,
+) -> (Value, Value) {
+    let basis = read_basis(page);
+    let dataset = query(f, pairs, &basis, "QueryDataset", json!({})).await;
+    let rows = query(
+        f,
+        pairs,
+        &basis,
+        "QueryUnadopted",
+        json!({"page_cursor": null}),
+    )
+    .await;
+    if register {
+        let filter = json!({
+            "listing": "Legs", "accounts": [fixture::id::<RecordId>(ADOPTION_CHECKING + 1)],
+            "components": [], "parties": [], "categories": [], "tags": [], "page_cursor": null,
+            "dates": {"start": null, "end": null, "basis": "Effective"}
+        });
+        query(f, pairs, &basis, "QueryHistory", json!({"filter": filter})).await;
+    }
+    (dataset, rows["rows"][0].clone())
+}
+
+/// The adoption journey on a dataset set up in New York with EUR and USD,
+/// with "Synthetic checking", an External USD asset, "Synthetic dining", an
+/// internal `ExpenseFlow` account, and a published two-row `SyntheticCsv`.
+/// The app reads the directory, the dataset and the unadopted rows, adopts
+/// the first row on checking against dining, reads them again with
+/// checking's register, undoes the adoption with a `Withdraw` and reads them
+/// again. Last, the owner refuses an adoption of the first row on dining
+/// against checking.
+async fn adoption_journey() -> Vec<Value> {
+    let mut f = support::Fixture::with_planner(Arc::new(DomainPlanner)).await;
+    f.host.every_record.store(true, SeqCst);
+    f.host.every_account.store(true, SeqCst);
+    f.host.helper.store(true, SeqCst);
+    let usd = ADOPTION_SETUP + 3;
+    let checking = account(ADOPTION_CHECKING + 1, usd, "Synthetic checking", &[]);
+    let (expense, flow) = (AccountClass::Expense, ControlRoleV1::ExpenseFlow);
+    let dining = internal(ADOPTION_DINING + 1, usd, "Synthetic dining", expense, flow);
+    for (n, operation) in [
+        (ADOPTION_SETUP, define(ADOPTION_SETUP, "America/New_York")),
+        (ADOPTION_CHECKING, OperationV1::SetAccountCatalog(checking)),
+        (ADOPTION_DINING, OperationV1::SetAccountCatalog(dining)),
+    ] {
+        submit(&mut f, n.into(), operation).await;
+    }
+    let at = || serde_json::from_value(json!("2026-11-15T12:00:00Z")).unwrap();
+    let context = ImportContext {
+        receipt_id: fixture::id(ADOPTION_IMPORT + 1),
+        source: SourceIdentityV1 {
+            source: "synthetic".into(),
+            connection_id: serde_json::from_value(json!(SYNTHETIC)).unwrap(),
+            device_id: None,
+        },
+        captured_at: at(),
+        received_at: at(),
+        coverage: vec![],
+        row_ids: (0..2)
+            .map(|i| ImportRowIds {
+                observation: fixture::id(ROWS + 3 * i),
+                product: fixture::id(ROWS + 1 + 3 * i),
+                facet: fixture::id(ROWS + 2 + 3 * i),
+            })
+            .collect(),
+    };
+    let profile = ParserProfile {
+        format: ImportFormat::SyntheticCsv,
+        parser_version: "1".into(),
+        unit: currency(usd, "USD"),
+    };
+    let input = BoundedEvidence::new("rows.csv", ADOPTION_CSV.into(), context).unwrap();
+    let capture = FileParser::parse(input, profile).unwrap();
+    submit_import(
+        &mut f,
+        ADOPTION_IMPORT.into(),
+        ImportEvidence::new(capture).unwrap(),
+    )
+    .await;
+    let mut pairs = vec![];
+    let page = directory(&f, &mut pairs).await;
+    let (dataset, first) = rows(&f, &mut pairs, &page, false).await;
+    let (on, against) = (ADOPTION_CHECKING + 1, ADOPTION_DINING + 1);
+    let adopt = adoption(ADOPT, &first, &dataset, on, against);
+    command(&f, &mut pairs, &page, ADOPT, adopt).await;
+    let page = directory(&f, &mut pairs).await;
+    rows(&f, &mut pairs, &page, true).await;
+    let undo = OperationV1::CorrectRecognition(CorrectionRequestV1 {
+        revision: fixture::id(UNDO + 1),
+        correction: CorrectionV1 {
+            active_recognition: fixture::id(ADOPT + 4),
+            replacement: vec![],
+            remapping: vec![],
+            reason: "Undo adoption".into(),
+        },
+        change: CorrectionChangeV1::Withdraw,
+    });
+    command(&f, &mut pairs, &page, UNDO, undo).await;
+    let page = directory(&f, &mut pairs).await;
+    rows(&f, &mut pairs, &page, true).await;
+    let reversed = adoption(REVERSED, &first, &dataset, against, on);
+    command(&f, &mut pairs, &page, REVERSED, reversed).await;
+    pairs
+}
+
 /// Records `pairs` as `name` and checks that they equal the committed
 /// fixture byte for byte. With `CURRENTS_NATIVE_FIXTURE_OUTPUT` set to a
 /// folder, it also writes the recorded file there for review.
@@ -1377,4 +1552,11 @@ async fn cur_038_accounts_fixture() {
 #[tokio::test(flavor = "multi_thread")]
 async fn cur_038_import_fixture() {
     matches_fixture("import-journey.json", &import_journey().await);
+}
+
+/// The adoption journey's recorded pairs equal
+/// `fixtures/native/v1/adoption-journey.json` byte for byte.
+#[tokio::test(flavor = "multi_thread")]
+async fn cur_038_adoption_fixture() {
+    matches_fixture("adoption-journey.json", &adoption_journey().await);
 }

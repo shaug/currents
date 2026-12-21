@@ -4,7 +4,8 @@ import SwiftUI
 
 /// The Mac app: one window that shows the owner's status, a new dataset's
 /// setup or else the accounts, their positions and evidence, the review
-/// inbox, the register and reports, and a sheet for each change it makes. It reaches the owner only through
+/// inbox, the register, reports and the imported rows, and a sheet for each
+/// change it makes. It reaches the owner only through
 /// `XPCClient` as the `app` kind, and it restores no window content at launch.
 @main
 struct CurrentsApp: App {
@@ -22,6 +23,7 @@ struct CurrentsApp: App {
     @State private var addingAccount = false
     @State private var imports: ImportModel
     @State private var importing = false
+    @State private var importedRows: ImportedRowsModel
     @State private var selection: Sidebar?
     /// The row whose evidence the detail shows, and the basis it read at.
     @State private var opened: (row: PositionRow, basis: ReadBasis)?
@@ -74,6 +76,9 @@ struct CurrentsApp: App {
         ))
         _accounts = State(initialValue: AccountSetupModel(directory: directory, flow: commands, newID: newRecordID))
         _imports = State(initialValue: ImportModel(read: read, directory: directory, flow: commands, newID: newRecordID))
+        _importedRows = State(initialValue: ImportedRowsModel(
+            read: read, directory: directory, flow: commands, newID: newRecordID
+        ))
     }
 
     /// The bundled authorization helper. Over a `FixtureLink`, which has no
@@ -109,6 +114,7 @@ struct CurrentsApp: App {
                     await setup.afterCommand()
                     if await accounts.afterCommand() { await positions.load(effectiveEnd: today) }
                     await imports.afterCommand()
+                    await importedRows.afterCommand()
                     await review.afterCommand()
                 }
             }
@@ -147,6 +153,12 @@ struct CurrentsApp: App {
                 }
                 .disabled(directory.reading.value == nil || setup.needed || commands.state != .idle)
             }
+            CommandGroup(after: .undoRedo) {
+                if selection == .importedRows {
+                    Button("Undo Adoption") { Task { await importedRows.undo() } }
+                        .disabled(!importedRows.canUndo || commands.state != .idle)
+                }
+            }
             CommandGroup(before: .toolbar) {
                 Button("Refresh") { Task { await read(after: .refresh) } }
                     .keyboardShortcut("r")
@@ -176,6 +188,9 @@ struct CurrentsApp: App {
             Section("Reports") {
                 Text("Reports").tag(Sidebar.reports)
             }
+            Section("Imported Rows") {
+                Text("Imported Rows").tag(Sidebar.importedRows)
+            }
         }
         .sheet(isPresented: $addingCurrency) {
             AddCurrencyView(model: setup) { addingCurrency = false }
@@ -188,8 +203,8 @@ struct CurrentsApp: App {
         }
     }
 
-    /// The review inbox, the register or reports when the sidebar selects
-    /// them, and otherwise the owner's status, the directory's reading and the
+    /// The review inbox, the register, reports or the imported rows when the
+    /// sidebar selects them, and otherwise the owner's status, the directory's reading and the
     /// dataset's setup or else the positions.
     @ViewBuilder private var detail: some View {
         if selection == .review {
@@ -206,6 +221,14 @@ struct CurrentsApp: App {
                 Task {
                     await read(after: action)
                     await reports.load(effectiveEnd: reportEnd)
+                }
+            }
+        } else if selection == .importedRows {
+            let accounts = directory.reading.value?.accounts ?? []
+            ImportedRowsView(model: importedRows, accounts: accounts, idle: commands.state == .idle, today: today) { action in
+                Task {
+                    await read(after: action)
+                    await importedRows.load(effectiveEnd: today)
                 }
             }
         } else {
@@ -273,11 +296,11 @@ struct CurrentsApp: App {
     }
 }
 
-/// What the sidebar selects: an account, the review inbox, the register or
-/// reports.
+/// What the sidebar selects: an account, the review inbox, the register,
+/// reports or the imported rows.
 private enum Sidebar: Hashable {
     case account(UUID)
-    case review, register, reports
+    case review, register, reports, importedRows
 }
 
 #if DEBUG
