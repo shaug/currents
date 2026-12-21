@@ -64,6 +64,8 @@ public final class HistoryModel {
     @ObservationIgnored private var first: (filter: RegisterFilter, basis: ReadBasis)?
     /// Counts loads, so an answer to an earlier load or page shows nothing.
     @ObservationIgnored private var generation = 0
+    /// The legs the register lists, as the engine answered them.
+    @ObservationIgnored private var items: [HistoryItemV1] = []
 
     /// A register whose reads' effective scope ends on `today`.
     public init(read: ReadClient, directory: DirectoryModel, today: CivilDate) {
@@ -87,6 +89,12 @@ public final class HistoryModel {
         let current = generation
         let reading = await read.query(Self.query(first.filter, cursor: cursor), at: first.basis)
         if current == generation, cursor == nextCursor { show(reading, filter: first.filter, after: shown) }
+    }
+
+    /// The listed legs whose IDs `ids` holds, with the values the register
+    /// read, in the register's order.
+    public func legs(_ ids: Set<UUID>) -> [HistoryItemV1] {
+        items.filter { ids.contains($0.leg) }
     }
 
     /// The directory's names of `kind` that contain `text`, ignoring case,
@@ -122,6 +130,7 @@ public final class HistoryModel {
         let names = directory.reading.value
         self.reading = reading.map { Self.register($0, filter.basis, names, after: earlier) }
         nextCursor = reading.value?.nextCursor
+        if let page = reading.value { items = (earlier == nil ? [] : items) + page.items + page.unknownDateBucket }
         if earlier == nil, let basis = reading.basis { first = (filter, basis) }
     }
 

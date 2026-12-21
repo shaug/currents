@@ -614,16 +614,24 @@ pub(crate) const GATES: &[Gate] = &[
             "fixtures/contracts/v1/query-outputs.json",
             "fixtures/contracts/v1/specified-commands.json",
             "fixtures/native/v1/accounts-journey.json",
+            "fixtures/native/v1/organization-journey.json",
             "fixtures/native/v1/setup-journey.json",
             "native/App/AccountSetupView.swift",
+            "native/App/ApprovalSheet.swift",
             "native/App/CurrentsApp.swift",
             "native/App/DatasetSetupView.swift",
+            "native/App/OrganizeView.swift",
+            "native/App/RegisterView.swift",
             "native/CurrentsPlatform/Sources/CurrentsClient/AccountSetup.swift",
             "native/CurrentsPlatform/Sources/CurrentsClient/DatasetSetup.swift",
             "native/CurrentsPlatform/Sources/CurrentsClient/FixtureLink.swift",
+            "native/CurrentsPlatform/Sources/CurrentsClient/History.swift",
+            "native/CurrentsPlatform/Sources/CurrentsClient/Organization.swift",
+            "native/CurrentsPlatform/Sources/CurrentsClient/Wire.swift",
             "native/Currents.xcodeproj/project.pbxproj",
             "native/Tests/AccountSetupTests.swift",
             "native/Tests/DatasetSetupTests.swift",
+            "native/Tests/OrganizationTests.swift",
             "schemas/v1/contracts.json",
             "xtask/src/native.rs",
             "xtask/src/native/evidence.rs",
@@ -2143,14 +2151,18 @@ pub(crate) const SUITES: &[Suite] = &[
         "cur_038_",
         &["cur_038_wire_vectors_round_trip"],
     ),
-    // The app's setup and accounts journeys, and the native evidence
-    // refuses a macOS entry that lacks a CUR-038 test.
+    // The app's setup, accounts and organization journeys, and the native
+    // evidence refuses a macOS entry that lacks a CUR-038 test.
     Suite::exact(
         "CUR-038",
         "currents-service",
         "native_journeys",
         "cur_038_",
-        &["cur_038_accounts_fixture", "cur_038_setup_fixture"],
+        &[
+            "cur_038_accounts_fixture",
+            "cur_038_organization_fixture",
+            "cur_038_setup_fixture",
+        ],
     ),
     Suite::exact(
         "CUR-038",

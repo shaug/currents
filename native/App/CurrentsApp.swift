@@ -20,6 +20,8 @@ struct CurrentsApp: App {
     @State private var addingCurrency = false
     @State private var accounts: AccountSetupModel
     @State private var addingAccount = false
+    @State private var organization: OrganizationModel
+    @State private var organizing = false
     @State private var selection: Sidebar?
     /// The row whose evidence the detail shows, and the basis it read at.
     @State private var opened: (row: PositionRow, basis: ReadBasis)?
@@ -71,6 +73,7 @@ struct CurrentsApp: App {
             currency: Locale.current.currency?.identifier, newID: newRecordID
         ))
         _accounts = State(initialValue: AccountSetupModel(directory: directory, flow: commands, newID: newRecordID))
+        _organization = State(initialValue: OrganizationModel(directory: directory, flow: commands))
     }
 
     /// The bundled authorization helper. Over a `FixtureLink`, which has no
@@ -106,6 +109,7 @@ struct CurrentsApp: App {
                     await setup.afterCommand()
                     if await accounts.afterCommand() { await positions.load(effectiveEnd: today) }
                     await review.afterCommand()
+                    if await organization.afterCommand() { await register.load() }
                 }
             }
             .task {
@@ -113,8 +117,13 @@ struct CurrentsApp: App {
                 await directory.load()
                 await positions.load(effectiveEnd: today)
             }
-            .sheet(isPresented: Binding { commands.state != .idle } set: { if !$0 { _ = commands.close() } }) {
-                ApprovalSheet(flow: commands, directory: directory.reading.value)
+            .sheet(isPresented: Binding { commands.state != .idle && !organizing } set: { if !$0 { _ = commands.close() } }) {
+                ApprovalSheet(flow: commands, directory: directory.reading.value, legName: legName)
+            }
+            .sheet(isPresented: $organizing) {
+                OrganizeView(model: organization, flow: commands, directory: directory.reading.value, legName: legName) {
+                    organizing = false
+                }
             }
         }
         .restorationBehavior(.disabled)
@@ -137,6 +146,11 @@ struct CurrentsApp: App {
                     .disabled(directory.reading.value == nil || setup.needed || commands.state != .idle)
                 Button("New Account…") { addingAccount = true }
                     .disabled(directory.reading.value == nil || setup.needed || commands.state != .idle)
+            }
+            CommandGroup(after: .undoRedo) {
+                Button("Undo Organization Change") { Task { await organization.undo() } }
+                    .keyboardShortcut("z", modifiers: [.command, .option])
+                    .disabled(!organization.canUndo || commands.state != .idle)
             }
             CommandGroup(before: .toolbar) {
                 Button("Refresh") { Task { await read(after: .refresh) } }
@@ -188,6 +202,9 @@ struct CurrentsApp: App {
                     await read(after: action)
                     await register.load()
                 }
+            } organize: { legs in
+                organization.legs = register.legs(legs)
+                organizing = true
             }
         } else if selection == .reports {
             ReportsView(model: reports, accounts: directory.reading.value?.accounts ?? [], today: reportEnd) { action in
@@ -251,6 +268,12 @@ struct CurrentsApp: App {
         opened = nil
         await directory.load()
         await positions.load(effectiveEnd: today)
+    }
+
+    /// A leg's register row, or its ID when the register does not list it.
+    private func legName(_ leg: UUID) -> String {
+        let shown = register.reading.value
+        return ((shown?.dated ?? []) + (shown?.unknownDate ?? [])).first { $0.id == leg }?.text ?? leg.uuidString.lowercased()
     }
 
     /// Shows `row`'s evidence, read at the basis of the positions it is in.

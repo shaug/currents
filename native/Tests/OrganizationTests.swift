@@ -1,0 +1,122 @@
+#if os(macOS)
+import CurrentsClient
+import CurrentsTransport
+import Foundation
+import Testing
+
+// CUR-038: register corrections over the organization journey the Rust test
+// `cur_038_organization_fixture` records, and a fake helper. These tests open
+// no dataset.
+
+/// A helper that approves every preview.
+private struct Approving: ApprovalLauncher {
+    func run(session: UUID, command: UUID) async -> HelperOutcome { .approved }
+}
+
+/// The JSON object in `data`.
+private func object(_ data: Data) -> NSDictionary? {
+    try? JSONSerialization.jsonObject(with: data) as? NSDictionary
+}
+
+/// A UUID as the engine writes it.
+private func text(_ id: UUID) -> String { id.uuidString.lowercased() }
+
+@MainActor @Test func cur_038_organization() async throws {
+    let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+        .appendingPathComponent("../../fixtures/native/v1/organization-journey.json").standardized
+    let pairs = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [NSDictionary])
+    let recorded = pairs.compactMap { $0["request"] as? NSDictionary }
+    let link = try FixtureLink(contentsOf: url)
+    #expect(link.commands.count == 5 && link.records.isEmpty)
+    let read = ReadClient(link: link, clock: { Date(timeIntervalSince1970: 1_794_744_000) })
+    let directory = DirectoryModel(read: read)
+    var commands = link.commands.makeIterator()
+    let flow = CommandFlow(read: read, link: link, launcher: Approving(), newID: { commands.next() ?? UUID() })
+    let organization = OrganizationModel(directory: directory, flow: flow)
+    let register = HistoryModel(read: read, directory: directory, today: CivilDate(year: 2026, month: 11, day: 15))
+    await directory.load()
+    await register.load()
+    let names = try #require(directory.reading.value)
+    let named = { (list: [DirectoryOrganization], name: String) in list.first { $0.text == name }?.id ?? UUID() }
+    let (groceries, dining) = (named(names.categories, "Synthetic groceries"), named(names.categories, "Synthetic dining"))
+    let (household, grocer) = (named(names.categories, "Synthetic household"), named(names.parties, "Synthetic grocer"))
+    let row = { (leg: UUID) in register.reading.value?.dated.first { $0.id == leg }?.text ?? "" }
+    let leg = { (amount: String) in register.reading.value?.dated.first { $0.text.contains(", \(amount) USD, ") }?.id ?? UUID() }
+    let (bread, lamp, refund) = (leg("-30.00"), leg("-42.00"), leg("100.00"))
+    let sent = { await link.requests.compactMap(object) }
+    let values = { (request: NSDictionary) in request.value(forKeyPath: "value.operation.value.values") as? [NSDictionary] }
+
+    // Setting a category on two selected legs sends one `Preview` naming
+    // both. Selecting another leg while the preview waits leaves the
+    // `Submit` body equal to the previewed one.
+    organization.legs = register.legs([bread, lamp])
+    await organization.set(.category, to: [groceries])
+    #expect(flow.state == .previewed)
+    organization.legs = register.legs([refund])
+    await flow.approve()
+    #expect(flow.state == .committed(8))
+    var requests = await sent()
+    let (preview, submit) = (requests[requests.count - 2], requests[requests.count - 1])
+    #expect([preview["kind"], submit["kind"]] as? [String] == ["Preview", "Submit"])
+    #expect(submit.value(forKeyPath: "value.body") as? NSDictionary == preview["value"] as? NSDictionary)
+    #expect(values(preview)?.map { $0["legs"] as? [String] } == [[text(bread), text(lamp)]])
+    #expect(await organization.afterCommand() && organization.canUndo)
+    await register.load()
+    #expect(row(bread).contains("Synthetic groceries") && row(lamp).contains("Synthetic groceries"))
+
+    // Undo previews one change that gives the first leg its earlier
+    // category and clears the second, which had none.
+    await organization.undo()
+    requests = await sent()
+    let set: NSDictionary = ["kind": "Set", "value": ["value": ["kind": "Definition", "value": text(dining)], "action": "Replace"]]
+    #expect(values(requests[requests.count - 1]) == [
+        ["field": "Category", "legs": [text(bread)], "change": set, "adopts": NSNull()],
+        ["field": "Category", "legs": [text(lamp)], "change": ["kind": "Clear"], "adopts": NSNull()]
+    ])
+    await flow.approve()
+    #expect(flow.state == .committed(9))
+    #expect(await organization.afterCommand() && !organization.canUndo)
+    await register.load()
+    #expect(row(bread).contains("Synthetic dining") && !row(lamp).contains("Synthetic groceries"))
+
+    // A split row without a category sends nothing. A split whose portions
+    // the owner refuses keeps the editor's rows and the refusal, and sends
+    // no `Submit`.
+    organization.legs = register.legs([refund])
+    organization.portions = [SplitPortion(category: groceries, text: "60.00"), SplitPortion(text: "40.00")]
+    let before = await link.requests.count
+    #expect(await !organization.split() && organization.refusal != nil)
+    #expect(await link.requests.count == before)
+    organization.portions[1] = SplitPortion(category: household, text: "30.00")
+    #expect(await !organization.split())
+    #expect(organization.refusal == "The owner refused this change (invalid_reference at value).")
+    #expect(flow.state == .idle && organization.portions[1].text == "30.00")
+    #expect(await sent().suffix(1).map { $0["kind"] as? String } == ["Preview"])
+
+    // Splitting the 100.00 USD leg into 60.00 and 40.00 sends `Amounts`
+    // with both portions.
+    organization.portions[1].text = "40.00"
+    #expect(await organization.split())
+    requests = await sent()
+    let usd = text(try #require(register.legs([refund]).first?.amount.known?.unitID))
+    let portion = { (category: UUID, coefficient: String) -> NSDictionary in
+        ["category": text(category), "amount": ["coefficient": coefficient, "scale": 0, "unit_id": usd]]
+    }
+    #expect(values(requests[requests.count - 1])?.first?.value(forKeyPath: "change.value.value") as? NSDictionary
+        == ["kind": "Amounts", "value": [portion(groceries, "60"), portion(household, "40")]])
+    await flow.approve()
+    #expect(await organization.afterCommand())
+    await register.load()
+    #expect(row(refund).contains("Split"))
+
+    // The sheet shows the preview's party-change count and lists those
+    // legs.
+    organization.legs = register.legs([bread, lamp])
+    await organization.set(.party, to: [grocer])
+    let shown = try #require(flow.preview)
+    #expect(shown.partyChangesCount == 2 && shown.partyChanges == [bread, lamp])
+    #expect(shown.legLines(row) == ["Party changes: 2", "  " + row(bread), "  " + row(lamp)])
+    flow.cancel()
+    #expect(await sent() == recorded)
+}
+#endif

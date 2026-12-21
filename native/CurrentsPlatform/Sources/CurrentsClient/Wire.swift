@@ -193,8 +193,8 @@ public struct Amount: Decodable, Equatable, Sendable {
     }
 }
 
-/// What a command would do: the `PreviewV1` the owner approves. Its leg
-/// lists keep only their counts.
+/// What a command would do: the `PreviewV1` the owner approves. Each leg
+/// list holds at most its first 1,000 legs, and its count gives the total.
 public struct PreviewV1: Decodable, Equatable, Sendable {
     /// The command body's digest, as 64 lowercase hexadecimal digits.
     public let digest: String
@@ -202,8 +202,14 @@ public struct PreviewV1: Decodable, Equatable, Sendable {
     public let effects: Effects
     public let warnings: [ErrorClass]
     public let approvalScope: ApprovalScope
+    /// The legs a `Preserve` set or a rule leaves alone.
+    public let skipped: [UUID]
     public let skippedCount: UInt64
+    /// The legs whose resolved party the change alters.
+    public let partyChanges: [UUID]
     public let partyChangesCount: UInt64
+    /// The legs where a rule meets another value of equal priority.
+    public let conflicts: [UUID]
     public let conflictsCount: UInt64
 
     /// The records a command writes, the accounts and amounts it touches and
@@ -224,8 +230,8 @@ public struct PreviewV1: Decodable, Equatable, Sendable {
 
     private enum Key: String, CodingKey {
         case digest, expectedHead = "expected_head", effects, warnings, approvalScope = "approval_scope"
-        case skippedCount = "skipped_count", partyChangesCount = "party_changes_count"
-        case conflictsCount = "conflicts_count"
+        case skipped, skippedCount = "skipped_count", partyChanges = "party_changes"
+        case partyChangesCount = "party_changes_count", conflicts, conflictsCount = "conflicts_count"
     }
 
     public init(from decoder: any Decoder) throws {
@@ -235,9 +241,24 @@ public struct PreviewV1: Decodable, Equatable, Sendable {
         effects = try preview.decode(Effects.self, forKey: .effects)
         warnings = try preview.decode([ErrorClass].self, forKey: .warnings)
         approvalScope = try preview.decode(ApprovalScope.self, forKey: .approvalScope)
+        skipped = try preview.decode([UUID].self, forKey: .skipped)
         skippedCount = try preview.decimal(.skippedCount)
+        partyChanges = try preview.decode([UUID].self, forKey: .partyChanges)
         partyChangesCount = try preview.decimal(.partyChangesCount)
+        conflicts = try preview.decode([UUID].self, forKey: .conflicts)
         conflictsCount = try preview.decimal(.conflictsCount)
+    }
+
+    /// The approval sheet's lines for each leg list that is not empty: its
+    /// count, each listed leg as `name` writes it, and how many more legs
+    /// the list leaves out.
+    public func legLines(_ name: (UUID) -> String) -> [String] {
+        let lists = [("Party changes", partyChanges, partyChangesCount), ("Skipped legs", skipped, skippedCount),
+                     ("Conflicts", conflicts, conflictsCount)]
+        return lists.filter { $0.2 > 0 }.flatMap { title, legs, count in
+            let more = count - UInt64(legs.count)
+            return ["\(title): \(count)"] + legs.map { "  " + name($0) } + (more > 0 ? ["  and \(more) more"] : [])
+        }
     }
 }
 
@@ -613,35 +634,53 @@ public struct LegValuesV1: Decodable, Sendable {
     public let description: SourceValue<String>
 }
 
-/// A leg's value for one field, without the tier that gave it.
-public enum ResolvedValueV1: Decodable, Equatable, Sendable {
-    /// A party's or category's ID.
-    case reference(UUID)
-    /// The provider's text.
-    case text(String)
-    case tags([UUID])
-    case conflict, split, unknown
+/// A leg's value for one field, and whether the owner set it rather than
+/// a rule or the provider.
+public struct ResolvedValueV1: Decodable, Equatable, Sendable {
+    public enum Value: Equatable, Sendable {
+        /// A party's or category's ID.
+        case reference(UUID)
+        /// The provider's text.
+        case text(String)
+        case tags([UUID])
+        case split([CategoryPortionV1])
+        case conflict, unknown
+    }
 
-    private enum Key: String, CodingKey { case kind, value, tags }
+    public let value: Value
+    public let owned: Bool
+
+    private enum Key: String, CodingKey { case kind, value, tags, tier, portions }
 
     public init(from decoder: any Decoder) throws {
         let resolved = try decoder.container(keyedBy: Key.self)
-        switch try resolved.decode(String.self, forKey: .kind) {
+        let kind = try resolved.decode(String.self, forKey: .kind)
+        guard kind != "Unknown" else {
+            (value, owned) = (.unknown, false)
+            return
+        }
+        let known = try resolved.nestedContainer(keyedBy: Key.self, forKey: .value)
+        owned = try known.decode(String.self, forKey: .tier) == "Owner"
+        switch kind {
         case "Known":
-            let known = try resolved.nestedContainer(keyedBy: Key.self, forKey: .value)
             let value = try known.nestedContainer(keyedBy: Key.self, forKey: .value)
             switch try value.decode(String.self, forKey: .kind) {
-            case "Reference": self = .reference(try value.decode(UUID.self, forKey: .value))
-            case "Text": self = .text(try value.decode(String.self, forKey: .value))
+            case "Reference": self.value = .reference(try value.decode(UUID.self, forKey: .value))
+            case "Text": self.value = .text(try value.decode(String.self, forKey: .value))
             default: throw DecodingError.dataCorruptedError(forKey: .kind, in: value, debugDescription: "unknown value")
             }
-        case "Tags": self = .tags(try resolved.nestedContainer(keyedBy: Key.self, forKey: .value).decode([UUID].self, forKey: .tags))
-        case "Conflict": self = .conflict
-        case "Split": self = .split
-        case "Unknown": self = .unknown
+        case "Tags": value = .tags(try known.decode([UUID].self, forKey: .tags))
+        case "Conflict": value = .conflict
+        case "Split": value = .split(try known.decode([CategoryPortionV1].self, forKey: .portions))
         default: throw DecodingError.dataCorruptedError(forKey: .kind, in: resolved, debugDescription: "unknown kind")
         }
     }
+}
+
+/// One category's portion of a leg's signed amount.
+public struct CategoryPortionV1: Decodable, Equatable, Sendable {
+    public let category: UUID
+    public let amount: Amount
 }
 
 extension ResolvedValueV1 {
@@ -649,7 +688,7 @@ extension ResolvedValueV1 {
     /// "Conflict", "Split" or "Unknown".
     func words(_ listed: [DirectoryOrganization]?) -> String {
         let named = { (id: UUID) in listed?.first { $0.id == id }?.text ?? id.uuidString.lowercased() }
-        return switch self {
+        return switch value {
         case .reference(let id): named(id)
         case .text(let text): text
         case .tags(let ids): ids.map(named).joined(separator: ", ")
