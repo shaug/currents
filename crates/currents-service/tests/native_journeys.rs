@@ -1930,12 +1930,14 @@ async fn planning_journey() -> Vec<Value> {
         "recurrence": {"kind": "Monthly", "value": {"interval": 1, "day": {"kind": "Day", "value": 1}}},
         "start": "2027-01-01", "end": null, "exceptions": [], "provenance": provenance
     });
-    command(&f, &mut pairs, &page, COMMIT, set("SetCommitment", &commitment)).await;
+    let make = set("SetCommitment", &commitment);
+    command(&f, &mut pairs, &page, COMMIT, make).await;
     page = plan_reads(&f, &mut pairs).await.0;
     // Each revision is a new record that names the listed one as prior.
     for (n, prior, version) in [(RAISE, COMMIT, 2), (ENDED, RAISE, 3)] {
         commitment["id"] = id(n + 1);
-        commitment["revision"] = json!({"identity": id(COMMIT + 1), "version": version, "prior": id(prior + 1)});
+        let (identity, prior) = (id(COMMIT + 1), id(prior + 1));
+        commitment["revision"] = json!({"identity": identity, "version": version, "prior": prior});
         if n == RAISE {
             commitment["amounts"] = nominal(155_000);
             commitment["legs"][0]["amounts"] = nominal(-155_000);
