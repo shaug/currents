@@ -267,6 +267,7 @@ struct CurrentsApp: App {
                 Task {
                     await read(after: action)
                     await reconciliation.load()
+                    if let end = reconciliation.periodEnd { await reconciliation.loadStatements(through: end) }
                 }
             } done: {
                 reconciling = false
