@@ -40,6 +40,15 @@
   {
     "kind": "Dataset",
     "value": {
+      "household_calendar": {
+        "timezone": "synthetic",
+        "timezone_data": {
+          "byte_count": "1",
+          "digest": "0000000000000000000000000000000000000000000000000000000000000000",
+          "media_type": "synthetic"
+        },
+        "timezone_data_version": "synthetic"
+      },
       "household_timezone": {
         "state": "Missing"
       },

@@ -758,9 +758,12 @@ pub(crate) fn describe(record: &AuthoritativeRecordV1) -> Result<Metadata, Engin
                 m.content(&data.timezone_data)?;
             }
         }
+        // A definition's commit carries the household zone's TZif bytes.
+        AuthoritativeRecordV1::Dataset(dataset) => {
+            m.content(&dataset.household_calendar.timezone_data)?;
+        }
         // The walk finds every reference these kinds hold.
-        AuthoritativeRecordV1::Dataset(_)
-        | AuthoritativeRecordV1::FinancialEvent(_)
+        AuthoritativeRecordV1::FinancialEvent(_)
         | AuthoritativeRecordV1::DatasetPolicyRevision(_)
         | AuthoritativeRecordV1::AccountAlias(_)
         | AuthoritativeRecordV1::AccountingSegment(_)

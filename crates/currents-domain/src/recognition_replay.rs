@@ -124,13 +124,15 @@ pub(crate) fn validate_transition(
                 transition.prior(),
                 security,
             )?),
-            // A dataset's setup is its first commit.
+            // A dataset's setup is its first commit. Its stored calendar
+            // stands, whatever timezone database the engine bundles now.
             AuthoritativeRecordV1::Dataset(definition) if commanded => {
                 let request = define_request(&commit.records, definition)?;
-                Some(DatasetEngine::define(
+                Some(DatasetEngine::replay(
                     transition.prior(),
                     definition.id,
                     &request,
+                    &definition.household_calendar,
                 )?)
             }
             // A catalog of one currency that a command wrote after setup

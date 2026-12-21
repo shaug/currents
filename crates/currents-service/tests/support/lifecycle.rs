@@ -6,7 +6,7 @@ use currents_protocol::{
     ApprovalScopeV1, AuthorizationEnvelope, CommandBodyV1, OperationV1, PreviewV1, ProtocolVersion,
     QueryOutputV1, QueryResponseV1, QueryV1, RequestContext, ReviewQueryV1, TrustedClock,
 };
-use currents_storage::EncryptedStore;
+use currents_storage::{EncryptedStore, StagedBatchHandle};
 use currents_types::{
     accounting::AccountingPrefixV1,
     errors::{EngineError, ErrorClass, Health, SafeNextAction},
@@ -15,7 +15,7 @@ use currents_types::{
         InstanceId, RecordId, ReviewId, SessionId,
     },
     ledger::DecisionKind,
-    policy::{DatasetPolicyV1, PolicyReferenceV1, SetDatasetPolicyV1},
+    policy::{DatasetDefinitionV1, DatasetPolicyV1, PolicyReferenceV1, SetDatasetPolicyV1},
     queries::{ReviewFilterV1, ReviewItemV1, ReviewResponseV1},
     records::{
         AuthoritativeRecordV1, DecisionEnvelopeV1, ReviewDisposition, ReviewRecordV1, RevisionV1,
@@ -840,6 +840,20 @@ pub async fn wait_pending(s: &Service, c: RequestContext, id: CommandId, digest:
     })
     .await
     .expect("admission not observed");
+}
+
+/// Gives `dataset` the calendar data of `zone`'s bundled TZif bytes and
+/// stages those bytes in `store`, which the definition's commit carries.
+pub async fn stage_household_calendar(
+    store: &EncryptedStore,
+    dataset: &mut DatasetDefinitionV1,
+    zone: &str,
+) -> StagedBatchHandle {
+    let (zone, tzif) = jiff_tzdb::get(zone).unwrap();
+    dataset.household_calendar = CalendarEngine::new(zone, jiff_tzdb::VERSION, tzif)
+        .unwrap()
+        .calendar_data();
+    store.stage(tzif).await.unwrap()
 }
 
 /// C06 requires a real host-supplied encrypted shadow, never a status-only audit.
