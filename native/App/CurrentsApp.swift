@@ -109,7 +109,10 @@ struct CurrentsApp: App {
                     await setup.afterCommand()
                     if await accounts.afterCommand() { await positions.load(effectiveEnd: today) }
                     await review.afterCommand()
-                    if await organization.afterCommand() { await register.load() }
+                    if await organization.afterCommand() {
+                        await register.load()
+                        organization.reselect(from: register)
+                    }
                 }
             }
             .task {

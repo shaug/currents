@@ -91,6 +91,14 @@ public final class OrganizationModel {
         return await change(.category, values)
     }
 
+    /// Reads the selected legs' values again from `register` once it has
+    /// loaded, so the next change's inverse starts from the values the
+    /// last commit left. A leg the register no longer lists leaves the
+    /// selection.
+    public func reselect(from register: HistoryModel) {
+        legs = register.legs(Set(legs.map(\.leg)))
+    }
+
     /// Previews the inverse of the last committed change: each leg's
     /// earlier value again, or a clear where the owner had set none.
     public func undo() async {

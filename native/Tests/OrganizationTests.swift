@@ -108,6 +108,11 @@ private func text(_ id: UUID) -> String { id.uuidString.lowercased() }
     #expect(await organization.afterCommand())
     await register.load()
     #expect(row(refund).contains("Split"))
+    // The selection then holds the values the commit left, which the next
+    // change's inverse starts from.
+    #expect(organization.legs.first?.values.category.owned == false)
+    organization.reselect(from: register)
+    #expect(organization.legs.map(\.leg) == [refund] && organization.legs.first?.values.category.owned == true)
 
     // The sheet shows the preview's party-change count and lists those
     // legs.
