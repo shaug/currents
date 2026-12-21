@@ -34,6 +34,13 @@ impl ImportFormat {
             Self::SyntheticRates => "synthetic-rates",
         }
     }
+    /// The parser versions this format's parser reads.
+    pub fn parser_versions(self) -> &'static [&'static str] {
+        match self {
+            Self::SyntheticCsv | Self::SyntheticManual | Self::InertText => &["1", "2"],
+            Self::SyntheticHoldings | Self::SyntheticRates => &["1"],
+        }
+    }
 }
 #[derive(Clone, Debug)]
 pub struct ParserProfile {

@@ -1,8 +1,9 @@
 //! Command request payloads: an account's catalog entry, an import to publish,
-//! an interpretation to adopt and a review disposition to set. Requests that
-//! belong to one domain area sit in that area's module.
+//! an interpretation to adopt and a review disposition to set, and the staged
+//! import formats a client can name. Requests that belong to one domain area
+//! sit in that area's module.
 use crate::{
-    dto,
+    choices, dto,
     evidence::{CoverageV1, SourceAliasV1, SourceIdentityV1},
     ids::{AccountId, ComponentId, Digest, ReceiptId, RecordId, SecurityId, UnitId},
     investments::SecuritySourceIdV1,
@@ -31,6 +32,21 @@ dto!(HoldingsSecurityV1 {
     security: SecurityId
 });
 dto!(RatesProfileV1 { currencies:Vec<UnitId> });
+// The staged import formats a client can name, in `ImportProfileV1`'s order.
+dto!(ImportFormatsV1 { formats:Vec<ImportFormatV1> });
+// One staged import format: `kind` is the `ImportProfileV1` tag that names
+// it, `parser_versions` the versions its parser reads, and `parameters` the
+// kind of values its profile holds.
+dto!(ImportFormatV1 { kind:String, parser_versions:Vec<String>, parameters:ImportParametersV1 });
+// The values a profile holds, all of which the client supplies: `Unit` a
+// parser version and one unit (`RowProfileV1`), `Holdings` a currency and
+// the securities (`HoldingsProfileV1`), and `Rates` the currencies
+// (`RatesProfileV1`).
+choices!(ImportParametersV1 {
+    Unit,
+    Holdings,
+    Rates
+});
 // The owner counts the file's rows, sets the receipt time and allocates
 // each row's record IDs.
 dto!(ImportContextV1 { source:SourceIdentityV1, captured_at:RecordedInstant, coverage:Vec<CoverageV1> });
