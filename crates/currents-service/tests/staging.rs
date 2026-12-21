@@ -13,10 +13,11 @@ mod support;
 #[allow(dead_code)]
 mod support_financial;
 use currents_protocol::{
-    CommandBodyV1, EvidenceBytesV1, EvidenceChunkV1, MAX_EVIDENCE_CHUNK_BYTES, OperationV1,
-    QueryOutputV1, QueryV1, RequestV1, ResponseV1, UnadoptedQueryV1, decode, encode_request,
+    CommandBodyV1, EvidenceBytesV1, EvidenceChunkV1, ImportFormatsQueryV1,
+    MAX_EVIDENCE_CHUNK_BYTES, OperationV1, QueryOutputV1, QueryV1, RequestV1, ResponseV1,
+    UnadoptedQueryV1, decode, encode_request,
 };
-use currents_service::{self as service_api, DomainPlanner};
+use currents_service::{self as service_api, DomainPlanner, ReadScope};
 use currents_types::{
     errors::{EngineError, ErrorClass},
     evidence::SourceIdentityV1,
@@ -24,14 +25,16 @@ use currents_types::{
     ledger::{UnitDefinition, UnitKind},
     records::AuthoritativeRecordV1,
     requests::{
-        HoldingsProfileV1, ImportContextV1, ImportProfileV1, PublishImportV1, RatesProfileV1,
-        RowProfileV1, StagedImportV1,
+        HoldingsProfileV1, ImportContextV1, ImportFormatsV1, ImportParametersV1, ImportProfileV1,
+        PublishImportV1, RatesProfileV1, RowProfileV1, StagedImportV1,
     },
     results::CommandState,
     time::SourceValue,
 };
 use refusal::refuses;
+use serde_json::{Value, json};
 use sha2::{Digest as _, Sha256};
+use std::collections::BTreeSet;
 use std::sync::Arc;
 use support::Fixture;
 use support_financial::{bootstrap, bootstrap_genesis, submit};
@@ -460,5 +463,104 @@ async fn cur_038_import_rows() {
     let over = import(&f, 47_400, file, csv_profile(USD));
     refuses(preview(&f, &over).await, ErrorClass::InvalidReference);
     assert_eq!(f.state().through(), head);
+    f.service.close().await.unwrap();
+}
+
+/// The staged import formats the owner lists at the head.
+async fn import_formats(f: &Fixture) -> Result<ImportFormatsV1, EngineError> {
+    let query = QueryV1::QueryImportFormats(ImportFormatsQueryV1 {
+        basis: f.basis(f.state().through()),
+    });
+    match send(f, &RequestV1::Query(query)).await? {
+        ResponseV1::Query(answer) => match answer.output {
+            QueryOutputV1::ImportFormats(formats) => Ok(formats),
+            other => panic!("answered {other:?}"),
+        },
+        other => panic!("answered {other:?}"),
+    }
+}
+
+/// A client lists the staged import formats: each format's `ImportProfileV1`
+/// tag, its parser versions and the kind of values its profile holds. A
+/// profile built from the listed CSV entry previews a staged CSV. A session
+/// that reads only some accounts, as an MCP session under an agent grant
+/// does, may not list them.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn cur_038_import_formats() {
+    let dir = tempfile::tempdir().unwrap();
+    let (f, _) = bootstrap(&dir.path().join("formats.db")).await;
+    let formats = import_formats(&f).await.unwrap().formats;
+    let listed: Vec<(&str, Vec<&str>, ImportParametersV1)> = (formats.iter())
+        .map(|format| {
+            let versions = format.parser_versions.iter().map(String::as_str);
+            (format.kind.as_str(), versions.collect(), format.parameters)
+        })
+        .collect();
+    let rows = |kind| (kind, vec!["1", "2"], ImportParametersV1::Unit);
+    assert_eq!(
+        listed,
+        [
+            rows("SyntheticCsv"),
+            rows("SyntheticManual"),
+            rows("InertText"),
+            ("SyntheticHoldings", vec!["1"], ImportParametersV1::Holdings),
+            ("SyntheticRates", vec!["1"], ImportParametersV1::Rates),
+        ]
+    );
+    // Each `parameters` value is its kind alone, with no fields.
+    let parameters: Vec<Value> = (formats.iter())
+        .map(|format| serde_json::to_value(format).unwrap()["parameters"].clone())
+        .collect();
+    assert_eq!(
+        parameters,
+        ["Unit", "Unit", "Unit", "Holdings", "Rates"].map(Value::from)
+    );
+
+    // The listed kinds are the schema's profile tags, each listed once.
+    let schema: Value =
+        serde_json::from_slice(include_bytes!("../../../schemas/v1/contracts.json")).unwrap();
+    let operations = schema["$defs"]["CommandBodyV1"]["properties"]["operation"]["oneOf"]
+        .as_array()
+        .unwrap();
+    let publish = (operations.iter())
+        .find(|operation| operation["properties"]["kind"]["const"] == "PublishImport")
+        .unwrap();
+    let staged = publish["properties"]["value"]["properties"]["staged"]["anyOf"]
+        .as_array()
+        .unwrap();
+    let staged = staged.iter().find(|s| s["type"] == "object").unwrap();
+    let tags: BTreeSet<&str> = staged["properties"]["profile"]["oneOf"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|profile| profile["properties"]["kind"]["const"].as_str().unwrap())
+        .collect();
+    let kinds: BTreeSet<&str> = formats.iter().map(|format| format.kind.as_str()).collect();
+    assert_eq!(kinds, tags);
+    assert_eq!(kinds.len(), formats.len());
+
+    // A client builds a profile from the CSV entry, parser version 2 and USD.
+    let entry = (formats.iter())
+        .find(|format| format.kind == "SyntheticCsv")
+        .unwrap();
+    assert!(entry.parser_versions.iter().any(|version| version == "2"));
+    let profile: ImportProfileV1 = serde_json::from_value(json!({
+        "kind": entry.kind,
+        "value": {"parser_version": "2", "unit": fixture::id::<UnitId>(USD)},
+    }))
+    .unwrap();
+    let file = stage(&f, &csv("listed", 3)).await;
+    let body = import(&f, 48_000, file, profile);
+    let ResponseV1::Preview(previewed) = preview(&f, &body).await.unwrap() else {
+        panic!("a preview")
+    };
+    // Each row's observation and product, and the receipt.
+    assert_eq!(previewed.effects.records.len(), 7);
+
+    *f.host.read_scope.lock().unwrap() = ReadScope::Accounts([fixture::id(6100)].into());
+    refuses(import_formats(&f).await, ErrorClass::Unauthorized);
+    // The scope is what refuses it.
+    *f.host.read_scope.lock().unwrap() = ReadScope::Every;
+    assert_eq!(import_formats(&f).await.unwrap().formats, formats);
     f.service.close().await.unwrap();
 }

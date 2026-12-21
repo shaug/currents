@@ -9,9 +9,9 @@ use currents_domain::{
 use currents_planning::calendar::CalendarEngine;
 use currents_protocol::{
     AccountHistoryQueryV1, CommandBodyV1, DatasetQueryV1, ExplainQueryV1, HistoryQueryV1,
-    LotsQueryV1, OperationV1, PositionHistoryQueryV1, PositionQueryV1, ProposalOutputV1,
-    ProposeOrganizationV1, QueryOutputV1, QueryV1, ReportQueryV1, ReviewQueryV1, SuggestionQueryV1,
-    UnadoptedQueryV1, UnrealizedQueryV1, ValuationQueryV1, decode,
+    ImportFormatsQueryV1, LotsQueryV1, OperationV1, PositionHistoryQueryV1, PositionQueryV1,
+    ProposalOutputV1, ProposeOrganizationV1, QueryOutputV1, QueryV1, ReportQueryV1, ReviewQueryV1,
+    SuggestionQueryV1, UnadoptedQueryV1, UnrealizedQueryV1, ValuationQueryV1, decode,
 };
 // The lifecycle support names the service crate this way.
 use currents_service::{
@@ -329,7 +329,8 @@ fn grant_sample(w: &mut World) -> Pin<Box<dyn Future<Output = ()> + '_>> {
     })
 }
 
-/// Lists the unadopted rows and reads the dataset's setup at the head.
+/// Lists the unadopted rows, reads the dataset's setup and lists the staged
+/// import formats at the head.
 fn setup_reads(w: &mut World) -> Pin<Box<dyn Future<Output = ()> + '_>> {
     Box::pin(async move {
         let unadopted = UnadoptedQueryV1 {
@@ -343,6 +344,14 @@ fn setup_reads(w: &mut World) -> Pin<Box<dyn Future<Output = ()> + '_>> {
         };
         w.query("QueryDataset@head", QueryV1::QueryDataset(dataset))
             .await;
+        let formats = ImportFormatsQueryV1 {
+            basis: read_basis(w.f.state().through()),
+        };
+        w.query(
+            "QueryImportFormats@head",
+            QueryV1::QueryImportFormats(formats),
+        )
+        .await;
     })
 }
 

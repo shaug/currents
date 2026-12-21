@@ -5,7 +5,8 @@
 //! CUR-023 currency exchanges, CUR-024 manual observations and loan
 //! payments, CUR-019 organization changes, rules and rule grants, and CUR-016
 //! recognition corrections and segment replacements, and CUR-038 dataset setup,
-//! currency declarations, the unadopted-rows query and the dataset query.
+//! currency declarations, the unadopted-rows query, the dataset query and the
+//! import formats query.
 #[path = "../../currents-domain/tests/support/refusal.rs"]
 mod refusal;
 use currents_protocol::{
@@ -358,9 +359,9 @@ fn cur_016_route_wire_vectors() {
 
 /// Each vector decodes, re-encodes to its canonical bytes, has its recorded
 /// digest and satisfies the schema, which refuses it with a nil ID. The
-/// staged import's context holds no row count. The
-/// unadopted-rows and dataset queries and their output samples decode,
-/// re-encode to their canonical bytes and satisfy the schema.
+/// staged import's context holds no row count. The unadopted-rows, dataset
+/// and import formats queries and their output samples decode, re-encode to
+/// their canonical bytes and satisfy the schema.
 #[test]
 fn cur_038_wire_vectors_round_trip() {
     round_trip(&CUR_038);
@@ -376,7 +377,11 @@ fn cur_038_wire_vectors_round_trip() {
         serde_json::from_slice(include_bytes!("../../../schemas/v1/contracts.json")).unwrap();
     let queries = fixture("queries.json");
     let outputs = fixture("query-outputs.json");
-    for (kind, sample) in [("QueryUnadopted", "unadopted"), ("QueryDataset", "dataset")] {
+    for (kind, sample) in [
+        ("QueryUnadopted", "unadopted"),
+        ("QueryDataset", "dataset"),
+        ("QueryImportFormats", "import_formats"),
+    ] {
         let query = (queries.as_array().unwrap().iter())
             .find(|q| q["kind"] == kind)
             .unwrap();
@@ -412,6 +417,12 @@ fn cur_038_wire_vectors_round_trip() {
         dataset.definition.household_timezone,
         SourceValue::Known("America/New_York".into())
     );
+    let QueryOutputV1::ImportFormats(formats) =
+        decode(&serde_json::to_vec(&outputs["import_formats"]).unwrap()).unwrap()
+    else {
+        panic!("the import formats")
+    };
+    assert_eq!(formats.formats.len(), 5);
 }
 
 fn round_trip(vectors: &[Vector]) {

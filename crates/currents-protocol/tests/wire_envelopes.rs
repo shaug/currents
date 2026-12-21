@@ -74,7 +74,8 @@ fn each_query_kind_carries_its_own_payload() {
             "QueryLots",
             "QueryUnrealized",
             "QueryUnadopted",
-            "QueryDataset"
+            "QueryDataset",
+            "QueryImportFormats"
         ]
     );
     let queries = fixture("queries.json");
@@ -96,6 +97,7 @@ fn each_query_kind_carries_its_own_payload() {
         unrealized,
         unadopted,
         dataset,
+        import_formats,
     ] = queries.as_array().unwrap().as_slice()
     else {
         panic!("one vector per query kind")
@@ -106,7 +108,8 @@ fn each_query_kind_carries_its_own_payload() {
     // suggestion query an account; another kind's payload is refused. An
     // allocation reads a valuation's arguments, each history its scope, and
     // a lot or unrealized read a position on a day. An unadopted-rows query
-    // reads only its basis and cursor, and a dataset query only its basis.
+    // reads only its basis and cursor, and a dataset or import formats query
+    // only its basis.
     for (kind, payload) in [
         ("QueryHistory", &position["value"]),
         ("QueryReview", &history["value"]),
@@ -130,6 +133,8 @@ fn each_query_kind_carries_its_own_payload() {
         ("QueryReview", &unadopted["value"]),
         ("QueryDataset", &unadopted["value"]),
         ("QueryUnadopted", &dataset["value"]),
+        ("QueryImportFormats", &unadopted["value"]),
+        ("QueryReview", &import_formats["value"]),
     ] {
         assert!(!decodes::<QueryV1>(
             &json!({"kind": kind, "value": payload})

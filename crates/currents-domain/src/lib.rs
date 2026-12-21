@@ -43,6 +43,7 @@ pub mod dependents;
 pub mod directory;
 pub mod history;
 pub mod holdings;
+pub mod import_formats;
 pub mod paging;
 pub mod position;
 pub mod reconciliation;
