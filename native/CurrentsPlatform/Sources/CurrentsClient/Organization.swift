@@ -100,7 +100,9 @@ public final class OrganizationModel {
     }
 
     /// Previews the inverse of the last committed change: each leg's
-    /// earlier value again, or a clear where the owner had set none.
+    /// earlier value again, or a clear where the owner had set none. Undo
+    /// runs from the Edit menu, so a refused undo stays on the approval
+    /// sheet rather than in `refusal`.
     public func undo() async {
         guard let inverse else { return }
         _ = await send(inverse, as: .undo)
@@ -132,9 +134,11 @@ public final class OrganizationModel {
         return await send(requests, as: .change(inverse: Self.inverse(field, legs)))
     }
 
-    /// Previews `values` as one `SetOrganization`. A refused preview drops
-    /// the command and keeps the refusal. It answers whether the preview
-    /// waits for approval.
+    /// Previews `values` as one `SetOrganization`. When the owner refuses a
+    /// change, `refusal` keeps the reason for the Organize sheet and the flow
+    /// returns to idle. When the owner refuses an undo, the flow stays
+    /// stopped so the approval sheet states the refusal, and `refusal` stays
+    /// nil. It answers whether the preview waits for approval.
     private func send(_ values: [[String: Any]], as kind: Pending) async -> Bool {
         guard ![.sending, .approving, .pending, .outcomeUnknown].contains(flow.state) else {
             refusal = "Finish the change in progress first."
@@ -144,6 +148,7 @@ public final class OrganizationModel {
         let operation: [String: Any] = ["kind": "SetOrganization", "value": ["records": [Any](), "values": values]]
         await flow.preview((try? JSONSerialization.data(withJSONObject: operation)) ?? Data())
         guard case .stopped(.refused(let refused)) = flow.state else { return flow.state == .previewed }
+        guard case .change = kind else { return false }
         refusal = "The owner refused this change (\(refused.errorClass.rawValue)" + (refused.field.map { " at \($0)" } ?? "") + ")."
         pending = nil
         flow.cancel()
