@@ -5,9 +5,9 @@ import SwiftUI
 /// The Mac app: one window that shows the owner's status, a new dataset's
 /// setup or else the accounts, their positions, evidence and
 /// reconciliation, the review inbox, the register, reports, the imported
-/// rows, the forecasts, the plan and the holdings, and a sheet for each
-/// change it makes, renaming and closing the selected account and recording
-/// its manual values included. It reaches the owner only through `XPCClient`
+/// rows, the forecasts, the plan, the holdings and backups, and a sheet for
+/// each change it makes, renaming and closing the selected account and
+/// recording its manual values included. It reaches the owner only through `XPCClient`
 /// as the `app` kind, and it restores no window content at launch.
 @main
 struct CurrentsApp: App {
@@ -35,6 +35,7 @@ struct CurrentsApp: App {
     @State private var valuing = false
     @State private var reconciliation: ReconciliationModel
     @State private var investments: InvestmentModel
+    @State private var backups: BackupStatusModel
     /// Whether the detail shows the selected account's reconciliation.
     @State private var reconciling = false
     @State private var selection: Sidebar?
@@ -99,6 +100,7 @@ struct CurrentsApp: App {
         ))
         _reconciliation = State(initialValue: ReconciliationModel(read: read, directory: directory, flow: commands))
         _investments = State(initialValue: InvestmentModel(read: read, directory: directory))
+        _backups = State(initialValue: BackupStatusModel(link: link, launcher: BundledHelper()))
     }
 
     /// The bundled authorization helper. Over a `FixtureLink`, which has no
@@ -250,6 +252,9 @@ struct CurrentsApp: App {
             Section("Investments") {
                 Text("Holdings").tag(Sidebar.holdings)
             }
+            Section("Backups") {
+                Text("Backups").tag(Sidebar.backups)
+            }
         }
         .sheet(isPresented: $addingCurrency) {
             AddCurrencyView(model: setup) { addingCurrency = false }
@@ -274,7 +279,8 @@ struct CurrentsApp: App {
     }
 
     /// The review inbox, the register, reports, the imported rows, the
-    /// forecasts, the plan or the holdings when the sidebar selects them, and otherwise the owner's status, the directory's reading and the
+    /// forecasts, the plan, the holdings or backups when the sidebar selects
+    /// them, and otherwise the owner's status, the directory's reading and the
     /// dataset's setup or else the positions.
     @ViewBuilder private var detail: some View {
         if selection == .review {
@@ -322,6 +328,8 @@ struct CurrentsApp: App {
                     await investments.load(effectiveEnd: today)
                 }
             }
+        } else if selection == .backups {
+            BackupStatusView(model: backups)
         } else {
             VStack(spacing: 16) {
                 OwnerStatusView(model: model)
@@ -410,10 +418,11 @@ struct CurrentsApp: App {
 }
 
 /// What the sidebar selects: an account, the review inbox, the register,
-/// reports, the imported rows, the forecasts, the plan or the holdings.
+/// reports, the imported rows, the forecasts, the plan, the holdings or
+/// backups.
 private enum Sidebar: Hashable {
     case account(UUID)
-    case review, register, reports, importedRows, forecasts, planning, holdings
+    case review, register, reports, importedRows, forecasts, planning, holdings, backups
 }
 
 #if DEBUG

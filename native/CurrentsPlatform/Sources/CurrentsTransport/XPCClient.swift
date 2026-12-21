@@ -201,6 +201,16 @@ public actor XPCClient {
         try await setup { proxy, reply in proxy.unlock(reason: reason, reply: reply) }
     }
 
+    /// Asks the owner for the open dataset's JSON `ProtectionReport` on a new
+    /// bootstrap connection. Answers nil while locked, when the owner
+    /// refuses this client, as it refuses every client but the app, or when
+    /// the call fails.
+    public func protection() async -> Data? {
+        try? await onBootstrap { (proxy: any OwnerBootstrap, reply: @escaping @Sendable (Data?) -> Void) in
+            proxy.protection(reply: reply)
+        }
+    }
+
     /// Makes one `create` or `unlock` call on a new bootstrap connection.
     private func setup(
         _ body: @Sendable (any OwnerBootstrap, @escaping @Sendable (Int) -> Void) -> Void
