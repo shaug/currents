@@ -18,10 +18,10 @@ public protocol PeerTrust: Sendable {
     func admitsOwner(_ connection: NSXPCConnection) -> Bool
 }
 
-/// A call that opens the dataset. Only the app may `create`; the app or
-/// the CLI may `unlock`.
+/// A bootstrap call only some clients make. Only the app may `create` or
+/// read `protection`; the app or the CLI may `unlock`.
 public enum SetupCall: Sendable {
-    case create, unlock
+    case create, unlock, protection
 }
 
 /// Admits a peer signed by the Currents team with the expected identifier.
@@ -84,10 +84,10 @@ public struct CodeSigningPeerTrust: PeerTrust {
     }
 
     /// The requirement that names the team and the app's identifier for
-    /// `create`, or the app's or the CLI's for `unlock`. Nil without a team
-    /// ID or one of those identifiers.
+    /// `create` and `protection`, or the app's or the CLI's for `unlock`.
+    /// Nil without a team ID or one of those identifiers.
     public func setupRequirement(for call: SetupCall) -> String? {
-        let kinds: [ClientKind] = call == .create ? [.app] : [.app, .cli]
+        let kinds: [ClientKind] = call == .unlock ? [.app, .cli] : [.app]
         let names = kinds.compactMap { identifiers[$0] }
         return names.count == kinds.count ? requirement(names) : nil
     }

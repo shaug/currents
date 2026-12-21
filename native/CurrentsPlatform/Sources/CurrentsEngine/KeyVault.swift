@@ -116,6 +116,9 @@ public protocol KeychainAdapter: Sendable {
     func add(_ secret: Data, service: String, account: String, protection: KeyProtection) throws
     /// Reads a generic password after the owner authenticates for `reason`.
     func read(service: String, account: String, reason: String) throws -> Data
+    /// Whether a generic password exists, without asking the owner to
+    /// authenticate.
+    func contains(service: String, account: String) -> Bool
     func delete(service: String, account: String) throws
 }
 
@@ -130,6 +133,9 @@ public protocol KeyVault: Sendable {
     /// Reads the recovery key's device copy after the owner authenticates
     /// for `reason`.
     func loadRecoveryKey(keyID: UUID, reason: String) async throws -> DatasetKeyHandle
+    /// Whether the recovery key's device copy is stored, without asking the
+    /// owner to authenticate.
+    func storesRecoveryKey(keyID: UUID) async -> Bool
     /// Deletes the dataset and recovery keys stored under `keyID`.
     func retireKey(keyID: UUID) async throws
 }
@@ -167,6 +173,10 @@ public actor KeychainKeyVault: KeyVault {
         try DatasetKeyHandle(copying: keychain.read(service: Self.services.recovery, account: keyID.keyHex, reason: reason))
     }
 
+    public func storesRecoveryKey(keyID: UUID) -> Bool {
+        keychain.contains(service: Self.services.recovery, account: keyID.keyHex)
+    }
+
     public func retireKey(keyID: UUID) throws {
         for service in [Self.services.dataset, Self.services.recovery] {
             do {
@@ -200,6 +210,18 @@ public struct SystemKeychain: KeychainAdapter {
         try check(SecItemCopyMatching(item as CFDictionary, &result))
         guard let data = result as? Data else { throw KeyVaultError.malformed }
         return data
+    }
+
+    /// Reads the item's attributes with a context that may not prompt, so
+    /// a protected item answers `errSecInteractionNotAllowed`.
+    public func contains(service: String, account: String) -> Bool {
+        let context = LAContext()
+        context.interactionNotAllowed = true
+        var item = query(service, account)
+        item[kSecReturnAttributes] = true
+        item[kSecUseAuthenticationContext] = context
+        let status = SecItemCopyMatching(item as CFDictionary, nil)
+        return status == errSecSuccess || status == errSecInteractionNotAllowed
     }
 
     public func delete(service: String, account: String) throws {

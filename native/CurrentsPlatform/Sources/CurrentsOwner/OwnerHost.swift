@@ -1,6 +1,7 @@
 import CurrentsEngine
 import CurrentsTransport
 import Foundation
+import Synchronization
 
 public enum OwnerError: Error, Equatable, Sendable {
     /// Another owner holds the lock on this Application Support directory.
@@ -25,12 +26,23 @@ private struct OwnerRecord: Codable {
     }
 }
 
+/// The engine calls an `OwnerHost` makes. `EngineActor` is the real one.
+public typealias OwnerEngine = BackupEngine & DatasetEngine & SessionEngine
+
 /// The owner process's host. It holds the one-owner lock on an Application
-/// Support directory, one `LockCoordinator` over one engine, and the
-/// `OwnerService` whose clients a lock disconnects first.
+/// Support directory, one `LockCoordinator` over one engine, the
+/// `OwnerService` whose clients a lock disconnects first, and one
+/// `BackupScheduler` and one `BackupSetup` over the same coordinator,
+/// engine and vault. The scheduler ticks and starts its timer after each
+/// create and unlock, and a lock stops it.
 public actor OwnerHost {
     public let coordinator: LockCoordinator
     public let service: OwnerService
+    let scheduler: BackupScheduler
+    private let setup: BackupSetup
+    /// The setup's owner, which holds the key `setUpBackups` shows and the
+    /// key `proveRecoveryKey` types.
+    private let setupOwner: HelperOwner
     /// `owner.lock`, open and locked while the host runs.
     private var lockFile: Int32?
     /// The Application Support directory `start` took.
@@ -53,13 +65,24 @@ public actor OwnerHost {
     /// The default `trust` refuses every peer.
     public init(
         vault: any KeyVault,
-        engine: any DatasetEngine & SessionEngine,
+        engine: any OwnerEngine,
         trust: any PeerTrust = CodeSigningPeerTrust(teamID: nil, identifiers: [:])
     ) {
-        service = OwnerService(engine: engine, trust: trust) {
-            LockCoordinator(vault: vault, engine: engine, willLock: $0)
+        let built = Mutex(BackupScheduler?.none)
+        service = OwnerService(engine: engine, trust: trust) { disconnect in
+            LockCoordinator(vault: vault, engine: engine, willLock: {
+                await disconnect()
+                await built.withLock { $0 }?.stop()
+            })
         }
         coordinator = service.coordinator
+        // The timer's owner types no key, so a tick that needs one backs
+        // up nothing until the helper calls `backUp(typed:)`.
+        let scheduler = BackupScheduler(coordinator: coordinator, engine: engine, vault: vault, owner: HelperOwner())
+        let setupOwner = HelperOwner()
+        built.withLock { $0 = scheduler }
+        (self.scheduler, self.setupOwner) = (scheduler, setupOwner)
+        setup = BackupSetup(coordinator: coordinator, engine: engine, vault: vault, owner: setupOwner)
     }
 
     /// Creates `<applicationSupport>/Currents` at 0700 if it is missing,
@@ -109,6 +132,7 @@ public actor OwnerHost {
             _ = await coordinator.lock(reason: .explicit)
             throw error
         }
+        await startBackups()
     }
 
     /// Reads the dataset ID from `owner.json` and the key ID from the
@@ -125,6 +149,44 @@ public actor OwnerHost {
         else { throw OwnerError.noDataset }
         let location = DatasetLocation(applicationSupport: support, datasetID: record.datasetID, keyID: keyID)
         try await coordinator.unlock(location, reason: reason)
+        await startBackups()
+    }
+
+    /// Starts the scheduler's timer, and ticks once without holding up the
+    /// caller.
+    private func startBackups() async {
+        await scheduler.start()
+        Task { [scheduler] in await scheduler.tick() }
+    }
+
+    /// The open dataset's `ProtectionReport` as JSON, or nil while locked.
+    func protection() async -> Data? {
+        guard let report = await scheduler.report() else { return nil }
+        return try? JSONEncoder().encode(report)
+    }
+
+    /// Sets backups up into the folder at the absolute path `destination`,
+    /// and answers the key `BackupSetup.start` showed.
+    func setUpBackups(destination: String) async -> (key: String?, code: BackupCode) {
+        guard destination.hasPrefix("/") else { return (nil, .failed) }
+        setupOwner.shown = nil
+        let code = await BackupCode { try await setup.start(destination: URL(fileURLWithPath: destination, isDirectory: true)) }
+        return (code == .ok ? setupOwner.shown : nil, code)
+    }
+
+    /// Runs `BackupSetup.prove()` with `key` as the owner's typed answer.
+    func proveRecoveryKey(_ key: String) async -> BackupCode {
+        setupOwner.typed = key
+        defer { setupOwner.typed = nil }
+        return await BackupCode { try await setup.prove() }
+    }
+
+    func keepDeviceCopy(_ keep: Bool) async -> BackupCode {
+        await BackupCode { try await setup.saveDeviceCopy(consent: keep) }
+    }
+
+    func backUp(typed key: String) async -> BackupCode {
+        await BackupCode { try await scheduler.backUp(typed: key) }
     }
 
     /// `owner.json` under `applicationSupport`.
@@ -165,5 +227,49 @@ public actor OwnerHost {
         guard let file = lockFile else { return }
         (lockFile, stopping) = (nil, false)
         close(file)
+    }
+}
+
+/// The `BackupOwner` the host gives its scheduler and its setup. It shows
+/// and asks the owner nothing: the authorization helper does. It keeps the
+/// key the setup shows, and answers `typed` when asked for the key.
+final class HelperOwner: BackupOwner {
+    private let state = Mutex((shown: String?.none, typed: String?.none))
+    var shown: String? {
+        get { state.withLock { $0.shown } }
+        set { state.withLock { $0.shown = newValue } }
+    }
+    var typed: String? {
+        get { state.withLock { $0.typed } }
+        set { state.withLock { $0.typed = newValue } }
+    }
+
+    func show(recoveryKey: String) { shown = recoveryKey }
+    func warnOfKeyLoss() {}
+    func typeRecoveryKey() -> String? { typed }
+    func show(_ report: ProtectionReport) {}
+    func warnOfWrongKey() {}
+    func askToSetUpAgain() {}
+}
+
+extension BackupCode {
+    /// The code for how `call` ended: a malformed key or a refused restore
+    /// check is a wrong key, and a missing setup key or backup asks to set up
+    /// again.
+    init(_ call: @Sendable () async throws -> Void) async {
+        do {
+            try await call()
+            self = .ok
+        } catch BackupSetupError.locked {
+            self = .locked
+        } catch BackupSetupError.noKey, BackupSetupError.setUpAgain {
+            self = .setUpAgain
+        } catch KeyVaultError.malformed {
+            self = .wrongKey
+        } catch let error as EngineError where error == .refused {
+            self = .wrongKey
+        } catch {
+            self = .failed
+        }
     }
 }
