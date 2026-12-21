@@ -972,3 +972,94 @@ extension RegisterBasis: Decodable {}
 public enum RefundDating: String, CaseIterable, Decodable, Sendable {
     case actualDate = "ActualDate", restated = "Restated"
 }
+
+/// One page of the claims on the queried accounts, which a `QueryClaims`
+/// answers, in claim ID order, and the next page's cursor, nil on the last.
+public struct ClaimsPageV1: QueryOutput {
+    public static let kind = "Claims"
+    public let claims: [ClaimReadV1]
+    public let nextCursor: String?
+
+    private enum CodingKeys: String, CodingKey { case claims, nextCursor = "next_cursor" }
+}
+
+/// One claim at the query's basis: its record, its lifecycle status, the
+/// inputs that changed since it was recorded, and the owner's confirmation
+/// or dispute, if any.
+public struct ClaimReadV1: Decodable, Sendable {
+    public let claim: Claim
+    public let status: ReconciliationStatus
+    public let applicability: Applicability
+    public let disposition: Disposition?
+
+    /// The recorded claim: its kind, such as `Balance`, its interval, the
+    /// evidence it compared, its differences and the reasons it is only
+    /// partially supported. A confirmation or dispute names its
+    /// `dependencyDigest`, 64 lowercase hexadecimal digits.
+    public struct Claim: Decodable, Sendable {
+        public let id: UUID
+        public let kind: String
+        public let cutoffs: DateScope
+        public let evidenceDependencies: [UUID]
+        public let dependencyDigest: String
+        public let differences: [Amount]
+        public let reasons: [ClaimReason]
+
+        private enum CodingKeys: String, CodingKey {
+            case id, kind, cutoffs, evidenceDependencies = "evidence_dependencies"
+            case dependencyDigest = "dependency_digest", differences, reasons
+        }
+    }
+
+    /// The inputs that changed since the claim was recorded, each named as
+    /// the engine names it, such as `ScopeActivity`; empty while it still
+    /// applies.
+    public struct Applicability: Decodable, Sendable {
+        public let invalidations: [String]
+
+        private enum Key: String, CodingKey { case kind, value }
+
+        public init(from decoder: any Decoder) throws {
+            let applicability = try decoder.container(keyedBy: Key.self)
+            switch try applicability.decode(String.self, forKey: .kind) {
+            case "Current": invalidations = []
+            case "Invalidated": invalidations = try applicability.decode([String].self, forKey: .value)
+            default: throw DecodingError.dataCorruptedError(forKey: .kind, in: applicability, debugDescription: "unknown applicability")
+            }
+        }
+    }
+
+    /// The owner's `ConfirmedForScope` or `Disputed`, and its reason.
+    public struct Disposition: Decodable, Sendable {
+        public let disposition: String
+        public let reason: String
+    }
+}
+
+/// A claim's lifecycle status.
+public enum ReconciliationStatus: String, Decodable, Sendable {
+    case proposed = "Proposed", partiallySupported = "PartiallySupported", confirmedForScope = "ConfirmedForScope"
+    case disputed = "Disputed", superseded = "Superseded"
+}
+
+/// Why a claim is only partially supported, by the name the engine gives
+/// it, such as `UnexplainedResidual`. A reason that names a source line or
+/// leg keeps only its name.
+public struct ClaimReason: Decodable, Equatable, Sendable {
+    public let name: String
+
+    /// A reason's line or leg, which the view does not show.
+    private struct Skipped: Decodable {
+        init(from decoder: any Decoder) {}
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let reason = try decoder.singleValueContainer()
+        let name = try? reason.decode(String.self)
+        let tagged = name == nil ? try? reason.decode([String: Skipped].self) : nil
+        guard let name = name ?? tagged.flatMap({ $0.count == 1 ? $0.keys.first : nil }) else {
+            throw DecodingError.dataCorruptedError(in: reason, debugDescription: "unknown reason")
+        }
+        self.name = name
+    }
+}
