@@ -1707,6 +1707,28 @@
         ],
         "next_cursor": null
       }
+    },
+    "dataset": {
+      "kind": "Dataset",
+      "value": {
+        "definition": {
+          "id": "00000000-0000-0000-0000-000000000001",
+          "household_timezone": {
+            "state": "Known",
+            "value": "America/New_York"
+          },
+          "reporting_currency": "00000000-0000-0000-0000-000000000001",
+          "unit_catalog": "00000000-0000-0000-0000-000000000101"
+        },
+        "dataset_policy": {
+          "identity": "00000000-0000-0000-0000-000000000104",
+          "version": 1
+        },
+        "date_conversion_policy": {
+          "identity": "00000000-0000-0000-0000-000000000103",
+          "version": 1
+        }
+      }
     }
   },
   "dtos": {

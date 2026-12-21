@@ -603,6 +603,9 @@ impl CommandPlanner for DomainPlanner {
                 &q.basis,
                 q.page_cursor.as_deref(),
             )?),
+            QueryV1::QueryDataset(q) => {
+                QueryOutputV1::Dataset(DatasetEngine::query(state, &q.basis)?)
+            }
             _ => return Err(EngineError::version()),
         };
         Ok(QueryResponseV1 {
