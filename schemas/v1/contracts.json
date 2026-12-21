@@ -129129,6 +129129,63 @@
                 "value"
               ],
               "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "kind": {
+                  "const": "ImportFormats"
+                },
+                "value": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "formats": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "kind": {
+                            "maxLength": 1048576,
+                            "type": "string"
+                          },
+                          "parameters": {
+                            "enum": [
+                              "Unit",
+                              "Holdings",
+                              "Rates"
+                            ],
+                            "type": "string"
+                          },
+                          "parser_versions": {
+                            "items": {
+                              "maxLength": 1048576,
+                              "type": "string"
+                            },
+                            "maxItems": 16384,
+                            "type": "array"
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "parser_versions",
+                          "parameters"
+                        ],
+                        "type": "object"
+                      },
+                      "maxItems": 16384,
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "formats"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "kind",
+                "value"
+              ],
+              "type": "object"
             }
           ]
         },
@@ -131568,6 +131625,106 @@
                 "basis",
                 "listing",
                 "page_cursor"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "kind",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "QueryImportFormats"
+            },
+            "value": {
+              "additionalProperties": false,
+              "properties": {
+                "basis": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "dataset_id": {
+                      "format": "uuid",
+                      "not": {
+                        "const": "00000000-0000-0000-0000-000000000000"
+                      },
+                      "type": "string"
+                    },
+                    "effective_scope": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "basis": {
+                          "enum": [
+                            "Effective",
+                            "Posting"
+                          ],
+                          "type": "string"
+                        },
+                        "end": {
+                          "format": "date",
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "start": {
+                          "format": "date",
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "start",
+                        "end",
+                        "basis"
+                      ],
+                      "type": "object"
+                    },
+                    "evaluation_instant": {
+                      "format": "date-time",
+                      "type": "string"
+                    },
+                    "query_semantics_version": {
+                      "maximum": 4294967295,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "selection_policy_version": {
+                      "maximum": 4294967295,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "through_commit": {
+                      "maxLength": 20,
+                      "pattern": "^(0|[1-9][0-9]{0,19})$",
+                      "type": "string"
+                    },
+                    "unit_catalog_version": {
+                      "maximum": 4294967295,
+                      "minimum": 0,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "dataset_id",
+                    "through_commit",
+                    "effective_scope",
+                    "evaluation_instant",
+                    "query_semantics_version",
+                    "selection_policy_version",
+                    "unit_catalog_version"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "basis"
               ],
               "type": "object"
             }
@@ -200735,6 +200892,106 @@
                     "value"
                   ],
                   "type": "object"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "kind": {
+                      "const": "QueryImportFormats"
+                    },
+                    "value": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "basis": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "dataset_id": {
+                              "format": "uuid",
+                              "not": {
+                                "const": "00000000-0000-0000-0000-000000000000"
+                              },
+                              "type": "string"
+                            },
+                            "effective_scope": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "basis": {
+                                  "enum": [
+                                    "Effective",
+                                    "Posting"
+                                  ],
+                                  "type": "string"
+                                },
+                                "end": {
+                                  "format": "date",
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
+                                },
+                                "start": {
+                                  "format": "date",
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "start",
+                                "end",
+                                "basis"
+                              ],
+                              "type": "object"
+                            },
+                            "evaluation_instant": {
+                              "format": "date-time",
+                              "type": "string"
+                            },
+                            "query_semantics_version": {
+                              "maximum": 4294967295,
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "selection_policy_version": {
+                              "maximum": 4294967295,
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "through_commit": {
+                              "maxLength": 20,
+                              "pattern": "^(0|[1-9][0-9]{0,19})$",
+                              "type": "string"
+                            },
+                            "unit_catalog_version": {
+                              "maximum": 4294967295,
+                              "minimum": 0,
+                              "type": "integer"
+                            }
+                          },
+                          "required": [
+                            "dataset_id",
+                            "through_commit",
+                            "effective_scope",
+                            "evaluation_instant",
+                            "query_semantics_version",
+                            "selection_policy_version",
+                            "unit_catalog_version"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "basis"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "value"
+                  ],
+                  "type": "object"
                 }
               ]
             }
@@ -220394,6 +220651,63 @@
                             "scenarios",
                             "runs",
                             "next_cursor"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "kind",
+                        "value"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "kind": {
+                          "const": "ImportFormats"
+                        },
+                        "value": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "formats": {
+                              "items": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "kind": {
+                                    "maxLength": 1048576,
+                                    "type": "string"
+                                  },
+                                  "parameters": {
+                                    "enum": [
+                                      "Unit",
+                                      "Holdings",
+                                      "Rates"
+                                    ],
+                                    "type": "string"
+                                  },
+                                  "parser_versions": {
+                                    "items": {
+                                      "maxLength": 1048576,
+                                      "type": "string"
+                                    },
+                                    "maxItems": 16384,
+                                    "type": "array"
+                                  }
+                                },
+                                "required": [
+                                  "kind",
+                                  "parser_versions",
+                                  "parameters"
+                                ],
+                                "type": "object"
+                              },
+                              "maxItems": 16384,
+                              "type": "array"
+                            }
+                          },
+                          "required": [
+                            "formats"
                           ],
                           "type": "object"
                         }

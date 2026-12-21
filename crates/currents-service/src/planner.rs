@@ -8,6 +8,7 @@ use currents_domain::catalog::CatalogEngine;
 use currents_domain::correction::CorrectionEngine;
 use currents_domain::dataset::DatasetEngine;
 use currents_domain::history::HistoryEngine;
+use currents_domain::import_formats::ImportFormatsEngine;
 use currents_domain::investments::{BasisEngine, InvestmentEngine, ValuationEngine};
 use currents_domain::matches::MatchEngine;
 use currents_domain::organization::OrganizationEngine;
@@ -613,6 +614,9 @@ impl CommandPlanner for DomainPlanner {
                 q.listing,
                 q.page_cursor.as_deref(),
             )?),
+            QueryV1::QueryImportFormats(q) => {
+                QueryOutputV1::ImportFormats(ImportFormatsEngine::query(state, &q.basis)?)
+            }
             _ => return Err(EngineError::version()),
         };
         Ok(QueryResponseV1 {
