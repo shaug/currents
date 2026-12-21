@@ -172,3 +172,101 @@ public struct ApprovalHelper: Sendable {
         await client.session == nil ? .ownerUnavailable : .noPending
     }
 }
+
+/// What the helper shows and asks the owner while it sets up backups or
+/// backs up with a typed key.
+public protocol BackupPresenter: Sendable {
+    /// Asks for the backup folder, and answers nil when the owner cancels.
+    func chooseFolder() async -> URL?
+    /// Shows the new recovery key once, with the warning that losing every
+    /// copy of it loses the dataset.
+    func show(recoveryKey: String) async
+    /// Asks the owner to type the recovery key, and answers nil when the
+    /// owner cancels.
+    func typeRecoveryKey() async -> String?
+    /// Asks whether this Mac keeps a copy of the key in the Keychain.
+    func keepsDeviceCopy() async -> Bool
+}
+
+/// How one `BackupHelper` run ended. Each raw value is the helper's exit
+/// status.
+public enum BackupOutcome: Int32, Sendable {
+    case done = 0
+    /// The owner cancelled a panel or a field.
+    case cancelled = 1
+    case notAuthenticated = 2
+    case wrongKey = 4
+    /// The owner sets backups up again.
+    case setUpAgain = 5
+    case locked = 6
+    case failed = 7
+    /// `EX_UNAVAILABLE`: the helper could not connect to the owner process,
+    /// or the connection dropped.
+    case ownerUnavailable = 69
+
+    init(_ code: BackupCode?) {
+        self = switch code {
+        case .ok: .done
+        case .locked: .locked
+        case .wrongKey: .wrongKey
+        case .setUpAgain: .setUpAgain
+        case .failed: .failed
+        case nil: .ownerUnavailable
+        }
+    }
+}
+
+/// Sets backups up, or backs up with a typed recovery key, for the owner.
+/// Each run first asks the owner to authenticate, and sends the owner
+/// process nothing until the owner has, and has answered the first panel or
+/// field. The key passes only between the owner process and the helper.
+/// `client` must be an authorization helper's client.
+public struct BackupHelper: Sendable {
+    /// The reason LocalAuthentication shows the owner.
+    public static let reason = "manage Currents backups"
+
+    let client: XPCClient
+    let presenter: any BackupPresenter
+    let authenticator: any OwnerAuthenticator
+
+    public init(client: XPCClient, presenter: any BackupPresenter, authenticator: any OwnerAuthenticator) {
+        (self.client, self.presenter, self.authenticator) = (client, presenter, authenticator)
+    }
+
+    /// Asks for the folder, has the owner process set backups up there,
+    /// shows the key it answers, has it check the key the owner types back,
+    /// and has it keep a Keychain copy when the owner says so.
+    public func setUp() async -> BackupOutcome {
+        guard await authenticator.authenticate(reason: Self.reason) else { return .notAuthenticated }
+        guard let folder = await presenter.chooseFolder() else { return .cancelled }
+        if let failure = await connect() { return failure }
+        guard let (key, code) = await client.setUpBackups(destination: folder.path) else { return .ownerUnavailable }
+        guard let key, code == .ok else { return BackupOutcome(code == .ok ? .failed : code) }
+        await presenter.show(recoveryKey: key)
+        guard let typed = await presenter.typeRecoveryKey() else { return .cancelled }
+        let proved = await client.proveRecoveryKey(typed)
+        guard proved == .ok else { return BackupOutcome(proved) }
+        return BackupOutcome(await client.keepDeviceCopy(await presenter.keepsDeviceCopy()))
+    }
+
+    /// Asks the owner to type the key, and has the owner process back up
+    /// with it.
+    public func backUp() async -> BackupOutcome {
+        guard await authenticator.authenticate(reason: Self.reason) else { return .notAuthenticated }
+        guard let typed = await presenter.typeRecoveryKey() else { return .cancelled }
+        if let failure = await connect() { return failure }
+        return BackupOutcome(await client.backUp(typed: typed))
+    }
+
+    /// Connects, and answers how the run ends when it cannot.
+    private func connect() async -> BackupOutcome? {
+        do {
+            _ = try await client.connect()
+            return nil
+        } catch XPCClientError.locked {
+            return .locked
+        } catch {
+            return .ownerUnavailable
+        }
+    }
+}

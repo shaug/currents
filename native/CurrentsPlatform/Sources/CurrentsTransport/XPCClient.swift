@@ -38,7 +38,8 @@ public enum OwnerAnswer: Equatable, Sendable {
 /// before it sends anything but `hello`, and returns a new session. When a
 /// connection drops, its session is gone for good: nothing reconnects until
 /// the caller calls `connect()` again. An authorization helper's client
-/// speaks `OwnerApproval` and asks only `pending` and `approve`; every other
+/// speaks `OwnerApproval` and asks only `pending`, `approve` and the backup
+/// calls; every other
 /// kind speaks `OwnerSession` and asks only `send`.
 public actor XPCClient {
     private let client: ClientKind
@@ -137,6 +138,53 @@ public actor XPCClient {
             return false
         }
         return approved
+    }
+
+    /// Asks the owner to set backups up into the folder at the absolute path
+    /// `destination`, and answers the new recovery key, or nil, and the
+    /// owner's code. The backup calls answer nil when the client is not an
+    /// authorization helper's, sending nothing, or when the connection fails
+    /// before the reply, which drops the session.
+    public func setUpBackups(destination: String) async -> (key: String?, code: BackupCode)? {
+        let reply = await onApproval { (proxy: any OwnerApproval, reply: @escaping @Sendable ((String?, Int)) -> Void) in
+            proxy.setUpBackups(destination: destination) { reply(($0, $1)) }
+        }
+        return reply.map { ($0.0, BackupCode(rawValue: $0.1) ?? .failed) }
+    }
+
+    /// Asks the owner to check the backup `setUpBackups` made against the
+    /// typed `key`.
+    public func proveRecoveryKey(_ key: String) async -> BackupCode? {
+        await code { proxy, reply in proxy.proveRecoveryKey(key, reply: reply) }
+    }
+
+    /// Asks the owner to keep the proved key in the Keychain, or not.
+    public func keepDeviceCopy(_ keep: Bool) async -> BackupCode? {
+        await code { proxy, reply in proxy.keepDeviceCopy(keep, reply: reply) }
+    }
+
+    /// Asks the owner to back up with the typed `key`.
+    public func backUp(typed key: String) async -> BackupCode? {
+        await code { proxy, reply in proxy.backUp(typed: key, reply: reply) }
+    }
+
+    /// Makes one backup call that answers a `BackupCode` raw value.
+    private func code(
+        _ body: @Sendable (any OwnerApproval, @escaping @Sendable (Int) -> Void) -> Void
+    ) async -> BackupCode? {
+        await onApproval(body).map { BackupCode(rawValue: $0) ?? .failed }
+    }
+
+    /// Makes one call on an authorization helper's session.
+    private func onApproval<Reply: Sendable>(
+        _ body: @Sendable (any OwnerApproval, @escaping @Sendable (Reply) -> Void) -> Void
+    ) async -> Reply? {
+        guard approves, let link = live() else { return nil }
+        guard case .success(let reply) = await call(link, body) else {
+            link.close()
+            return nil
+        }
+        return reply
     }
 
     /// Asks the owner to make the user's one dataset and open it. The owner
