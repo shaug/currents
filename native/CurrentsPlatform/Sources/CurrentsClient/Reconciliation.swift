@@ -27,7 +27,7 @@ public struct ClaimRow: Equatable, Identifiable, Sendable {
     public let notes: [String]
     /// The digest a confirmation or dispute names.
     public let digest: String
-    /// Only a `Proposed` claim can be confirmed.
+    /// Only a `Proposed` claim that still applies can be confirmed.
     public let canConfirm: Bool
     /// A `Proposed` or `PartiallySupported` claim can be disputed.
     public let canDispute: Bool
@@ -53,7 +53,7 @@ public struct ClaimRow: Equatable, Identifiable, Sendable {
         }
         self.notes = notes
         digest = claim.dependencyDigest
-        canConfirm = read.status == .proposed
+        canConfirm = read.status == .proposed && read.applicability.invalidations.isEmpty
         canDispute = read.status == .proposed || read.status == .partiallySupported
     }
 
