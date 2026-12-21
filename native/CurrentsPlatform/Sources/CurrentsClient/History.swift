@@ -130,7 +130,10 @@ public final class HistoryModel {
         let names = directory.reading.value
         self.reading = reading.map { Self.register($0, filter.basis, names, after: earlier) }
         nextCursor = reading.value?.nextCursor
-        if let page = reading.value { items = (earlier == nil ? [] : items) + page.items + page.unknownDateBucket }
+        // A first page that fails to read lists no legs, so no stale value
+        // reaches a selection.
+        if earlier == nil { items = [] }
+        if let page = reading.value { items += page.items + page.unknownDateBucket }
         if earlier == nil, let basis = reading.basis { first = (filter, basis) }
     }
 
