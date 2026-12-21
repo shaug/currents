@@ -158,6 +158,17 @@ struct ExactDecimal {
         self.init(coefficient: coefficient, scale: parts.count == 2 ? parts[1].count : 0)
     }
 
+    /// The owner's `text` with an optional leading minus.
+    init?(signed text: String) {
+        let text = text.trimmingCharacters(in: .whitespaces)
+        guard text.hasPrefix("-") else {
+            self.init(text: text)
+            return
+        }
+        guard let negated = ExactDecimal(text: String(text.dropFirst()))?.negated else { return nil }
+        self = negated
+    }
+
     init?(_ amount: Amount) {
         guard let coefficient = Int(amount.coefficient) else { return nil }
         self.init(coefficient: coefficient, scale: amount.scale)
@@ -173,6 +184,14 @@ struct ExactDecimal {
         guard let a = left.coefficient(at: scale), let b = right.coefficient(at: scale) else { return nil }
         let (sum, overflow) = a.addingReportingOverflow(b)
         return overflow ? nil : ExactDecimal(coefficient: sum, scale: scale)
+    }
+
+    /// The decimal as the owner reads it, such as -600 or 15.5.
+    var text: String {
+        let digits = String(coefficient.magnitude)
+        let padded = String(repeating: "0", count: max(0, scale + 1 - digits.count)) + digits
+        let body = scale == 0 ? padded : "\(padded.dropLast(scale)).\(padded.suffix(scale))"
+        return coefficient < 0 ? "-" + body : body
     }
 
     /// The amount in `unit` as the engine writes it.
