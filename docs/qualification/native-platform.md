@@ -61,8 +61,9 @@ tests` JSON, rejects missing/skipped/failed or duplicate test cases, and require
 `cur_037_1()`, `cur_037_1_evidence()`, `cur_037_2()`, `cur_037_2_mark()`,
 `cur_037_history_register()`, `cur_037_history_reports()`,
 `cur_037_report_paging()`, `cur_037_history_trends()`, `cur_038_setup()`,
-`cur_038_accounts()`, `cur_038_import()`, `cur_038_adoption()`,
-`cur_038_loan_payment()` and `cur_038_reconciliation()`. The
+`cur_038_accounts()`, `cur_038_account_revisions()`, `cur_038_import()`,
+`cur_038_adoption()`, `cur_038_loan_payment()`, `cur_038_forecast()` and
+`cur_038_reconciliation()`. The
 `CurrentsSynthetic` plan turns on Address
 Sanitizer for every test it runs. A macOS entry without exactly one
 `rust_build` receipt that has those arguments and exit 0 fails evaluation. The
@@ -337,6 +338,19 @@ offers only the directory's currency units. With no share, or a share outside
 Asset, USD and share 1 sends the recorded `Preview` and `Submit` of an
 External `SetAccountCatalog`. The directory then lists the account, and its
 position row names an unknown opening. It opens no dataset.
+`cur_038_account_revisions()` in the same file replays
+`fixtures/native/v1/account-revisions-journey.json`, which
+`cur_038_account_revisions_fixture` records on a dataset with "Synthetic
+checking", an External account with one alias, "Synthetic dining" and one
+adopted leg on checking, with the fixture's command and record IDs and a fake
+helper. `AccountSetupModel` reads the catalog with `QueryCatalog`. Renaming
+checking to "Synthetic joint checking" sends the recorded `Preview` and
+`Submit` of a `SetAccountCatalog` whose `prior_revision`, ownership, origin
+and aliases equal checking's catalog entry, and the directory then lists the
+new name. Close sends lifecycle `Closed` the same way, and checking's register
+still lists its leg. After another client renames checking, the owner refuses
+a rename on `prior_revision`; the model reads the catalog again and says the
+account changed. It opens no dataset.
 `cur_038_import()` in `native/Tests/ImportTests.swift` replays
 `fixtures/native/v1/import-journey.json`, which `cur_038_import_fixture`
 records on a dataset set up with EUR and USD, with the fixture's command and
@@ -383,6 +397,17 @@ unresolved"; the preview then puts 180.00 USD on it, and the loan's position
 moves by 1,000.00 USD. The owner refuses a third row as principal 1,200.00,
 interest 0.00 and fee 20.00 at `unresolved_account`; the sheet stays open with
 the refusal and nothing is submitted. It opens no dataset.
+`cur_038_forecast()` in `native/Tests/ForecastTests.swift` replays
+`fixtures/native/v1/forecast-journey.json`, which `cur_038_forecast_fixture`
+records: checking holds 2,500.00 USD on 31 December and 1,000.00 USD on
+31 January, and the scenario names a monthly rent, a transfer to savings,
+which has no balance, and January spending. A one-month run from 1 January
+2027 sends one `RunForecast` that names each listed version and shows
+checking's minimum of 900.00 USD on 31 January, the coverage and the
+assumption. Save sends the run back in one `SaveForecast` `Preview` and one
+`Submit`, and the Saved list shows it. A 12-month run shows savings omitted
+and December's rent match unresolved. On 1 February, Compare shows each
+prediction of 900.00 USD beside the actual 1,000.00 USD. It opens no dataset.
 `cur_038_reconciliation()` in `native/Tests/ReconciliationTests.swift` replays
 `fixtures/native/v1/reconciliation-journey.json`, which
 `cur_038_reconciliation_fixture` records on a checking account with posted

@@ -4,9 +4,9 @@ import SwiftUI
 
 /// The Mac app: one window that shows the owner's status, a new dataset's
 /// setup or else the accounts, their positions, evidence and
-/// reconciliation, the review
-/// inbox, the register, reports and the imported rows, and a sheet for each
-/// change it makes. It reaches the owner only through
+/// reconciliation, the review inbox, the register, reports, the imported
+/// rows and the forecasts, and a sheet for each change it makes, renaming and
+/// closing the selected account included. It reaches the owner only through
 /// `XPCClient` as the `app` kind, and it restores no window content at launch.
 @main
 struct CurrentsApp: App {
@@ -22,9 +22,13 @@ struct CurrentsApp: App {
     @State private var addingCurrency = false
     @State private var accounts: AccountSetupModel
     @State private var addingAccount = false
+    /// The account the Rename sheet renames, and the name it shows.
+    @State private var renaming: UUID?
+    @State private var newName = ""
     @State private var imports: ImportModel
     @State private var importing = false
     @State private var importedRows: ImportedRowsModel
+    @State private var forecasts: ForecastModel
     @State private var reconciliation: ReconciliationModel
     /// Whether the detail shows the selected account's reconciliation.
     @State private var reconciling = false
@@ -78,11 +82,12 @@ struct CurrentsApp: App {
             directory: directory, flow: commands, timezone: TimeZone.current.identifier,
             currency: Locale.current.currency?.identifier, newID: newRecordID
         ))
-        _accounts = State(initialValue: AccountSetupModel(directory: directory, flow: commands, newID: newRecordID))
+        _accounts = State(initialValue: AccountSetupModel(read: read, directory: directory, flow: commands, newID: newRecordID))
         _imports = State(initialValue: ImportModel(read: read, directory: directory, flow: commands, newID: newRecordID))
         _importedRows = State(initialValue: ImportedRowsModel(
             read: read, directory: directory, flow: commands, newID: newRecordID
         ))
+        _forecasts = State(initialValue: ForecastModel(read: read, directory: directory, flow: commands))
         _reconciliation = State(initialValue: ReconciliationModel(read: read, directory: directory, flow: commands))
     }
 
@@ -121,6 +126,7 @@ struct CurrentsApp: App {
                     await imports.afterCommand()
                     if await importedRows.afterCommand() { await positions.load(effectiveEnd: today) }
                     await review.afterCommand()
+                    await forecasts.afterCommand()
                     await reconciliation.afterCommand()
                 }
             }
@@ -128,6 +134,7 @@ struct CurrentsApp: App {
                 await model.refresh()
                 await directory.load()
                 await positions.load(effectiveEnd: today)
+                await accounts.loadCatalog(effectiveEnd: today)
             }
             // The Adopt as Loan Payment sheet shows its own refusals.
             .sheet(isPresented: Binding { commands.state != .idle && importedRows.loanPayment == nil } set: {
@@ -156,12 +163,20 @@ struct CurrentsApp: App {
                     .disabled(directory.reading.value == nil || setup.needed || commands.state != .idle)
                 Button("New Account…") { addingAccount = true }
                     .disabled(directory.reading.value == nil || setup.needed || commands.state != .idle)
+                Button("Rename Account…") {
+                    (renaming, newName) = (selectedAccount, revisable?.displayName ?? "")
+                }
+                .disabled(revisable == nil || commands.state != .idle)
+                Button("Close Account") {
+                    if let account = selectedAccount { Task { await accounts.close(account) } }
+                }
+                .disabled(revisable?.lifecycle != "Open" || commands.state != .idle)
                 Button("Reconcile Account…") {
-                    guard let account = reconcilable else { return }
+                    guard let account = selectedAccount else { return }
                     (opened, reconciling) = (nil, true)
                     Task { await reconciliation.open(account: account, effectiveEnd: today) }
                 }
-                .disabled(reconcilable == nil || commands.state != .idle)
+                .disabled(selectedAccount == nil || commands.state != .idle)
                 Button("Import File…") {
                     importing = true
                     Task { await imports.loadFormats(effectiveEnd: today) }
@@ -182,7 +197,7 @@ struct CurrentsApp: App {
     }
 
     /// The accounts once the dataset is set up, the review inbox, the
-    /// register and reports.
+    /// register, reports, the imported rows and the forecasts.
     private var sidebar: some View {
         List(selection: $selection) {
             if !setup.needed {
@@ -206,6 +221,9 @@ struct CurrentsApp: App {
             Section("Imported Rows") {
                 Text("Imported Rows").tag(Sidebar.importedRows)
             }
+            Section("Forecasts") {
+                Text("Forecasts").tag(Sidebar.forecasts)
+            }
         }
         .sheet(isPresented: $addingCurrency) {
             AddCurrencyView(model: setup) { addingCurrency = false }
@@ -213,13 +231,21 @@ struct CurrentsApp: App {
         .sheet(isPresented: $addingAccount) {
             AccountSetupView(model: accounts) { addingAccount = false }
         }
+        .sheet(isPresented: Binding { renaming != nil } set: { if !$0 { renaming = nil } }) {
+            RenameAccountView(name: $newName) {
+                if let account = renaming {
+                    let name = newName
+                    Task { await accounts.rename(account, to: name) }
+                }
+            } close: { renaming = nil }
+        }
         .sheet(isPresented: $importing) {
             ImportView(model: imports) { importing = false }
         }
     }
 
-    /// The review inbox, the register, reports or the imported rows when the
-    /// sidebar selects them, and otherwise the owner's status, the directory's reading and the
+    /// The review inbox, the register, reports, the imported rows or the
+    /// forecasts when the sidebar selects them, and otherwise the owner's status, the directory's reading and the
     /// dataset's setup or else the positions.
     @ViewBuilder private var detail: some View {
         if selection == .review {
@@ -246,6 +272,13 @@ struct CurrentsApp: App {
                     await importedRows.load(effectiveEnd: today)
                 }
             }
+        } else if selection == .forecasts {
+            ForecastView(model: forecasts, idle: commands.state == .idle, today: today) { action in
+                Task {
+                    await read(after: action)
+                    await forecasts.load(effectiveEnd: today)
+                }
+            }
         } else {
             VStack(spacing: 16) {
                 OwnerStatusView(model: model)
@@ -253,6 +286,7 @@ struct CurrentsApp: App {
                 if setup.needed {
                     DatasetSetupView(model: setup, idle: commands.state == .idle)
                 } else {
+                    if let changed = accounts.changed { Text(changed) }
                     positionsOrEvidence
                 }
             }
@@ -288,11 +322,14 @@ struct CurrentsApp: App {
         }
     }
 
-    /// The account the sidebar selects, which Reconcile Account opens, or
-    /// nil.
-    private var reconcilable: UUID? {
+    /// The account the sidebar selects, or nil.
+    private var selectedAccount: UUID? {
         if case .account(let id) = selection { id } else { nil }
     }
+
+    /// The selected account's catalog entry, which Rename and Close revise,
+    /// or nil.
+    private var revisable: CatalogEntryV1? { selectedAccount.flatMap { accounts.entry($0) } }
 
     /// Where the positions' and the inbox's effective scope ends: the
     /// fixture's date, or else today in the owner's calendar at each read.
@@ -318,6 +355,7 @@ struct CurrentsApp: App {
         opened = nil
         await directory.load()
         await positions.load(effectiveEnd: today)
+        await accounts.loadCatalog(effectiveEnd: today)
     }
 
     /// Shows `row`'s evidence, read at the basis of the positions it is in.
@@ -329,10 +367,10 @@ struct CurrentsApp: App {
 }
 
 /// What the sidebar selects: an account, the review inbox, the register,
-/// reports or the imported rows.
+/// reports, the imported rows or the forecasts.
 private enum Sidebar: Hashable {
     case account(UUID)
-    case review, register, reports, importedRows
+    case review, register, reports, importedRows, forecasts
 }
 
 #if DEBUG

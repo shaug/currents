@@ -305,6 +305,87 @@ public struct ImportFormatV1: Decodable, Equatable, Sendable {
     private enum CodingKeys: String, CodingKey { case kind, parserVersions = "parser_versions", parameters }
 }
 
+/// One page of the catalog, which a `QueryCatalog` answers: each
+/// component's current entry in component ID order, and the next page's
+/// cursor, nil on the last.
+public struct CatalogPageV1: QueryOutput {
+    public static let kind = "Catalog"
+    public let entries: [CatalogEntryV1]
+    public let nextCursor: String?
+
+    private enum CodingKeys: String, CodingKey { case entries, nextCursor = "next_cursor" }
+}
+
+/// One component's current catalog entry: its latest revision, that
+/// revision's catalog fields and origin, and the account's ownership. A
+/// component that a genesis record declared with no revision has neither a
+/// revision nor an origin. A revision sends the catalog, ownership and
+/// origin back as the engine wrote them, changing only what it revises.
+public struct CatalogEntryV1: Decodable, Equatable, Sendable {
+    public let component: UUID
+    public let revision: UUID?
+    public let accountID: UUID
+    public let displayName: String
+    public let lifecycle: String
+    let catalog: JSONValue
+    let ownership: JSONValue
+    let origin: JSONValue?
+
+    private enum CodingKeys: String, CodingKey { case component, revision, catalog, ownership, origin }
+    private enum CatalogKey: String, CodingKey { case accountID = "account_id", displayName = "display_name", lifecycle }
+
+    public init(from decoder: any Decoder) throws {
+        let entry = try decoder.container(keyedBy: CodingKeys.self)
+        component = try entry.decode(UUID.self, forKey: .component)
+        revision = try entry.decodeIfPresent(UUID.self, forKey: .revision)
+        let fields = try entry.nestedContainer(keyedBy: CatalogKey.self, forKey: .catalog)
+        accountID = try fields.decode(UUID.self, forKey: .accountID)
+        displayName = try fields.decode(String.self, forKey: .displayName)
+        lifecycle = try fields.decode(String.self, forKey: .lifecycle)
+        catalog = try entry.decode(JSONValue.self, forKey: .catalog)
+        ownership = try entry.decode(JSONValue.self, forKey: .ownership)
+        origin = try entry.decodeIfPresent(JSONValue.self, forKey: .origin)
+    }
+}
+
+/// A JSON value as the engine wrote it, which a request sends back.
+enum JSONValue: Decodable, Equatable, Sendable {
+    case null, bool(Bool), integer(Int64), number(Double), string(String)
+    case array([JSONValue]), object([String: JSONValue])
+
+    init(from decoder: any Decoder) throws {
+        let value = try decoder.singleValueContainer()
+        if value.decodeNil() {
+            self = .null
+        } else if let bool = try? value.decode(Bool.self) {
+            self = .bool(bool)
+        } else if let integer = try? value.decode(Int64.self) {
+            self = .integer(integer)
+        } else if let number = try? value.decode(Double.self) {
+            self = .number(number)
+        } else if let text = try? value.decode(String.self) {
+            self = .string(text)
+        } else if let array = try? value.decode([JSONValue].self) {
+            self = .array(array)
+        } else {
+            self = .object(try value.decode([String: JSONValue].self))
+        }
+    }
+
+    /// The value as `JSONSerialization` writes it.
+    var json: Any {
+        switch self {
+        case .null: NSNull()
+        case .bool(let bool): bool
+        case .integer(let integer): integer
+        case .number(let number): number
+        case .string(let text): text
+        case .array(let array): array.map(\.json)
+        case .object(let object): object.mapValues(\.json)
+        }
+    }
+}
+
 /// A `DatasetV1`, which a `QueryDataset` answers: the latest version of
 /// the dataset policy and of the date conversion policy, which an adoption
 /// names.
