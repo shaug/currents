@@ -109,8 +109,7 @@ public final class ReconciliationModel {
         (1 ... 12).map { back in
             let months = today.year * 12 + today.month - 1 - back
             let (year, month) = (months / 12, months % 12 + 1)
-            let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0)
-            return CivilDate(year: year, month: month, day: [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][month - 1])
+            return CivilDate(year: year, month: month, day: 1).lastOfMonth
         }
     }
 
