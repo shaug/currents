@@ -11,14 +11,16 @@ public protocol QueryOutput: Decodable, Sendable {
 }
 
 /// One `ResponseV1`: a query's answer, a refusal, a directory page, a
-/// preview or a command's result. Any other kind fails to decode. Every
-/// answer but a query's decodes as `Response<Never>`.
+/// preview, a command's result or a staged chunk's answer. Any other kind
+/// fails to decode. Every answer but a query's decodes as
+/// `Response<Never>`.
 enum Response<Query: Decodable>: Decodable {
     case query(Query)
     case error(EngineError)
     case directory(DirectoryPage)
     case preview(PreviewV1)
     case result(CommandResultV1)
+    case staged(StagedEvidenceV1)
 
     private enum Key: String, CodingKey { case kind, value }
 
@@ -30,6 +32,7 @@ enum Response<Query: Decodable>: Decodable {
         case "Directory": self = .directory(try tagged.decode(DirectoryPage.self, forKey: .value))
         case "Preview": self = .preview(try tagged.decode(PreviewV1.self, forKey: .value))
         case "Result": self = .result(try tagged.decode(CommandResultV1.self, forKey: .value))
+        case "Staged": self = .staged(try tagged.decode(StagedEvidenceV1.self, forKey: .value))
         default: throw DecodingError.dataCorruptedError(forKey: .kind, in: tagged, debugDescription: "unknown answer kind")
         }
     }
@@ -262,6 +265,44 @@ public struct CommandResultV1: Decodable, Equatable, Sendable {
         state = try result.decode(State.self, forKey: .state)
         commit = try result.decodeNil(forKey: .commit) ? nil : result.decimal(.commit)
     }
+}
+
+/// A `StagedEvidenceV1`: how many bytes of the staged file `file`, its
+/// SHA-256 as lowercase hexadecimal, the owner holds from its start.
+public struct StagedEvidenceV1: Decodable, Equatable, Sendable {
+    public let file: String
+    public let received: UInt64
+
+    private enum Key: String, CodingKey { case file, received }
+
+    public init(from decoder: any Decoder) throws {
+        let staged = try decoder.container(keyedBy: Key.self)
+        file = try staged.decode(String.self, forKey: .file)
+        received = try staged.decimal(.received)
+    }
+}
+
+/// An `ImportFormatsV1`, which a `QueryImportFormats` answers: the staged
+/// import formats a client can name, in the engine's order.
+public struct ImportFormatsV1: QueryOutput {
+    public static let kind = "ImportFormats"
+    public let formats: [ImportFormatV1]
+}
+
+/// One staged import format: the `ImportProfileV1` tag that names it, the
+/// parser versions it reads and the kind of values its profile holds.
+public struct ImportFormatV1: Decodable, Equatable, Sendable {
+    /// The values a profile holds: a parser version and one unit, a
+    /// currency and the securities, or the currencies.
+    public enum Parameters: String, Decodable, Sendable {
+        case unit = "Unit", holdings = "Holdings", rates = "Rates"
+    }
+
+    public let kind: String
+    public let parserVersions: [String]
+    public let parameters: Parameters
+
+    private enum CodingKeys: String, CodingKey { case kind, parserVersions = "parser_versions", parameters }
 }
 
 /// The owner's health as an answer reports it.
