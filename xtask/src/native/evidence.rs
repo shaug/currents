@@ -122,6 +122,7 @@ pub(super) const MACOS_TESTS: &[&str] = &[
     "cur_038_loan_payment()",
     "cur_038_manual_values()",
     "cur_038_forecast()",
+    "cur_038_reconciliation()",
     "cur_039_4()",
     "cur_039_3()",
     "cur_039_1()",

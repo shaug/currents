@@ -38,7 +38,8 @@ use currents_types::{
     },
     recognition::ActivityRequestV1,
     recognition::{
-        AccountOriginV1, CatalogRequestV1, ControlRoleV1, InternalAccountV1, SourceFacetBindingV1,
+        AccountOriginV1, CatalogRequestV1, ControlRoleV1, InternalAccountV1, OpeningBasisV1,
+        SourceFacetBindingV1,
     },
     records::{ReviewDisposition, RevisionV1},
     requests::{
@@ -47,7 +48,7 @@ use currents_types::{
     },
     time::{DateBasis, DateScope, ReadBasis, SourceValue, TemporalValue},
 };
-use fixture::TermsMut;
+use fixture::{KindMut, TermsMut};
 use serde_json::{Value, json};
 use sha2::{Digest as _, Sha256};
 use std::{path::Path, sync::Arc, sync::atomic::Ordering::SeqCst};
@@ -2110,6 +2111,175 @@ async fn manual_journey() -> Vec<Value> {
     pairs
 }
 
+/// The reconciliation journey's balances: observation `n` reports the
+/// dollars `value` on checking at the end of `day` as a posted balance from
+/// `STATEMENTS`, with parse product `n + 1` and receipt `n + 2`.
+const STATEMENTS: u32 = 804;
+const OPENING_BALANCE: u32 = 4100;
+const OCTOBER_BALANCE: u32 = 4110;
+const NOVEMBER_BALANCE: u32 = 4120;
+/// Its opening adoption, from `OPENING_BALANCE` against `OPENING_EQUITY`,
+/// and the opening's segment.
+const OPENING_EQUITY: u32 = 4150;
+const OPENING_ADOPTION: u32 = 4160;
+const OPENING_SEGMENT: u32 = 4170;
+/// Its commands: the unrecorded older October claim, then the app's
+/// November claim and its confirmation, and its October claim and its
+/// dispute.
+const OLDER_CLAIM: u32 = 4180;
+const NOVEMBER_CLAIM: u32 = 4190;
+const CONFIRM: u32 = 4191;
+const OCTOBER_CLAIM: u32 = 4192;
+const DISPUTE: u32 = 4193;
+
+/// The basis the reconciliation journey's app sends on 15 December at noon
+/// UTC, with an effective scope that ends on `end` and the commit `page`
+/// names.
+fn reconcile_basis(page: &Value, end: &str) -> ReadBasis {
+    let mut basis = json!(read_basis(page));
+    basis["effective_scope"]["end"] = json!(end);
+    basis["evaluation_instant"] = json!("2026-12-15T12:00:00Z");
+    serde_json::from_value(basis).unwrap()
+}
+
+/// The app's Balance claim on checking through `end`, against the statement
+/// balance `statement`, at `basis`.
+fn balance_claim(basis: &ReadBasis, end: &str, statement: u32) -> OperationV1 {
+    let request = json!({
+        "kind": "Balance", "scope": {"accounts": [fixture::id::<RecordId>(10)], "components": []},
+        "cutoffs": {"start": null, "end": end, "basis": "Effective"},
+        "evidence": [fixture::id::<RecordId>(statement)], "exclusions": [], "basis": basis
+    });
+    serde_json::from_value(json!({"kind": "EvaluateReconciliation", "value": request})).unwrap()
+}
+
+/// The app's reads after a commit: the directory, then checking's claims at
+/// its head on 15 December. Answers the directory page and the claims.
+async fn claims(f: &support::Fixture, pairs: &mut Vec<Value>) -> (Value, Value) {
+    let page = directory(f, pairs).await;
+    let basis = reconcile_basis(&page, "2026-12-15");
+    let fields = json!({"accounts": [fixture::id::<RecordId>(10)], "page_cursor": null});
+    let claims = query(f, pairs, &basis, "QueryClaims", fields).await;
+    (page, claims)
+}
+
+/// The reconciliation journey on a dataset with "Synthetic checking", an
+/// External USD asset whose posted balances from `STATEMENTS` report 1,000
+/// dollars on 30 September, 1,020 on 31 October and 1,000 on 30 November,
+/// and an opening of 1,000 adopted from the first against an
+/// `OpeningEquity` account. An older October claim, recorded before the
+/// journey, finds a 20-dollar difference. The app reads the directory and
+/// checking's claims, reads checking's position through 30 November,
+/// evaluates a Balance claim on its statement and confirms it, then reads
+/// the position through 31 October, evaluates a claim on that statement
+/// and disputes it, reading the directory and the claims after each
+/// commit.
+async fn reconciliation_journey(path: &Path) -> Vec<Value> {
+    let balances = [
+        (OPENING_BALANCE, 1_000, "2026-09-30"),
+        (OCTOBER_BALANCE, 1_020, "2026-10-31"),
+        (NOVEMBER_BALANCE, 1_000, "2026-11-30"),
+    ];
+    let evidence: Vec<RetainedEvidence> = (balances.iter())
+        .map(|&(n, value, day)| RetainedEvidence {
+            n,
+            value,
+            day,
+            kind: ObservationKind::Balance,
+            text: "synthetic statement balance",
+        })
+        .collect();
+    let (mut f, _) = bootstrap_genesis(
+        path,
+        &evidence,
+        |_, observation, product| {
+            observation.source.connection_id = fixture::id(STATEMENTS);
+            observation.original_ids = vec!["checking-1".into()];
+            product.balance_kinds[0].kind = BalanceKindV1::Posted;
+        },
+        Arc::new(DomainPlanner),
+        &[],
+    )
+    .await;
+    f.host.every_record.store(true, SeqCst);
+    f.host.every_account.store(true, SeqCst);
+    f.host.helper.store(true, SeqCst);
+    let checking = account(10, USD, "Synthetic checking", &[(STATEMENTS, "checking-1")]);
+    let (equity, role) = (AccountClass::Equity, ControlRoleV1::OpeningEquity);
+    let mut opening_equity = internal(
+        OPENING_EQUITY,
+        USD,
+        "Synthetic opening equity",
+        equity,
+        role,
+    );
+    opening_equity.catalog.normal_sign = NormalSign::Credit;
+    for (n, request) in [(40_000, checking), (40_001, opening_equity)] {
+        submit(&mut f, n, OperationV1::SetAccountCatalog(request)).await;
+    }
+    let binding = SourceFacetBindingV1 {
+        observation: fixture::id(OPENING_BALANCE),
+        parse_product: fixture::id(OPENING_BALANCE + 1),
+        facet: fixture::id(900),
+        amount: fixture::amount(1_000),
+    };
+    let day = fixture::date("2026-09-30");
+    let mut opening = fixture::posted(binding.clone(), OPENING_ADOPTION, OPENING_EQUITY);
+    for item in &mut opening.legs {
+        (item.leg.effective, item.leg.posting) = (day.clone(), day.clone());
+    }
+    let terms = opening.terms_mut();
+    terms.bookkeeping_date = day.clone();
+    for posting in &mut terms.postings {
+        (posting.effective, posting.posting) = (day.clone(), day.clone());
+    }
+    opening.set_opening(OpeningBasisV1 {
+        segment_id: fixture::id(OPENING_SEGMENT),
+        component_id: fixture::id(11),
+        amount: binding.amount,
+        cutoff: day,
+        evidence: binding,
+        included_activity: vec![],
+    });
+    submit(&mut f, 40_002, OperationV1::AdoptActivity(opening)).await;
+    let head = json!({"through_commit": f.service.head().unwrap()});
+    let older = reconcile_basis(&head, "2026-10-31");
+    let older = balance_claim(&older, "2026-10-31", OCTOBER_BALANCE);
+    submit(&mut f, OLDER_CLAIM.into(), older).await;
+
+    let mut pairs = vec![];
+    let (mut page, _) = claims(&f, &mut pairs).await;
+    for (end, statement, n, decide) in [
+        ("2026-11-30", NOVEMBER_BALANCE, NOVEMBER_CLAIM, CONFIRM),
+        ("2026-10-31", OCTOBER_BALANCE, OCTOBER_CLAIM, DISPUTE),
+    ] {
+        // The app reads checking's position through `end` and evaluates at
+        // its basis.
+        let basis = reconcile_basis(&page, end);
+        let scope = json!({"scope": {"accounts": [], "components": [fixture::id::<RecordId>(11)]}});
+        query(&f, &mut pairs, &basis, "QueryPosition", scope).await;
+        let evaluate = balance_claim(&basis, end, statement);
+        command(&f, &mut pairs, &page, n, evaluate).await;
+        // The app opens the claim the preview writes.
+        let preview = &pairs[pairs.len() - 2]["response"]["value"];
+        let written = preview["effects"]["records"][0].clone();
+        let (next, read) = claims(&f, &mut pairs).await;
+        let mut on = read["claims"].as_array().unwrap().iter();
+        let claim = &on.find(|read| read["claim"]["id"] == written).unwrap()["claim"];
+        let mut decision = json!({"claim": claim["id"], "digest": claim["dependency_digest"]});
+        let kind = if decide == CONFIRM {
+            "ConfirmReconciliation"
+        } else {
+            decision["reason"] = json!("The October statement counts a deposit twice");
+            "DisputeReconciliation"
+        };
+        let decision = serde_json::from_value(json!({"kind": kind, "value": decision})).unwrap();
+        command(&f, &mut pairs, &next, decide, decision).await;
+        page = claims(&f, &mut pairs).await.0;
+    }
+    pairs
+}
+
 /// Records `pairs` as `name` and checks that they equal the committed
 /// fixture byte for byte. With `CURRENTS_NATIVE_FIXTURE_OUTPUT` set to a
 /// folder, it also writes the recorded file there for review.
@@ -2216,4 +2386,13 @@ async fn cur_038_account_revisions_fixture() {
 #[tokio::test(flavor = "multi_thread")]
 async fn cur_038_manual_fixture() {
     matches_fixture("manual-journey.json", &manual_journey().await);
+}
+
+/// The reconciliation journey's recorded pairs equal
+/// `fixtures/native/v1/reconciliation-journey.json` byte for byte.
+#[tokio::test(flavor = "multi_thread")]
+async fn cur_038_reconciliation_fixture() {
+    let dir = tempfile::tempdir().unwrap();
+    let pairs = reconciliation_journey(&dir.path().join("reconciliation.db")).await;
+    matches_fixture("reconciliation-journey.json", &pairs);
 }
