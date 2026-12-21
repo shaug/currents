@@ -141,9 +141,10 @@ pub(super) async fn bootstrap_genesis(
 ) -> (Fixture, NativeHead) {
     bootstrap_genesis_in(path, evidence, shape, planner, units, None).await
 }
-/// `bootstrap_genesis`, with the dataset in `zone`, when one is given, and
-/// that zone's bundled TZif bytes retained under import receipt 992, so a
-/// commitment can name the calendar they hold.
+/// `bootstrap_genesis`, with the dataset in `zone`, when one is given. The
+/// definition's household calendar holds that zone's bundled TZif bytes, or
+/// Etc/UTC's without a zone, and genesis retains them, so a commitment can
+/// name that calendar.
 pub(super) async fn bootstrap_genesis_in(
     path: &Path,
     evidence: &[RetainedEvidence<'_>],

@@ -842,7 +842,6 @@ pub async fn wait_pending(s: &Service, c: RequestContext, id: CommandId, digest:
     .expect("admission not observed");
 }
 
-/// C06 requires a real host-supplied encrypted shadow, never a status-only audit.
 /// Gives `dataset` the calendar data of `zone`'s bundled TZif bytes and
 /// stages those bytes in `store`, which the definition's commit carries.
 pub async fn stage_household_calendar(
@@ -857,6 +856,7 @@ pub async fn stage_household_calendar(
     store.stage(tzif).await.unwrap()
 }
 
+/// C06 requires a real host-supplied encrypted shadow, never a status-only audit.
 pub async fn recover_service(service: &Service) {
     let dir = tempfile::tempdir().unwrap();
     let destination = EncryptedStore::open(
