@@ -3,8 +3,9 @@
 //! transfer, split, split correction, reinvestment and security revision
 //! commands, CUR-023 currency
 //! exchanges, with the rates and holdings imports beside them, and CUR-024
-//! manual observations and loan payments (ruling G2 on #33), and CUR-019
-//! organization changes, rules and rule grants.
+//! manual observations and loan payments (ruling G2 on #33), CUR-019
+//! organization changes, rules and rule grants, and CUR-038's refusal to
+//! withdraw a loan payment.
 use currents_acquisition::{capture::BoundedEvidence, parse::FileParser};
 use currents_domain::associations::IdentityEngine;
 use currents_domain::audit_trail::AuditTrail;
@@ -32,7 +33,10 @@ use currents_types::{
         AccountId, CommandId, CommitSeq, Count, DatasetId, Digest, Fraction, LegId, RecognitionId,
         RecordId, RuleGrantId, RuleId, UnitId,
     },
-    ledger::{AccountClass, AuthorityKind, DecisionKind, NormalSign, UnitDefinition, UnitKind},
+    ledger::{
+        AccountClass, AuthorityKind, CorrectionChangeV1, CorrectionRequestV1, CorrectionV1,
+        DecisionKind, NormalSign, UnitDefinition, UnitKind,
+    },
     manual::ManualPositionV1,
     measure::Money,
     organization::{
@@ -373,6 +377,31 @@ async fn cur_024_wire_commands() {
     // records and native postings.
     assert_ne!(live.accounting().unwrap().prefix.native_head, empty);
     replays_identically(f, &dir.path().join("cur024.db")).await;
+}
+
+/// A withdrawal of the golden loan payment's recognition answers
+/// `UnsupportedVersion`, as every other correction route does: a payment
+/// changes only by the owner's resolution of its unresolved portion.
+#[tokio::test]
+async fn cur_038_withdraw_loan_payment() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut f, _) = world(&dir, Arc::new(DomainPlanner)).await;
+    submit(&mut f, 38_100, golden("RecordLoanPayment")).await;
+    let withdrawal = OperationV1::CorrectRecognition(CorrectionRequestV1 {
+        revision: fixture::id(38_110),
+        correction: CorrectionV1 {
+            active_recognition: fixture::id(RECOGNITION),
+            replacement: vec![],
+            remapping: vec![],
+            reason: "Synthetic: the owner undoes the payment".into(),
+        },
+        change: CorrectionChangeV1::Withdraw,
+    });
+    let body = body(&f, 38_101, withdrawal).await;
+    refuses(
+        f.service.preview(f.ctx(), body).await,
+        ErrorClass::UnsupportedVersion,
+    );
 }
 
 #[tokio::test]

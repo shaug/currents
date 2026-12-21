@@ -256,7 +256,7 @@
       "prior_recognition": "00000000-0000-0000-0000-000000000001",
       "reason": "synthetic",
       "remap_disposition": "UnchangedStableLegs",
-      "replacement_recognition": "00000000-0000-0000-0000-000000000001"
+      "replacement_recognition": null
     }
   },
   {

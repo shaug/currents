@@ -795,13 +795,31 @@ Both are `Correction` decisions (C03).
 
 ```text
 CorrectionRequestV1 { revision:CorrectionRevisionId, correction:CorrectionV1, change:CorrectionChangeV1 }
-CorrectionChangeV1 = Identity | Reinterpretation(ReinterpretationV1) | Legs(ActivityRequestV1)
+CorrectionChangeV1 = Identity | Reinterpretation(ReinterpretationV1) | Legs(ActivityRequestV1) | Withdraw
 ReinterpretationV1 { governing_policy:PolicyReferenceV1, unresolved_account:Option<AccountId> }
+RecognitionCorrectionRevisionV1 { id, prior_recognition, replacement_recognition:Option<RecognitionId>, reason, remap_disposition }
+RecognitionCorrectionRemapV1 += Withdrawn { adoption:AdoptionId }
 ```
 
 `DomainPlanner` plans `Identity` with `CorrectionEngine::correct_durable`,
-`Reinterpretation` with `reinterpret` and `Legs` with `replace_legs`, each
-under the request's `revision`. It plans a segment replacement with
+`Reinterpretation` with `reinterpret`, `Legs` with `replace_legs` and
+`Withdraw` with `withdraw`, each under the request's `revision`.
+
+`Withdraw` undoes an adoption. Its correction names a live standalone
+recognition, no replacement and no remapping; a replacement is refused on
+`replacement`. It refuses what a `Legs` change refuses: a recognition no
+longer live (`active_recognition`), any recognition another kind owns
+(`UnsupportedVersion`), a dependent association or segment, and an
+organization record or owner value on a retired leg (`remapping`). It also
+refuses, with `UnsupportedVersion`, an adoption that consumed a pending
+adoption. The plan holds one revision with no `replacement_recognition` and a
+`Withdrawn` disposition that names the adoption, and its accounting intent
+reverses the recognition at its own dates. The plan invalidates the
+recognition, its legs and the claims the change reaches. The adoption is then
+retired as a leg correction's is: it owns no facts, so `QueryUnadopted` lists
+its rows again and a new adoption may bind them. The chain audit ends a chain
+at a withdrawal, whose tip stays reversed. History keeps the adoption and the
+revision, so a read at an earlier basis still shows the legs. It plans a segment replacement with
 `SegmentEngine::replace`. The service commits each plan through
 `Service::execute`: the writer freezes the plan again and runs replay's
 derive-again check before COMMIT, so neither route needs the preflight
@@ -1086,7 +1104,10 @@ cites yet, with the IDs a client puts in an `AdoptActivity`'s
 source:SourceIdentityV1, reported_fields:Vec<ReportedFieldV1>,
 facet:MovementFacetV1 }`. The query lists a row when its observation is the
 current version of its row (`dependencies::current_version`) and not a
-tombstone, and `Records::binding` finds no record for its facet. A reparse
+tombstone, and `Records::binding` finds no record that still binds its
+facet. An adoption that a `ReplacedLegs` or `Withdrawn` revision retired
+binds nothing, and neither does a recognition whose legs are all a retired
+adoption's (C08, CUR-016 command routes). A reparse
 adds a parse product with the same facets, so a row names the facet's parse
 product with the greatest ID and holds that product's facet as stored: its
 `lineage_key` is the facet ID, and its amount may be unknown. `source` and

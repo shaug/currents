@@ -9,6 +9,7 @@ use currents_types::{
     evidence::ObservationVersionV1,
     ids::{FacetId, ObservationId},
     queries::{UnadoptedPageV1, UnadoptedRowV1},
+    records::AuthoritativeRecordV1,
     state::DomainState,
     time::ReadBasis,
 };
@@ -24,7 +25,9 @@ impl UnadoptedEngine {
     /// One page of the rows of `state` that no record cites, starting after
     /// `cursor`: one row per facet of an observation that is its row's
     /// current version and not a tombstone, when `Records::binding` finds no
-    /// record for the facet. A reparse adds a parse product with the same
+    /// record for the facet that still binds it. An adoption that a
+    /// correction retired no longer binds its facets, and neither does a
+    /// recognition whose legs are all such an adoption's. A reparse adds a parse product with the same
     /// facets, so each row names the facet's parse product with the greatest
     /// ID and holds that product's facet. Rows sort by observation ID, then
     /// facet ID. A basis other than `state`'s commit is stale, and a cursor
@@ -39,6 +42,15 @@ impl UnadoptedEngine {
         }
         let pager = Pager::new(Listing::Unadopted, basis, &Value::Null)?;
         let records = state.records();
+        let replaced = crate::correction::replaced_adoptions(state);
+        let released = replaced.released_legs(state);
+        let binds = |record: &AuthoritativeRecordV1| match record {
+            AuthoritativeRecordV1::ActivityAdoption(a) => !replaced.retired.contains(&a.id),
+            AuthoritativeRecordV1::Recognition(r) => {
+                r.leg_ids.is_empty() || !r.leg_ids.iter().all(|l| released.contains(l))
+            }
+            _ => true,
+        };
         let current = records
             .of::<ObservationVersionV1>()
             .filter(|o| o.tombstone_of.is_none() && current_version(state, o) == o.id);
@@ -48,7 +60,7 @@ impl UnadoptedEngine {
         for observation in current {
             for product in records.parse_products(observation.id) {
                 for facet in &product.product.facets {
-                    if records.binding(facet.lineage_key).next().is_some() {
+                    if records.binding(facet.lineage_key).any(binds) {
                         continue;
                     }
                     found.insert(

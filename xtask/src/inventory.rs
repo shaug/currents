@@ -589,7 +589,9 @@ pub(crate) const GATES: &[Gate] = &[
     Gate::suites(
         "CUR-038",
         &[
+            "crates/currents-accounting/src/batch.rs",
             "crates/currents-domain/src/audit_trail.rs",
+            "crates/currents-domain/src/correction.rs",
             "crates/currents-domain/src/dataset.rs",
             "crates/currents-domain/src/planning.rs",
             "crates/currents-domain/src/recognition_replay.rs",
@@ -600,6 +602,9 @@ pub(crate) const GATES: &[Gate] = &[
             "crates/currents-service/tests/dataset_setup.rs",
             "crates/currents-service/tests/household_forecasts.rs",
             "crates/currents-service/tests/native_journeys.rs",
+            "crates/currents-service/tests/route_commands.rs",
+            "crates/currents-storage/src/references.rs",
+            "crates/currents-types/src/ledger.rs",
             "crates/currents-types/src/planning.rs",
             "crates/currents-types/src/policy.rs",
             "crates/currents-types/src/queries.rs",
@@ -2116,7 +2121,15 @@ pub(crate) const SUITES: &[Suite] = &[
             "cur_038_unadopted_rows",
             "cur_038_unadopted_scope",
             "cur_038_unadopted_versions",
+            "cur_038_withdraw_adoption",
         ],
+    ),
+    Suite::exact(
+        "CUR-038",
+        "currents-service",
+        "route_commands",
+        "cur_038_",
+        &["cur_038_withdraw_loan_payment"],
     ),
     Suite::exact(
         "CUR-038",

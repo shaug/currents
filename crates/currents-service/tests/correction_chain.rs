@@ -261,7 +261,7 @@ async fn cur_016_2_reinterpreted_tip_chain() {
         assert!(matches!(current.records().get(&fixture::id(owner)),
             Some(AuthoritativeRecordV1::RecognitionCorrectionRevision(r))
                 if r.prior_recognition == old
-                    && r.replacement_recognition == next
+                    && r.replacement_recognition == Some(next)
                     && matches!(r.remap_disposition, RecognitionCorrectionRemapV1::ReinterpretedStableLegs(_))));
     }
     for retired in [root, middle] {
@@ -295,7 +295,7 @@ async fn cur_016_2_reinterpreted_tip_chain() {
             RecognitionCorrectionRevisionV1 {
                 id: key,
                 prior_recognition: tip,
-                replacement_recognition: root,
+                replacement_recognition: Some(root),
                 ..last.clone()
             },
         ));
@@ -578,7 +578,7 @@ async fn cur_016_2_live_tip_can_be_corrected_again_without_a_supersession_cycle(
     for (old, next, owner) in [(root, middle, 53_010), (middle, tip, 53_030)] {
         assert!(matches!(current.records().get(&fixture::id(owner)),
             Some(AuthoritativeRecordV1::RecognitionCorrectionRevision(r))
-                if r.prior_recognition == old && r.replacement_recognition == next));
+                if r.prior_recognition == old && r.replacement_recognition == Some(next)));
     }
     let mut cycle = fresh_correction(&current, tip, 9600);
     cycle.replacement[0].id = root;
@@ -597,7 +597,7 @@ async fn cur_016_2_live_tip_can_be_corrected_again_without_a_supersession_cycle(
                 RecognitionCorrectionRevisionV1 {
                     id: key,
                     prior_recognition: from,
-                    replacement_recognition: into,
+                    replacement_recognition: Some(into),
                     reason: "synthetic attempted cycle or fork".into(),
                     remap_disposition: RecognitionCorrectionRemapV1::UnchangedStableLegs,
                 },

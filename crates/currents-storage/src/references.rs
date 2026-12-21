@@ -570,8 +570,20 @@ pub(crate) fn describe(record: &AuthoritativeRecordV1) -> Result<Metadata, Engin
                         return Err(EngineError::invalid());
                     }
                 }
+                // An adoption retires once, by a leg correction or a
+                // withdrawal.
+                RecognitionCorrectionRemapV1::Withdrawn { adoption } => {
+                    m.define("ReplacedAdoption", *adoption, 0, false);
+                }
             }
-            if r.prior_recognition == r.replacement_recognition || r.reason.trim().is_empty() {
+            let withdrawn = matches!(
+                r.remap_disposition,
+                RecognitionCorrectionRemapV1::Withdrawn { .. }
+            );
+            if r.replacement_recognition == Some(r.prior_recognition)
+                || withdrawn != r.replacement_recognition.is_none()
+                || r.reason.trim().is_empty()
+            {
                 return Err(EngineError::invalid());
             }
             m.define(

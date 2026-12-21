@@ -93,7 +93,7 @@ fn cur_016_reinterpret_deposit_as_income() {
         &RecognitionCorrectionRevisionV1 {
             id: id(8200),
             prior_recognition: original,
-            replacement_recognition: recognition(8100),
+            replacement_recognition: Some(recognition(8100)),
             reason: request.reason.clone(),
             remap_disposition: RecognitionCorrectionRemapV1::ReinterpretedStableLegs(
                 StableLegsReinterpretationV1 {
