@@ -591,6 +591,7 @@ pub(crate) const GATES: &[Gate] = &[
         &[
             "crates/currents-accounting/src/batch.rs",
             "crates/currents-domain/src/audit_trail.rs",
+            "crates/currents-domain/src/catalog.rs",
             "crates/currents-domain/src/correction.rs",
             "crates/currents-domain/src/dataset.rs",
             "crates/currents-domain/src/import_formats.rs",
@@ -602,6 +603,7 @@ pub(crate) const GATES: &[Gate] = &[
             "crates/currents-service/src/planner.rs",
             "crates/currents-service/src/service/calendar.rs",
             "crates/currents-service/tests/dataset_setup.rs",
+            "crates/currents-service/tests/directory.rs",
             "crates/currents-service/tests/household_forecasts.rs",
             "crates/currents-service/tests/native_journeys.rs",
             "crates/currents-service/tests/route_commands.rs",
@@ -612,6 +614,7 @@ pub(crate) const GATES: &[Gate] = &[
             "crates/currents-types/src/planning.rs",
             "crates/currents-types/src/policy.rs",
             "crates/currents-types/src/queries.rs",
+            "crates/currents-types/src/recognition.rs",
             "crates/currents-types/src/requests.rs",
             "docs/cli.md",
             "docs/formats/import-profiles.md",
@@ -2098,7 +2101,7 @@ pub(crate) const SUITES: &[Suite] = &[
         "CUR-037",
         "currents-service",
         "directory",
-        "",
+        "cur_037_",
         &["cur_037_directory", "cur_037_directory_pages"],
     ),
     Suite::exact(
@@ -2154,6 +2157,13 @@ pub(crate) const SUITES: &[Suite] = &[
         "household_forecasts",
         "cur_038_",
         &["cur_038_planning_query"],
+    ),
+    Suite::exact(
+        "CUR-038",
+        "currents-service",
+        "directory",
+        "cur_038_",
+        &["cur_038_catalog_query"],
     ),
     Suite::exact(
         "CUR-038",

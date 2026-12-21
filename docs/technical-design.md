@@ -299,6 +299,7 @@ Validation order: authenticate and authorize; check protocol and dataset; return
 | `QueryDataset` | Read the dataset's household timezone, reporting currency and unit catalog, and the latest version of its dataset policy and date conversion policy, which an adoption names. |
 | `QueryPlanning` | List the current revision of each commitment, forecast assumption or scenario, or each saved forecast run's ID and request, one page at a time. A forecast names these versions, and a comparison names the run's ID. |
 | `QueryImportFormats` | List the staged import formats a client can name: each format's `ImportProfileV1` tag, its parser versions and the kind of values its profile holds, which the client supplies. |
+| `QueryCatalog` | List each account component's current catalog entry: its latest revision ID, catalog fields, ownership share and origin, which a rename or close names and keeps. |
 
 Stable error classes are unauthorized, locked, unsupported_version, stale_basis, invalid_reference, duplicate_recognition, allocation_conflict, unbalanced, precision_or_overflow, incomplete_basis, integrity_failure, storage_failure, canceled, result_unknown, and response_too_large. Errors identify affected scope and safe next action without exposing secrets. Successful queries identify processed commit and healthy/degraded/unavailable state. An older projection can be returned only as explicitly historical; it cannot satisfy a request for the current head.
 

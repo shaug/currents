@@ -449,6 +449,60 @@
       ]
     }
   },
+  "catalog": {
+    "kind": "Catalog",
+    "value": {
+      "entries": [
+        {
+          "catalog": {
+            "account_class": "Asset",
+            "account_id": "00000000-0000-0000-0000-000000000010",
+            "aliases": [],
+            "component_id": "00000000-0000-0000-0000-000000000011",
+            "display_name": "Synthetic checking",
+            "lifecycle": "Open",
+            "normal_sign": "Debit",
+            "unit_id": "00000000-0000-0000-0000-000000000001"
+          },
+          "component": "00000000-0000-0000-0000-000000000011",
+          "origin": {
+            "kind": "External"
+          },
+          "ownership": {
+            "account_id": "00000000-0000-0000-0000-000000000010",
+            "share": {
+              "denominator": "1",
+              "numerator": "1"
+            }
+          },
+          "revision": "00000000-0000-0000-0000-000000000012"
+        },
+        {
+          "catalog": {
+            "account_class": "Liability",
+            "account_id": "00000000-0000-0000-0000-000000000020",
+            "aliases": [],
+            "component_id": "00000000-0000-0000-0000-000000000021",
+            "display_name": "Synthetic card",
+            "lifecycle": "Open",
+            "normal_sign": "Credit",
+            "unit_id": "00000000-0000-0000-0000-000000000001"
+          },
+          "component": "00000000-0000-0000-0000-000000000021",
+          "origin": null,
+          "ownership": {
+            "account_id": "00000000-0000-0000-0000-000000000020",
+            "share": {
+              "denominator": "1",
+              "numerator": "1"
+            }
+          },
+          "revision": null
+        }
+      ],
+      "next_cursor": null
+    }
+  },
   "investments": [
     {
       "kind": "Valuation",
