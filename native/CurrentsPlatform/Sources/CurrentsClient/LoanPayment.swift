@@ -52,9 +52,9 @@ public final class LoanPaymentForm {
     /// gives the payment, the event, the cash leg, a principal leg when the
     /// principal is known and not zero, the recognition, the lineage and
     /// each posting their IDs in that order. The postings are the payment on
-    /// the paying account, each known portion that is not zero on its
-    /// account and, with a portion unknown, the rest on the unresolved
-    /// account; the engine checks that they balance.
+    /// the paying account, each account's known portions that are not zero
+    /// and, with a portion unknown, the rest on the unresolved account; the
+    /// engine checks that they balance.
     func operation(component: UUID, dataset: DatasetV1, newID: @escaping () -> UUID) -> [String: Any]? {
         guard missing == nil, let account, let loan, let interestAccount,
               let payment = row.row.facet.amount.known, let paid = ExactDecimal(payment) else { return nil }
@@ -62,10 +62,17 @@ public final class LoanPaymentForm {
         let interest = interestUnknown ? nil : ExactDecimal(text: self.interest)
         let fee = ExactDecimal(text: self.fee)
         let unknown = principal == nil || interest == nil
+        // The engine takes one posting per account, so portions on one
+        // account post as their sum.
         var slots = [(account, paid)]
         for case (let on?, let amount?) in [(loan, principal), (interestAccount, interest), (feeAccount, fee)]
         where amount.coefficient != 0 {
-            slots.append((on, amount))
+            guard let index = slots.firstIndex(where: { $0.0 == on }) else {
+                slots.append((on, amount))
+                continue
+            }
+            guard let sum = slots[index].1 + amount else { return nil }
+            slots[index].1 = sum
         }
         if unknown {
             let known = [principal, interest, fee].compactMap { $0 }

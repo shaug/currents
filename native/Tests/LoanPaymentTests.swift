@@ -117,5 +117,16 @@ private func object(_ data: Data) -> NSDictionary? {
     #expect(await link.requests.compactMap(object) == pairs.compactMap { $0["request"] as? NSDictionary })
     model.closeLoanPayment()
     #expect(model.loanPayment == nil && flow.state == .idle)
+
+    // Interest and a fee on one account post as one sum there. The journey
+    // holds no answer to this preview.
+    let shared = try fill(principal: "1000.00", interest: "180.00")
+    shared.feeAccount = interest
+    await model.recordLoanPayment()
+    let preview = try #require(await link.requests.last.flatMap(object))
+    let postings = try #require(preview.value(forKeyPath: "value.operation.value.terms.postings") as? [NSDictionary])
+    let charged = postings.filter { $0["account_id"] as? String == interest.uuidString.lowercased() }
+    #expect(charged.map { $0.value(forKeyPath: "amount.coefficient") as? String } == ["200"])
+    #expect(postings.count == 3)
 }
 #endif

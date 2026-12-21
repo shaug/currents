@@ -45,7 +45,7 @@ public struct ImportedRow: Identifiable, Sendable {
 public final class ImportedRowsModel {
     public private(set) var reading: Reading<[ImportedRow]> = .loading
     /// The recognition of the last adoption this model committed, which
-    /// Undo withdraws, until Undo commits.
+    /// Undo withdraws, until Undo or a loan payment commits.
     public private(set) var undoable: UUID?
     /// The open Adopt as Loan Payment sheet's form, or nil.
     public private(set) var loanPayment: LoanPaymentForm?
