@@ -338,6 +338,15 @@
           "state": "Known",
           "value": "America/New_York"
         },
+        "household_calendar": {
+          "timezone": "America/New_York",
+          "timezone_data_version": "synthetic",
+          "timezone_data": {
+            "digest": "a4d26868017c0ccffe2efe50944ef4211834660cca834c6e9f86dec6a88246fa",
+            "byte_count": "6",
+            "media_type": "application/tzif"
+          }
+        },
         "reporting_currency": "00000000-0000-0000-0000-000000000001",
         "unit_catalog": "00000000-0000-0000-0000-000000000101"
       },

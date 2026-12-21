@@ -418,6 +418,10 @@ fn cur_038_wire_vectors_round_trip() {
         dataset.definition.household_timezone,
         SourceValue::Known("America/New_York".into())
     );
+    assert_eq!(
+        dataset.definition.household_calendar.timezone,
+        "America/New_York"
+    );
     let QueryOutputV1::Planning(planning) =
         decode(&serde_json::to_vec(&outputs["planning"]).unwrap()).unwrap()
     else {

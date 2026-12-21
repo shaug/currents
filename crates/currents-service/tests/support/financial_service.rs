@@ -3,6 +3,7 @@
 use super::{fixture, support};
 use currents_accounting::AccountingAdapter;
 use currents_cipher::{CipherProfileV1, DatasetKey};
+use currents_planning::calendar::CalendarEngine;
 use currents_service::{CommandPlanner, DomainPlanner, ImportEvidence};
 use currents_storage::{EncryptedStore, HistoryAppend};
 use currents_types::{
@@ -15,6 +16,7 @@ use currents_types::{
     },
     ids::{AccountId, CommandId, CommitSeq, Count, DatasetId, Digest, UnitId},
     ledger::{UnitCatalogV1, UnitDefinition, UnitKind},
+    planning::ForecastCalendarDataV1,
     recognition::{CatalogRequestV1, SourceFacetBindingV1},
     records::{AuthoritativeRecordV1, RevisionV1},
     results::{
@@ -26,6 +28,13 @@ use currents_types::{
 };
 use std::{path::Path, sync::Arc};
 use support::Fixture;
+
+/// The calendar data of `zone`'s bundled TZif bytes, and those bytes.
+pub(super) fn household_calendar(zone: &str) -> (ForecastCalendarDataV1, &'static [u8]) {
+    let (zone, tzif) = jiff_tzdb::get(zone).unwrap();
+    let calendar = CalendarEngine::new(zone, jiff_tzdb::VERSION, tzif).unwrap();
+    (calendar.calendar_data(), tzif)
+}
 
 pub(super) async fn open(path: &Path) -> EncryptedStore {
     EncryptedStore::open(path, DatasetKey::new([0x10; 32]), CipherProfileV1)
@@ -171,6 +180,9 @@ pub(super) async fn bootstrap_genesis_with(
     let empty = store.writer().audited_prefix().await.unwrap().native_head;
     let mut fixture = fixture::monetary_state();
     let mut records = declared;
+    let mut staged = Vec::new();
+    // The definition's commit carries its household calendar's bytes.
+    let (calendar, tzif) = household_calendar(zone.unwrap_or("Etc/UTC"));
     for (_, r) in std::mem::take(fixture.records_mut()) {
         match r {
             AuthoritativeRecordV1::Dataset(mut d) => {
@@ -178,6 +190,8 @@ pub(super) async fn bootstrap_genesis_with(
                 if let Some(zone) = zone {
                     d.household_timezone = SourceValue::Known(zone.into());
                 }
+                d.household_calendar = calendar.clone();
+                staged.push(store.stage(tzif).await.unwrap());
                 records.push(AuthoritativeRecordV1::Dataset(d));
             }
             AuthoritativeRecordV1::DatasetPolicy(_)
@@ -193,7 +207,6 @@ pub(super) async fn bootstrap_genesis_with(
             units: units.to_vec(),
         }));
     }
-    let mut staged = Vec::new();
     let mut digests = std::collections::BTreeMap::new();
     for item in evidence {
         let n = item.n;
@@ -250,31 +263,6 @@ pub(super) async fn bootstrap_genesis_with(
         }
         records.push(AuthoritativeRecordV1::ObservationVersion(o));
         records.push(AuthoritativeRecordV1::AddressedParseProduct(p));
-    }
-    if let Some(zone) = zone {
-        let (_, tzif) = jiff_tzdb::get(zone).unwrap();
-        let content = store.stage(tzif).await.unwrap();
-        records.push(AuthoritativeRecordV1::ImportReceipt(ImportReceiptV1 {
-            id: fixture::id(992),
-            source: SourceIdentityV1 {
-                source: "synthetic".into(),
-                connection_id: fixture::id(993),
-                device_id: None,
-            },
-            adapter_version: "synthetic-timezone/1".into(),
-            parser_version: "1".into(),
-            requested_coverage: vec![],
-            reported_coverage: vec![],
-            received_time: serde_json::from_str("\"2026-11-01T12:00:00Z\"").unwrap(),
-            result: ImportResult::Complete,
-            cursor: SourceValue::Absent,
-            contents: vec![ContentReferenceV1 {
-                digest: content.digest(),
-                byte_count: Count(tzif.len() as u64),
-                media_type: "application/tzif".into(),
-            }],
-        }));
-        staged.push(content);
     }
     let units = records
         .iter()

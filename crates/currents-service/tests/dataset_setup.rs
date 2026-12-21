@@ -6,9 +6,10 @@
 //! synthetic.
 use currents_acquisition::{capture::BoundedEvidence, parse::FileParser};
 use currents_domain::{audit_trail::AuditTrail, paging::PAGE_ITEMS};
+use currents_planning::calendar::CalendarEngine;
 use currents_protocol::{
     CommandBodyV1, DatasetQueryV1, OperationV1, PositionQueryV1, PreviewV1, QueryOutputV1, QueryV1,
-    UnadoptedQueryV1, canonical_bytes,
+    UnadoptedQueryV1, canonical_bytes, decode,
 };
 // The lifecycle support names the service crate this way.
 use currents_service::{
@@ -18,12 +19,16 @@ use currents_types::{
     amount::Amount,
     errors::{EngineError, ErrorClass},
     evidence::{
-        AddressedParseProductV1, ImportContext, ImportFormat, ImportRowIds, ObservationKind,
-        ObservationVersionV1, ParserProfile, SourceIdentityV1,
+        AddressedParseProductV1, ImportContext, ImportFormat, ImportReceiptV1, ImportRowIds,
+        ObservationKind, ObservationVersionV1, ParserProfile, SourceIdentityV1,
     },
-    ids::{CommandId, CommitSeq, DatasetPolicyId, DatePolicyId, Fraction, ObservationId, UnitId},
+    ids::{
+        CommandId, CommitSeq, CommitmentId, DatasetPolicyId, DatePolicyId, Fraction, ObservationId,
+        UnitId,
+    },
     ledger::{DecisionKind, UnitDefinition, UnitKind},
     manual::ManualPositionV1,
+    planning::{CommitmentV1, ForecastCalendarDataV1},
     policy::{
         DatasetDefinitionV1, DatasetPolicyRevisionV1, DatasetV1, DatePolicyReferenceV1,
         DeclareCurrencyV1, DefineDatasetV1, PolicyChangeV1, PolicyReferenceV1, SetDatasetPolicyV1,
@@ -31,6 +36,7 @@ use currents_types::{
     queries::{AccountScope, AggregateV1, DirectoryRequestV1, UnadoptedPageV1, UnadoptedRowV1},
     recognition::{CatalogRequestV1, SourceFacetBindingV1},
     records::RevisionV1,
+    results::CommandState,
     time::{DateBasis, DateScope, ReadBasis, SourceValue},
 };
 use std::collections::BTreeSet;
@@ -70,6 +76,8 @@ const GBP_ACCOUNT: u32 = 7320;
 /// publishes into checking.
 const OBSERVED: u32 = 5200;
 const ROW: u32 = 200;
+/// A commitment on checking, and its leg.
+const BILL: u32 = 7400;
 
 fn currency(n: u32, code: &str) -> UnitDefinition {
     UnitDefinition {
@@ -599,6 +607,7 @@ async fn cur_038_dataset_query() {
         definition: DatasetDefinitionV1 {
             id: f.basis(defined).dataset_id,
             household_timezone: SourceValue::Known("America/New_York".into()),
+            household_calendar: calendar("America/New_York").calendar_data(),
             reporting_currency: fixture::id(USD),
             unit_catalog: fixture::id(CATALOG),
         },
@@ -651,4 +660,78 @@ async fn cur_038_dataset_query() {
     refuses(dataset(&f, head(&f)).await, ErrorClass::Unauthorized);
     *f.host.read_scope.lock().unwrap() = ReadScope::Every;
     assert_eq!(dataset(&f, head(&f)).await.unwrap(), after);
+}
+
+/// The calendar of `zone`'s bundled TZif bytes.
+fn calendar(zone: &str) -> CalendarEngine {
+    let (zone, tzif) = jiff_tzdb::get(zone).unwrap();
+    CalendarEngine::new(zone, jiff_tzdb::VERSION, tzif).unwrap()
+}
+
+/// The golden commitment as a 100 USD monthly bill on checking, in the
+/// calendar `data` describes.
+fn bill(data: ForecastCalendarDataV1) -> CommitmentV1 {
+    let cases: Vec<serde_json::Value> = serde_json::from_str(include_str!(
+        "../../../fixtures/contracts/v1/specified-commands.json"
+    ))
+    .unwrap();
+    let case = (cases.into_iter())
+        .find(|c| c["operation"]["kind"] == "SetCommitment")
+        .unwrap();
+    let body: CommandBodyV1 = decode(&serde_json::to_vec(&case).unwrap()).unwrap();
+    let OperationV1::SetCommitment(mut c) = body.operation else {
+        panic!("a commitment")
+    };
+    *c.calendar_data = data;
+    c.id = fixture::id(BILL);
+    c.revision = RevisionV1::first(c.id);
+    c.legs[0].id = fixture::id(BILL + 1);
+    c.legs[0].account_id = fixture::id(CHECKING);
+    c.provenance.evidence = vec![];
+    c
+}
+
+/// A dataset set up in New York holds that zone's bundled TZif bytes, so a
+/// commitment in its calendar commits with no import, and the same preview
+/// passes after replay. A commitment in London's calendar is refused.
+#[tokio::test]
+async fn cur_038_dataset_calendar() {
+    let mut f = empty().await;
+    let mut request = setup();
+    request.household_timezone = "America/New_York".into();
+    submit(&mut f, 1, OperationV1::DefineDataset(request)).await;
+    declare_template(&mut f, &fixture::monetary_state()).await;
+    let household = OperationV1::SetCommitment(bill(calendar("America/New_York").calendar_data()));
+    let previewed = preview(&f, 2, household.clone()).await.unwrap();
+
+    // The history holds no London bytes, so the service refuses those
+    // first. Given London's calendar, the planner refuses its zone.
+    let london = OperationV1::SetCommitment(bill(calendar("Europe/London").calendar_data()));
+    refuses(preview(&f, 3, london.clone()).await, "timezone_data");
+    let state = f.state();
+    let trail = AuditTrail::verified(&state).unwrap();
+    let planned = DomainPlanner.prepare(
+        &body(&f, 3, london),
+        &state,
+        &trail,
+        None,
+        Some(calendar("Europe/London")),
+    );
+    refuses(planned.map(|_| ()), "calendar_data.timezone");
+
+    // Opening the dataset again replays its history.
+    f.service.close().await.unwrap();
+    f.service = f.reopen().await;
+    support::recover_service(&f.service).await;
+    assert_eq!(preview(&f, 2, household.clone()).await.unwrap(), previewed);
+    let result = submit(&mut f, 2, household).await;
+    assert_eq!(result.state, CommandState::Committed);
+    let state = f.state();
+    assert!(
+        state
+            .records()
+            .find(fixture::id::<CommitmentId>(BILL))
+            .is_some()
+    );
+    assert_eq!(state.records().of::<ImportReceiptV1>().count(), 0);
 }

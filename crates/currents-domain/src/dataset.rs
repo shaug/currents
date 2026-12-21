@@ -7,8 +7,10 @@ use crate::policy::dataset;
 use currents_types::{
     accounting::{BookkeepingFallbackV1, DateConversionPolicyV1, DateConversionV1},
     errors::EngineError,
-    ids::{CommitSeq, DatasetId, RecordId},
+    evidence::ContentReferenceV1,
+    ids::{CommitSeq, Count, DatasetId, Digest, RecordId},
     ledger::{UnitCatalogV1, UnitKind},
+    planning::ForecastCalendarDataV1,
     policy::{
         DatasetDefinitionV1, DatasetPolicyV1, DatasetV1, DatePolicyReferenceV1, DeclareCurrencyV1,
         DefineDatasetV1, PolicyReferenceV1,
@@ -18,13 +20,15 @@ use currents_types::{
     state::{DomainState, Revised},
     time::{ReadBasis, SourceValue},
 };
+use sha2::{Digest as _, Sha256};
 use std::collections::BTreeSet;
 
 pub struct DatasetEngine;
 
 impl DatasetEngine {
     /// Sets up dataset `id` as its first commit: its definition in the
-    /// request's timezone and reporting currency, a unit catalog of the
+    /// request's timezone, with the calendar data of that zone's bundled
+    /// TZif bytes, and reporting currency, a unit catalog of the
     /// request's currencies, a dataset policy, and a date conversion policy
     /// that converts civil dates only and requires a posting date.
     pub fn define(
@@ -36,9 +40,9 @@ impl DatasetEngine {
             return Err(EngineError::refused("expected_head"));
         }
         let zone = request.household_timezone.as_str();
-        if jiff_tzdb::get(zone).is_none_or(|(name, _)| name != zone) {
+        let Some((_, tzif)) = jiff_tzdb::get(zone).filter(|(name, _)| *name == zone) else {
             return Err(EngineError::refused("household_timezone"));
-        }
+        };
         let (mut units, mut codes) = (BTreeSet::new(), BTreeSet::new());
         let currencies = &request.currencies;
         if currencies.is_empty()
@@ -73,6 +77,7 @@ impl DatasetEngine {
                 AuthoritativeRecordV1::Dataset(DatasetDefinitionV1 {
                     id,
                     household_timezone: SourceValue::Known(zone.into()),
+                    household_calendar: household_calendar(zone, tzif)?,
                     reporting_currency: request.reporting_currency,
                     unit_catalog: request.unit_catalog,
                 }),
@@ -140,6 +145,21 @@ impl DatasetEngine {
             },
         })
     }
+}
+
+/// The calendar data of `zone`'s bundled TZif bytes `tzif`: the value
+/// `CalendarEngine::new` gives for them, which a commitment in the
+/// household zone names.
+fn household_calendar(zone: &str, tzif: &[u8]) -> Result<ForecastCalendarDataV1, EngineError> {
+    Ok(ForecastCalendarDataV1 {
+        timezone: zone.into(),
+        timezone_data_version: jiff_tzdb::VERSION.into(),
+        timezone_data: ContentReferenceV1 {
+            digest: Digest(Sha256::digest(tzif).into()),
+            byte_count: Count(u64::try_from(tzif.len()).map_err(|_| EngineError::precision())?),
+            media_type: "application/tzif".into(),
+        },
+    })
 }
 
 /// The latest revision of the one policy of kind `K` that `state` holds,
