@@ -710,10 +710,10 @@ async fn cur_038_withdraw_adoption() {
     );
 }
 
-/// The dataset's setup at commit `through`.
+/// The dataset's setup at commit `through`, read through November 15.
 async fn dataset(f: &support::Fixture, through: CommitSeq) -> Result<DatasetV1, EngineError> {
     let query = QueryV1::QueryDataset(DatasetQueryV1 {
-        basis: f.basis(through),
+        basis: dated(f, through),
     });
     let QueryOutputV1::Dataset(dataset) = f.service.query(f.ctx(), query).await?.output else {
         panic!("a dataset")
@@ -751,11 +751,21 @@ async fn cur_038_dataset_query() {
             identity: fixture::id(DATE_POLICY),
             version: date_written.unwrap().revision.version,
         },
+        reporting_currency: SourceValue::Known(fixture::id(USD)),
     };
     assert_eq!(dataset(&f, defined).await.unwrap(), first);
+    // A basis with no effective end day names no day to govern.
+    let undated = QueryV1::QueryDataset(DatasetQueryV1 {
+        basis: f.basis(defined),
+    });
+    refuses(
+        f.service.query(f.ctx(), undated).await,
+        "basis.effective_scope",
+    );
 
-    // A revision of P: the answer at the new head names P at the revision's
-    // version, and the answer at the earlier basis is unchanged.
+    // A revision of P that reports in EUR: the answer at the new head names
+    // P at the revision's version and EUR, and the answer at the earlier
+    // basis is unchanged.
     let revision = SetDatasetPolicyV1 {
         policy_id: fixture::id(POLICY),
         prior_version: None,
@@ -768,7 +778,7 @@ async fn cur_038_dataset_query() {
         source_priority: None,
         freshness_thresholds: None,
         reporting_currency: Some(PolicyChangeV1 {
-            value: SourceValue::Known(fixture::id(USD)),
+            value: SourceValue::Known(fixture::id(EUR)),
             basis: dated(&f, defined),
         }),
     };
@@ -783,6 +793,7 @@ async fn cur_038_dataset_query() {
     };
     let mut after = first.clone();
     after.dataset_policy.version = revised.version;
+    after.reporting_currency = SourceValue::Known(fixture::id(EUR));
     assert_eq!(dataset(&f, head(&f)).await.unwrap(), after);
     assert_eq!(dataset(&f, defined).await.unwrap(), first);
 

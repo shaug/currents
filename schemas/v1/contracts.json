@@ -566,6 +566,13 @@
                 ],
                 "type": "object"
               },
+              "quantity_account": {
+                "format": "uuid",
+                "not": {
+                  "const": "00000000-0000-0000-0000-000000000000"
+                },
+                "type": "string"
+              },
               "reported": {
                 "anyOf": [
                   {
@@ -916,6 +923,7 @@
             "required": [
               "position",
               "security",
+              "quantity_account",
               "quantity",
               "basis",
               "value",
@@ -125265,6 +125273,13 @@
                             ],
                             "type": "object"
                           },
+                          "quantity_account": {
+                            "format": "uuid",
+                            "not": {
+                              "const": "00000000-0000-0000-0000-000000000000"
+                            },
+                            "type": "string"
+                          },
                           "reported": {
                             "anyOf": [
                               {
@@ -125615,6 +125630,7 @@
                         "required": [
                           "position",
                           "security",
+                          "quantity_account",
                           "quantity",
                           "basis",
                           "value",
@@ -127196,12 +127212,97 @@
                         "unit_catalog"
                       ],
                       "type": "object"
+                    },
+                    "reporting_currency": {
+                      "oneOf": [
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "state": {
+                              "const": "Missing"
+                            }
+                          },
+                          "required": [
+                            "state"
+                          ],
+                          "type": "object"
+                        },
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "state": {
+                              "const": "Unknown"
+                            }
+                          },
+                          "required": [
+                            "state"
+                          ],
+                          "type": "object"
+                        },
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "state": {
+                              "const": "Null"
+                            }
+                          },
+                          "required": [
+                            "state"
+                          ],
+                          "type": "object"
+                        },
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "state": {
+                              "const": "Absent"
+                            }
+                          },
+                          "required": [
+                            "state"
+                          ],
+                          "type": "object"
+                        },
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "state": {
+                              "const": "Deleted"
+                            }
+                          },
+                          "required": [
+                            "state"
+                          ],
+                          "type": "object"
+                        },
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "state": {
+                              "const": "Known"
+                            },
+                            "value": {
+                              "format": "uuid",
+                              "not": {
+                                "const": "00000000-0000-0000-0000-000000000000"
+                              },
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "state",
+                            "value"
+                          ],
+                          "type": "object"
+                        }
+                      ]
                     }
                   },
                   "required": [
                     "definition",
                     "dataset_policy",
-                    "date_conversion_policy"
+                    "date_conversion_policy",
+                    "reporting_currency"
                   ],
                   "type": "object"
                 }
@@ -219134,6 +219235,13 @@
                                     ],
                                     "type": "object"
                                   },
+                                  "quantity_account": {
+                                    "format": "uuid",
+                                    "not": {
+                                      "const": "00000000-0000-0000-0000-000000000000"
+                                    },
+                                    "type": "string"
+                                  },
                                   "reported": {
                                     "anyOf": [
                                       {
@@ -219484,6 +219592,7 @@
                                 "required": [
                                   "position",
                                   "security",
+                                  "quantity_account",
                                   "quantity",
                                   "basis",
                                   "value",
@@ -221065,12 +221174,97 @@
                                 "unit_catalog"
                               ],
                               "type": "object"
+                            },
+                            "reporting_currency": {
+                              "oneOf": [
+                                {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "state": {
+                                      "const": "Missing"
+                                    }
+                                  },
+                                  "required": [
+                                    "state"
+                                  ],
+                                  "type": "object"
+                                },
+                                {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "state": {
+                                      "const": "Unknown"
+                                    }
+                                  },
+                                  "required": [
+                                    "state"
+                                  ],
+                                  "type": "object"
+                                },
+                                {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "state": {
+                                      "const": "Null"
+                                    }
+                                  },
+                                  "required": [
+                                    "state"
+                                  ],
+                                  "type": "object"
+                                },
+                                {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "state": {
+                                      "const": "Absent"
+                                    }
+                                  },
+                                  "required": [
+                                    "state"
+                                  ],
+                                  "type": "object"
+                                },
+                                {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "state": {
+                                      "const": "Deleted"
+                                    }
+                                  },
+                                  "required": [
+                                    "state"
+                                  ],
+                                  "type": "object"
+                                },
+                                {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "state": {
+                                      "const": "Known"
+                                    },
+                                    "value": {
+                                      "format": "uuid",
+                                      "not": {
+                                        "const": "00000000-0000-0000-0000-000000000000"
+                                      },
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "state",
+                                    "value"
+                                  ],
+                                  "type": "object"
+                                }
+                              ]
                             }
                           },
                           "required": [
                             "definition",
                             "dataset_policy",
-                            "date_conversion_policy"
+                            "date_conversion_policy",
+                            "reporting_currency"
                           ],
                           "type": "object"
                         }

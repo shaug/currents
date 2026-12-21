@@ -357,6 +357,10 @@
       "date_conversion_policy": {
         "identity": "00000000-0000-0000-0000-000000000103",
         "version": 1
+      },
+      "reporting_currency": {
+        "state": "Known",
+        "value": "00000000-0000-0000-0000-000000000001"
       }
     }
   },

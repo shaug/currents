@@ -406,12 +406,14 @@ enum JSONValue: Decodable, Equatable, Sendable {
 
 /// A `DatasetV1`, which a `QueryDataset` answers: the latest version of
 /// the dataset policy and of the date conversion policy, which an adoption
-/// names, and the definition's household calendar, which a commitment
-/// names as its `calendar_data`.
+/// names, the definition's household calendar, which a commitment names as
+/// its `calendar_data`, and the reporting currency that governs on the
+/// basis's effective end day.
 public struct DatasetV1: QueryOutput {
     public static let kind = "Dataset"
     public let datasetPolicy: PolicyReference
     public let dateConversionPolicy: PolicyReference
+    public let reportingCurrency: SourceValue<UUID>
     private let definition: Definition
 
     var householdCalendar: JSONValue { definition.householdCalendar }
@@ -429,6 +431,7 @@ public struct DatasetV1: QueryOutput {
 
     private enum CodingKeys: String, CodingKey {
         case datasetPolicy = "dataset_policy", dateConversionPolicy = "date_conversion_policy", definition
+        case reportingCurrency = "reporting_currency"
     }
 }
 
