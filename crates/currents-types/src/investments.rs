@@ -353,9 +353,10 @@ impl Schema for UnknownValueV1 {
 }
 // A position's computed value, or why it has none.
 tagged!(HoldingValueV1 { Computed(Box<ComputedValueV1>), Unknown(UnknownValueV1) });
-// One position on a day: its quantity and quantity basis, its computed or
-// unknown value, and the value the latest snapshot that lists it reports.
-dto!(PositionValueV1 { position:PositionId, security:SecurityId, quantity:Quantity, basis:u32, value:HoldingValueV1, reported:Option<ReportedValueV1> });
+// One position on a day: its quantity account, its quantity and quantity
+// basis, its computed or unknown value, and the value the latest snapshot
+// that lists it reports.
+dto!(PositionValueV1 { position:PositionId, security:SecurityId, quantity_account:AccountId, quantity:Quantity, basis:u32, value:HoldingValueV1, reported:Option<ReportedValueV1> });
 // One cash account's balance in its own currency. A balance in another
 // currency than the valuation's also has `converted`, or none when no rate
 // converts it.

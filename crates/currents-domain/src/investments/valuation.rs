@@ -300,6 +300,7 @@ impl ValuationEngine {
             valued.push(PositionValueV1 {
                 position: p.id,
                 security: p.security,
+                quantity_account: p.quantity_account,
                 quantity: holdings.quantity,
                 basis: holdings.basis,
                 value,

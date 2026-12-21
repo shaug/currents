@@ -5,10 +5,10 @@ import SwiftUI
 /// The Mac app: one window that shows the owner's status, a new dataset's
 /// setup or else the accounts, their positions, evidence and
 /// reconciliation, the review inbox, the register, reports, the imported
-/// rows, the forecasts and the plan, and a sheet for each change it makes,
-/// renaming and closing the selected account and recording its manual
-/// values included. It reaches the owner only through `XPCClient` as the
-/// `app` kind, and it restores no window content at launch.
+/// rows, the forecasts, the plan and the holdings, and a sheet for each
+/// change it makes, renaming and closing the selected account and recording
+/// its manual values included. It reaches the owner only through `XPCClient`
+/// as the `app` kind, and it restores no window content at launch.
 @main
 struct CurrentsApp: App {
     @State private var model: OwnerStatusModel
@@ -34,6 +34,7 @@ struct CurrentsApp: App {
     @State private var manualValues: ManualValuesModel
     @State private var valuing = false
     @State private var reconciliation: ReconciliationModel
+    @State private var investments: InvestmentModel
     /// Whether the detail shows the selected account's reconciliation.
     @State private var reconciling = false
     @State private var selection: Sidebar?
@@ -97,6 +98,7 @@ struct CurrentsApp: App {
             read: read, directory: directory, flow: commands, newID: newRecordID
         ))
         _reconciliation = State(initialValue: ReconciliationModel(read: read, directory: directory, flow: commands))
+        _investments = State(initialValue: InvestmentModel(read: read, directory: directory))
     }
 
     /// The bundled authorization helper. Over a `FixtureLink`, which has no
@@ -216,7 +218,8 @@ struct CurrentsApp: App {
     }
 
     /// The accounts once the dataset is set up, the review inbox, the
-    /// register, reports, the imported rows, the forecasts and the plan.
+    /// register, reports, the imported rows, the forecasts, the plan and the
+    /// holdings.
     private var sidebar: some View {
         List(selection: $selection) {
             if !setup.needed {
@@ -244,6 +247,9 @@ struct CurrentsApp: App {
                 Text("Forecasts").tag(Sidebar.forecasts)
                 Text("Plan").tag(Sidebar.planning)
             }
+            Section("Investments") {
+                Text("Holdings").tag(Sidebar.holdings)
+            }
         }
         .sheet(isPresented: $addingCurrency) {
             AddCurrencyView(model: setup) { addingCurrency = false }
@@ -268,7 +274,7 @@ struct CurrentsApp: App {
     }
 
     /// The review inbox, the register, reports, the imported rows, the
-    /// forecasts or the plan when the sidebar selects them, and otherwise the owner's status, the directory's reading and the
+    /// forecasts, the plan or the holdings when the sidebar selects them, and otherwise the owner's status, the directory's reading and the
     /// dataset's setup or else the positions.
     @ViewBuilder private var detail: some View {
         if selection == .review {
@@ -307,6 +313,13 @@ struct CurrentsApp: App {
                 Task {
                     await read(after: action)
                     await planning.load(effectiveEnd: today)
+                }
+            }
+        } else if selection == .holdings {
+            InvestmentView(model: investments, accounts: directory.reading.value?.accounts ?? [], today: today) { action in
+                Task {
+                    await read(after: action)
+                    await investments.load(effectiveEnd: today)
                 }
             }
         } else {
@@ -397,10 +410,10 @@ struct CurrentsApp: App {
 }
 
 /// What the sidebar selects: an account, the review inbox, the register,
-/// reports, the imported rows, the forecasts or the plan.
+/// reports, the imported rows, the forecasts, the plan or the holdings.
 private enum Sidebar: Hashable {
     case account(UUID)
-    case review, register, reports, importedRows, forecasts, planning
+    case review, register, reports, importedRows, forecasts, planning, holdings
 }
 
 #if DEBUG
