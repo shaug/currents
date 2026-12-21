@@ -117,6 +117,15 @@
               "version": 1
             },
             "definition": {
+              "household_calendar": {
+                "timezone": "America/New_York",
+                "timezone_data": {
+                  "byte_count": "1744",
+                  "digest": "d7f2206b3a45989fc9ad63d558922532fa7352280d5f87176bf1db79cb1d1fa9",
+                  "media_type": "application/tzif"
+                },
+                "timezone_data_version": "2026f"
+              },
               "household_timezone": {
                 "state": "Known",
                 "value": "America/New_York"
@@ -467,7 +476,7 @@
           ],
           "operation": "Recognition"
         },
-        "closure_digest": "14e2822515d647a63d6e98f4377bce4e56d37de1d86bdc2482dfe139dc1d9a17",
+        "closure_digest": "a39ca96d339731365951ea490b81a6746b9d65c8eeb211b8d7b43777d4f8bd02",
         "conflicts": [],
         "conflicts_count": "0",
         "digest": "1f7ab5fc523cb6b58514fd176156730653b722a15e5c3b8f8419471923230df6",
@@ -819,6 +828,15 @@
               "version": 1
             },
             "definition": {
+              "household_calendar": {
+                "timezone": "America/New_York",
+                "timezone_data": {
+                  "byte_count": "1744",
+                  "digest": "d7f2206b3a45989fc9ad63d558922532fa7352280d5f87176bf1db79cb1d1fa9",
+                  "media_type": "application/tzif"
+                },
+                "timezone_data_version": "2026f"
+              },
               "household_timezone": {
                 "state": "Known",
                 "value": "America/New_York"
@@ -1127,7 +1145,7 @@
           ],
           "operation": "Correction"
         },
-        "closure_digest": "769d74d10e4ebcd338d2033f4007a592dc7485c3e6091d208d5823ab3b4bc3b9",
+        "closure_digest": "dd5915ee021700b86c55504d82f1237c04887a42c7dcf230dd4a31675105e536",
         "conflicts": [],
         "conflicts_count": "0",
         "digest": "e46a67b2397cc93a96c6320abc5a39f6a4806226b4a1d13bc660f4f71370ab84",
@@ -1354,6 +1372,15 @@
               "version": 1
             },
             "definition": {
+              "household_calendar": {
+                "timezone": "America/New_York",
+                "timezone_data": {
+                  "byte_count": "1744",
+                  "digest": "d7f2206b3a45989fc9ad63d558922532fa7352280d5f87176bf1db79cb1d1fa9",
+                  "media_type": "application/tzif"
+                },
+                "timezone_data_version": "2026f"
+              },
               "household_timezone": {
                 "state": "Known",
                 "value": "America/New_York"
