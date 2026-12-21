@@ -55,10 +55,13 @@ public final class OwnerService: NSObject, NSXPCListenerDelegate, Sendable {
         self.host.withLock { $0.host = host }
     }
 
+    /// The host `serve` named, while it lives.
+    fileprivate var served: OwnerHost? { host.withLock { $0.host } }
+
     /// Runs `body` on the host when the bootstrap peer `admitted` passed
     /// `admitsSetup`, and answers what it did.
     fileprivate func setup(_ admitted: Bool, _ body: @Sendable (OwnerHost) async throws -> Void) async -> SetupCode {
-        guard admitted, let host = host.withLock({ $0.host }) else { return .refused }
+        guard admitted, let host = served else { return .refused }
         do {
             try await body(host)
             return .ok
@@ -263,6 +266,11 @@ private final class Bootstrap: NSObject, OwnerBootstrap, Sendable {
         let admitted = NSXPCConnection.current().map { service.trust.admitsSetup($0, for: .unlock) } == true
         Task { [service] in reply(await service.setup(admitted) { try await $0.unlock(reason: reason) }.rawValue) }
     }
+
+    func protection(reply: @escaping @Sendable (Data?) -> Void) {
+        let admitted = NSXPCConnection.current().map { service.trust.admitsSetup($0, for: .protection) } == true
+        Task { [service] in reply(admitted ? await service.served?.protection() : nil) }
+    }
 }
 
 /// A one-use endpoint's listener delegate.
@@ -314,8 +322,8 @@ private final class Session: NSObject, OwnerSession, Sendable {
 
 /// An authorization helper connection's exported object. The first
 /// `handshake` binds `host`, as `Session` does, and `pending` and `approve`
-/// run on that session. Either one before any `handshake` disconnects the
-/// helper.
+/// run on that session. The backup calls run on the service's host once the
+/// session is bound. Any call before a `handshake` disconnects the helper.
 private final class Approval: NSObject, OwnerApproval, Sendable {
     let service: OwnerService
     let id: UUID
@@ -340,6 +348,36 @@ private final class Approval: NSObject, OwnerApproval, Sendable {
         let approval = Self.json(["session": session.text, "command_id": command.text, "nonce": nonce.text, "digest": digest])
         service.onSession(id) { [service] bound in
             reply(await service.clients.engine.approve(approval, on: bound))
+        }
+    }
+
+    func setUpBackups(destination: String, reply: @escaping @Sendable (String?, Int) -> Void) {
+        onHost { host in
+            let (key, code) = await host.setUpBackups(destination: destination)
+            reply(key, code.rawValue)
+        } otherwise: { reply(nil, BackupCode.failed.rawValue) }
+    }
+
+    func proveRecoveryKey(_ key: String, reply: @escaping @Sendable (Int) -> Void) {
+        onHost { reply(await $0.proveRecoveryKey(key).rawValue) } otherwise: { reply(BackupCode.failed.rawValue) }
+    }
+
+    func keepDeviceCopy(_ keep: Bool, reply: @escaping @Sendable (Int) -> Void) {
+        onHost { reply(await $0.keepDeviceCopy(keep).rawValue) } otherwise: { reply(BackupCode.failed.rawValue) }
+    }
+
+    func backUp(typed key: String, reply: @escaping @Sendable (Int) -> Void) {
+        onHost { reply(await $0.backUp(typed: key).rawValue) } otherwise: { reply(BackupCode.failed.rawValue) }
+    }
+
+    /// Runs `body` on the service's host once the helper's session is
+    /// bound, or `otherwise` when the service serves no host.
+    private func onHost(
+        _ body: @escaping @Sendable (OwnerHost) async -> Void, otherwise: @escaping @Sendable () -> Void
+    ) {
+        service.onSession(id) { [service] _ in
+            guard let host = service.served else { return otherwise() }
+            await body(host)
         }
     }
 

@@ -63,8 +63,8 @@ tests` JSON, rejects missing/skipped/failed or duplicate test cases, and require
 `cur_037_report_paging()`, `cur_037_history_trends()`, `cur_038_setup()`,
 `cur_038_accounts()`, `cur_038_account_revisions()`, `cur_038_import()`,
 `cur_038_adoption()`, `cur_038_loan_payment()`, `cur_038_manual_values()`,
-`cur_038_forecast()`, `cur_038_planning()`, `cur_038_reconciliation()` and
-`cur_038_investments()`. The
+`cur_038_forecast()`, `cur_038_planning()`, `cur_038_reconciliation()`,
+`cur_038_investments()` and `cur_038_backup_host()`. The
 `CurrentsSynthetic` plan turns on Address
 Sanitizer for every test it runs. A macOS entry without exactly one
 `rust_build` receipt that has those arguments and exit 0 fails evaluation. The
@@ -126,7 +126,12 @@ key. `cur_033_native_typed_key_check()` types a wrong key and then the right
 one, and `cur_033_native_typed_key_setup_again()` answers a report with no
 backup under the active key ID. `cur_033_native_restore_failure()` fails the
 check with `Refused`, which warns of a wrong key, and with `ServiceFailed`,
-which asks the owner to set up backups again. The macOS-only `CurrentsOwner` library holds `OwnerHost`, the
+which asks the owner to set up backups again. `cur_038_backup_host()` in
+`native/Tests/BackupHostTests.swift` runs an `OwnerHost` over a fake engine
+and the in-memory Keychain, and opens no dataset. It reads `protection` as the
+app, the CLI and the MCP bridge, sets backups up and backs up with a typed key
+over a helper connection, and checks that a stored key backs up after unlock
+and that a lock stops the scheduler. The macOS-only `CurrentsOwner` library holds `OwnerHost`, the
 owner process's lock and shutdown. The `cur_035_*` tests in
 `native/Tests/OwnerHostTests.swift` run two hosts against one directory, shut
 one down over the Rust engine, and read the plist in the built CurrentsApp.

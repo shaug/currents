@@ -147,7 +147,9 @@ Currents identifier, and a connection takes one requirement, so
 and otherwise checks the code of the peer's process against
 `setupRequirement(for:)`: a requirement that names the Currents team and the
 app's identifier for `create`, or the app's or the CLI's for `unlock`. A peer
-it refuses gets `refused`, and the owner opens nothing.
+it refuses gets `refused`, and the owner opens nothing. `protection`, which
+answers the dataset's backup report, takes the app's requirement too, and a
+peer it refuses gets nil.
 
 `create` makes a random dataset ID and key ID, makes the key, creates the
 dataset, and then writes `<Application Support>/Currents/owner.json` at 0600.
@@ -167,8 +169,9 @@ named in `hello`. XPC delivers the connection with the peer's first message,
 and the OS checks that message against the signing requirement before the
 owner sees it. The endpoint exports `OwnerApproval` on an
 `authorizationHelper` connection and `OwnerSession` on every other, so only
-the helper can read or approve a pending preview, and the helper cannot call
-`send`. The owner binds no session when it accepts the connection. The
+the helper can read or approve a pending preview, set up backups or pass a
+typed recovery key, and the helper cannot call `send`. The recovery key
+therefore passes only between the owner and the helper. The owner binds no session when it accepts the connection. The
 first `handshake` binds an engine session with the kind's fixed client ID, a
 new session UUID and a new grant UUID, and answers the session UUID once the
 bind returns; a later `handshake` answers the same UUID. A peer that fails the
