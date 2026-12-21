@@ -77,8 +77,10 @@ the records would share with the later field. `DeclareCurrency(DeclareCurrencyV1
 `refused("unit.kind")` for a unit of another kind, `refused("unit")` for a unit
 ID or code a catalog holds, and `refused("unit_catalog")` for an ID a record
 holds. Replay derives both plans again from the prior prefix for a commit that
-holds a decision; a test seed that writes these records without a command
-replays unchecked. A result's `effects.records` never names the dataset.
+holds a decision. Replay keeps the definition's stored `household_calendar`,
+which must name the request's zone and `application/tzif`, so a later bundled
+timezone database does not change it. A test seed that writes these records
+without a command replays unchecked. A result's `effects.records` never names the dataset.
 
 A decision's `policy` is its request's governing policy when the request names
 one: `governing_policy` on `AdoptActivity`, `ExpirePending`, `RecordTrade`,

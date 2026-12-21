@@ -36,13 +36,41 @@ impl DatasetEngine {
         id: DatasetId,
         request: &DefineDatasetV1,
     ) -> Result<DecisionPlan, EngineError> {
-        if state.through() != CommitSeq(0) {
-            return Err(EngineError::refused("expected_head"));
-        }
         let zone = request.household_timezone.as_str();
         let Some((_, tzif)) = jiff_tzdb::get(zone).filter(|(name, _)| *name == zone) else {
             return Err(EngineError::refused("household_timezone"));
         };
+        Self::set_up(state, id, request, household_calendar(zone, tzif)?)
+    }
+
+    /// The setup `define` planned, derived again for replay with the
+    /// household calendar its commit stored, which a later bundled timezone
+    /// database does not change. The calendar must be TZif data of the
+    /// request's zone; the commit carries its bytes.
+    pub(crate) fn replay(
+        state: &DomainState,
+        id: DatasetId,
+        request: &DefineDatasetV1,
+        calendar: &ForecastCalendarDataV1,
+    ) -> Result<DecisionPlan, EngineError> {
+        if calendar.timezone != request.household_timezone
+            || calendar.timezone_data.media_type != "application/tzif"
+        {
+            return Err(EngineError::refused("household_calendar"));
+        }
+        Self::set_up(state, id, request, calendar.clone())
+    }
+
+    /// The setup records of `request` with `household_calendar`.
+    fn set_up(
+        state: &DomainState,
+        id: DatasetId,
+        request: &DefineDatasetV1,
+        household_calendar: ForecastCalendarDataV1,
+    ) -> Result<DecisionPlan, EngineError> {
+        if state.through() != CommitSeq(0) {
+            return Err(EngineError::refused("expected_head"));
+        }
         let (mut units, mut codes) = (BTreeSet::new(), BTreeSet::new());
         let currencies = &request.currencies;
         if currencies.is_empty()
@@ -76,8 +104,8 @@ impl DatasetEngine {
             records: vec![
                 AuthoritativeRecordV1::Dataset(DatasetDefinitionV1 {
                     id,
-                    household_timezone: SourceValue::Known(zone.into()),
-                    household_calendar: household_calendar(zone, tzif)?,
+                    household_timezone: SourceValue::Known(request.household_timezone.clone()),
+                    household_calendar,
                     reporting_currency: request.reporting_currency,
                     unit_catalog: request.unit_catalog,
                 }),

@@ -3,7 +3,6 @@
 use super::{fixture, support};
 use currents_accounting::AccountingAdapter;
 use currents_cipher::{CipherProfileV1, DatasetKey};
-use currents_planning::calendar::CalendarEngine;
 use currents_service::{CommandPlanner, DomainPlanner, ImportEvidence};
 use currents_storage::{EncryptedStore, HistoryAppend};
 use currents_types::{
@@ -16,7 +15,6 @@ use currents_types::{
     },
     ids::{AccountId, CommandId, CommitSeq, Count, DatasetId, Digest, UnitId},
     ledger::{UnitCatalogV1, UnitDefinition, UnitKind},
-    planning::ForecastCalendarDataV1,
     recognition::{CatalogRequestV1, SourceFacetBindingV1},
     records::{AuthoritativeRecordV1, RevisionV1},
     results::{
@@ -28,13 +26,6 @@ use currents_types::{
 };
 use std::{path::Path, sync::Arc};
 use support::Fixture;
-
-/// The calendar data of `zone`'s bundled TZif bytes, and those bytes.
-pub(super) fn household_calendar(zone: &str) -> (ForecastCalendarDataV1, &'static [u8]) {
-    let (zone, tzif) = jiff_tzdb::get(zone).unwrap();
-    let calendar = CalendarEngine::new(zone, jiff_tzdb::VERSION, tzif).unwrap();
-    (calendar.calendar_data(), tzif)
-}
 
 pub(super) async fn open(path: &Path) -> EncryptedStore {
     EncryptedStore::open(path, DatasetKey::new([0x10; 32]), CipherProfileV1)
@@ -181,8 +172,6 @@ pub(super) async fn bootstrap_genesis_with(
     let mut fixture = fixture::monetary_state();
     let mut records = declared;
     let mut staged = Vec::new();
-    // The definition's commit carries its household calendar's bytes.
-    let (calendar, tzif) = household_calendar(zone.unwrap_or("Etc/UTC"));
     for (_, r) in std::mem::take(fixture.records_mut()) {
         match r {
             AuthoritativeRecordV1::Dataset(mut d) => {
@@ -190,8 +179,8 @@ pub(super) async fn bootstrap_genesis_with(
                 if let Some(zone) = zone {
                     d.household_timezone = SourceValue::Known(zone.into());
                 }
-                d.household_calendar = calendar.clone();
-                staged.push(store.stage(tzif).await.unwrap());
+                let calendar = zone.unwrap_or("Etc/UTC");
+                staged.push(support::stage_household_calendar(&store, &mut d, calendar).await);
                 records.push(AuthoritativeRecordV1::Dataset(d));
             }
             AuthoritativeRecordV1::DatasetPolicy(_)
