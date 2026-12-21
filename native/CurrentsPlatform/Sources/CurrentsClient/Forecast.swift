@@ -14,35 +14,51 @@ public struct RevisionV1: Decodable, Equatable, Sendable { public let identity: 
 public struct PlanningPageV1: QueryOutput {
     public static let kind = "Planning"
 
-    /// A commitment's current revision, under its own record ID, and the
-    /// record as the engine wrote it, which an edit revises.
+    /// A commitment's current revision, under its own record ID, its base
+    /// amount and the record as the engine wrote it, which an edit revises.
     public struct Commitment: Decodable, Sendable {
-        public let id: UUID, revision: RevisionV1
+        public let id: UUID, revision: RevisionV1, amount: Amount
         let wire: JSONValue
 
-        private enum Key: String, CodingKey { case id, revision }
+        private enum Key: String, CodingKey { case id, revision, amounts }
 
         public init(from decoder: any Decoder) throws {
             let commitment = try decoder.container(keyedBy: Key.self)
             id = try commitment.decode(UUID.self, forKey: .id)
             revision = try commitment.decode(RevisionV1.self, forKey: .revision)
+            amount = try commitment.decode(Base.self, forKey: .amounts).amount
             wire = try JSONValue(from: decoder)
         }
     }
 
-    /// A forecast assumption's current revision, its account and its base
-    /// monthly amount: the nominal amount or a range's base.
+    /// A forecast assumption's current revision, under its own record ID,
+    /// its account, its base monthly amount and the record as the engine
+    /// wrote it, which an edit revises.
     public struct Assumption: Decodable, Sendable {
-        public let revision: RevisionV1, account: UUID, amount: Amount
+        public let id: UUID, revision: RevisionV1, account: UUID, amount: Amount
+        let wire: JSONValue
 
-        private struct Range: Decodable { let base: Amount }
-        private enum Key: String, CodingKey { case revision, account, amounts, kind, value }
+        private enum Key: String, CodingKey { case id, revision, account, amounts }
 
         public init(from decoder: any Decoder) throws {
             let assumption = try decoder.container(keyedBy: Key.self)
+            id = try assumption.decode(UUID.self, forKey: .id)
             revision = try assumption.decode(RevisionV1.self, forKey: .revision)
             account = try assumption.decode(UUID.self, forKey: .account)
-            let amounts = try assumption.nestedContainer(keyedBy: Key.self, forKey: .amounts)
+            amount = try assumption.decode(Base.self, forKey: .amounts).amount
+            wire = try JSONValue(from: decoder)
+        }
+    }
+
+    /// Planning amounts' base: the nominal amount or a range's base.
+    private struct Base: Decodable {
+        let amount: Amount
+
+        private struct Range: Decodable { let base: Amount }
+        private enum Key: String, CodingKey { case kind, value }
+
+        init(from decoder: any Decoder) throws {
+            let amounts = try decoder.container(keyedBy: Key.self)
             switch try amounts.decode(String.self, forKey: .kind) {
             case "Nominal": amount = try amounts.decode(Amount.self, forKey: .value)
             case "Range": amount = try amounts.decode(Range.self, forKey: .value).base
@@ -51,9 +67,9 @@ public struct PlanningPageV1: QueryOutput {
         }
     }
 
-    /// A scenario's current revision and the commitment and assumption
-    /// identities it names.
-    public struct Scenario: Decodable, Sendable { public let revision: RevisionV1, commitments: [UUID], assumptions: [UUID] }
+    /// A scenario's current revision, under its own record ID, and the
+    /// commitment and assumption identities it names.
+    public struct Scenario: Decodable, Sendable { public let id: UUID, revision: RevisionV1, commitments: [UUID], assumptions: [UUID] }
 
     /// A saved run's ID and the start and months of the request it ran.
     public struct SavedRun: Decodable, Sendable, Identifiable {

@@ -39,594 +39,14 @@
               "lifecycle": "Open",
               "unit_id": "00000000-0000-0000-0000-000000004403"
             }
-          }
-        ],
-        "health": [
-          "healthy"
-        ],
-        "next_cursor": null,
-        "processed_head": "2",
-        "query_semantics_version": 1,
-        "selection_policy_version": 1,
-        "through_commit": "2",
-        "unit_catalog_version": 1
-      }
-    }
-  },
-  {
-    "request": {
-      "kind": "Query",
-      "value": {
-        "kind": "QueryDataset",
-        "value": {
-          "basis": {
-            "dataset_id": "00000000-0000-0000-0000-0000000003e8",
-            "effective_scope": {
-              "basis": "Effective",
-              "end": "2026-11-15",
-              "start": null
-            },
-            "evaluation_instant": "2026-11-15T12:00:00Z",
-            "query_semantics_version": 1,
-            "selection_policy_version": 1,
-            "through_commit": "2",
-            "unit_catalog_version": 1
-          }
-        }
-      }
-    },
-    "response": {
-      "kind": "Query",
-      "value": {
-        "basis": {
-          "dataset_id": "00000000-0000-0000-0000-0000000003e8",
-          "effective_scope": {
-            "basis": "Effective",
-            "end": "2026-11-15",
-            "start": null
-          },
-          "evaluation_instant": "2026-11-15T12:00:00Z",
-          "query_semantics_version": 1,
-          "selection_policy_version": 1,
-          "through_commit": "2",
-          "unit_catalog_version": 1
-        },
-        "health": [
-          "healthy"
-        ],
-        "output": {
-          "kind": "Dataset",
-          "value": {
-            "dataset_policy": {
-              "identity": "00000000-0000-0000-0000-000000004404",
-              "version": 1
-            },
-            "date_conversion_policy": {
-              "identity": "00000000-0000-0000-0000-000000004405",
-              "version": 1
-            },
-            "definition": {
-              "household_calendar": {
-                "timezone": "America/New_York",
-                "timezone_data": {
-                  "byte_count": "1744",
-                  "digest": "d7f2206b3a45989fc9ad63d558922532fa7352280d5f87176bf1db79cb1d1fa9",
-                  "media_type": "application/tzif"
-                },
-                "timezone_data_version": "2026f"
-              },
-              "household_timezone": {
-                "state": "Known",
-                "value": "America/New_York"
-              },
-              "id": "00000000-0000-0000-0000-0000000003e8",
-              "reporting_currency": "00000000-0000-0000-0000-000000004403",
-              "unit_catalog": "00000000-0000-0000-0000-000000004401"
-            }
-          }
-        },
-        "processed_head": "2"
-      }
-    }
-  },
-  {
-    "request": {
-      "kind": "Query",
-      "value": {
-        "kind": "QueryPlanning",
-        "value": {
-          "basis": {
-            "dataset_id": "00000000-0000-0000-0000-0000000003e8",
-            "effective_scope": {
-              "basis": "Effective",
-              "end": "2026-11-15",
-              "start": null
-            },
-            "evaluation_instant": "2026-11-15T12:00:00Z",
-            "query_semantics_version": 1,
-            "selection_policy_version": 1,
-            "through_commit": "2",
-            "unit_catalog_version": 1
-          },
-          "listing": "Scenarios",
-          "page_cursor": null
-        }
-      }
-    },
-    "response": {
-      "kind": "Query",
-      "value": {
-        "basis": {
-          "dataset_id": "00000000-0000-0000-0000-0000000003e8",
-          "effective_scope": {
-            "basis": "Effective",
-            "end": "2026-11-15",
-            "start": null
-          },
-          "evaluation_instant": "2026-11-15T12:00:00Z",
-          "query_semantics_version": 1,
-          "selection_policy_version": 1,
-          "through_commit": "2",
-          "unit_catalog_version": 1
-        },
-        "health": [
-          "healthy"
-        ],
-        "output": {
-          "kind": "Planning",
-          "value": {
-            "assumptions": [],
-            "commitments": [],
-            "next_cursor": null,
-            "runs": [],
-            "scenarios": []
-          }
-        },
-        "processed_head": "2"
-      }
-    }
-  },
-  {
-    "request": {
-      "kind": "Query",
-      "value": {
-        "kind": "QueryPlanning",
-        "value": {
-          "basis": {
-            "dataset_id": "00000000-0000-0000-0000-0000000003e8",
-            "effective_scope": {
-              "basis": "Effective",
-              "end": "2026-11-15",
-              "start": null
-            },
-            "evaluation_instant": "2026-11-15T12:00:00Z",
-            "query_semantics_version": 1,
-            "selection_policy_version": 1,
-            "through_commit": "2",
-            "unit_catalog_version": 1
-          },
-          "listing": "Commitments",
-          "page_cursor": null
-        }
-      }
-    },
-    "response": {
-      "kind": "Query",
-      "value": {
-        "basis": {
-          "dataset_id": "00000000-0000-0000-0000-0000000003e8",
-          "effective_scope": {
-            "basis": "Effective",
-            "end": "2026-11-15",
-            "start": null
-          },
-          "evaluation_instant": "2026-11-15T12:00:00Z",
-          "query_semantics_version": 1,
-          "selection_policy_version": 1,
-          "through_commit": "2",
-          "unit_catalog_version": 1
-        },
-        "health": [
-          "healthy"
-        ],
-        "output": {
-          "kind": "Planning",
-          "value": {
-            "assumptions": [],
-            "commitments": [],
-            "next_cursor": null,
-            "runs": [],
-            "scenarios": []
-          }
-        },
-        "processed_head": "2"
-      }
-    }
-  },
-  {
-    "request": {
-      "kind": "Query",
-      "value": {
-        "kind": "QueryPlanning",
-        "value": {
-          "basis": {
-            "dataset_id": "00000000-0000-0000-0000-0000000003e8",
-            "effective_scope": {
-              "basis": "Effective",
-              "end": "2026-11-15",
-              "start": null
-            },
-            "evaluation_instant": "2026-11-15T12:00:00Z",
-            "query_semantics_version": 1,
-            "selection_policy_version": 1,
-            "through_commit": "2",
-            "unit_catalog_version": 1
-          },
-          "listing": "Assumptions",
-          "page_cursor": null
-        }
-      }
-    },
-    "response": {
-      "kind": "Query",
-      "value": {
-        "basis": {
-          "dataset_id": "00000000-0000-0000-0000-0000000003e8",
-          "effective_scope": {
-            "basis": "Effective",
-            "end": "2026-11-15",
-            "start": null
-          },
-          "evaluation_instant": "2026-11-15T12:00:00Z",
-          "query_semantics_version": 1,
-          "selection_policy_version": 1,
-          "through_commit": "2",
-          "unit_catalog_version": 1
-        },
-        "health": [
-          "healthy"
-        ],
-        "output": {
-          "kind": "Planning",
-          "value": {
-            "assumptions": [],
-            "commitments": [],
-            "next_cursor": null,
-            "runs": [],
-            "scenarios": []
-          }
-        },
-        "processed_head": "2"
-      }
-    }
-  },
-  {
-    "request": {
-      "kind": "Query",
-      "value": {
-        "kind": "QueryPlanning",
-        "value": {
-          "basis": {
-            "dataset_id": "00000000-0000-0000-0000-0000000003e8",
-            "effective_scope": {
-              "basis": "Effective",
-              "end": "2026-11-15",
-              "start": null
-            },
-            "evaluation_instant": "2026-11-15T12:00:00Z",
-            "query_semantics_version": 1,
-            "selection_policy_version": 1,
-            "through_commit": "2",
-            "unit_catalog_version": 1
-          },
-          "listing": "Runs",
-          "page_cursor": null
-        }
-      }
-    },
-    "response": {
-      "kind": "Query",
-      "value": {
-        "basis": {
-          "dataset_id": "00000000-0000-0000-0000-0000000003e8",
-          "effective_scope": {
-            "basis": "Effective",
-            "end": "2026-11-15",
-            "start": null
-          },
-          "evaluation_instant": "2026-11-15T12:00:00Z",
-          "query_semantics_version": 1,
-          "selection_policy_version": 1,
-          "through_commit": "2",
-          "unit_catalog_version": 1
-        },
-        "health": [
-          "healthy"
-        ],
-        "output": {
-          "kind": "Planning",
-          "value": {
-            "assumptions": [],
-            "commitments": [],
-            "next_cursor": null,
-            "runs": [],
-            "scenarios": []
-          }
-        },
-        "processed_head": "2"
-      }
-    }
-  },
-  {
-    "request": {
-      "kind": "Preview",
-      "value": {
-        "command_id": "00000000-0000-0000-0000-000000004430",
-        "dataset_id": "00000000-0000-0000-0000-0000000003e8",
-        "expected_head": "2",
-        "operation": {
-          "kind": "SetCommitment",
-          "value": {
-            "amounts": {
-              "kind": "Nominal",
-              "value": {
-                "coefficient": "1500",
-                "scale": 0,
-                "unit_id": "00000000-0000-0000-0000-000000004403"
-              }
-            },
-            "calendar_data": {
-              "timezone": "America/New_York",
-              "timezone_data": {
-                "byte_count": "1744",
-                "digest": "d7f2206b3a45989fc9ad63d558922532fa7352280d5f87176bf1db79cb1d1fa9",
-                "media_type": "application/tzif"
-              },
-              "timezone_data_version": "2026f"
-            },
-            "due_date": "2027-01-01",
-            "end": null,
-            "exceptions": [],
-            "id": "00000000-0000-0000-0000-000000004431",
-            "kind": "Expense",
-            "legs": [
-              {
-                "account_id": "00000000-0000-0000-0000-000000004411",
-                "amounts": {
-                  "kind": "Nominal",
-                  "value": {
-                    "coefficient": "-1500",
-                    "scale": 0,
-                    "unit_id": "00000000-0000-0000-0000-000000004403"
-                  }
-                },
-                "id": "00000000-0000-0000-0000-000000004432",
-                "settlement": {
-                  "kind": "SameDay",
-                  "value": {}
-                }
-              }
-            ],
-            "payment": null,
-            "provenance": {
-              "authority": "Owner",
-              "evidence": [],
-              "kind": "Planning",
-              "reason": "Owner plan"
-            },
-            "recurrence": {
-              "kind": "Monthly",
-              "value": {
-                "day": {
-                  "kind": "Day",
-                  "value": 1
-                },
-                "interval": 1
-              }
-            },
-            "revision": {
-              "identity": "00000000-0000-0000-0000-000000004431",
-              "prior": null,
-              "version": 1
-            },
-            "series_generation": 1,
-            "settlement": {
-              "kind": "SameDay",
-              "value": {}
-            },
-            "start": "2027-01-01",
-            "supersession": null
-          }
-        },
-        "protocol_version": 1
-      }
-    },
-    "response": {
-      "kind": "Preview",
-      "value": {
-        "approval_scope": {
-          "accounts": [
-            "00000000-0000-0000-0000-000000004411"
-          ],
-          "operation": "Planning"
-        },
-        "closure_digest": "88beeb2a39008c0ba2309757b03cca200277a6c3e11421f684ba5b5655d1a761",
-        "conflicts": [],
-        "conflicts_count": "0",
-        "digest": "d999932f7a5945ee9be77e080e8456d134130861d5f6e2e2566bbdac53a9231f",
-        "effects": {
-          "accounts": [
-            "00000000-0000-0000-0000-000000004411"
-          ],
-          "amounts": [],
-          "invalidations": [],
-          "records": [
-            "00000000-0000-0000-0000-000000004431"
-          ]
-        },
-        "expected_head": "2",
-        "party_changes": [],
-        "party_changes_count": "0",
-        "skipped": [],
-        "skipped_count": "0",
-        "warnings": []
-      }
-    }
-  },
-  {
-    "request": {
-      "kind": "Submit",
-      "value": {
-        "authorization": {
-          "approval": "helper",
-          "capability": "",
-          "session": "00000000-0000-0000-0000-000000000321"
-        },
-        "body": {
-          "command_id": "00000000-0000-0000-0000-000000004430",
-          "dataset_id": "00000000-0000-0000-0000-0000000003e8",
-          "expected_head": "2",
-          "operation": {
-            "kind": "SetCommitment",
-            "value": {
-              "amounts": {
-                "kind": "Nominal",
-                "value": {
-                  "coefficient": "1500",
-                  "scale": 0,
-                  "unit_id": "00000000-0000-0000-0000-000000004403"
-                }
-              },
-              "calendar_data": {
-                "timezone": "America/New_York",
-                "timezone_data": {
-                  "byte_count": "1744",
-                  "digest": "d7f2206b3a45989fc9ad63d558922532fa7352280d5f87176bf1db79cb1d1fa9",
-                  "media_type": "application/tzif"
-                },
-                "timezone_data_version": "2026f"
-              },
-              "due_date": "2027-01-01",
-              "end": null,
-              "exceptions": [],
-              "id": "00000000-0000-0000-0000-000000004431",
-              "kind": "Expense",
-              "legs": [
-                {
-                  "account_id": "00000000-0000-0000-0000-000000004411",
-                  "amounts": {
-                    "kind": "Nominal",
-                    "value": {
-                      "coefficient": "-1500",
-                      "scale": 0,
-                      "unit_id": "00000000-0000-0000-0000-000000004403"
-                    }
-                  },
-                  "id": "00000000-0000-0000-0000-000000004432",
-                  "settlement": {
-                    "kind": "SameDay",
-                    "value": {}
-                  }
-                }
-              ],
-              "payment": null,
-              "provenance": {
-                "authority": "Owner",
-                "evidence": [],
-                "kind": "Planning",
-                "reason": "Owner plan"
-              },
-              "recurrence": {
-                "kind": "Monthly",
-                "value": {
-                  "day": {
-                    "kind": "Day",
-                    "value": 1
-                  },
-                  "interval": 1
-                }
-              },
-              "revision": {
-                "identity": "00000000-0000-0000-0000-000000004431",
-                "prior": null,
-                "version": 1
-              },
-              "series_generation": 1,
-              "settlement": {
-                "kind": "SameDay",
-                "value": {}
-              },
-              "start": "2027-01-01",
-              "supersession": null
-            }
-          },
-          "protocol_version": 1
-        }
-      }
-    },
-    "response": {
-      "kind": "Result",
-      "value": {
-        "command_id": "00000000-0000-0000-0000-000000004430",
-        "commit": "3",
-        "digest": "d999932f7a5945ee9be77e080e8456d134130861d5f6e2e2566bbdac53a9231f",
-        "effects": {
-          "accounts": [
-            "00000000-0000-0000-0000-000000004411"
-          ],
-          "amounts": [],
-          "invalidations": [],
-          "records": [
-            "00000000-0000-0000-0000-000000004431"
-          ]
-        },
-        "health": [
-          "healthy"
-        ],
-        "rule_runs": [],
-        "state": "Committed"
-      }
-    }
-  },
-  {
-    "request": {
-      "kind": "Directory",
-      "value": {
-        "page_cursor": null
-      }
-    },
-    "response": {
-      "kind": "Directory",
-      "value": {
-        "dataset_id": "00000000-0000-0000-0000-0000000003e8",
-        "entries": [
-          {
-            "kind": "Unit",
-            "value": {
-              "exponent": 2,
-              "kind": "Currency",
-              "native_code": "EUR",
-              "unit_id": "00000000-0000-0000-0000-000000004402"
-            }
           },
           {
-            "kind": "Unit",
+            "kind": "Organization",
             "value": {
-              "exponent": 2,
-              "kind": "Currency",
-              "native_code": "USD",
-              "unit_id": "00000000-0000-0000-0000-000000004403"
-            }
-          },
-          {
-            "kind": "Component",
-            "value": {
-              "account_class": "Asset",
-              "account_id": "00000000-0000-0000-0000-000000004411",
-              "component_id": "00000000-0000-0000-0000-000000004412",
-              "display_name": "Synthetic checking",
-              "lifecycle": "Open",
-              "unit_id": "00000000-0000-0000-0000-000000004403"
+              "field": "Category",
+              "id": "00000000-0000-0000-0000-000000004421",
+              "parent": null,
+              "text": "Synthetic groceries"
             }
           }
         ],
@@ -822,79 +242,7 @@
           "kind": "Planning",
           "value": {
             "assumptions": [],
-            "commitments": [
-              {
-                "amounts": {
-                  "kind": "Nominal",
-                  "value": {
-                    "coefficient": "1500",
-                    "scale": 0,
-                    "unit_id": "00000000-0000-0000-0000-000000004403"
-                  }
-                },
-                "calendar_data": {
-                  "timezone": "America/New_York",
-                  "timezone_data": {
-                    "byte_count": "1744",
-                    "digest": "d7f2206b3a45989fc9ad63d558922532fa7352280d5f87176bf1db79cb1d1fa9",
-                    "media_type": "application/tzif"
-                  },
-                  "timezone_data_version": "2026f"
-                },
-                "due_date": "2027-01-01",
-                "end": null,
-                "exceptions": [],
-                "id": "00000000-0000-0000-0000-000000004431",
-                "kind": "Expense",
-                "legs": [
-                  {
-                    "account_id": "00000000-0000-0000-0000-000000004411",
-                    "amounts": {
-                      "kind": "Nominal",
-                      "value": {
-                        "coefficient": "-1500",
-                        "scale": 0,
-                        "unit_id": "00000000-0000-0000-0000-000000004403"
-                      }
-                    },
-                    "id": "00000000-0000-0000-0000-000000004432",
-                    "settlement": {
-                      "kind": "SameDay",
-                      "value": {}
-                    }
-                  }
-                ],
-                "payment": null,
-                "provenance": {
-                  "authority": "Owner",
-                  "evidence": [],
-                  "kind": "Planning",
-                  "reason": "Owner plan"
-                },
-                "recurrence": {
-                  "kind": "Monthly",
-                  "value": {
-                    "day": {
-                      "kind": "Day",
-                      "value": 1
-                    },
-                    "interval": 1
-                  }
-                },
-                "revision": {
-                  "identity": "00000000-0000-0000-0000-000000004431",
-                  "prior": null,
-                  "version": 1
-                },
-                "series_generation": 1,
-                "settlement": {
-                  "kind": "SameDay",
-                  "value": {}
-                },
-                "start": "2027-01-01",
-                "supersession": null
-              }
-            ],
+            "commitments": [],
             "next_cursor": null,
             "runs": [],
             "scenarios": []
@@ -1022,7 +370,7 @@
     "request": {
       "kind": "Preview",
       "value": {
-        "command_id": "00000000-0000-0000-0000-000000004440",
+        "command_id": "00000000-0000-0000-0000-000000004430",
         "dataset_id": "00000000-0000-0000-0000-0000000003e8",
         "expected_head": "3",
         "operation": {
@@ -1031,7 +379,7 @@
             "amounts": {
               "kind": "Nominal",
               "value": {
-                "coefficient": "1550",
+                "coefficient": "1500",
                 "scale": 0,
                 "unit_id": "00000000-0000-0000-0000-000000004403"
               }
@@ -1048,7 +396,7 @@
             "due_date": "2027-01-01",
             "end": null,
             "exceptions": [],
-            "id": "00000000-0000-0000-0000-000000004441",
+            "id": "00000000-0000-0000-0000-000000004431",
             "kind": "Expense",
             "legs": [
               {
@@ -1056,7 +404,7 @@
                 "amounts": {
                   "kind": "Nominal",
                   "value": {
-                    "coefficient": "-1550",
+                    "coefficient": "-1500",
                     "scale": 0,
                     "unit_id": "00000000-0000-0000-0000-000000004403"
                   }
@@ -1087,8 +435,8 @@
             },
             "revision": {
               "identity": "00000000-0000-0000-0000-000000004431",
-              "prior": "00000000-0000-0000-0000-000000004431",
-              "version": 2
+              "prior": null,
+              "version": 1
             },
             "series_generation": 1,
             "settlement": {
@@ -1111,20 +459,18 @@
           ],
           "operation": "Planning"
         },
-        "closure_digest": "5eafde385a2392d776af1f7c810990479b30bc6254eadf69584aacec6930cfcc",
+        "closure_digest": "4d869da8e909fb17363c96142bafb3ed7924ae75e582fde80ebef279015dfd6a",
         "conflicts": [],
         "conflicts_count": "0",
-        "digest": "e186a3cd8f690cb86da5225d09bd6e2672b71140fe47137463945379bf39ead7",
+        "digest": "20b18c91d8d9508d6c7ef718bf1f2157006a429cd7af52c38648a31944f81a4f",
         "effects": {
           "accounts": [
             "00000000-0000-0000-0000-000000004411"
           ],
           "amounts": [],
-          "invalidations": [
-            "00000000-0000-0000-0000-000000004431"
-          ],
+          "invalidations": [],
           "records": [
-            "00000000-0000-0000-0000-000000004441"
+            "00000000-0000-0000-0000-000000004431"
           ]
         },
         "expected_head": "3",
@@ -1146,7 +492,7 @@
           "session": "00000000-0000-0000-0000-000000000321"
         },
         "body": {
-          "command_id": "00000000-0000-0000-0000-000000004440",
+          "command_id": "00000000-0000-0000-0000-000000004430",
           "dataset_id": "00000000-0000-0000-0000-0000000003e8",
           "expected_head": "3",
           "operation": {
@@ -1155,7 +501,7 @@
               "amounts": {
                 "kind": "Nominal",
                 "value": {
-                  "coefficient": "1550",
+                  "coefficient": "1500",
                   "scale": 0,
                   "unit_id": "00000000-0000-0000-0000-000000004403"
                 }
@@ -1172,7 +518,7 @@
               "due_date": "2027-01-01",
               "end": null,
               "exceptions": [],
-              "id": "00000000-0000-0000-0000-000000004441",
+              "id": "00000000-0000-0000-0000-000000004431",
               "kind": "Expense",
               "legs": [
                 {
@@ -1180,7 +526,7 @@
                   "amounts": {
                     "kind": "Nominal",
                     "value": {
-                      "coefficient": "-1550",
+                      "coefficient": "-1500",
                       "scale": 0,
                       "unit_id": "00000000-0000-0000-0000-000000004403"
                     }
@@ -1211,8 +557,8 @@
               },
               "revision": {
                 "identity": "00000000-0000-0000-0000-000000004431",
-                "prior": "00000000-0000-0000-0000-000000004431",
-                "version": 2
+                "prior": null,
+                "version": 1
               },
               "series_generation": 1,
               "settlement": {
@@ -1230,19 +576,17 @@
     "response": {
       "kind": "Result",
       "value": {
-        "command_id": "00000000-0000-0000-0000-000000004440",
+        "command_id": "00000000-0000-0000-0000-000000004430",
         "commit": "4",
-        "digest": "e186a3cd8f690cb86da5225d09bd6e2672b71140fe47137463945379bf39ead7",
+        "digest": "20b18c91d8d9508d6c7ef718bf1f2157006a429cd7af52c38648a31944f81a4f",
         "effects": {
           "accounts": [
             "00000000-0000-0000-0000-000000004411"
           ],
           "amounts": [],
-          "invalidations": [
-            "00000000-0000-0000-0000-000000004431"
-          ],
+          "invalidations": [],
           "records": [
-            "00000000-0000-0000-0000-000000004441"
+            "00000000-0000-0000-0000-000000004431"
           ]
         },
         "health": [
@@ -1292,6 +636,15 @@
               "display_name": "Synthetic checking",
               "lifecycle": "Open",
               "unit_id": "00000000-0000-0000-0000-000000004403"
+            }
+          },
+          {
+            "kind": "Organization",
+            "value": {
+              "field": "Category",
+              "id": "00000000-0000-0000-0000-000000004421",
+              "parent": null,
+              "text": "Synthetic groceries"
             }
           }
         ],
@@ -1492,7 +845,7 @@
                 "amounts": {
                   "kind": "Nominal",
                   "value": {
-                    "coefficient": "1550",
+                    "coefficient": "1500",
                     "scale": 0,
                     "unit_id": "00000000-0000-0000-0000-000000004403"
                   }
@@ -1509,7 +862,7 @@
                 "due_date": "2027-01-01",
                 "end": null,
                 "exceptions": [],
-                "id": "00000000-0000-0000-0000-000000004441",
+                "id": "00000000-0000-0000-0000-000000004431",
                 "kind": "Expense",
                 "legs": [
                   {
@@ -1517,7 +870,7 @@
                     "amounts": {
                       "kind": "Nominal",
                       "value": {
-                        "coefficient": "-1550",
+                        "coefficient": "-1500",
                         "scale": 0,
                         "unit_id": "00000000-0000-0000-0000-000000004403"
                       }
@@ -1548,8 +901,8 @@
                 },
                 "revision": {
                   "identity": "00000000-0000-0000-0000-000000004431",
-                  "prior": "00000000-0000-0000-0000-000000004431",
-                  "version": 2
+                  "prior": null,
+                  "version": 1
                 },
                 "series_generation": 1,
                 "settlement": {
@@ -1687,9 +1040,683 @@
     "request": {
       "kind": "Preview",
       "value": {
-        "command_id": "00000000-0000-0000-0000-000000004450",
+        "command_id": "00000000-0000-0000-0000-000000004440",
         "dataset_id": "00000000-0000-0000-0000-0000000003e8",
         "expected_head": "4",
+        "operation": {
+          "kind": "SetCommitment",
+          "value": {
+            "amounts": {
+              "kind": "Nominal",
+              "value": {
+                "coefficient": "1550",
+                "scale": 0,
+                "unit_id": "00000000-0000-0000-0000-000000004403"
+              }
+            },
+            "calendar_data": {
+              "timezone": "America/New_York",
+              "timezone_data": {
+                "byte_count": "1744",
+                "digest": "d7f2206b3a45989fc9ad63d558922532fa7352280d5f87176bf1db79cb1d1fa9",
+                "media_type": "application/tzif"
+              },
+              "timezone_data_version": "2026f"
+            },
+            "due_date": "2027-01-01",
+            "end": null,
+            "exceptions": [],
+            "id": "00000000-0000-0000-0000-000000004441",
+            "kind": "Expense",
+            "legs": [
+              {
+                "account_id": "00000000-0000-0000-0000-000000004411",
+                "amounts": {
+                  "kind": "Nominal",
+                  "value": {
+                    "coefficient": "-1550",
+                    "scale": 0,
+                    "unit_id": "00000000-0000-0000-0000-000000004403"
+                  }
+                },
+                "id": "00000000-0000-0000-0000-000000004432",
+                "settlement": {
+                  "kind": "SameDay",
+                  "value": {}
+                }
+              }
+            ],
+            "payment": null,
+            "provenance": {
+              "authority": "Owner",
+              "evidence": [],
+              "kind": "Planning",
+              "reason": "Owner plan"
+            },
+            "recurrence": {
+              "kind": "Monthly",
+              "value": {
+                "day": {
+                  "kind": "Day",
+                  "value": 1
+                },
+                "interval": 1
+              }
+            },
+            "revision": {
+              "identity": "00000000-0000-0000-0000-000000004431",
+              "prior": "00000000-0000-0000-0000-000000004431",
+              "version": 2
+            },
+            "series_generation": 1,
+            "settlement": {
+              "kind": "SameDay",
+              "value": {}
+            },
+            "start": "2027-01-01",
+            "supersession": null
+          }
+        },
+        "protocol_version": 1
+      }
+    },
+    "response": {
+      "kind": "Preview",
+      "value": {
+        "approval_scope": {
+          "accounts": [
+            "00000000-0000-0000-0000-000000004411"
+          ],
+          "operation": "Planning"
+        },
+        "closure_digest": "ace2648f5d351609ea692e763fde2a81b303acd1c05e7ac7c52d2a994a106a05",
+        "conflicts": [],
+        "conflicts_count": "0",
+        "digest": "2defb23c5989c21d719f3b848fcbb3a0eacc74eda4ebdb3cfea0dcbcdc1f9a87",
+        "effects": {
+          "accounts": [
+            "00000000-0000-0000-0000-000000004411"
+          ],
+          "amounts": [],
+          "invalidations": [
+            "00000000-0000-0000-0000-000000004431"
+          ],
+          "records": [
+            "00000000-0000-0000-0000-000000004441"
+          ]
+        },
+        "expected_head": "4",
+        "party_changes": [],
+        "party_changes_count": "0",
+        "skipped": [],
+        "skipped_count": "0",
+        "warnings": []
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "Submit",
+      "value": {
+        "authorization": {
+          "approval": "helper",
+          "capability": "",
+          "session": "00000000-0000-0000-0000-000000000321"
+        },
+        "body": {
+          "command_id": "00000000-0000-0000-0000-000000004440",
+          "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+          "expected_head": "4",
+          "operation": {
+            "kind": "SetCommitment",
+            "value": {
+              "amounts": {
+                "kind": "Nominal",
+                "value": {
+                  "coefficient": "1550",
+                  "scale": 0,
+                  "unit_id": "00000000-0000-0000-0000-000000004403"
+                }
+              },
+              "calendar_data": {
+                "timezone": "America/New_York",
+                "timezone_data": {
+                  "byte_count": "1744",
+                  "digest": "d7f2206b3a45989fc9ad63d558922532fa7352280d5f87176bf1db79cb1d1fa9",
+                  "media_type": "application/tzif"
+                },
+                "timezone_data_version": "2026f"
+              },
+              "due_date": "2027-01-01",
+              "end": null,
+              "exceptions": [],
+              "id": "00000000-0000-0000-0000-000000004441",
+              "kind": "Expense",
+              "legs": [
+                {
+                  "account_id": "00000000-0000-0000-0000-000000004411",
+                  "amounts": {
+                    "kind": "Nominal",
+                    "value": {
+                      "coefficient": "-1550",
+                      "scale": 0,
+                      "unit_id": "00000000-0000-0000-0000-000000004403"
+                    }
+                  },
+                  "id": "00000000-0000-0000-0000-000000004432",
+                  "settlement": {
+                    "kind": "SameDay",
+                    "value": {}
+                  }
+                }
+              ],
+              "payment": null,
+              "provenance": {
+                "authority": "Owner",
+                "evidence": [],
+                "kind": "Planning",
+                "reason": "Owner plan"
+              },
+              "recurrence": {
+                "kind": "Monthly",
+                "value": {
+                  "day": {
+                    "kind": "Day",
+                    "value": 1
+                  },
+                  "interval": 1
+                }
+              },
+              "revision": {
+                "identity": "00000000-0000-0000-0000-000000004431",
+                "prior": "00000000-0000-0000-0000-000000004431",
+                "version": 2
+              },
+              "series_generation": 1,
+              "settlement": {
+                "kind": "SameDay",
+                "value": {}
+              },
+              "start": "2027-01-01",
+              "supersession": null
+            }
+          },
+          "protocol_version": 1
+        }
+      }
+    },
+    "response": {
+      "kind": "Result",
+      "value": {
+        "command_id": "00000000-0000-0000-0000-000000004440",
+        "commit": "5",
+        "digest": "2defb23c5989c21d719f3b848fcbb3a0eacc74eda4ebdb3cfea0dcbcdc1f9a87",
+        "effects": {
+          "accounts": [
+            "00000000-0000-0000-0000-000000004411"
+          ],
+          "amounts": [],
+          "invalidations": [
+            "00000000-0000-0000-0000-000000004431"
+          ],
+          "records": [
+            "00000000-0000-0000-0000-000000004441"
+          ]
+        },
+        "health": [
+          "healthy"
+        ],
+        "rule_runs": [],
+        "state": "Committed"
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "Directory",
+      "value": {
+        "page_cursor": null
+      }
+    },
+    "response": {
+      "kind": "Directory",
+      "value": {
+        "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+        "entries": [
+          {
+            "kind": "Unit",
+            "value": {
+              "exponent": 2,
+              "kind": "Currency",
+              "native_code": "EUR",
+              "unit_id": "00000000-0000-0000-0000-000000004402"
+            }
+          },
+          {
+            "kind": "Unit",
+            "value": {
+              "exponent": 2,
+              "kind": "Currency",
+              "native_code": "USD",
+              "unit_id": "00000000-0000-0000-0000-000000004403"
+            }
+          },
+          {
+            "kind": "Component",
+            "value": {
+              "account_class": "Asset",
+              "account_id": "00000000-0000-0000-0000-000000004411",
+              "component_id": "00000000-0000-0000-0000-000000004412",
+              "display_name": "Synthetic checking",
+              "lifecycle": "Open",
+              "unit_id": "00000000-0000-0000-0000-000000004403"
+            }
+          },
+          {
+            "kind": "Organization",
+            "value": {
+              "field": "Category",
+              "id": "00000000-0000-0000-0000-000000004421",
+              "parent": null,
+              "text": "Synthetic groceries"
+            }
+          }
+        ],
+        "health": [
+          "healthy"
+        ],
+        "next_cursor": null,
+        "processed_head": "5",
+        "query_semantics_version": 1,
+        "selection_policy_version": 1,
+        "through_commit": "5",
+        "unit_catalog_version": 1
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "Query",
+      "value": {
+        "kind": "QueryDataset",
+        "value": {
+          "basis": {
+            "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+            "effective_scope": {
+              "basis": "Effective",
+              "end": "2026-11-15",
+              "start": null
+            },
+            "evaluation_instant": "2026-11-15T12:00:00Z",
+            "query_semantics_version": 1,
+            "selection_policy_version": 1,
+            "through_commit": "5",
+            "unit_catalog_version": 1
+          }
+        }
+      }
+    },
+    "response": {
+      "kind": "Query",
+      "value": {
+        "basis": {
+          "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+          "effective_scope": {
+            "basis": "Effective",
+            "end": "2026-11-15",
+            "start": null
+          },
+          "evaluation_instant": "2026-11-15T12:00:00Z",
+          "query_semantics_version": 1,
+          "selection_policy_version": 1,
+          "through_commit": "5",
+          "unit_catalog_version": 1
+        },
+        "health": [
+          "healthy"
+        ],
+        "output": {
+          "kind": "Dataset",
+          "value": {
+            "dataset_policy": {
+              "identity": "00000000-0000-0000-0000-000000004404",
+              "version": 1
+            },
+            "date_conversion_policy": {
+              "identity": "00000000-0000-0000-0000-000000004405",
+              "version": 1
+            },
+            "definition": {
+              "household_calendar": {
+                "timezone": "America/New_York",
+                "timezone_data": {
+                  "byte_count": "1744",
+                  "digest": "d7f2206b3a45989fc9ad63d558922532fa7352280d5f87176bf1db79cb1d1fa9",
+                  "media_type": "application/tzif"
+                },
+                "timezone_data_version": "2026f"
+              },
+              "household_timezone": {
+                "state": "Known",
+                "value": "America/New_York"
+              },
+              "id": "00000000-0000-0000-0000-0000000003e8",
+              "reporting_currency": "00000000-0000-0000-0000-000000004403",
+              "unit_catalog": "00000000-0000-0000-0000-000000004401"
+            }
+          }
+        },
+        "processed_head": "5"
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "Query",
+      "value": {
+        "kind": "QueryPlanning",
+        "value": {
+          "basis": {
+            "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+            "effective_scope": {
+              "basis": "Effective",
+              "end": "2026-11-15",
+              "start": null
+            },
+            "evaluation_instant": "2026-11-15T12:00:00Z",
+            "query_semantics_version": 1,
+            "selection_policy_version": 1,
+            "through_commit": "5",
+            "unit_catalog_version": 1
+          },
+          "listing": "Scenarios",
+          "page_cursor": null
+        }
+      }
+    },
+    "response": {
+      "kind": "Query",
+      "value": {
+        "basis": {
+          "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+          "effective_scope": {
+            "basis": "Effective",
+            "end": "2026-11-15",
+            "start": null
+          },
+          "evaluation_instant": "2026-11-15T12:00:00Z",
+          "query_semantics_version": 1,
+          "selection_policy_version": 1,
+          "through_commit": "5",
+          "unit_catalog_version": 1
+        },
+        "health": [
+          "healthy"
+        ],
+        "output": {
+          "kind": "Planning",
+          "value": {
+            "assumptions": [],
+            "commitments": [],
+            "next_cursor": null,
+            "runs": [],
+            "scenarios": []
+          }
+        },
+        "processed_head": "5"
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "Query",
+      "value": {
+        "kind": "QueryPlanning",
+        "value": {
+          "basis": {
+            "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+            "effective_scope": {
+              "basis": "Effective",
+              "end": "2026-11-15",
+              "start": null
+            },
+            "evaluation_instant": "2026-11-15T12:00:00Z",
+            "query_semantics_version": 1,
+            "selection_policy_version": 1,
+            "through_commit": "5",
+            "unit_catalog_version": 1
+          },
+          "listing": "Commitments",
+          "page_cursor": null
+        }
+      }
+    },
+    "response": {
+      "kind": "Query",
+      "value": {
+        "basis": {
+          "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+          "effective_scope": {
+            "basis": "Effective",
+            "end": "2026-11-15",
+            "start": null
+          },
+          "evaluation_instant": "2026-11-15T12:00:00Z",
+          "query_semantics_version": 1,
+          "selection_policy_version": 1,
+          "through_commit": "5",
+          "unit_catalog_version": 1
+        },
+        "health": [
+          "healthy"
+        ],
+        "output": {
+          "kind": "Planning",
+          "value": {
+            "assumptions": [],
+            "commitments": [
+              {
+                "amounts": {
+                  "kind": "Nominal",
+                  "value": {
+                    "coefficient": "1550",
+                    "scale": 0,
+                    "unit_id": "00000000-0000-0000-0000-000000004403"
+                  }
+                },
+                "calendar_data": {
+                  "timezone": "America/New_York",
+                  "timezone_data": {
+                    "byte_count": "1744",
+                    "digest": "d7f2206b3a45989fc9ad63d558922532fa7352280d5f87176bf1db79cb1d1fa9",
+                    "media_type": "application/tzif"
+                  },
+                  "timezone_data_version": "2026f"
+                },
+                "due_date": "2027-01-01",
+                "end": null,
+                "exceptions": [],
+                "id": "00000000-0000-0000-0000-000000004441",
+                "kind": "Expense",
+                "legs": [
+                  {
+                    "account_id": "00000000-0000-0000-0000-000000004411",
+                    "amounts": {
+                      "kind": "Nominal",
+                      "value": {
+                        "coefficient": "-1550",
+                        "scale": 0,
+                        "unit_id": "00000000-0000-0000-0000-000000004403"
+                      }
+                    },
+                    "id": "00000000-0000-0000-0000-000000004432",
+                    "settlement": {
+                      "kind": "SameDay",
+                      "value": {}
+                    }
+                  }
+                ],
+                "payment": null,
+                "provenance": {
+                  "authority": "Owner",
+                  "evidence": [],
+                  "kind": "Planning",
+                  "reason": "Owner plan"
+                },
+                "recurrence": {
+                  "kind": "Monthly",
+                  "value": {
+                    "day": {
+                      "kind": "Day",
+                      "value": 1
+                    },
+                    "interval": 1
+                  }
+                },
+                "revision": {
+                  "identity": "00000000-0000-0000-0000-000000004431",
+                  "prior": "00000000-0000-0000-0000-000000004431",
+                  "version": 2
+                },
+                "series_generation": 1,
+                "settlement": {
+                  "kind": "SameDay",
+                  "value": {}
+                },
+                "start": "2027-01-01",
+                "supersession": null
+              }
+            ],
+            "next_cursor": null,
+            "runs": [],
+            "scenarios": []
+          }
+        },
+        "processed_head": "5"
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "Query",
+      "value": {
+        "kind": "QueryPlanning",
+        "value": {
+          "basis": {
+            "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+            "effective_scope": {
+              "basis": "Effective",
+              "end": "2026-11-15",
+              "start": null
+            },
+            "evaluation_instant": "2026-11-15T12:00:00Z",
+            "query_semantics_version": 1,
+            "selection_policy_version": 1,
+            "through_commit": "5",
+            "unit_catalog_version": 1
+          },
+          "listing": "Assumptions",
+          "page_cursor": null
+        }
+      }
+    },
+    "response": {
+      "kind": "Query",
+      "value": {
+        "basis": {
+          "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+          "effective_scope": {
+            "basis": "Effective",
+            "end": "2026-11-15",
+            "start": null
+          },
+          "evaluation_instant": "2026-11-15T12:00:00Z",
+          "query_semantics_version": 1,
+          "selection_policy_version": 1,
+          "through_commit": "5",
+          "unit_catalog_version": 1
+        },
+        "health": [
+          "healthy"
+        ],
+        "output": {
+          "kind": "Planning",
+          "value": {
+            "assumptions": [],
+            "commitments": [],
+            "next_cursor": null,
+            "runs": [],
+            "scenarios": []
+          }
+        },
+        "processed_head": "5"
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "Query",
+      "value": {
+        "kind": "QueryPlanning",
+        "value": {
+          "basis": {
+            "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+            "effective_scope": {
+              "basis": "Effective",
+              "end": "2026-11-15",
+              "start": null
+            },
+            "evaluation_instant": "2026-11-15T12:00:00Z",
+            "query_semantics_version": 1,
+            "selection_policy_version": 1,
+            "through_commit": "5",
+            "unit_catalog_version": 1
+          },
+          "listing": "Runs",
+          "page_cursor": null
+        }
+      }
+    },
+    "response": {
+      "kind": "Query",
+      "value": {
+        "basis": {
+          "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+          "effective_scope": {
+            "basis": "Effective",
+            "end": "2026-11-15",
+            "start": null
+          },
+          "evaluation_instant": "2026-11-15T12:00:00Z",
+          "query_semantics_version": 1,
+          "selection_policy_version": 1,
+          "through_commit": "5",
+          "unit_catalog_version": 1
+        },
+        "health": [
+          "healthy"
+        ],
+        "output": {
+          "kind": "Planning",
+          "value": {
+            "assumptions": [],
+            "commitments": [],
+            "next_cursor": null,
+            "runs": [],
+            "scenarios": []
+          }
+        },
+        "processed_head": "5"
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "Preview",
+      "value": {
+        "command_id": "00000000-0000-0000-0000-000000004450",
+        "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+        "expected_head": "5",
         "operation": {
           "kind": "SetCommitment",
           "value": {
@@ -1774,6 +1801,1973 @@
         "class": "invalid_reference",
         "detail": null,
         "field": "end",
+        "next_action": "correct_input"
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "Preview",
+      "value": {
+        "command_id": "00000000-0000-0000-0000-000000004460",
+        "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+        "expected_head": "5",
+        "operation": {
+          "kind": "SetForecastAssumption",
+          "value": {
+            "account": "00000000-0000-0000-0000-000000004411",
+            "amounts": {
+              "kind": "Nominal",
+              "value": {
+                "coefficient": "-600",
+                "scale": 0,
+                "unit_id": "00000000-0000-0000-0000-000000004403"
+              }
+            },
+            "category": "00000000-0000-0000-0000-000000004421",
+            "dates": {
+              "basis": "Effective",
+              "end": null,
+              "start": "2027-01-01"
+            },
+            "exclusions": [],
+            "id": "00000000-0000-0000-0000-000000004461",
+            "provenance": {
+              "authority": "Owner",
+              "evidence": [],
+              "kind": "Planning",
+              "reason": "Owner plan"
+            },
+            "revision": {
+              "identity": "00000000-0000-0000-0000-000000004461",
+              "prior": null,
+              "version": 1
+            }
+          }
+        },
+        "protocol_version": 1
+      }
+    },
+    "response": {
+      "kind": "Preview",
+      "value": {
+        "approval_scope": {
+          "accounts": [
+            "00000000-0000-0000-0000-000000004411"
+          ],
+          "operation": "Planning"
+        },
+        "closure_digest": "63ad9e2d69dd603a1bab911f0ba2364d06f1297f1ec8277204f43b1352e1885e",
+        "conflicts": [],
+        "conflicts_count": "0",
+        "digest": "e50eb221c9e926f317a427465a33870e775e9166d372db2354c7ba7b40452c7d",
+        "effects": {
+          "accounts": [
+            "00000000-0000-0000-0000-000000004411"
+          ],
+          "amounts": [],
+          "invalidations": [],
+          "records": [
+            "00000000-0000-0000-0000-000000004461"
+          ]
+        },
+        "expected_head": "5",
+        "party_changes": [],
+        "party_changes_count": "0",
+        "skipped": [],
+        "skipped_count": "0",
+        "warnings": []
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "Submit",
+      "value": {
+        "authorization": {
+          "approval": "helper",
+          "capability": "",
+          "session": "00000000-0000-0000-0000-000000000321"
+        },
+        "body": {
+          "command_id": "00000000-0000-0000-0000-000000004460",
+          "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+          "expected_head": "5",
+          "operation": {
+            "kind": "SetForecastAssumption",
+            "value": {
+              "account": "00000000-0000-0000-0000-000000004411",
+              "amounts": {
+                "kind": "Nominal",
+                "value": {
+                  "coefficient": "-600",
+                  "scale": 0,
+                  "unit_id": "00000000-0000-0000-0000-000000004403"
+                }
+              },
+              "category": "00000000-0000-0000-0000-000000004421",
+              "dates": {
+                "basis": "Effective",
+                "end": null,
+                "start": "2027-01-01"
+              },
+              "exclusions": [],
+              "id": "00000000-0000-0000-0000-000000004461",
+              "provenance": {
+                "authority": "Owner",
+                "evidence": [],
+                "kind": "Planning",
+                "reason": "Owner plan"
+              },
+              "revision": {
+                "identity": "00000000-0000-0000-0000-000000004461",
+                "prior": null,
+                "version": 1
+              }
+            }
+          },
+          "protocol_version": 1
+        }
+      }
+    },
+    "response": {
+      "kind": "Result",
+      "value": {
+        "command_id": "00000000-0000-0000-0000-000000004460",
+        "commit": "6",
+        "digest": "e50eb221c9e926f317a427465a33870e775e9166d372db2354c7ba7b40452c7d",
+        "effects": {
+          "accounts": [
+            "00000000-0000-0000-0000-000000004411"
+          ],
+          "amounts": [],
+          "invalidations": [],
+          "records": [
+            "00000000-0000-0000-0000-000000004461"
+          ]
+        },
+        "health": [
+          "healthy"
+        ],
+        "rule_runs": [],
+        "state": "Committed"
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "Directory",
+      "value": {
+        "page_cursor": null
+      }
+    },
+    "response": {
+      "kind": "Directory",
+      "value": {
+        "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+        "entries": [
+          {
+            "kind": "Unit",
+            "value": {
+              "exponent": 2,
+              "kind": "Currency",
+              "native_code": "EUR",
+              "unit_id": "00000000-0000-0000-0000-000000004402"
+            }
+          },
+          {
+            "kind": "Unit",
+            "value": {
+              "exponent": 2,
+              "kind": "Currency",
+              "native_code": "USD",
+              "unit_id": "00000000-0000-0000-0000-000000004403"
+            }
+          },
+          {
+            "kind": "Component",
+            "value": {
+              "account_class": "Asset",
+              "account_id": "00000000-0000-0000-0000-000000004411",
+              "component_id": "00000000-0000-0000-0000-000000004412",
+              "display_name": "Synthetic checking",
+              "lifecycle": "Open",
+              "unit_id": "00000000-0000-0000-0000-000000004403"
+            }
+          },
+          {
+            "kind": "Organization",
+            "value": {
+              "field": "Category",
+              "id": "00000000-0000-0000-0000-000000004421",
+              "parent": null,
+              "text": "Synthetic groceries"
+            }
+          }
+        ],
+        "health": [
+          "healthy"
+        ],
+        "next_cursor": null,
+        "processed_head": "6",
+        "query_semantics_version": 1,
+        "selection_policy_version": 1,
+        "through_commit": "6",
+        "unit_catalog_version": 1
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "Query",
+      "value": {
+        "kind": "QueryDataset",
+        "value": {
+          "basis": {
+            "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+            "effective_scope": {
+              "basis": "Effective",
+              "end": "2026-11-15",
+              "start": null
+            },
+            "evaluation_instant": "2026-11-15T12:00:00Z",
+            "query_semantics_version": 1,
+            "selection_policy_version": 1,
+            "through_commit": "6",
+            "unit_catalog_version": 1
+          }
+        }
+      }
+    },
+    "response": {
+      "kind": "Query",
+      "value": {
+        "basis": {
+          "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+          "effective_scope": {
+            "basis": "Effective",
+            "end": "2026-11-15",
+            "start": null
+          },
+          "evaluation_instant": "2026-11-15T12:00:00Z",
+          "query_semantics_version": 1,
+          "selection_policy_version": 1,
+          "through_commit": "6",
+          "unit_catalog_version": 1
+        },
+        "health": [
+          "healthy"
+        ],
+        "output": {
+          "kind": "Dataset",
+          "value": {
+            "dataset_policy": {
+              "identity": "00000000-0000-0000-0000-000000004404",
+              "version": 1
+            },
+            "date_conversion_policy": {
+              "identity": "00000000-0000-0000-0000-000000004405",
+              "version": 1
+            },
+            "definition": {
+              "household_calendar": {
+                "timezone": "America/New_York",
+                "timezone_data": {
+                  "byte_count": "1744",
+                  "digest": "d7f2206b3a45989fc9ad63d558922532fa7352280d5f87176bf1db79cb1d1fa9",
+                  "media_type": "application/tzif"
+                },
+                "timezone_data_version": "2026f"
+              },
+              "household_timezone": {
+                "state": "Known",
+                "value": "America/New_York"
+              },
+              "id": "00000000-0000-0000-0000-0000000003e8",
+              "reporting_currency": "00000000-0000-0000-0000-000000004403",
+              "unit_catalog": "00000000-0000-0000-0000-000000004401"
+            }
+          }
+        },
+        "processed_head": "6"
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "Query",
+      "value": {
+        "kind": "QueryPlanning",
+        "value": {
+          "basis": {
+            "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+            "effective_scope": {
+              "basis": "Effective",
+              "end": "2026-11-15",
+              "start": null
+            },
+            "evaluation_instant": "2026-11-15T12:00:00Z",
+            "query_semantics_version": 1,
+            "selection_policy_version": 1,
+            "through_commit": "6",
+            "unit_catalog_version": 1
+          },
+          "listing": "Scenarios",
+          "page_cursor": null
+        }
+      }
+    },
+    "response": {
+      "kind": "Query",
+      "value": {
+        "basis": {
+          "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+          "effective_scope": {
+            "basis": "Effective",
+            "end": "2026-11-15",
+            "start": null
+          },
+          "evaluation_instant": "2026-11-15T12:00:00Z",
+          "query_semantics_version": 1,
+          "selection_policy_version": 1,
+          "through_commit": "6",
+          "unit_catalog_version": 1
+        },
+        "health": [
+          "healthy"
+        ],
+        "output": {
+          "kind": "Planning",
+          "value": {
+            "assumptions": [],
+            "commitments": [],
+            "next_cursor": null,
+            "runs": [],
+            "scenarios": []
+          }
+        },
+        "processed_head": "6"
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "Query",
+      "value": {
+        "kind": "QueryPlanning",
+        "value": {
+          "basis": {
+            "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+            "effective_scope": {
+              "basis": "Effective",
+              "end": "2026-11-15",
+              "start": null
+            },
+            "evaluation_instant": "2026-11-15T12:00:00Z",
+            "query_semantics_version": 1,
+            "selection_policy_version": 1,
+            "through_commit": "6",
+            "unit_catalog_version": 1
+          },
+          "listing": "Commitments",
+          "page_cursor": null
+        }
+      }
+    },
+    "response": {
+      "kind": "Query",
+      "value": {
+        "basis": {
+          "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+          "effective_scope": {
+            "basis": "Effective",
+            "end": "2026-11-15",
+            "start": null
+          },
+          "evaluation_instant": "2026-11-15T12:00:00Z",
+          "query_semantics_version": 1,
+          "selection_policy_version": 1,
+          "through_commit": "6",
+          "unit_catalog_version": 1
+        },
+        "health": [
+          "healthy"
+        ],
+        "output": {
+          "kind": "Planning",
+          "value": {
+            "assumptions": [],
+            "commitments": [
+              {
+                "amounts": {
+                  "kind": "Nominal",
+                  "value": {
+                    "coefficient": "1550",
+                    "scale": 0,
+                    "unit_id": "00000000-0000-0000-0000-000000004403"
+                  }
+                },
+                "calendar_data": {
+                  "timezone": "America/New_York",
+                  "timezone_data": {
+                    "byte_count": "1744",
+                    "digest": "d7f2206b3a45989fc9ad63d558922532fa7352280d5f87176bf1db79cb1d1fa9",
+                    "media_type": "application/tzif"
+                  },
+                  "timezone_data_version": "2026f"
+                },
+                "due_date": "2027-01-01",
+                "end": null,
+                "exceptions": [],
+                "id": "00000000-0000-0000-0000-000000004441",
+                "kind": "Expense",
+                "legs": [
+                  {
+                    "account_id": "00000000-0000-0000-0000-000000004411",
+                    "amounts": {
+                      "kind": "Nominal",
+                      "value": {
+                        "coefficient": "-1550",
+                        "scale": 0,
+                        "unit_id": "00000000-0000-0000-0000-000000004403"
+                      }
+                    },
+                    "id": "00000000-0000-0000-0000-000000004432",
+                    "settlement": {
+                      "kind": "SameDay",
+                      "value": {}
+                    }
+                  }
+                ],
+                "payment": null,
+                "provenance": {
+                  "authority": "Owner",
+                  "evidence": [],
+                  "kind": "Planning",
+                  "reason": "Owner plan"
+                },
+                "recurrence": {
+                  "kind": "Monthly",
+                  "value": {
+                    "day": {
+                      "kind": "Day",
+                      "value": 1
+                    },
+                    "interval": 1
+                  }
+                },
+                "revision": {
+                  "identity": "00000000-0000-0000-0000-000000004431",
+                  "prior": "00000000-0000-0000-0000-000000004431",
+                  "version": 2
+                },
+                "series_generation": 1,
+                "settlement": {
+                  "kind": "SameDay",
+                  "value": {}
+                },
+                "start": "2027-01-01",
+                "supersession": null
+              }
+            ],
+            "next_cursor": null,
+            "runs": [],
+            "scenarios": []
+          }
+        },
+        "processed_head": "6"
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "Query",
+      "value": {
+        "kind": "QueryPlanning",
+        "value": {
+          "basis": {
+            "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+            "effective_scope": {
+              "basis": "Effective",
+              "end": "2026-11-15",
+              "start": null
+            },
+            "evaluation_instant": "2026-11-15T12:00:00Z",
+            "query_semantics_version": 1,
+            "selection_policy_version": 1,
+            "through_commit": "6",
+            "unit_catalog_version": 1
+          },
+          "listing": "Assumptions",
+          "page_cursor": null
+        }
+      }
+    },
+    "response": {
+      "kind": "Query",
+      "value": {
+        "basis": {
+          "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+          "effective_scope": {
+            "basis": "Effective",
+            "end": "2026-11-15",
+            "start": null
+          },
+          "evaluation_instant": "2026-11-15T12:00:00Z",
+          "query_semantics_version": 1,
+          "selection_policy_version": 1,
+          "through_commit": "6",
+          "unit_catalog_version": 1
+        },
+        "health": [
+          "healthy"
+        ],
+        "output": {
+          "kind": "Planning",
+          "value": {
+            "assumptions": [
+              {
+                "account": "00000000-0000-0000-0000-000000004411",
+                "amounts": {
+                  "kind": "Nominal",
+                  "value": {
+                    "coefficient": "-600",
+                    "scale": 0,
+                    "unit_id": "00000000-0000-0000-0000-000000004403"
+                  }
+                },
+                "category": "00000000-0000-0000-0000-000000004421",
+                "dates": {
+                  "basis": "Effective",
+                  "end": null,
+                  "start": "2027-01-01"
+                },
+                "exclusions": [],
+                "id": "00000000-0000-0000-0000-000000004461",
+                "provenance": {
+                  "authority": "Owner",
+                  "evidence": [],
+                  "kind": "Planning",
+                  "reason": "Owner plan"
+                },
+                "revision": {
+                  "identity": "00000000-0000-0000-0000-000000004461",
+                  "prior": null,
+                  "version": 1
+                }
+              }
+            ],
+            "commitments": [],
+            "next_cursor": null,
+            "runs": [],
+            "scenarios": []
+          }
+        },
+        "processed_head": "6"
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "Query",
+      "value": {
+        "kind": "QueryPlanning",
+        "value": {
+          "basis": {
+            "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+            "effective_scope": {
+              "basis": "Effective",
+              "end": "2026-11-15",
+              "start": null
+            },
+            "evaluation_instant": "2026-11-15T12:00:00Z",
+            "query_semantics_version": 1,
+            "selection_policy_version": 1,
+            "through_commit": "6",
+            "unit_catalog_version": 1
+          },
+          "listing": "Runs",
+          "page_cursor": null
+        }
+      }
+    },
+    "response": {
+      "kind": "Query",
+      "value": {
+        "basis": {
+          "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+          "effective_scope": {
+            "basis": "Effective",
+            "end": "2026-11-15",
+            "start": null
+          },
+          "evaluation_instant": "2026-11-15T12:00:00Z",
+          "query_semantics_version": 1,
+          "selection_policy_version": 1,
+          "through_commit": "6",
+          "unit_catalog_version": 1
+        },
+        "health": [
+          "healthy"
+        ],
+        "output": {
+          "kind": "Planning",
+          "value": {
+            "assumptions": [],
+            "commitments": [],
+            "next_cursor": null,
+            "runs": [],
+            "scenarios": []
+          }
+        },
+        "processed_head": "6"
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "Preview",
+      "value": {
+        "command_id": "00000000-0000-0000-0000-000000004470",
+        "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+        "expected_head": "6",
+        "operation": {
+          "kind": "SetScenario",
+          "value": {
+            "assumptions": [
+              "00000000-0000-0000-0000-000000004461"
+            ],
+            "basis": {
+              "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+              "effective_scope": {
+                "basis": "Effective",
+                "end": "2026-11-15",
+                "start": null
+              },
+              "evaluation_instant": "2026-11-15T12:00:00Z",
+              "query_semantics_version": 1,
+              "selection_policy_version": 1,
+              "through_commit": "6",
+              "unit_catalog_version": 1
+            },
+            "commitments": [
+              "00000000-0000-0000-0000-000000004431"
+            ],
+            "id": "00000000-0000-0000-0000-000000004471",
+            "revision": {
+              "identity": "00000000-0000-0000-0000-000000004471",
+              "prior": null,
+              "version": 1
+            }
+          }
+        },
+        "protocol_version": 1
+      }
+    },
+    "response": {
+      "kind": "Preview",
+      "value": {
+        "approval_scope": {
+          "accounts": [
+            "00000000-0000-0000-0000-000000004411"
+          ],
+          "operation": "Planning"
+        },
+        "closure_digest": "a8387307661bf10b8e130938c126fc2bbc70773cdfbacab6698515dc5c004fbf",
+        "conflicts": [],
+        "conflicts_count": "0",
+        "digest": "65ded25aba33c9bada630a25dc37a508427f88da973b6372d47311056a913c04",
+        "effects": {
+          "accounts": [
+            "00000000-0000-0000-0000-000000004411"
+          ],
+          "amounts": [],
+          "invalidations": [],
+          "records": [
+            "00000000-0000-0000-0000-000000004471"
+          ]
+        },
+        "expected_head": "6",
+        "party_changes": [],
+        "party_changes_count": "0",
+        "skipped": [],
+        "skipped_count": "0",
+        "warnings": []
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "Submit",
+      "value": {
+        "authorization": {
+          "approval": "helper",
+          "capability": "",
+          "session": "00000000-0000-0000-0000-000000000321"
+        },
+        "body": {
+          "command_id": "00000000-0000-0000-0000-000000004470",
+          "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+          "expected_head": "6",
+          "operation": {
+            "kind": "SetScenario",
+            "value": {
+              "assumptions": [
+                "00000000-0000-0000-0000-000000004461"
+              ],
+              "basis": {
+                "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+                "effective_scope": {
+                  "basis": "Effective",
+                  "end": "2026-11-15",
+                  "start": null
+                },
+                "evaluation_instant": "2026-11-15T12:00:00Z",
+                "query_semantics_version": 1,
+                "selection_policy_version": 1,
+                "through_commit": "6",
+                "unit_catalog_version": 1
+              },
+              "commitments": [
+                "00000000-0000-0000-0000-000000004431"
+              ],
+              "id": "00000000-0000-0000-0000-000000004471",
+              "revision": {
+                "identity": "00000000-0000-0000-0000-000000004471",
+                "prior": null,
+                "version": 1
+              }
+            }
+          },
+          "protocol_version": 1
+        }
+      }
+    },
+    "response": {
+      "kind": "Result",
+      "value": {
+        "command_id": "00000000-0000-0000-0000-000000004470",
+        "commit": "7",
+        "digest": "65ded25aba33c9bada630a25dc37a508427f88da973b6372d47311056a913c04",
+        "effects": {
+          "accounts": [
+            "00000000-0000-0000-0000-000000004411"
+          ],
+          "amounts": [],
+          "invalidations": [],
+          "records": [
+            "00000000-0000-0000-0000-000000004471"
+          ]
+        },
+        "health": [
+          "healthy"
+        ],
+        "rule_runs": [],
+        "state": "Committed"
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "Directory",
+      "value": {
+        "page_cursor": null
+      }
+    },
+    "response": {
+      "kind": "Directory",
+      "value": {
+        "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+        "entries": [
+          {
+            "kind": "Unit",
+            "value": {
+              "exponent": 2,
+              "kind": "Currency",
+              "native_code": "EUR",
+              "unit_id": "00000000-0000-0000-0000-000000004402"
+            }
+          },
+          {
+            "kind": "Unit",
+            "value": {
+              "exponent": 2,
+              "kind": "Currency",
+              "native_code": "USD",
+              "unit_id": "00000000-0000-0000-0000-000000004403"
+            }
+          },
+          {
+            "kind": "Component",
+            "value": {
+              "account_class": "Asset",
+              "account_id": "00000000-0000-0000-0000-000000004411",
+              "component_id": "00000000-0000-0000-0000-000000004412",
+              "display_name": "Synthetic checking",
+              "lifecycle": "Open",
+              "unit_id": "00000000-0000-0000-0000-000000004403"
+            }
+          },
+          {
+            "kind": "Organization",
+            "value": {
+              "field": "Category",
+              "id": "00000000-0000-0000-0000-000000004421",
+              "parent": null,
+              "text": "Synthetic groceries"
+            }
+          }
+        ],
+        "health": [
+          "healthy"
+        ],
+        "next_cursor": null,
+        "processed_head": "7",
+        "query_semantics_version": 1,
+        "selection_policy_version": 1,
+        "through_commit": "7",
+        "unit_catalog_version": 1
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "Query",
+      "value": {
+        "kind": "QueryDataset",
+        "value": {
+          "basis": {
+            "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+            "effective_scope": {
+              "basis": "Effective",
+              "end": "2026-11-15",
+              "start": null
+            },
+            "evaluation_instant": "2026-11-15T12:00:00Z",
+            "query_semantics_version": 1,
+            "selection_policy_version": 1,
+            "through_commit": "7",
+            "unit_catalog_version": 1
+          }
+        }
+      }
+    },
+    "response": {
+      "kind": "Query",
+      "value": {
+        "basis": {
+          "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+          "effective_scope": {
+            "basis": "Effective",
+            "end": "2026-11-15",
+            "start": null
+          },
+          "evaluation_instant": "2026-11-15T12:00:00Z",
+          "query_semantics_version": 1,
+          "selection_policy_version": 1,
+          "through_commit": "7",
+          "unit_catalog_version": 1
+        },
+        "health": [
+          "healthy"
+        ],
+        "output": {
+          "kind": "Dataset",
+          "value": {
+            "dataset_policy": {
+              "identity": "00000000-0000-0000-0000-000000004404",
+              "version": 1
+            },
+            "date_conversion_policy": {
+              "identity": "00000000-0000-0000-0000-000000004405",
+              "version": 1
+            },
+            "definition": {
+              "household_calendar": {
+                "timezone": "America/New_York",
+                "timezone_data": {
+                  "byte_count": "1744",
+                  "digest": "d7f2206b3a45989fc9ad63d558922532fa7352280d5f87176bf1db79cb1d1fa9",
+                  "media_type": "application/tzif"
+                },
+                "timezone_data_version": "2026f"
+              },
+              "household_timezone": {
+                "state": "Known",
+                "value": "America/New_York"
+              },
+              "id": "00000000-0000-0000-0000-0000000003e8",
+              "reporting_currency": "00000000-0000-0000-0000-000000004403",
+              "unit_catalog": "00000000-0000-0000-0000-000000004401"
+            }
+          }
+        },
+        "processed_head": "7"
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "Query",
+      "value": {
+        "kind": "QueryPlanning",
+        "value": {
+          "basis": {
+            "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+            "effective_scope": {
+              "basis": "Effective",
+              "end": "2026-11-15",
+              "start": null
+            },
+            "evaluation_instant": "2026-11-15T12:00:00Z",
+            "query_semantics_version": 1,
+            "selection_policy_version": 1,
+            "through_commit": "7",
+            "unit_catalog_version": 1
+          },
+          "listing": "Scenarios",
+          "page_cursor": null
+        }
+      }
+    },
+    "response": {
+      "kind": "Query",
+      "value": {
+        "basis": {
+          "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+          "effective_scope": {
+            "basis": "Effective",
+            "end": "2026-11-15",
+            "start": null
+          },
+          "evaluation_instant": "2026-11-15T12:00:00Z",
+          "query_semantics_version": 1,
+          "selection_policy_version": 1,
+          "through_commit": "7",
+          "unit_catalog_version": 1
+        },
+        "health": [
+          "healthy"
+        ],
+        "output": {
+          "kind": "Planning",
+          "value": {
+            "assumptions": [],
+            "commitments": [],
+            "next_cursor": null,
+            "runs": [],
+            "scenarios": [
+              {
+                "assumptions": [
+                  "00000000-0000-0000-0000-000000004461"
+                ],
+                "basis": {
+                  "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+                  "effective_scope": {
+                    "basis": "Effective",
+                    "end": "2026-11-15",
+                    "start": null
+                  },
+                  "evaluation_instant": "2026-11-15T12:00:00Z",
+                  "query_semantics_version": 1,
+                  "selection_policy_version": 1,
+                  "through_commit": "6",
+                  "unit_catalog_version": 1
+                },
+                "commitments": [
+                  "00000000-0000-0000-0000-000000004431"
+                ],
+                "id": "00000000-0000-0000-0000-000000004471",
+                "revision": {
+                  "identity": "00000000-0000-0000-0000-000000004471",
+                  "prior": null,
+                  "version": 1
+                }
+              }
+            ]
+          }
+        },
+        "processed_head": "7"
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "Query",
+      "value": {
+        "kind": "QueryPlanning",
+        "value": {
+          "basis": {
+            "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+            "effective_scope": {
+              "basis": "Effective",
+              "end": "2026-11-15",
+              "start": null
+            },
+            "evaluation_instant": "2026-11-15T12:00:00Z",
+            "query_semantics_version": 1,
+            "selection_policy_version": 1,
+            "through_commit": "7",
+            "unit_catalog_version": 1
+          },
+          "listing": "Commitments",
+          "page_cursor": null
+        }
+      }
+    },
+    "response": {
+      "kind": "Query",
+      "value": {
+        "basis": {
+          "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+          "effective_scope": {
+            "basis": "Effective",
+            "end": "2026-11-15",
+            "start": null
+          },
+          "evaluation_instant": "2026-11-15T12:00:00Z",
+          "query_semantics_version": 1,
+          "selection_policy_version": 1,
+          "through_commit": "7",
+          "unit_catalog_version": 1
+        },
+        "health": [
+          "healthy"
+        ],
+        "output": {
+          "kind": "Planning",
+          "value": {
+            "assumptions": [],
+            "commitments": [
+              {
+                "amounts": {
+                  "kind": "Nominal",
+                  "value": {
+                    "coefficient": "1550",
+                    "scale": 0,
+                    "unit_id": "00000000-0000-0000-0000-000000004403"
+                  }
+                },
+                "calendar_data": {
+                  "timezone": "America/New_York",
+                  "timezone_data": {
+                    "byte_count": "1744",
+                    "digest": "d7f2206b3a45989fc9ad63d558922532fa7352280d5f87176bf1db79cb1d1fa9",
+                    "media_type": "application/tzif"
+                  },
+                  "timezone_data_version": "2026f"
+                },
+                "due_date": "2027-01-01",
+                "end": null,
+                "exceptions": [],
+                "id": "00000000-0000-0000-0000-000000004441",
+                "kind": "Expense",
+                "legs": [
+                  {
+                    "account_id": "00000000-0000-0000-0000-000000004411",
+                    "amounts": {
+                      "kind": "Nominal",
+                      "value": {
+                        "coefficient": "-1550",
+                        "scale": 0,
+                        "unit_id": "00000000-0000-0000-0000-000000004403"
+                      }
+                    },
+                    "id": "00000000-0000-0000-0000-000000004432",
+                    "settlement": {
+                      "kind": "SameDay",
+                      "value": {}
+                    }
+                  }
+                ],
+                "payment": null,
+                "provenance": {
+                  "authority": "Owner",
+                  "evidence": [],
+                  "kind": "Planning",
+                  "reason": "Owner plan"
+                },
+                "recurrence": {
+                  "kind": "Monthly",
+                  "value": {
+                    "day": {
+                      "kind": "Day",
+                      "value": 1
+                    },
+                    "interval": 1
+                  }
+                },
+                "revision": {
+                  "identity": "00000000-0000-0000-0000-000000004431",
+                  "prior": "00000000-0000-0000-0000-000000004431",
+                  "version": 2
+                },
+                "series_generation": 1,
+                "settlement": {
+                  "kind": "SameDay",
+                  "value": {}
+                },
+                "start": "2027-01-01",
+                "supersession": null
+              }
+            ],
+            "next_cursor": null,
+            "runs": [],
+            "scenarios": []
+          }
+        },
+        "processed_head": "7"
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "Query",
+      "value": {
+        "kind": "QueryPlanning",
+        "value": {
+          "basis": {
+            "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+            "effective_scope": {
+              "basis": "Effective",
+              "end": "2026-11-15",
+              "start": null
+            },
+            "evaluation_instant": "2026-11-15T12:00:00Z",
+            "query_semantics_version": 1,
+            "selection_policy_version": 1,
+            "through_commit": "7",
+            "unit_catalog_version": 1
+          },
+          "listing": "Assumptions",
+          "page_cursor": null
+        }
+      }
+    },
+    "response": {
+      "kind": "Query",
+      "value": {
+        "basis": {
+          "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+          "effective_scope": {
+            "basis": "Effective",
+            "end": "2026-11-15",
+            "start": null
+          },
+          "evaluation_instant": "2026-11-15T12:00:00Z",
+          "query_semantics_version": 1,
+          "selection_policy_version": 1,
+          "through_commit": "7",
+          "unit_catalog_version": 1
+        },
+        "health": [
+          "healthy"
+        ],
+        "output": {
+          "kind": "Planning",
+          "value": {
+            "assumptions": [
+              {
+                "account": "00000000-0000-0000-0000-000000004411",
+                "amounts": {
+                  "kind": "Nominal",
+                  "value": {
+                    "coefficient": "-600",
+                    "scale": 0,
+                    "unit_id": "00000000-0000-0000-0000-000000004403"
+                  }
+                },
+                "category": "00000000-0000-0000-0000-000000004421",
+                "dates": {
+                  "basis": "Effective",
+                  "end": null,
+                  "start": "2027-01-01"
+                },
+                "exclusions": [],
+                "id": "00000000-0000-0000-0000-000000004461",
+                "provenance": {
+                  "authority": "Owner",
+                  "evidence": [],
+                  "kind": "Planning",
+                  "reason": "Owner plan"
+                },
+                "revision": {
+                  "identity": "00000000-0000-0000-0000-000000004461",
+                  "prior": null,
+                  "version": 1
+                }
+              }
+            ],
+            "commitments": [],
+            "next_cursor": null,
+            "runs": [],
+            "scenarios": []
+          }
+        },
+        "processed_head": "7"
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "Query",
+      "value": {
+        "kind": "QueryPlanning",
+        "value": {
+          "basis": {
+            "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+            "effective_scope": {
+              "basis": "Effective",
+              "end": "2026-11-15",
+              "start": null
+            },
+            "evaluation_instant": "2026-11-15T12:00:00Z",
+            "query_semantics_version": 1,
+            "selection_policy_version": 1,
+            "through_commit": "7",
+            "unit_catalog_version": 1
+          },
+          "listing": "Runs",
+          "page_cursor": null
+        }
+      }
+    },
+    "response": {
+      "kind": "Query",
+      "value": {
+        "basis": {
+          "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+          "effective_scope": {
+            "basis": "Effective",
+            "end": "2026-11-15",
+            "start": null
+          },
+          "evaluation_instant": "2026-11-15T12:00:00Z",
+          "query_semantics_version": 1,
+          "selection_policy_version": 1,
+          "through_commit": "7",
+          "unit_catalog_version": 1
+        },
+        "health": [
+          "healthy"
+        ],
+        "output": {
+          "kind": "Planning",
+          "value": {
+            "assumptions": [],
+            "commitments": [],
+            "next_cursor": null,
+            "runs": [],
+            "scenarios": []
+          }
+        },
+        "processed_head": "7"
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "Preview",
+      "value": {
+        "command_id": "00000000-0000-0000-0000-000000004480",
+        "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+        "expected_head": "7",
+        "operation": {
+          "kind": "SetForecastAssumption",
+          "value": {
+            "account": "00000000-0000-0000-0000-000000004411",
+            "amounts": {
+              "kind": "Nominal",
+              "value": {
+                "coefficient": "-650",
+                "scale": 0,
+                "unit_id": "00000000-0000-0000-0000-000000004403"
+              }
+            },
+            "category": "00000000-0000-0000-0000-000000004421",
+            "dates": {
+              "basis": "Effective",
+              "end": null,
+              "start": "2027-01-01"
+            },
+            "exclusions": [],
+            "id": "00000000-0000-0000-0000-000000004481",
+            "provenance": {
+              "authority": "Owner",
+              "evidence": [],
+              "kind": "Planning",
+              "reason": "Owner plan"
+            },
+            "revision": {
+              "identity": "00000000-0000-0000-0000-000000004461",
+              "prior": "00000000-0000-0000-0000-000000004461",
+              "version": 2
+            }
+          }
+        },
+        "protocol_version": 1
+      }
+    },
+    "response": {
+      "kind": "Preview",
+      "value": {
+        "approval_scope": {
+          "accounts": [
+            "00000000-0000-0000-0000-000000004411"
+          ],
+          "operation": "Planning"
+        },
+        "closure_digest": "9425fd97920f0d4ea255f1ae45b78cb054c630ffac5b3b57e1c93ba04e482b48",
+        "conflicts": [],
+        "conflicts_count": "0",
+        "digest": "d78601d278fbef274d0fc85f104bdbb78011edbbc3649064c7ac862c46dc2612",
+        "effects": {
+          "accounts": [
+            "00000000-0000-0000-0000-000000004411"
+          ],
+          "amounts": [],
+          "invalidations": [
+            "00000000-0000-0000-0000-000000004461"
+          ],
+          "records": [
+            "00000000-0000-0000-0000-000000004481"
+          ]
+        },
+        "expected_head": "7",
+        "party_changes": [],
+        "party_changes_count": "0",
+        "skipped": [],
+        "skipped_count": "0",
+        "warnings": []
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "Submit",
+      "value": {
+        "authorization": {
+          "approval": "helper",
+          "capability": "",
+          "session": "00000000-0000-0000-0000-000000000321"
+        },
+        "body": {
+          "command_id": "00000000-0000-0000-0000-000000004480",
+          "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+          "expected_head": "7",
+          "operation": {
+            "kind": "SetForecastAssumption",
+            "value": {
+              "account": "00000000-0000-0000-0000-000000004411",
+              "amounts": {
+                "kind": "Nominal",
+                "value": {
+                  "coefficient": "-650",
+                  "scale": 0,
+                  "unit_id": "00000000-0000-0000-0000-000000004403"
+                }
+              },
+              "category": "00000000-0000-0000-0000-000000004421",
+              "dates": {
+                "basis": "Effective",
+                "end": null,
+                "start": "2027-01-01"
+              },
+              "exclusions": [],
+              "id": "00000000-0000-0000-0000-000000004481",
+              "provenance": {
+                "authority": "Owner",
+                "evidence": [],
+                "kind": "Planning",
+                "reason": "Owner plan"
+              },
+              "revision": {
+                "identity": "00000000-0000-0000-0000-000000004461",
+                "prior": "00000000-0000-0000-0000-000000004461",
+                "version": 2
+              }
+            }
+          },
+          "protocol_version": 1
+        }
+      }
+    },
+    "response": {
+      "kind": "Result",
+      "value": {
+        "command_id": "00000000-0000-0000-0000-000000004480",
+        "commit": "8",
+        "digest": "d78601d278fbef274d0fc85f104bdbb78011edbbc3649064c7ac862c46dc2612",
+        "effects": {
+          "accounts": [
+            "00000000-0000-0000-0000-000000004411"
+          ],
+          "amounts": [],
+          "invalidations": [
+            "00000000-0000-0000-0000-000000004461"
+          ],
+          "records": [
+            "00000000-0000-0000-0000-000000004481"
+          ]
+        },
+        "health": [
+          "healthy"
+        ],
+        "rule_runs": [],
+        "state": "Committed"
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "Directory",
+      "value": {
+        "page_cursor": null
+      }
+    },
+    "response": {
+      "kind": "Directory",
+      "value": {
+        "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+        "entries": [
+          {
+            "kind": "Unit",
+            "value": {
+              "exponent": 2,
+              "kind": "Currency",
+              "native_code": "EUR",
+              "unit_id": "00000000-0000-0000-0000-000000004402"
+            }
+          },
+          {
+            "kind": "Unit",
+            "value": {
+              "exponent": 2,
+              "kind": "Currency",
+              "native_code": "USD",
+              "unit_id": "00000000-0000-0000-0000-000000004403"
+            }
+          },
+          {
+            "kind": "Component",
+            "value": {
+              "account_class": "Asset",
+              "account_id": "00000000-0000-0000-0000-000000004411",
+              "component_id": "00000000-0000-0000-0000-000000004412",
+              "display_name": "Synthetic checking",
+              "lifecycle": "Open",
+              "unit_id": "00000000-0000-0000-0000-000000004403"
+            }
+          },
+          {
+            "kind": "Organization",
+            "value": {
+              "field": "Category",
+              "id": "00000000-0000-0000-0000-000000004421",
+              "parent": null,
+              "text": "Synthetic groceries"
+            }
+          }
+        ],
+        "health": [
+          "healthy"
+        ],
+        "next_cursor": null,
+        "processed_head": "8",
+        "query_semantics_version": 1,
+        "selection_policy_version": 1,
+        "through_commit": "8",
+        "unit_catalog_version": 1
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "Query",
+      "value": {
+        "kind": "QueryDataset",
+        "value": {
+          "basis": {
+            "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+            "effective_scope": {
+              "basis": "Effective",
+              "end": "2026-11-15",
+              "start": null
+            },
+            "evaluation_instant": "2026-11-15T12:00:00Z",
+            "query_semantics_version": 1,
+            "selection_policy_version": 1,
+            "through_commit": "8",
+            "unit_catalog_version": 1
+          }
+        }
+      }
+    },
+    "response": {
+      "kind": "Query",
+      "value": {
+        "basis": {
+          "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+          "effective_scope": {
+            "basis": "Effective",
+            "end": "2026-11-15",
+            "start": null
+          },
+          "evaluation_instant": "2026-11-15T12:00:00Z",
+          "query_semantics_version": 1,
+          "selection_policy_version": 1,
+          "through_commit": "8",
+          "unit_catalog_version": 1
+        },
+        "health": [
+          "healthy"
+        ],
+        "output": {
+          "kind": "Dataset",
+          "value": {
+            "dataset_policy": {
+              "identity": "00000000-0000-0000-0000-000000004404",
+              "version": 1
+            },
+            "date_conversion_policy": {
+              "identity": "00000000-0000-0000-0000-000000004405",
+              "version": 1
+            },
+            "definition": {
+              "household_calendar": {
+                "timezone": "America/New_York",
+                "timezone_data": {
+                  "byte_count": "1744",
+                  "digest": "d7f2206b3a45989fc9ad63d558922532fa7352280d5f87176bf1db79cb1d1fa9",
+                  "media_type": "application/tzif"
+                },
+                "timezone_data_version": "2026f"
+              },
+              "household_timezone": {
+                "state": "Known",
+                "value": "America/New_York"
+              },
+              "id": "00000000-0000-0000-0000-0000000003e8",
+              "reporting_currency": "00000000-0000-0000-0000-000000004403",
+              "unit_catalog": "00000000-0000-0000-0000-000000004401"
+            }
+          }
+        },
+        "processed_head": "8"
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "Query",
+      "value": {
+        "kind": "QueryPlanning",
+        "value": {
+          "basis": {
+            "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+            "effective_scope": {
+              "basis": "Effective",
+              "end": "2026-11-15",
+              "start": null
+            },
+            "evaluation_instant": "2026-11-15T12:00:00Z",
+            "query_semantics_version": 1,
+            "selection_policy_version": 1,
+            "through_commit": "8",
+            "unit_catalog_version": 1
+          },
+          "listing": "Scenarios",
+          "page_cursor": null
+        }
+      }
+    },
+    "response": {
+      "kind": "Query",
+      "value": {
+        "basis": {
+          "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+          "effective_scope": {
+            "basis": "Effective",
+            "end": "2026-11-15",
+            "start": null
+          },
+          "evaluation_instant": "2026-11-15T12:00:00Z",
+          "query_semantics_version": 1,
+          "selection_policy_version": 1,
+          "through_commit": "8",
+          "unit_catalog_version": 1
+        },
+        "health": [
+          "healthy"
+        ],
+        "output": {
+          "kind": "Planning",
+          "value": {
+            "assumptions": [],
+            "commitments": [],
+            "next_cursor": null,
+            "runs": [],
+            "scenarios": [
+              {
+                "assumptions": [
+                  "00000000-0000-0000-0000-000000004461"
+                ],
+                "basis": {
+                  "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+                  "effective_scope": {
+                    "basis": "Effective",
+                    "end": "2026-11-15",
+                    "start": null
+                  },
+                  "evaluation_instant": "2026-11-15T12:00:00Z",
+                  "query_semantics_version": 1,
+                  "selection_policy_version": 1,
+                  "through_commit": "6",
+                  "unit_catalog_version": 1
+                },
+                "commitments": [
+                  "00000000-0000-0000-0000-000000004431"
+                ],
+                "id": "00000000-0000-0000-0000-000000004471",
+                "revision": {
+                  "identity": "00000000-0000-0000-0000-000000004471",
+                  "prior": null,
+                  "version": 1
+                }
+              }
+            ]
+          }
+        },
+        "processed_head": "8"
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "Query",
+      "value": {
+        "kind": "QueryPlanning",
+        "value": {
+          "basis": {
+            "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+            "effective_scope": {
+              "basis": "Effective",
+              "end": "2026-11-15",
+              "start": null
+            },
+            "evaluation_instant": "2026-11-15T12:00:00Z",
+            "query_semantics_version": 1,
+            "selection_policy_version": 1,
+            "through_commit": "8",
+            "unit_catalog_version": 1
+          },
+          "listing": "Commitments",
+          "page_cursor": null
+        }
+      }
+    },
+    "response": {
+      "kind": "Query",
+      "value": {
+        "basis": {
+          "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+          "effective_scope": {
+            "basis": "Effective",
+            "end": "2026-11-15",
+            "start": null
+          },
+          "evaluation_instant": "2026-11-15T12:00:00Z",
+          "query_semantics_version": 1,
+          "selection_policy_version": 1,
+          "through_commit": "8",
+          "unit_catalog_version": 1
+        },
+        "health": [
+          "healthy"
+        ],
+        "output": {
+          "kind": "Planning",
+          "value": {
+            "assumptions": [],
+            "commitments": [
+              {
+                "amounts": {
+                  "kind": "Nominal",
+                  "value": {
+                    "coefficient": "1550",
+                    "scale": 0,
+                    "unit_id": "00000000-0000-0000-0000-000000004403"
+                  }
+                },
+                "calendar_data": {
+                  "timezone": "America/New_York",
+                  "timezone_data": {
+                    "byte_count": "1744",
+                    "digest": "d7f2206b3a45989fc9ad63d558922532fa7352280d5f87176bf1db79cb1d1fa9",
+                    "media_type": "application/tzif"
+                  },
+                  "timezone_data_version": "2026f"
+                },
+                "due_date": "2027-01-01",
+                "end": null,
+                "exceptions": [],
+                "id": "00000000-0000-0000-0000-000000004441",
+                "kind": "Expense",
+                "legs": [
+                  {
+                    "account_id": "00000000-0000-0000-0000-000000004411",
+                    "amounts": {
+                      "kind": "Nominal",
+                      "value": {
+                        "coefficient": "-1550",
+                        "scale": 0,
+                        "unit_id": "00000000-0000-0000-0000-000000004403"
+                      }
+                    },
+                    "id": "00000000-0000-0000-0000-000000004432",
+                    "settlement": {
+                      "kind": "SameDay",
+                      "value": {}
+                    }
+                  }
+                ],
+                "payment": null,
+                "provenance": {
+                  "authority": "Owner",
+                  "evidence": [],
+                  "kind": "Planning",
+                  "reason": "Owner plan"
+                },
+                "recurrence": {
+                  "kind": "Monthly",
+                  "value": {
+                    "day": {
+                      "kind": "Day",
+                      "value": 1
+                    },
+                    "interval": 1
+                  }
+                },
+                "revision": {
+                  "identity": "00000000-0000-0000-0000-000000004431",
+                  "prior": "00000000-0000-0000-0000-000000004431",
+                  "version": 2
+                },
+                "series_generation": 1,
+                "settlement": {
+                  "kind": "SameDay",
+                  "value": {}
+                },
+                "start": "2027-01-01",
+                "supersession": null
+              }
+            ],
+            "next_cursor": null,
+            "runs": [],
+            "scenarios": []
+          }
+        },
+        "processed_head": "8"
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "Query",
+      "value": {
+        "kind": "QueryPlanning",
+        "value": {
+          "basis": {
+            "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+            "effective_scope": {
+              "basis": "Effective",
+              "end": "2026-11-15",
+              "start": null
+            },
+            "evaluation_instant": "2026-11-15T12:00:00Z",
+            "query_semantics_version": 1,
+            "selection_policy_version": 1,
+            "through_commit": "8",
+            "unit_catalog_version": 1
+          },
+          "listing": "Assumptions",
+          "page_cursor": null
+        }
+      }
+    },
+    "response": {
+      "kind": "Query",
+      "value": {
+        "basis": {
+          "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+          "effective_scope": {
+            "basis": "Effective",
+            "end": "2026-11-15",
+            "start": null
+          },
+          "evaluation_instant": "2026-11-15T12:00:00Z",
+          "query_semantics_version": 1,
+          "selection_policy_version": 1,
+          "through_commit": "8",
+          "unit_catalog_version": 1
+        },
+        "health": [
+          "healthy"
+        ],
+        "output": {
+          "kind": "Planning",
+          "value": {
+            "assumptions": [
+              {
+                "account": "00000000-0000-0000-0000-000000004411",
+                "amounts": {
+                  "kind": "Nominal",
+                  "value": {
+                    "coefficient": "-650",
+                    "scale": 0,
+                    "unit_id": "00000000-0000-0000-0000-000000004403"
+                  }
+                },
+                "category": "00000000-0000-0000-0000-000000004421",
+                "dates": {
+                  "basis": "Effective",
+                  "end": null,
+                  "start": "2027-01-01"
+                },
+                "exclusions": [],
+                "id": "00000000-0000-0000-0000-000000004481",
+                "provenance": {
+                  "authority": "Owner",
+                  "evidence": [],
+                  "kind": "Planning",
+                  "reason": "Owner plan"
+                },
+                "revision": {
+                  "identity": "00000000-0000-0000-0000-000000004461",
+                  "prior": "00000000-0000-0000-0000-000000004461",
+                  "version": 2
+                }
+              }
+            ],
+            "commitments": [],
+            "next_cursor": null,
+            "runs": [],
+            "scenarios": []
+          }
+        },
+        "processed_head": "8"
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "Query",
+      "value": {
+        "kind": "QueryPlanning",
+        "value": {
+          "basis": {
+            "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+            "effective_scope": {
+              "basis": "Effective",
+              "end": "2026-11-15",
+              "start": null
+            },
+            "evaluation_instant": "2026-11-15T12:00:00Z",
+            "query_semantics_version": 1,
+            "selection_policy_version": 1,
+            "through_commit": "8",
+            "unit_catalog_version": 1
+          },
+          "listing": "Runs",
+          "page_cursor": null
+        }
+      }
+    },
+    "response": {
+      "kind": "Query",
+      "value": {
+        "basis": {
+          "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+          "effective_scope": {
+            "basis": "Effective",
+            "end": "2026-11-15",
+            "start": null
+          },
+          "evaluation_instant": "2026-11-15T12:00:00Z",
+          "query_semantics_version": 1,
+          "selection_policy_version": 1,
+          "through_commit": "8",
+          "unit_catalog_version": 1
+        },
+        "health": [
+          "healthy"
+        ],
+        "output": {
+          "kind": "Planning",
+          "value": {
+            "assumptions": [],
+            "commitments": [],
+            "next_cursor": null,
+            "runs": [],
+            "scenarios": []
+          }
+        },
+        "processed_head": "8"
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "Preview",
+      "value": {
+        "command_id": "00000000-0000-0000-0000-000000004490",
+        "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+        "expected_head": "8",
+        "operation": {
+          "kind": "SetForecastAssumption",
+          "value": {
+            "account": "00000000-0000-0000-0000-000000004411",
+            "amounts": {
+              "kind": "Nominal",
+              "value": {
+                "coefficient": "-650",
+                "scale": 0,
+                "unit_id": "00000000-0000-0000-0000-000000004403"
+              }
+            },
+            "category": "00000000-0000-0000-0000-000000004421",
+            "dates": {
+              "basis": "Effective",
+              "end": null,
+              "start": "2027-02-01"
+            },
+            "exclusions": [],
+            "id": "00000000-0000-0000-0000-000000004491",
+            "provenance": {
+              "authority": "Owner",
+              "evidence": [],
+              "kind": "Planning",
+              "reason": "Owner plan"
+            },
+            "revision": {
+              "identity": "00000000-0000-0000-0000-000000004491",
+              "prior": null,
+              "version": 1
+            }
+          }
+        },
+        "protocol_version": 1
+      }
+    },
+    "response": {
+      "kind": "Error",
+      "value": {
+        "affected_scope": [
+          "00000000-0000-0000-0000-000000004481"
+        ],
+        "class": "invalid_reference",
+        "detail": null,
+        "field": "dates",
         "next_action": "correct_input"
       }
     }
