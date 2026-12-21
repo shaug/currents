@@ -289,13 +289,13 @@ refusal ends the run before the next step:
 `currents-approve` (`native/Approve/currents-approve.swift`) is the helper's
 executable. A client launches it as
 `currents-approve --session <UUID> --command <UUID>`, naming the session that
-previewed the command. Any other arguments print a usage line to standard
-error and exit 64 (`EX_USAGE`). The helper reads `CurrentsTeamID` and
-`CurrentsOwnerIdentifier` for its `CodeSigningPeerTrust` from its own
-Info.plist, which the build embeds in the executable. Its presenter shows the
-summary's lines in an `NSAlert` with Approve and Cancel buttons, as an
-accessory app with no Dock icon, and AppKit starts only when the presenter
-runs. Its authenticator is `LocalOwnerAuthenticator`. The helper writes
+previewed the command. Any arguments other than those or one of the two
+backup modes below print a usage line to standard error and exit 64
+(`EX_USAGE`). The helper reads `CurrentsTeamID` and `CurrentsOwnerIdentifier`
+for its `CodeSigningPeerTrust` from its own Info.plist, which the build
+embeds in the executable. Its presenter shows the summary's lines in an
+`NSAlert` with Approve and Cancel buttons, as an accessory app with no Dock
+icon, and AppKit starts only when the presenter runs. Its authenticator is `LocalOwnerAuthenticator`. The helper writes
 nothing to standard output, and its exit status names the outcome:
 
 - 0: `approved`
@@ -305,7 +305,37 @@ nothing to standard output, and its exit status names the outcome:
 - 69 (`EX_UNAVAILABLE`): `ownerUnavailable`
 
 The synthetic build's Info.plist sets neither key, so the helper refuses every
-owner, sends nothing, shows nothing and exits 69.
+owner, sends nothing and exits 69. An approval run shows nothing; a backup
+run, described below, exits after the owner authenticates and answers the
+first panel or field.
+
+`currents-approve --set-up-backups` and `currents-approve --back-up` run
+`BackupHelper`, in the same target, which sets backups up or backs up with a
+typed recovery key. Each run first asks the owner to authenticate, and sends
+the owner process nothing until the owner has, and has answered the first
+panel or field. The recovery key therefore passes only between the owner and
+the helper, never through the app.
+
+- Set-up asks for the backup folder in an open panel, has the owner process
+  set backups up there with `setUpBackups`, and shows the key it answers once,
+  in an alert with the warning that losing every copy of it loses the dataset.
+  It then asks the owner to type the key into a secure field and passes it to
+  `proveRecoveryKey`, and asks whether this Mac keeps a copy in the Keychain
+  and passes the answer to `keepDeviceCopy`.
+- Back-up asks the owner to type the key into a secure field, and passes it to
+  `backUp(typed:)`.
+
+Neither mode writes to standard output or logs the key, and the exit status
+names the outcome:
+
+- 0: `done`
+- 1: `cancelled`, at any panel or field
+- 2: `notAuthenticated`
+- 4: `wrongKey`
+- 5: `setUpAgain`
+- 6: `locked`
+- 7: `failed`
+- 69 (`EX_UNAVAILABLE`): `ownerUnavailable`
 
 The app makes each durable change through `CommandFlow`
 (`native/CurrentsPlatform/Sources/CurrentsClient/CommandFlow.swift`). It
