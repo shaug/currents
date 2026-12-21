@@ -5,9 +5,10 @@ import SwiftUI
 /// The Mac app: one window that shows the owner's status, a new dataset's
 /// setup or else the accounts, their positions, evidence and
 /// reconciliation, the review inbox, the register, reports, the imported
-/// rows, the forecasts and the holdings, and a sheet for each change it makes, renaming and
-/// closing the selected account included. It reaches the owner only through
-/// `XPCClient` as the `app` kind, and it restores no window content at launch.
+/// rows, the forecasts and the holdings, and a sheet for each change it
+/// makes, renaming and closing the selected account and recording its manual
+/// values included. It reaches the owner only through `XPCClient` as the
+/// `app` kind, and it restores no window content at launch.
 @main
 struct CurrentsApp: App {
     @State private var model: OwnerStatusModel
@@ -29,6 +30,8 @@ struct CurrentsApp: App {
     @State private var importing = false
     @State private var importedRows: ImportedRowsModel
     @State private var forecasts: ForecastModel
+    @State private var manualValues: ManualValuesModel
+    @State private var valuing = false
     @State private var reconciliation: ReconciliationModel
     @State private var investments: InvestmentModel
     /// Whether the detail shows the selected account's reconciliation.
@@ -89,6 +92,9 @@ struct CurrentsApp: App {
             read: read, directory: directory, flow: commands, newID: newRecordID
         ))
         _forecasts = State(initialValue: ForecastModel(read: read, directory: directory, flow: commands))
+        _manualValues = State(initialValue: ManualValuesModel(
+            read: read, directory: directory, flow: commands, newID: newRecordID
+        ))
         _reconciliation = State(initialValue: ReconciliationModel(read: read, directory: directory, flow: commands))
         _investments = State(initialValue: InvestmentModel(read: read, directory: directory))
     }
@@ -129,6 +135,7 @@ struct CurrentsApp: App {
                     if await importedRows.afterCommand() { await positions.load(effectiveEnd: today) }
                     await review.afterCommand()
                     await forecasts.afterCommand()
+                    if await manualValues.afterCommand() { await positions.load(effectiveEnd: today) }
                     await reconciliation.afterCommand()
                 }
             }
@@ -173,6 +180,12 @@ struct CurrentsApp: App {
                     if let account = selectedAccount { Task { await accounts.close(account) } }
                 }
                 .disabled(revisable?.lifecycle != "Open" || commands.state != .idle)
+                Button("Values…") {
+                    guard let component = revisable?.component else { return }
+                    valuing = true
+                    Task { await manualValues.load(component: component, effectiveEnd: today) }
+                }
+                .disabled(revisable?.external != true || revisable?.lifecycle != "Open" || commands.state != .idle)
                 Button("Reconcile Account…") {
                     guard let account = selectedAccount else { return }
                     (opened, reconciling) = (nil, true)
@@ -246,6 +259,9 @@ struct CurrentsApp: App {
         }
         .sheet(isPresented: $importing) {
             ImportView(model: imports) { importing = false }
+        }
+        .sheet(isPresented: $valuing) {
+            ManualValuesView(model: manualValues) { valuing = false }
         }
     }
 

@@ -346,6 +346,10 @@ public struct CatalogEntryV1: Decodable, Equatable, Sendable {
         ownership = try entry.decode(JSONValue.self, forKey: .ownership)
         origin = try entry.decodeIfPresent(JSONValue.self, forKey: .origin)
     }
+
+    /// Whether the entry's origin is `External`: an account the owner can
+    /// record manual values for.
+    public var external: Bool { origin == .object(["kind": .string("External")]) }
 }
 
 /// A JSON value as the engine wrote it, which a request sends back.
@@ -847,19 +851,47 @@ extension ResolvedValueV1 {
     }
 }
 
-/// One page of the register: a `HistoryResponseV1` of the `Legs` listing.
-/// It decodes only the lists that listing fills.
+/// One page of a `HistoryResponseV1`: the register's legs of the `Legs`
+/// listing or the owner's values of the `ManualObservations` listing. It
+/// decodes only the lists those listings fill.
 public struct HistoryResponseV1: QueryOutput {
     public static let kind = "History"
     public let items: [HistoryItemV1]
     public let unknownDateBucket: [HistoryItemV1]
     public let incompleteBuckets: [IncompleteBucketV1]
+    public let manualObservations: [ManualAssertionV1]
     public let nextCursor: String?
 
     private enum CodingKeys: String, CodingKey {
         case items, unknownDateBucket = "unknown_date_bucket", incompleteBuckets = "incomplete_buckets"
-        case nextCursor = "next_cursor"
+        case manualObservations = "manual_observations", nextCursor = "next_cursor"
     }
+}
+
+/// One current manual observation: the owner's dated value of a
+/// component, the method behind it and the household's ownership share,
+/// nil when unknown.
+public struct ManualAssertionV1: Decodable, Sendable {
+    public let id: UUID
+    public let component: UUID
+    public let amount: Amount
+    public let asOf: TemporalValue
+    public let method: String
+    public let ownershipShare: SourceValue<Fraction>
+
+    private enum CodingKeys: String, CodingKey {
+        case id, component, amount, asOf = "as_of", method, ownershipShare = "ownership_share"
+    }
+}
+
+/// A fraction as the engine writes it, its numerator and denominator as
+/// decimal text.
+public struct Fraction: Decodable, Equatable, Sendable {
+    public let numerator: String
+    public let denominator: String
+
+    /// The fraction as the owner reads it, such as 1/2.
+    public var text: String { "\(numerator)/\(denominator)" }
 }
 
 /// One leg the register lists: its account, the amount the engine gives,
