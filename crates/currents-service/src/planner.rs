@@ -632,6 +632,12 @@ impl CommandPlanner for DomainPlanner {
                 &q.accounts,
                 q.page_cursor.as_deref(),
             )?),
+            QueryV1::QueryRules(q) => QueryOutputV1::Rules(RuleEvaluator::list(
+                state,
+                &q.basis,
+                q.listing,
+                q.page_cursor.as_deref(),
+            )?),
             _ => return Err(EngineError::version()),
         };
         Ok(QueryResponseV1 {
