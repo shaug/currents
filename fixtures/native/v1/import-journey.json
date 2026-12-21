@@ -1,0 +1,451 @@
+[
+  {
+    "request": {
+      "kind": "Directory",
+      "value": {
+        "page_cursor": null
+      }
+    },
+    "response": {
+      "kind": "Directory",
+      "value": {
+        "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+        "entries": [
+          {
+            "kind": "Unit",
+            "value": {
+              "exponent": 2,
+              "kind": "Currency",
+              "native_code": "EUR",
+              "unit_id": "00000000-0000-0000-0000-000000003862"
+            }
+          },
+          {
+            "kind": "Unit",
+            "value": {
+              "exponent": 2,
+              "kind": "Currency",
+              "native_code": "USD",
+              "unit_id": "00000000-0000-0000-0000-000000003863"
+            }
+          }
+        ],
+        "health": [
+          "healthy"
+        ],
+        "next_cursor": null,
+        "processed_head": "1",
+        "query_semantics_version": 1,
+        "selection_policy_version": 1,
+        "through_commit": "1",
+        "unit_catalog_version": 1
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "Query",
+      "value": {
+        "kind": "QueryImportFormats",
+        "value": {
+          "basis": {
+            "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+            "effective_scope": {
+              "basis": "Effective",
+              "end": "2026-11-15",
+              "start": null
+            },
+            "evaluation_instant": "2026-11-15T12:00:00Z",
+            "query_semantics_version": 1,
+            "selection_policy_version": 1,
+            "through_commit": "1",
+            "unit_catalog_version": 1
+          }
+        }
+      }
+    },
+    "response": {
+      "kind": "Query",
+      "value": {
+        "basis": {
+          "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+          "effective_scope": {
+            "basis": "Effective",
+            "end": "2026-11-15",
+            "start": null
+          },
+          "evaluation_instant": "2026-11-15T12:00:00Z",
+          "query_semantics_version": 1,
+          "selection_policy_version": 1,
+          "through_commit": "1",
+          "unit_catalog_version": 1
+        },
+        "health": [
+          "healthy"
+        ],
+        "output": {
+          "kind": "ImportFormats",
+          "value": {
+            "formats": [
+              {
+                "kind": "SyntheticCsv",
+                "parameters": "Unit",
+                "parser_versions": [
+                  "1",
+                  "2"
+                ]
+              },
+              {
+                "kind": "SyntheticManual",
+                "parameters": "Unit",
+                "parser_versions": [
+                  "1",
+                  "2"
+                ]
+              },
+              {
+                "kind": "InertText",
+                "parameters": "Unit",
+                "parser_versions": [
+                  "1",
+                  "2"
+                ]
+              },
+              {
+                "kind": "SyntheticHoldings",
+                "parameters": "Holdings",
+                "parser_versions": [
+                  "1"
+                ]
+              },
+              {
+                "kind": "SyntheticRates",
+                "parameters": "Rates",
+                "parser_versions": [
+                  "1"
+                ]
+              }
+            ]
+          }
+        },
+        "processed_head": "1"
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "StageEvidence",
+      "value": {
+        "bytes": "6f726967696e616c5f69642c616d6f756e742c756e69742c6566666563746976652c6465736372697074696f6e0a73796e2d312c2d31322e35302c5553442c323032362d31312d30322c73796e74686574696320636f666665650a",
+        "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+        "file": "9228befc7e99b8c78c50311a90ef5f68a7c405b40357cb5378bbfaf65c5113b3",
+        "length": "91",
+        "offset": "0"
+      }
+    },
+    "response": {
+      "kind": "Staged",
+      "value": {
+        "file": "9228befc7e99b8c78c50311a90ef5f68a7c405b40357cb5378bbfaf65c5113b3",
+        "received": "91"
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "Preview",
+      "value": {
+        "command_id": "00000000-0000-0000-0000-000000003870",
+        "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+        "expected_head": "1",
+        "operation": {
+          "kind": "PublishImport",
+          "value": {
+            "checkpoint": {
+              "state": "Absent"
+            },
+            "receipt": "00000000-0000-0000-0000-000000003871",
+            "staged": {
+              "context": {
+                "captured_at": "2026-11-15T12:00:00Z",
+                "coverage": [],
+                "source": {
+                  "connection_id": "0e51f370-b039-5566-9cb3-605cc992ad1e",
+                  "device_id": null,
+                  "source": "synthetic"
+                }
+              },
+              "profile": {
+                "kind": "SyntheticCsv",
+                "value": {
+                  "parser_version": "1",
+                  "unit": "00000000-0000-0000-0000-000000003863"
+                }
+              }
+            },
+            "staged_batch_digest": "9228befc7e99b8c78c50311a90ef5f68a7c405b40357cb5378bbfaf65c5113b3"
+          }
+        },
+        "protocol_version": 1
+      }
+    },
+    "response": {
+      "kind": "Preview",
+      "value": {
+        "approval_scope": {
+          "accounts": [],
+          "operation": "Interpretation"
+        },
+        "closure_digest": "0000000000000000000000000000000000000000000000000000000000000000",
+        "conflicts": [],
+        "conflicts_count": "0",
+        "digest": "2c90e1fcea8c9fee73a19f9a4a90786a966d69c494255df374400b15efd58f8d",
+        "effects": {
+          "accounts": [],
+          "amounts": [],
+          "invalidations": [],
+          "records": [
+            "00000000-0000-0000-0000-000000003871",
+            "00000000-0000-0000-0000-000000003872",
+            "00000000-0000-0000-0000-000000003873"
+          ]
+        },
+        "expected_head": "1",
+        "party_changes": [],
+        "party_changes_count": "0",
+        "skipped": [],
+        "skipped_count": "0",
+        "warnings": []
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "Submit",
+      "value": {
+        "authorization": {
+          "approval": "helper",
+          "capability": "",
+          "session": "00000000-0000-0000-0000-000000000321"
+        },
+        "body": {
+          "command_id": "00000000-0000-0000-0000-000000003870",
+          "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+          "expected_head": "1",
+          "operation": {
+            "kind": "PublishImport",
+            "value": {
+              "checkpoint": {
+                "state": "Absent"
+              },
+              "receipt": "00000000-0000-0000-0000-000000003871",
+              "staged": {
+                "context": {
+                  "captured_at": "2026-11-15T12:00:00Z",
+                  "coverage": [],
+                  "source": {
+                    "connection_id": "0e51f370-b039-5566-9cb3-605cc992ad1e",
+                    "device_id": null,
+                    "source": "synthetic"
+                  }
+                },
+                "profile": {
+                  "kind": "SyntheticCsv",
+                  "value": {
+                    "parser_version": "1",
+                    "unit": "00000000-0000-0000-0000-000000003863"
+                  }
+                }
+              },
+              "staged_batch_digest": "9228befc7e99b8c78c50311a90ef5f68a7c405b40357cb5378bbfaf65c5113b3"
+            }
+          },
+          "protocol_version": 1
+        }
+      }
+    },
+    "response": {
+      "kind": "Result",
+      "value": {
+        "command_id": "00000000-0000-0000-0000-000000003870",
+        "commit": "2",
+        "digest": "2c90e1fcea8c9fee73a19f9a4a90786a966d69c494255df374400b15efd58f8d",
+        "effects": {
+          "accounts": [],
+          "amounts": [],
+          "invalidations": [],
+          "records": [
+            "00000000-0000-0000-0000-000000003871",
+            "00000000-0000-0000-0000-000000003872",
+            "00000000-0000-0000-0000-000000003873"
+          ]
+        },
+        "health": [
+          "healthy"
+        ],
+        "rule_runs": [],
+        "state": "Committed"
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "Directory",
+      "value": {
+        "page_cursor": null
+      }
+    },
+    "response": {
+      "kind": "Directory",
+      "value": {
+        "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+        "entries": [
+          {
+            "kind": "Unit",
+            "value": {
+              "exponent": 2,
+              "kind": "Currency",
+              "native_code": "EUR",
+              "unit_id": "00000000-0000-0000-0000-000000003862"
+            }
+          },
+          {
+            "kind": "Unit",
+            "value": {
+              "exponent": 2,
+              "kind": "Currency",
+              "native_code": "USD",
+              "unit_id": "00000000-0000-0000-0000-000000003863"
+            }
+          }
+        ],
+        "health": [
+          "healthy"
+        ],
+        "next_cursor": null,
+        "processed_head": "2",
+        "query_semantics_version": 1,
+        "selection_policy_version": 1,
+        "through_commit": "2",
+        "unit_catalog_version": 1
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "Query",
+      "value": {
+        "kind": "QueryUnadopted",
+        "value": {
+          "basis": {
+            "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+            "effective_scope": {
+              "basis": "Effective",
+              "end": "2026-11-15",
+              "start": null
+            },
+            "evaluation_instant": "2026-11-15T12:00:00Z",
+            "query_semantics_version": 1,
+            "selection_policy_version": 1,
+            "through_commit": "2",
+            "unit_catalog_version": 1
+          },
+          "page_cursor": null
+        }
+      }
+    },
+    "response": {
+      "kind": "Query",
+      "value": {
+        "basis": {
+          "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+          "effective_scope": {
+            "basis": "Effective",
+            "end": "2026-11-15",
+            "start": null
+          },
+          "evaluation_instant": "2026-11-15T12:00:00Z",
+          "query_semantics_version": 1,
+          "selection_policy_version": 1,
+          "through_commit": "2",
+          "unit_catalog_version": 1
+        },
+        "health": [
+          "healthy"
+        ],
+        "output": {
+          "kind": "Unadopted",
+          "value": {
+            "next_cursor": null,
+            "rows": [
+              {
+                "facet": {
+                  "amount": {
+                    "state": "Known",
+                    "value": {
+                      "coefficient": "-125",
+                      "scale": 1,
+                      "unit_id": "00000000-0000-0000-0000-000000003863"
+                    }
+                  },
+                  "kind": "Movement",
+                  "lineage_key": "00000000-0000-0000-0000-000000003874",
+                  "temporal": {
+                    "civil": "2026-11-02",
+                    "kind": "Date",
+                    "original_text": "2026-11-02"
+                  }
+                },
+                "observation": "00000000-0000-0000-0000-000000003872",
+                "parse_product": "00000000-0000-0000-0000-000000003873",
+                "reported_fields": [
+                  {
+                    "name": "original_id",
+                    "value": {
+                      "state": "Known",
+                      "value": "syn-1"
+                    }
+                  },
+                  {
+                    "name": "amount",
+                    "value": {
+                      "state": "Known",
+                      "value": "-12.50"
+                    }
+                  },
+                  {
+                    "name": "unit",
+                    "value": {
+                      "state": "Known",
+                      "value": "USD"
+                    }
+                  },
+                  {
+                    "name": "effective",
+                    "value": {
+                      "state": "Known",
+                      "value": "2026-11-02"
+                    }
+                  },
+                  {
+                    "name": "description",
+                    "value": {
+                      "state": "Known",
+                      "value": "synthetic coffee"
+                    }
+                  }
+                ],
+                "source": {
+                  "connection_id": "0e51f370-b039-5566-9cb3-605cc992ad1e",
+                  "device_id": null,
+                  "source": "synthetic"
+                }
+              }
+            ]
+          }
+        },
+        "processed_head": "2"
+      }
+    }
+  }
+]

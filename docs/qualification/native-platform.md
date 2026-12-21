@@ -60,8 +60,8 @@ tests` JSON, rejects missing/skipped/failed or duplicate test cases, and require
 `cur_037_capability_renewal()`, `cur_037_3()`, `cur_037_helper_launch()`,
 `cur_037_1()`, `cur_037_1_evidence()`, `cur_037_2()`, `cur_037_2_mark()`,
 `cur_037_history_register()`, `cur_037_history_reports()`,
-`cur_037_report_paging()`, `cur_037_history_trends()`, `cur_038_setup()` and
-`cur_038_accounts()`. The
+`cur_037_report_paging()`, `cur_037_history_trends()`, `cur_038_setup()`,
+`cur_038_accounts()` and `cur_038_import()`. The
 `CurrentsSynthetic` plan turns on Address
 Sanitizer for every test it runs. A macOS entry without exactly one
 `rust_build` receipt that has those arguments and exit 0 fails evaluation. The
@@ -336,6 +336,22 @@ offers only the directory's currency units. With no share, or a share outside
 Asset, USD and share 1 sends the recorded `Preview` and `Submit` of an
 External `SetAccountCatalog`. The directory then lists the account, and its
 position row names an unknown opening. It opens no dataset.
+`cur_038_import()` in `native/Tests/ImportTests.swift` replays
+`fixtures/native/v1/import-journey.json`, which `cur_038_import_fixture`
+records on a dataset set up with EUR and USD, with the fixture's command and
+record IDs and a fake helper. The engine draws the imported row's IDs at
+random, so the recording gives them and each `closure_digest` fixed values.
+The format picker of `ImportModel` lists the `Unit` and `Rates` formats in
+the engine's order and no `Holdings` format. Importing the one-row CSV as
+`SyntheticCsv` parser version 1 in USD from source "synthetic" sends one
+`StageEvidence`, the recorded `Preview` and `Submit` of `PublishImport` with
+no row count, and `QueryUnadopted` then lists the row. Over fake links, a
+600 KiB file goes in chunks at offsets 0, 262,144 and 524,288; an answer that
+holds fewer bytes than were sent stops the import before the next chunk and
+says how many each side holds; two imports from "Synthetic bank" name the
+same connection ID, the UUID version 5 of that name; and a refused preview
+leaves the flow stopped with the refusal and sends no `Submit`. It opens no
+dataset.
 None of these tests proves a real Keychain, LocalAuthentication, signing
 identity, launch by launchd or registration with macOS.
 `CurrentsPlatform`, `CurrentsClient`, the CurrentsApp and CurrentsOwner

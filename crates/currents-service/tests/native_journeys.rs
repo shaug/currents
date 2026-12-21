@@ -17,7 +17,7 @@ use currents_types::{
         ObservationKind, RatesProfile, RelationshipKind, ReportedFieldV1, SourceAliasV1,
         SourceIdentityV1,
     },
-    ids::{ComponentId, Count, Digest, Fraction, LegId, Seconds},
+    ids::{ComponentId, Count, Digest, Fraction, LegId, RecordId, Seconds},
     ledger::{
         AccountClass, CorrectionChangeV1, CorrectionRequestV1, CorrectionV1, InterpretationV1,
         UnitDefinition, UnitKind,
@@ -109,7 +109,7 @@ fn account(n: u32, unit: u32, name: &str, aliases: &[(u32, &str)]) -> CatalogReq
     request.catalog.aliases = (aliases.iter())
         .map(|&(connection, original_id)| SourceAliasV1 {
             source: SourceIdentityV1 {
-                source: "Synthetic bank".into(),
+                source: "synthetic".into(),
                 connection_id: fixture::id(connection),
                 device_id: None,
             },
@@ -283,7 +283,7 @@ async fn position_journey(path: &Path) -> Vec<Value> {
     let context = ImportContext {
         receipt_id: fixture::id(8000),
         source: SourceIdentityV1 {
-            source: "Synthetic bank".into(),
+            source: "synthetic".into(),
             connection_id: fixture::id(RATES),
             device_id: None,
         },
@@ -1203,20 +1203,20 @@ async fn accounts_journey() -> Vec<Value> {
 const IMPORT_SETUP: u32 = 3860;
 const IMPORT: u32 = 3870;
 
-/// The connection ID of the source "Synthetic bank": the UUID version 5 of
-/// that name in the namespace `6f1d2c8e-4b7a-4e39-9a55-3c0e2d71b9a4`.
-const SYNTHETIC_BANK: &str = "707f508f-2429-5955-a9e4-d1e5595fb321";
+/// The connection ID of the source "synthetic", the only source name the
+/// engine accepts: the UUID version 5 of that name in the namespace
+/// `6f1d2c8e-4b7a-4e39-9a55-3c0e2d71b9a4`.
+const SYNTHETIC: &str = "0e51f370-b039-5566-9cb3-605cc992ad1e";
 
-/// The small synthetic CSV the app imports.
-const IMPORT_CSV: &str = "original_id,amount,unit,effective,description\n\
-    syn-1,-12.50,USD,2026-11-02,synthetic coffee\n\
-    syn-2,-40.00,USD,2026-11-03,synthetic groceries\n";
+/// The one-row synthetic CSV the app imports.
+const IMPORT_CSV: &str =
+    "original_id,amount,unit,effective,description\nsyn-1,-12.50,USD,2026-11-02,synthetic coffee\n";
 
 /// The import journey on a dataset set up in New York with EUR and USD: the
 /// app reads the directory and the import formats, stages the CSV in one
 /// chunk, previews and submits its `PublishImport` as `SyntheticCsv`
-/// parser version 1 in USD from "Synthetic bank", reads the directory again
-/// and lists the unadopted rows.
+/// parser version 1 in USD from source "synthetic", reads the directory
+/// again and lists the unadopted rows.
 async fn import_journey() -> Vec<Value> {
     let f = support::Fixture::with_planner(Arc::new(DomainPlanner)).await;
     f.host.every_record.store(true, SeqCst);
@@ -1251,8 +1251,8 @@ async fn import_journey() -> Vec<Value> {
             }),
             context: ImportContextV1 {
                 source: SourceIdentityV1 {
-                    source: "Synthetic bank".into(),
-                    connection_id: serde_json::from_value(json!(SYNTHETIC_BANK)).unwrap(),
+                    source: "synthetic".into(),
+                    connection_id: serde_json::from_value(json!(SYNTHETIC)).unwrap(),
                     device_id: None,
                 },
                 captured_at: serde_json::from_value(json!("2026-11-15T12:00:00Z")).unwrap(),
@@ -1267,7 +1267,48 @@ async fn import_journey() -> Vec<Value> {
         page_cursor: None,
     });
     exchange(&f, &mut pairs, RequestV1::Query(unadopted)).await;
+    fix_drawn_ids(&mut pairs);
     pairs
+}
+
+/// Gives the answers fixed values where the owner draws at random: the
+/// imported row's observation, parse product and facet IDs, which the last
+/// answer lists, become records `IMPORT + 2` to `IMPORT + 4`, and each
+/// preview's `closure_digest`, which covers them, becomes zeros. Requests
+/// stay as sent.
+fn fix_drawn_ids(pairs: &mut [Value]) {
+    let row = &pairs.last().unwrap()["response"]["value"]["output"]["value"]["rows"][0];
+    let drawn = [
+        &row["observation"],
+        &row["parse_product"],
+        &row["facet"]["lineage_key"],
+    ];
+    let fixed: Vec<(Value, Value)> = (IMPORT + 2..)
+        .zip(drawn)
+        .map(|(n, id)| (id.clone(), json!(fixture::id::<RecordId>(n))))
+        .collect();
+    fn replace(value: &mut Value, fixed: &[(Value, Value)]) {
+        match value {
+            Value::Array(items) => items.iter_mut().for_each(|v| replace(v, fixed)),
+            Value::Object(fields) => {
+                for (name, field) in fields.iter_mut() {
+                    if name == "closure_digest" {
+                        *field = json!("0".repeat(64));
+                    } else {
+                        replace(field, fixed);
+                    }
+                }
+            }
+            _ => {
+                if let Some((_, to)) = fixed.iter().find(|(from, _)| from == value) {
+                    *value = to.clone();
+                }
+            }
+        }
+    }
+    for pair in pairs {
+        replace(&mut pair["response"], &fixed);
+    }
 }
 
 /// Records `pairs` as `name` and checks that they equal the committed
