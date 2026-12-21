@@ -22,6 +22,8 @@ struct CurrentsApp: App {
     @State private var addingAccount = false
     @State private var organization: OrganizationModel
     @State private var organizing = false
+    @State private var imports: ImportModel
+    @State private var importing = false
     @State private var selection: Sidebar?
     /// The row whose evidence the detail shows, and the basis it read at.
     @State private var opened: (row: PositionRow, basis: ReadBasis)?
@@ -74,6 +76,7 @@ struct CurrentsApp: App {
         ))
         _accounts = State(initialValue: AccountSetupModel(directory: directory, flow: commands, newID: newRecordID))
         _organization = State(initialValue: OrganizationModel(directory: directory, flow: commands))
+        _imports = State(initialValue: ImportModel(read: read, directory: directory, flow: commands, newID: newRecordID))
     }
 
     /// The bundled authorization helper. Over a `FixtureLink`, which has no
@@ -115,6 +118,7 @@ struct CurrentsApp: App {
                     }
                     await setup.afterCommand()
                     if await accounts.afterCommand() { await positions.load(effectiveEnd: today) }
+                    await imports.afterCommand()
                     await review.afterCommand()
                 }
             }
@@ -152,6 +156,11 @@ struct CurrentsApp: App {
                     .disabled(directory.reading.value == nil || setup.needed || commands.state != .idle)
                 Button("New Account…") { addingAccount = true }
                     .disabled(directory.reading.value == nil || setup.needed || commands.state != .idle)
+                Button("Import File…") {
+                    importing = true
+                    Task { await imports.loadFormats(effectiveEnd: today) }
+                }
+                .disabled(directory.reading.value == nil || setup.needed || commands.state != .idle)
             }
             CommandGroup(after: .undoRedo) {
                 Button("Undo Organization Change") { Task { await organization.undo() } }
@@ -193,6 +202,9 @@ struct CurrentsApp: App {
         }
         .sheet(isPresented: $addingAccount) {
             AccountSetupView(model: accounts) { addingAccount = false }
+        }
+        .sheet(isPresented: $importing) {
+            ImportView(model: imports) { importing = false }
         }
     }
 

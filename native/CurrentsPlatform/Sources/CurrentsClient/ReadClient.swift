@@ -78,6 +78,38 @@ public actor ReadClient {
         reading(await send(query, at: basis))
     }
 
+    /// The read client's clock, which gives each basis its instant.
+    public nonisolated func now() -> Date { clock() }
+
+    /// Sends one `StageEvidence` chunk of the `length`-byte file whose
+    /// SHA-256 is `file`: `bytes` at `offset`, for the directory's dataset.
+    /// It reads the directory first when it has none. It answers how many of
+    /// the file's bytes the owner holds, or why there is no answer.
+    public func stage(file: String, length: Int, offset: Int, bytes: Data) async -> Result<UInt64, NotCurrent> {
+        if page == nil, case .notCurrent(let reason, _) = await directory() { return .failure(reason) }
+        guard let page else { return .failure(.unreadable) }
+        let chunk: [String: Any] = [
+            "dataset_id": page.datasetID.uuidString.lowercased(), "file": file, "length": String(length),
+            "offset": String(offset), "bytes": Self.hex(bytes)
+        ]
+        let request = (try? JSONSerialization.data(withJSONObject: ["kind": "StageEvidence", "value": chunk])) ?? Data()
+        let answer = await link.exchange(request, as: Never.self)
+        guard case .success(.staged(let staged)) = answer else { return .failure(reason(answer)) }
+        return staged.file == file ? .success(staged.received) : .failure(.unreadable)
+    }
+
+    /// `bytes` as lowercase hexadecimal.
+    static func hex(_ bytes: some Sequence<UInt8>) -> String {
+        let digits = Array("0123456789abcdef".utf8)
+        var text: [UInt8] = []
+        text.reserveCapacity(bytes.underestimatedCount * 2)
+        for byte in bytes {
+            text.append(digits[Int(byte >> 4)])
+            text.append(digits[Int(byte & 0x0f)])
+        }
+        return String(decoding: text, as: UTF8.self)
+    }
+
     /// The reading of a query's answer, or why it is not current.
     private func reading<Output>(_ answer: Answer<QueryResponse<Output>>) -> Reading<Output> {
         guard case .success(.query(let response)) = answer else {
