@@ -803,7 +803,12 @@ RecognitionCorrectionRemapV1 += Withdrawn { adoption:AdoptionId }
 
 `DomainPlanner` plans `Identity` with `CorrectionEngine::correct_durable`,
 `Reinterpretation` with `reinterpret`, `Legs` with `replace_legs` and
-`Withdraw` with `withdraw`, each under the request's `revision`.
+`Withdraw` with `withdraw`, each under the request's `revision`. It plans a
+segment replacement with `SegmentEngine::replace`. The service commits each
+plan through `Service::execute`: the writer freezes the plan again and runs
+replay's derive-again check before COMMIT, so neither route needs the
+preflight helpers above. Trade corrections and loan payment resolutions have
+no route.
 
 `Withdraw` undoes an adoption. Its correction names a live standalone
 recognition, no replacement and no remapping; a replacement is refused on
@@ -819,11 +824,7 @@ recognition, its legs and the claims the change reaches. The adoption is then
 retired as a leg correction's is: it owns no facts, so `QueryUnadopted` lists
 its rows again and a new adoption may bind them. The chain audit ends a chain
 at a withdrawal, whose tip stays reversed. History keeps the adoption and the
-revision, so a read at an earlier basis still shows the legs. It plans a segment replacement with
-`SegmentEngine::replace`. The service commits each plan through
-`Service::execute`: the writer freezes the plan again and runs replay's
-derive-again check before COMMIT, so neither route needs the preflight
-helpers above. Trade corrections and loan payment resolutions have no route.
+revision, so a read at an earlier basis still shows the legs.
 
 A preview that has no plan returns an error and publishes no challenge, so
 nothing can be approved. A residual returns `Unbalanced` on field `opening`
