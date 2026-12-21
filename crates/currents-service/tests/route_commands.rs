@@ -13,8 +13,8 @@ use currents_domain::investments::InvestmentEngine;
 use currents_domain::organization::{OrganizationEngine, ResolvedFieldV1};
 use currents_protocol::{
     CommandBodyV1, MAX_COLLECTION_ITEMS, OperationV1, PREVIEW_SAMPLE_LEGS, PositionQueryV1,
-    PreviewV1, ProtocolVersion, QueryOutputV1, QueryV1, RequestContext, ResponseV1, command_digest,
-    encode_answer,
+    PreviewV1, ProtocolVersion, QueryOutputV1, QueryV1, RequestContext, ResponseV1, RulesQueryV1,
+    command_digest, encode_answer,
 };
 use currents_types::organization::OrganizationTierV1;
 // The lifecycle support names the service crate this way.
@@ -43,9 +43,10 @@ use currents_types::{
         AssignedValueV1, AssignmentRemapV1, LegAssignedValueV1, LegValueRequestV1, LegValueV1,
         OrganizationAssignmentV1, OrganizationChangeV1, OrganizationFieldV1, OrganizationKindV1,
         OrganizationRecordV1, OrganizationRemapV1, OrganizationSourceV1, OrganizationValueV1,
-        OverrideActionV1, RuleAdoptionRequestV1, RuleGrantV1, RuleSourceV1, ValueChangeV1,
+        OverrideActionV1, RuleAdoptionRequestV1, RuleDefinitionV1, RuleGrantV1, RuleSourceV1,
+        RulesListingV1, RulesPageV1, ValueChangeV1,
     },
-    policy::{OwnershipV1, PolicyReferenceV1},
+    policy::{AgentReadsV1, OwnershipV1, PolicyReferenceV1, SetAgentAccessV1},
     queries::{AccountScope, AggregateObstructionV1, AggregateV1, PositionResponseV1},
     recognition::{
         AccountOriginV1, CatalogRequestV1, ControlRoleV1, InternalAccountV1, SourceFacetBindingV1,
@@ -2109,4 +2110,170 @@ async fn cur_019_clients_cannot_send_rule_adoption() {
         ErrorClass::Unauthorized,
     );
     assert_eq!(f.prefix().await.through, head);
+}
+
+/// CUR-038: R1's second version, which sets K2; the rule built from it at
+/// another priority; and the rules whose predicates are too long for one
+/// page to hold all of them. Each big rule's predicate takes about 300 KiB,
+/// so a page holds the two small rules and two big ones.
+const R1_V2: u32 = 6901;
+const PRIORITIZED: u32 = 6902;
+const BIG_RULES: [u32; 3] = [6912, 6911, 6913];
+
+/// One page of `listing` at commit `through`, after `cursor`.
+async fn rules_at(
+    f: &support::Fixture,
+    through: CommitSeq,
+    listing: RulesListingV1,
+    cursor: Option<String>,
+) -> Result<RulesPageV1, EngineError> {
+    let query = QueryV1::QueryRules(RulesQueryV1 {
+        basis: f.basis(through),
+        listing,
+        page_cursor: cursor,
+    });
+    let QueryOutputV1::Rules(page) = f.service.query(f.ctx(), query).await?.output else {
+        panic!("a rules page")
+    };
+    Ok(page)
+}
+
+/// Commits `operation` as command `n`.
+async fn commit(f: &mut support::Fixture, n: u128, operation: OperationV1) {
+    let result = submit(f, n, operation).await;
+    assert_eq!(result.state, CommandState::Committed);
+}
+
+#[tokio::test]
+async fn cur_038_rules_query() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut f = purchases(&dir).await;
+    let categories = records(vec![
+        category(DINING, "Synthetic dining"),
+        category(GROCERIES, "Synthetic groceries"),
+    ]);
+    commit(&mut f, 38_100, categories).await;
+    let OperationV1::SetRule(first) = golden("SetRule") else {
+        panic!("a rule")
+    };
+    commit(&mut f, 38_101, OperationV1::SetRule(first.clone())).await;
+    let second = RuleDefinitionV1 {
+        id: fixture::id(R1_V2),
+        revision: first.revision.after(first.id).unwrap(),
+        adopted_value: fixture::id(GROCERIES),
+        ..first
+    };
+    commit(&mut f, 38_102, OperationV1::SetRule(second.clone())).await;
+    let OperationV1::SetRuleGrant(golden_grant) = golden("SetRuleGrant") else {
+        panic!("a rule grant")
+    };
+    let grant = RuleGrantV1 {
+        rule_version: 2,
+        ..golden_grant
+    };
+    commit(&mut f, 38_103, OperationV1::SetRuleGrant(grant.clone())).await;
+    let head = f.prefix().await.through;
+
+    // Each listing holds its current revisions and leaves the other list
+    // empty.
+    let empty = RulesPageV1 {
+        rules: vec![],
+        grants: vec![],
+        next_cursor: None,
+    };
+    let rules = rules_at(&f, head, RulesListingV1::Rules, None)
+        .await
+        .unwrap();
+    assert_eq!(
+        rules,
+        RulesPageV1 {
+            rules: vec![second.clone()],
+            ..empty.clone()
+        }
+    );
+    assert_eq!(second.revision.version, 2);
+    let grants = rules_at(&f, head, RulesListingV1::Grants, None).await;
+    assert_eq!(
+        grants.unwrap(),
+        RulesPageV1 {
+            grants: vec![grant.clone()],
+            ..empty.clone()
+        }
+    );
+
+    // A rule built from the listed rule with a new priority commits. A rule
+    // revision keeps its priority, so the new priority makes a new rule.
+    let listed = rules.rules[0].clone();
+    let prioritized = RuleDefinitionV1 {
+        id: fixture::id(PRIORITIZED),
+        revision: RevisionV1::first(fixture::id(PRIORITIZED)),
+        priority: listed.priority + 1,
+        ..listed
+    };
+    commit(&mut f, 38_104, OperationV1::SetRule(prioritized.clone())).await;
+
+    // The grants listing gives the grant's revoking revision.
+    let revoked = RuleGrantV1 {
+        id: fixture::id(REVOKED),
+        revision: grant.revision.after(grant.id).unwrap(),
+        ..grant
+    };
+    commit(&mut f, 38_105, OperationV1::SetRuleGrant(revoked.clone())).await;
+    let head = f.prefix().await.through;
+    let grants = rules_at(&f, head, RulesListingV1::Grants, None).await;
+    assert_eq!(grants.unwrap().grants, [revoked]);
+
+    // Over more rules than one page holds, the cursor gives the rest in ID
+    // order with no repeats. The big rules commit out of ID order.
+    let mut big = vec![];
+    for (n, id) in (38_110..).zip(BIG_RULES) {
+        let rule = RuleDefinitionV1 {
+            id: fixture::id(id),
+            revision: RevisionV1::first(fixture::id(id)),
+            predicate: vec![ReportedFieldV1 {
+                name: "description".into(),
+                value: SourceValue::Known(format!("{id}").repeat(75 * 1024)),
+            }],
+            ..prioritized.clone()
+        };
+        commit(&mut f, n, OperationV1::SetRule(rule.clone())).await;
+        big.push(rule);
+    }
+    big.sort_by_key(|rule| rule.id);
+    let head = f.prefix().await.through;
+    let first_page = rules_at(&f, head, RulesListingV1::Rules, None).await;
+    let first_page = first_page.unwrap();
+    let cursor = first_page.next_cursor.clone().expect("a second page");
+    let rest = rules_at(&f, head, RulesListingV1::Rules, Some(cursor.clone())).await;
+    let rest = rest.unwrap();
+    assert_eq!(rest.next_cursor, None);
+    assert!(rest.grants.is_empty());
+    let listed: Vec<RuleDefinitionV1> = first_page.rules.into_iter().chain(rest.rules).collect();
+    let expected: Vec<RuleDefinitionV1> = [second, prioritized].into_iter().chain(big).collect();
+    assert_eq!(listed, expected);
+    // A cursor from one listing is refused in the other.
+    refuses(
+        rules_at(&f, head, RulesListingV1::Grants, Some(cursor)).await,
+        "page_cursor",
+    );
+
+    // A session bound with the owner's agent grant, as an MCP session is,
+    // reads only the accounts the grant names, so it may not list rules.
+    let agent = SetAgentAccessV1 {
+        prior_version: None,
+        reads: AgentReadsV1::Accounts(vec![account(C)]),
+        proposals: false,
+    };
+    commit(&mut f, 38_120, OperationV1::SetAgentAccess(agent)).await;
+    let scope = f.service.agent_scope().await.unwrap();
+    let service_api::AccountsV1::Only(accounts) = scope.accounts else {
+        panic!("an agent grant reads only the accounts it names")
+    };
+    *f.host.read_scope.lock().unwrap() =
+        service_api::ReadScope::Accounts(accounts.into_iter().collect());
+    let head = f.prefix().await.through;
+    refuses(
+        rules_at(&f, head, RulesListingV1::Rules, None).await,
+        ErrorClass::Unauthorized,
+    );
 }

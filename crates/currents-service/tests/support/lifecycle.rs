@@ -280,6 +280,7 @@ impl HostGrants for Host {
             QueryV1::QueryImportFormats(_) => (vec![], &[]),
             QueryV1::QueryCatalog(_) => (vec![], &[]),
             QueryV1::QueryClaims(q) => (vec![], &q.accounts),
+            QueryV1::QueryRules(_) => (vec![], &[]),
         };
         if self.unrelated.load(Ordering::SeqCst)
             || (!self.every_account.load(Ordering::SeqCst) && !accounts.is_empty())
