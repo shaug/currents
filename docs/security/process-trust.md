@@ -305,7 +305,9 @@ nothing to standard output, and its exit status names the outcome:
 - 69 (`EX_UNAVAILABLE`): `ownerUnavailable`
 
 The synthetic build's Info.plist sets neither key, so the helper refuses every
-owner, sends nothing, shows nothing and exits 69.
+owner, sends nothing and exits 69. An approval run shows nothing; a backup
+run, described below, exits after the owner authenticates and answers the
+first panel or field.
 
 `currents-approve --set-up-backups` and `currents-approve --back-up` run
 `BackupHelper`, in the same target, which sets backups up or backs up with a
