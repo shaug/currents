@@ -2110,6 +2110,93 @@ async fn account_revisions_journey() -> Vec<Value> {
     pairs
 }
 
+/// The manual journey's commands: the unrecorded setup and house, then the
+/// appraisal, its correction and a value of unknown share, each with its
+/// observation ID next.
+const MANUAL_SETUP: u32 = 4500;
+const HOUSE: u32 = 4510;
+const APPRAISAL: u32 = 4520;
+const REAPPRAISAL: u32 = 4530;
+const UNKNOWN_SHARE: u32 = 4540;
+
+/// The app's `RecordManualPosition` as command `n`, with observation
+/// `n + 1`: `cents` on the house as of `day` by `method` with `share`,
+/// replacing command `prior`'s observation when it names one.
+fn manual_value(
+    n: u32,
+    prior: Option<u32>,
+    (cents, day, method): (i128, &str, &str),
+    share: SourceValue<Fraction>,
+) -> OperationV1 {
+    OperationV1::RecordManualPosition(ManualPositionV1 {
+        id: fixture::id(n + 1),
+        prior_observation: prior.map(|prior| fixture::id(prior + 1)),
+        component: fixture::id(HOUSE + 2),
+        amount: Amount::new(cents, 2, fixture::id(MANUAL_SETUP + 3)).unwrap(),
+        as_of: fixture::date(day),
+        method: method.into(),
+        evidence: vec![],
+        ownership_share: share,
+    })
+}
+
+/// The app's read of the house's values at `basis`.
+async fn manual_values(f: &support::Fixture, pairs: &mut Vec<Value>, basis: &ReadBasis) {
+    let filter = json!({
+        "listing": "ManualObservations", "accounts": [],
+        "components": [fixture::id::<RecordId>(HOUSE + 2)], "parties": [], "categories": [],
+        "tags": [], "page_cursor": null, "dates": {"start": null, "end": null, "basis": "Effective"}
+    });
+    query(f, pairs, basis, "QueryHistory", json!({"filter": filter})).await;
+}
+
+/// The manual journey on a dataset set up in New York with EUR and USD,
+/// with "Synthetic house", an External USD asset the household owns half
+/// of. The app reads the directory and the house's values, records
+/// 450,000.00 as of 1 November by "Synthetic appraisal" with share 1/2,
+/// and reads them again. It corrects that value to 440,000.00, reads them
+/// again and reads them at the basis before the correction. Last, it
+/// records 445,000.00 as of 10 November by "Synthetic estimate" with an
+/// unknown share, and reads them again.
+async fn manual_journey() -> Vec<Value> {
+    let mut f = support::Fixture::with_planner(Arc::new(DomainPlanner)).await;
+    f.host.every_record.store(true, SeqCst);
+    f.host.every_account.store(true, SeqCst);
+    f.host.helper.store(true, SeqCst);
+    let half = Fraction::new(1, 2).unwrap();
+    let mut house = account(HOUSE + 1, MANUAL_SETUP + 3, "Synthetic house", &[]);
+    house.ownership.share = half;
+    let setup = define(MANUAL_SETUP, "America/New_York");
+    submit(&mut f, MANUAL_SETUP.into(), setup).await;
+    submit(&mut f, HOUSE.into(), OperationV1::SetAccountCatalog(house)).await;
+    let mut pairs = vec![];
+    let page = directory(&f, &mut pairs).await;
+    manual_values(&f, &mut pairs, &read_basis(&page)).await;
+    let appraisal = (45_000_000, "2026-11-01", "Synthetic appraisal");
+    let first = manual_value(APPRAISAL, None, appraisal, SourceValue::Known(half));
+    command(&f, &mut pairs, &page, APPRAISAL, first).await;
+    let page = directory(&f, &mut pairs).await;
+    let appraised = read_basis(&page);
+    manual_values(&f, &mut pairs, &appraised).await;
+    let corrected = (44_000_000, "2026-11-01", "Synthetic appraisal");
+    let correction = manual_value(
+        REAPPRAISAL,
+        Some(APPRAISAL),
+        corrected,
+        SourceValue::Known(half),
+    );
+    command(&f, &mut pairs, &page, REAPPRAISAL, correction).await;
+    let page = directory(&f, &mut pairs).await;
+    manual_values(&f, &mut pairs, &read_basis(&page)).await;
+    manual_values(&f, &mut pairs, &appraised).await;
+    let estimate = (44_500_000, "2026-11-10", "Synthetic estimate");
+    let unknown = manual_value(UNKNOWN_SHARE, None, estimate, SourceValue::Unknown);
+    command(&f, &mut pairs, &page, UNKNOWN_SHARE, unknown).await;
+    let page = directory(&f, &mut pairs).await;
+    manual_values(&f, &mut pairs, &read_basis(&page)).await;
+    pairs
+}
+
 /// The reconciliation journey's balances: observation `n` reports the
 /// dollars `value` on checking at the end of `day` as a posted balance from
 /// `STATEMENTS`, with parse product `n + 1` and receipt `n + 2`.
@@ -2385,6 +2472,13 @@ async fn cur_038_account_revisions_fixture() {
         "account-revisions-journey.json",
         &account_revisions_journey().await,
     );
+}
+
+/// The manual journey's recorded pairs equal
+/// `fixtures/native/v1/manual-journey.json` byte for byte.
+#[tokio::test(flavor = "multi_thread")]
+async fn cur_038_manual_fixture() {
+    matches_fixture("manual-journey.json", &manual_journey().await);
 }
 
 /// The reconciliation journey's recorded pairs equal
