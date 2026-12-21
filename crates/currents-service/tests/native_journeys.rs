@@ -3,8 +3,9 @@
 //! to replay. All input is synthetic.
 use currents_acquisition::{capture::BoundedEvidence, parse::FileParser};
 use currents_protocol::{
-    AuthorizationEnvelope, CommandBodyV1, ExplainQueryV1, OperationV1, PositionQueryV1,
-    ProtocolVersion, QueryV1, ReportQueryV1, RequestV1, ReviewQueryV1, encode_request,
+    AuthorizationEnvelope, CommandBodyV1, EvidenceBytesV1, EvidenceChunkV1, ExplainQueryV1,
+    ImportFormatsQueryV1, OperationV1, PositionQueryV1, ProtocolVersion, QueryV1, ReportQueryV1,
+    RequestV1, ReviewQueryV1, UnadoptedQueryV1, encode_request,
 };
 // The lifecycle support names the service crate this way.
 use currents_service::{self as service_api, DomainPlanner, ImportEvidence};
@@ -16,7 +17,7 @@ use currents_types::{
         ObservationKind, RatesProfile, RelationshipKind, ReportedFieldV1, SourceAliasV1,
         SourceIdentityV1,
     },
-    ids::{ComponentId, Fraction, LegId, Seconds},
+    ids::{ComponentId, Count, Digest, Fraction, LegId, Seconds},
     ledger::{
         AccountClass, CorrectionChangeV1, CorrectionRequestV1, CorrectionV1, InterpretationV1,
         UnitDefinition, UnitKind,
@@ -40,11 +41,15 @@ use currents_types::{
         AccountOriginV1, CatalogRequestV1, ControlRoleV1, InternalAccountV1, SourceFacetBindingV1,
     },
     records::{ReviewDisposition, RevisionV1},
-    requests::ReviewDispositionV1,
+    requests::{
+        ImportContextV1, ImportProfileV1, PublishImportV1, ReviewDispositionV1, RowProfileV1,
+        StagedImportV1,
+    },
     time::{DateBasis, DateScope, ReadBasis, SourceValue},
 };
 use fixture::TermsMut;
 use serde_json::{Value, json};
+use sha2::{Digest as _, Sha256};
 use std::{path::Path, sync::Arc, sync::atomic::Ordering::SeqCst};
 
 #[path = "../../currents-domain/tests/support/associations.rs"]
@@ -104,7 +109,7 @@ fn account(n: u32, unit: u32, name: &str, aliases: &[(u32, &str)]) -> CatalogReq
     request.catalog.aliases = (aliases.iter())
         .map(|&(connection, original_id)| SourceAliasV1 {
             source: SourceIdentityV1 {
-                source: "synthetic".into(),
+                source: "Synthetic bank".into(),
                 connection_id: fixture::id(connection),
                 device_id: None,
             },
@@ -278,7 +283,7 @@ async fn position_journey(path: &Path) -> Vec<Value> {
     let context = ImportContext {
         receipt_id: fixture::id(8000),
         source: SourceIdentityV1 {
-            source: "synthetic".into(),
+            source: "Synthetic bank".into(),
             connection_id: fixture::id(RATES),
             device_id: None,
         },
@@ -1193,6 +1198,78 @@ async fn accounts_journey() -> Vec<Value> {
     pairs
 }
 
+/// The import journey's commands: the unrecorded setup and the import,
+/// whose receipt ID follows its command ID.
+const IMPORT_SETUP: u32 = 3860;
+const IMPORT: u32 = 3870;
+
+/// The connection ID of the source "Synthetic bank": the UUID version 5 of
+/// that name in the namespace `6f1d2c8e-4b7a-4e39-9a55-3c0e2d71b9a4`.
+const SYNTHETIC_BANK: &str = "707f508f-2429-5955-a9e4-d1e5595fb321";
+
+/// The small synthetic CSV the app imports.
+const IMPORT_CSV: &str = "original_id,amount,unit,effective,description\n\
+    syn-1,-12.50,USD,2026-11-02,synthetic coffee\n\
+    syn-2,-40.00,USD,2026-11-03,synthetic groceries\n";
+
+/// The import journey on a dataset set up in New York with EUR and USD: the
+/// app reads the directory and the import formats, stages the CSV in one
+/// chunk, previews and submits its `PublishImport` as `SyntheticCsv`
+/// parser version 1 in USD from "Synthetic bank", reads the directory again
+/// and lists the unadopted rows.
+async fn import_journey() -> Vec<Value> {
+    let f = support::Fixture::with_planner(Arc::new(DomainPlanner)).await;
+    f.host.every_record.store(true, SeqCst);
+    f.host.every_account.store(true, SeqCst);
+    f.host.helper.store(true, SeqCst);
+    let (mut unrecorded, mut pairs) = (vec![], vec![]);
+    let empty = directory(&f, &mut unrecorded).await;
+    let setup = define(IMPORT_SETUP, "America/New_York");
+    command(&f, &mut unrecorded, &empty, IMPORT_SETUP, setup).await;
+    let set_up = directory(&f, &mut pairs).await;
+    let basis = read_basis(&set_up);
+    let formats = QueryV1::QueryImportFormats(ImportFormatsQueryV1 { basis });
+    exchange(&f, &mut pairs, RequestV1::Query(formats)).await;
+    let bytes = IMPORT_CSV.as_bytes();
+    let file = Digest(Sha256::digest(bytes).into());
+    let chunk = EvidenceChunkV1 {
+        dataset_id: support::id(1000),
+        file,
+        length: Count(bytes.len() as u64),
+        offset: Count(0),
+        bytes: EvidenceBytesV1::new(bytes.to_vec()).unwrap(),
+    };
+    exchange(&f, &mut pairs, RequestV1::StageEvidence(chunk)).await;
+    let publish = OperationV1::PublishImport(PublishImportV1 {
+        staged_batch_digest: file,
+        receipt: fixture::id(IMPORT + 1),
+        checkpoint: SourceValue::Absent,
+        staged: Some(StagedImportV1 {
+            profile: ImportProfileV1::SyntheticCsv(RowProfileV1 {
+                parser_version: "1".into(),
+                unit: fixture::id(IMPORT_SETUP + 3),
+            }),
+            context: ImportContextV1 {
+                source: SourceIdentityV1 {
+                    source: "Synthetic bank".into(),
+                    connection_id: serde_json::from_value(json!(SYNTHETIC_BANK)).unwrap(),
+                    device_id: None,
+                },
+                captured_at: serde_json::from_value(json!("2026-11-15T12:00:00Z")).unwrap(),
+                coverage: vec![],
+            },
+        }),
+    });
+    command(&f, &mut pairs, &set_up, IMPORT, publish).await;
+    let page = directory(&f, &mut pairs).await;
+    let unadopted = QueryV1::QueryUnadopted(UnadoptedQueryV1 {
+        basis: read_basis(&page),
+        page_cursor: None,
+    });
+    exchange(&f, &mut pairs, RequestV1::Query(unadopted)).await;
+    pairs
+}
+
 /// Records `pairs` as `name` and checks that they equal the committed
 /// fixture byte for byte. With `CURRENTS_NATIVE_FIXTURE_OUTPUT` set to a
 /// folder, it also writes the recorded file there for review.
@@ -1252,4 +1329,11 @@ async fn cur_038_setup_fixture() {
 #[tokio::test(flavor = "multi_thread")]
 async fn cur_038_accounts_fixture() {
     matches_fixture("accounts-journey.json", &accounts_journey().await);
+}
+
+/// The import journey's recorded pairs equal
+/// `fixtures/native/v1/import-journey.json` byte for byte.
+#[tokio::test(flavor = "multi_thread")]
+async fn cur_038_import_fixture() {
+    matches_fixture("import-journey.json", &import_journey().await);
 }
