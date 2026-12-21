@@ -276,7 +276,8 @@ struct CurrentsApp: App {
                 }
             }
         } else if selection == .planning {
-            PlanningView(model: planning, directory: directory.reading.value, idle: commands.state == .idle, today: today) { action in
+            let accounts = directory.reading.value?.accounts ?? []
+            PlanningView(model: planning, accounts: accounts, idle: commands.state == .idle, today: today) { action in
                 Task {
                     await read(after: action)
                     await planning.load(effectiveEnd: today)

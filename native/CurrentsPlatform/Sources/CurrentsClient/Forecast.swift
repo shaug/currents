@@ -30,21 +30,17 @@ public struct PlanningPageV1: QueryOutput {
         }
     }
 
-    /// A forecast assumption's current revision, under its own record ID,
-    /// its account and its base monthly amount: the nominal amount or a
-    /// range's base. `wire` is the record as the engine wrote it.
+    /// A forecast assumption's current revision, its account and its base
+    /// monthly amount: the nominal amount or a range's base.
     public struct Assumption: Decodable, Sendable {
-        public let id: UUID, revision: RevisionV1, account: UUID, amount: Amount
-        let wire: JSONValue
+        public let revision: RevisionV1, account: UUID, amount: Amount
 
         private struct Range: Decodable { let base: Amount }
-        private enum Key: String, CodingKey { case id, revision, account, amounts, kind, value }
+        private enum Key: String, CodingKey { case revision, account, amounts, kind, value }
 
         public init(from decoder: any Decoder) throws {
             let assumption = try decoder.container(keyedBy: Key.self)
-            id = try assumption.decode(UUID.self, forKey: .id)
             revision = try assumption.decode(RevisionV1.self, forKey: .revision)
-            wire = try JSONValue(from: decoder)
             account = try assumption.decode(UUID.self, forKey: .account)
             let amounts = try assumption.nestedContainer(keyedBy: Key.self, forKey: .amounts)
             switch try amounts.decode(String.self, forKey: .kind) {
@@ -55,9 +51,9 @@ public struct PlanningPageV1: QueryOutput {
         }
     }
 
-    /// A scenario's current revision, under its own record ID, and the
-    /// commitment and assumption identities it names.
-    public struct Scenario: Decodable, Sendable { public let id: UUID, revision: RevisionV1, commitments: [UUID], assumptions: [UUID] }
+    /// A scenario's current revision and the commitment and assumption
+    /// identities it names.
+    public struct Scenario: Decodable, Sendable { public let revision: RevisionV1, commitments: [UUID], assumptions: [UUID] }
 
     /// A saved run's ID and the start and months of the request it ran.
     public struct SavedRun: Decodable, Sendable, Identifiable {

@@ -416,9 +416,7 @@ expense on "Synthetic checking" due on the 1st from 1 January 2027 sends one
 `household_calendar`, and one `Submit`; the Commitments list then shows it.
 Raising it to 1,550.00 USD sends version 2, which names the listed revision as
 prior. The owner refuses an end before the start at `end`, and the editor stays
-open with End marked. Spending of 600.00 USD a month on checking for "Synthetic
-groceries" sends `SetForecastAssumption` with those values, and a scenario of
-both sends `SetScenario` naming each. It opens no dataset.
+open with End marked. It opens no dataset.
 None of these tests proves a real Keychain, LocalAuthentication, signing
 identity, launch by launchd or registration with macOS.
 `CurrentsPlatform`, `CurrentsClient`, the CurrentsApp and CurrentsOwner

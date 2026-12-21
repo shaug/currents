@@ -1867,18 +1867,15 @@ async fn run(f: &support::Fixture, pairs: &mut Vec<Value>, basis: &ReadBasis, mo
     query(f, pairs, basis, "RunForecast", fields).await
 }
 
-/// The planning journey's commands: the unrecorded setup, checking and
-/// "Synthetic groceries", then the app's new commitment, its raise, its
-/// refused end, the assumption and the scenario. Each app command's new
-/// record IDs follow its own ID in the order the app draws them.
+/// The planning journey's commands: the unrecorded setup and checking, then
+/// the app's new commitment, its raise and its refused end. Each app
+/// command's new record IDs follow its own ID in the order the app draws
+/// them.
 const PLANNING_SETUP: u32 = 4400;
 const PLANNING_CHECKING: u32 = 4410;
-const PLANNING_GROCERIES: u32 = 4420;
 const COMMIT: u32 = 4430;
 const RAISE: u32 = 4440;
 const ENDED: u32 = 4450;
-const ASSUME: u32 = 4460;
-const SCENARIO: u32 = 4470;
 
 /// The app's reads before each planning command: the directory, then the
 /// dataset and the four planning listings at its head. Answers the
@@ -1891,12 +1888,10 @@ async fn plan_reads(f: &support::Fixture, pairs: &mut Vec<Value>) -> (Value, Val
     (page, dataset)
 }
 
-/// The planning journey on a dataset set up in New York with EUR and USD,
-/// "Synthetic checking" and the category "Synthetic groceries". The app
-/// makes a monthly expense of 1,500.00 USD on checking, due on the 1st from
-/// 1 January 2027, raises it to 1,550.00 and then ends it before its start,
-/// which the owner refuses at `end`. It adds spending of 600.00 USD a month
-/// on checking for groceries from 1 January and a scenario of both.
+/// The planning journey on a dataset set up in New York with EUR and USD
+/// and "Synthetic checking". The app makes a monthly expense of 1,500.00 USD
+/// on checking, due on the 1st from 1 January 2027, raises it to 1,550.00
+/// and then ends it before its start, which the owner refuses at `end`.
 async fn planning_journey() -> Vec<Value> {
     let mut f = support::Fixture::with_planner(Arc::new(DomainPlanner)).await;
     f.host.every_record.store(true, SeqCst);
@@ -1908,14 +1903,6 @@ async fn planning_journey() -> Vec<Value> {
     let checking = account(PLANNING_CHECKING + 1, usd, "Synthetic checking", &[]);
     let catalog = OperationV1::SetAccountCatalog(checking);
     submit(&mut f, PLANNING_CHECKING.into(), catalog).await;
-    let category = OrganizationKindV1::Category { parent: None };
-    let groceries = definition(PLANNING_GROCERIES + 1, category, "Synthetic groceries");
-    let organize = OrganizationChangeV1 {
-        records: vec![groceries],
-        values: vec![],
-    };
-    let organize = OperationV1::SetOrganization(organize);
-    submit(&mut f, PLANNING_GROCERIES.into(), organize).await;
 
     let id = |n: u32| json!(fixture::id::<RecordId>(n));
     let first = |n: u32| json!({"identity": id(n), "version": 1, "prior": null});
@@ -1961,21 +1948,6 @@ async fn planning_journey() -> Vec<Value> {
         }
     }
     assert_eq!(pairs.last().unwrap()["response"]["value"]["field"], "end");
-    let assumption = json!({
-        "id": id(ASSUME + 1), "revision": first(ASSUME + 1), "account": id(PLANNING_CHECKING + 1),
-        "category": id(PLANNING_GROCERIES + 1),
-        "dates": {"start": "2027-01-01", "end": null, "basis": "Effective"}, "exclusions": [],
-        "amounts": nominal(-60_000), "provenance": provenance
-    });
-    let assume = set("SetForecastAssumption", &assumption);
-    command(&f, &mut pairs, &page, ASSUME, assume).await;
-    page = plan_reads(&f, &mut pairs).await.0;
-    let scenario = json!({
-        "id": id(SCENARIO + 1), "revision": first(SCENARIO + 1), "basis": read_basis(&page),
-        "commitments": [id(COMMIT + 1)], "assumptions": [id(ASSUME + 1)]
-    });
-    command(&f, &mut pairs, &page, SCENARIO, set("SetScenario", &scenario)).await;
-    plan_reads(&f, &mut pairs).await;
     pairs
 }
 

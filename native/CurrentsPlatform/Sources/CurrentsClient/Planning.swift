@@ -54,9 +54,9 @@ public struct PlanningLeg: Sendable {
 }
 
 /// What a form's record names besides the owner's entries: the household
-/// calendar, the listings' basis, each account's unit and new record IDs.
+/// calendar, each account's unit and new record IDs.
 struct PlanningContext {
-    let calendar: JSONValue, basis: ReadBasis
+    let calendar: JSONValue
     let unit: (UUID) -> UUID?
     let newID: () -> UUID
 
@@ -168,92 +168,16 @@ public final class CommitmentForm {
     }
 }
 
-/// The assumption editor's form: the account, an optional category, the
-/// dates and the monthly amounts. Dates are `YYYY-MM-DD` text, and an empty
-/// date leaves that side open.
-@MainActor @Observable
-public final class AssumptionForm {
-    /// The assumption this form revises, or nil for a new one.
-    public let listed: PlanningPageV1.Assumption?
-    public var account: UUID?
-    public var category: UUID?
-    public var start = ""
-    public var end = ""
-    public var amounts = PlanningAmounts()
-
-    public init(editing listed: PlanningPageV1.Assumption? = nil) {
-        self.listed = listed
-        guard let listed else { return }
-        (account, category) = (listed.account, listed.wire["category"].text.flatMap(UUID.init(uuidString:)))
-        (start, end) = (listed.wire["dates"]["start"].text ?? "", listed.wire["dates"]["end"].text ?? "")
-        amounts = PlanningAmounts(listed.wire["amounts"])
-    }
-
-    /// What the form still needs before Save can preview, in words, or nil.
-    public var missing: String? {
-        if account == nil { return "Choose the account." }
-        if !amounts.valid { return "Enter the monthly amount as a decimal, with both a low and a high for a range." }
-        if [start, end].contains(where: { !$0.isEmpty && CivilDate(text: $0) == nil }) { return "Enter each date as YYYY-MM-DD, or nothing." }
-        return nil
-    }
-
-    /// The `SetForecastAssumption` value in the account's unit, or nil while
-    /// `missing` says why. A revision keeps its excluded legs.
-    func record(_ context: PlanningContext) -> [String: Any]? {
-        guard missing == nil, let account, let unit = context.unit(account), let amounts = amounts.json(unit) else { return nil }
-        let (id, revision) = context.revision(listed.map { ($0.id, $0.revision) })
-        return [
-            "id": id, "revision": revision, "account": text(account), "category": category.map(text) ?? NSNull(),
-            "dates": ["start": date(start), "end": date(end), "basis": "Effective"],
-            "exclusions": listed?.wire["exclusions"].json ?? [Any](), "amounts": amounts, "provenance": context.provenance
-        ]
-    }
-}
-
-/// The scenario editor's form: the listed commitments and assumptions it
-/// uses, by identity.
-@MainActor @Observable
-public final class ScenarioForm {
-    /// The scenario this form revises, or nil for a new one.
-    public let listed: PlanningPageV1.Scenario?
-    public var commitments: Set<UUID>
-    public var assumptions: Set<UUID>
-
-    public init(editing listed: PlanningPageV1.Scenario? = nil) {
-        self.listed = listed
-        (commitments, assumptions) = (Set(listed?.commitments ?? []), Set(listed?.assumptions ?? []))
-    }
-
-    /// The `SetScenario` value at the listings' basis, naming the chosen
-    /// identities in the listings' order.
-    func record(_ context: PlanningContext, plan: PlanningPageV1) -> [String: Any] {
-        let (id, revision) = context.revision(listed.map { ($0.id, $0.revision) })
-        let named = { (listed: [RevisionV1], chosen: Set<UUID>) in listed.map(\.identity).filter(chosen.contains).map(text) }
-        return [
-            "id": id, "revision": revision, "basis": context.basis.json,
-            "commitments": named(plan.commitments.map(\.revision), commitments),
-            "assumptions": named(plan.assumptions.map(\.revision), assumptions)
-        ]
-    }
-}
-
-/// An open planning editor.
-public enum PlanningEditor {
-    case commitment(CommitmentForm), assumption(AssumptionForm), scenario(ScenarioForm)
-}
-
-/// The owner's commitments, forecast assumptions and scenarios, and the one
-/// editor that makes or revises one. Save previews the editor's
-/// `SetCommitment`, `SetForecastAssumption` or `SetScenario`; once the owner
-/// previews it, the editor closes, and `CommandFlow` and the approval sheet
-/// do the rest. When the owner refuses it, the editor stays open and
-/// `stopped` says why. A commitment names the dataset definition's
-/// household calendar.
+/// The owner's commitments and the one editor that makes or revises one.
+/// Save previews the editor's `SetCommitment`; once the owner previews it,
+/// the editor closes, and `CommandFlow` and the approval sheet do the rest.
+/// When the owner refuses it, the editor stays open and `stopped` says why.
+/// A commitment names the dataset definition's household calendar.
 @MainActor @Observable
 public final class PlanningModel {
     /// Every page of the four planning listings, read at one basis.
     public private(set) var plan: Reading<PlanningPageV1> = .loading
-    public private(set) var editor: PlanningEditor?
+    public private(set) var editor: CommitmentForm?
     /// Why the owner stopped the editor's last preview, until the next one.
     public private(set) var stopped: NotCurrent?
 
@@ -268,7 +192,7 @@ public final class PlanningModel {
     /// Whether a save this model started is open in the flow.
     @ObservationIgnored private var saving = false
 
-    /// `newID` gives each record and each new leg its ID, as each form says.
+    /// `newID` gives each record and each new leg its ID, as the form says.
     public init(read: ReadClient, directory: DirectoryModel, flow: CommandFlow, newID: @escaping () -> UUID = UUID.init) {
         (self.read, self.directory, self.flow, self.newID) = (read, directory, flow, newID)
     }
@@ -284,16 +208,6 @@ public final class PlanningModel {
         let wire = listed.wire
         let cadence = wire["recurrence"]["kind"].text ?? ""
         return "\(wire["kind"].text ?? "") of \(words(wire["amounts"])), \(cadence) from \(wire["start"].text ?? ""), version \(listed.revision.version)"
-    }
-
-    /// Assumption `listed` in words: its account, its category, its base
-    /// monthly amount, its start and its version.
-    public func line(_ listed: PlanningPageV1.Assumption) -> String {
-        let names = directory.reading.value
-        let category = names?.categories.first { text($0.id) == listed.wire["category"].text }.map { ", \($0.text)" } ?? ""
-        let account = ForecastWords(names: names).account(listed.account)
-        let start = listed.wire["dates"]["start"].text.map { " from \($0)" } ?? ""
-        return "\(account)\(category): \(words(listed.wire["amounts"])) a month\(start), version \(listed.revision.version)"
     }
 
     /// Planning amounts in words: the base and its currency.
@@ -319,7 +233,7 @@ public final class PlanningModel {
     }
 
     /// Opens `editor` in place of the open one.
-    public func open(_ editor: PlanningEditor) {
+    public func open(_ editor: CommitmentForm) {
         close()
         self.editor = editor
     }
@@ -327,19 +241,15 @@ public final class PlanningModel {
     /// Previews the editor's record. It sends nothing while the form says
     /// something is missing, before a read, or while a save is open.
     public func save() async {
-        guard !saving, let editor, let calendar, let basis = plan.basis, let listed = plan.value else { return }
+        guard !saving, let editor, let calendar, plan.value != nil else { return }
         let names = directory.reading.value
         let unit = { (account: UUID) -> UUID? in
             let code = names?.accounts.first { $0.id == account }?.components.first?.unitCode
             return names?.units.first { $0.nativeCode == code }?.unitID
         }
-        let context = PlanningContext(calendar: calendar, basis: basis, unit: unit, newID: newID)
-        let operation: [String: Any]? = switch editor {
-        case .commitment(let form): form.record(context).map { ["kind": "SetCommitment", "value": $0] }
-        case .assumption(let form): form.record(context).map { ["kind": "SetForecastAssumption", "value": $0] }
-        case .scenario(let form): ["kind": "SetScenario", "value": form.record(context, plan: listed)]
-        }
-        guard let operation else { return }
+        let context = PlanningContext(calendar: calendar, unit: unit, newID: newID)
+        guard let record = editor.record(context) else { return }
+        let operation: [String: Any] = ["kind": "SetCommitment", "value": record]
         (saving, stopped) = (true, nil)
         await flow.preview((try? JSONSerialization.data(withJSONObject: operation)) ?? Data())
         switch flow.state {
