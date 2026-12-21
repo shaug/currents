@@ -4,7 +4,8 @@ import Observation
 
 /// A new External account: its name, class, currency and the household's
 /// ownership share. Create previews one `SetAccountCatalog` through
-/// `CommandFlow`, and the approval sheet does the rest.
+/// `CommandFlow`, and the approval sheet does the rest. Rename and Close
+/// preview a revision of an account's current catalog entry the same way.
 @MainActor @Observable
 public final class AccountSetupModel {
     /// The classes an External account can have, as the engine names them.
@@ -19,17 +20,27 @@ public final class AccountSetupModel {
     /// The ownership share as the owner types it, such as 1, 0.5 or 1/3.
     /// It has no default.
     public var share = ""
+    /// Every page of the catalog the last read listed.
+    public private(set) var catalog: Reading<[CatalogEntryV1]> = .loading
+    /// Why the owner refused this model's last revision, when the account
+    /// changed after the catalog was read; nil otherwise.
+    public private(set) var changed: String?
 
+    @ObservationIgnored private let read: ReadClient
     @ObservationIgnored private let directory: DirectoryModel
     @ObservationIgnored private let flow: CommandFlow
     @ObservationIgnored private let newID: () -> UUID
-    /// Whether the flow's command is this model's.
-    @ObservationIgnored private var started = false
+    /// The flow's command when it is this model's.
+    @ObservationIgnored private var open: Command?
+    /// Where the last catalog read's effective scope ends.
+    @ObservationIgnored private var end: CivilDate?
+
+    private enum Command { case create, revision }
 
     /// `newID` gives the new account, component and catalog revision their
-    /// IDs, in that order.
-    public init(directory: DirectoryModel, flow: CommandFlow, newID: @escaping () -> UUID = UUID.init) {
-        (self.directory, self.flow, self.newID) = (directory, flow, newID)
+    /// IDs, in that order, and each revision its ID.
+    public init(read: ReadClient, directory: DirectoryModel, flow: CommandFlow, newID: @escaping () -> UUID = UUID.init) {
+        (self.read, self.directory, self.flow, self.newID) = (read, directory, flow, newID)
     }
 
     /// The currency units the directory lists, which the currency picker
@@ -68,28 +79,91 @@ public final class AccountSetupModel {
             "revision_id": revision, "prior_revision": NSNull(), "catalog": catalog, "ownership": ownership,
             "origin": ["kind": "External"], "overlaps": [Any]()
         ]
-        started = true
-        let operation: [String: Any] = ["kind": "SetAccountCatalog", "value": request]
-        await flow.preview((try? JSONSerialization.data(withJSONObject: operation)) ?? Data())
-        await afterCommand()
+        await start(.create, request)
     }
 
-    /// Once this model's command commits, clears the form, reads the
-    /// directory again and answers true. Once the command ends without
+    /// Reads every page of the catalog at the directory's head, with an
+    /// effective scope that ends on `effectiveEnd`.
+    public func loadCatalog(effectiveEnd: CivilDate) async {
+        end = effectiveEnd
+        let first = ReadQuery<CatalogPageV1>(kind: "QueryCatalog", fields: ["page_cursor": nil as String?])
+        var page = await read.query(first, effectiveEnd: effectiveEnd)
+        var entries = page.value?.entries ?? []
+        while let basis = page.basis, let cursor = page.value?.nextCursor {
+            page = await read.query(ReadQuery<CatalogPageV1>(kind: "QueryCatalog", fields: ["page_cursor": cursor]), at: basis)
+            entries += page.value?.entries ?? []
+        }
+        catalog = page.map { _ in entries }
+    }
+
+    /// The current catalog entry of `account` that a revision can name: one
+    /// with a revision and an origin, from the last catalog read.
+    public func entry(_ account: UUID) -> CatalogEntryV1? {
+        catalog.value?.first { $0.accountID == account && $0.revision != nil && $0.origin != nil }
+    }
+
+    /// Previews a revision of `account`'s catalog entry named `name`, or
+    /// sends nothing when the entry is missing or the name is blank.
+    public func rename(_ account: UUID, to name: String) async {
+        guard !name.trimmingCharacters(in: .whitespaces).isEmpty else { return }
+        await revise(account, field: "display_name", to: name)
+    }
+
+    /// Previews a revision of `account`'s catalog entry with lifecycle
+    /// `Closed`, or sends nothing when the entry is missing or closed.
+    public func close(_ account: UUID) async {
+        guard entry(account)?.lifecycle != "Closed" else { return }
+        await revise(account, field: "lifecycle", to: "Closed")
+    }
+
+    /// Once this model's command commits, clears a new account's form,
+    /// reads the directory and the catalog again and answers true. When the
+    /// owner refuses a revision on `prior_revision`, it reads the catalog
+    /// again and says the account changed. Once the command ends without
     /// committing, it keeps the form and answers false.
     @discardableResult public func afterCommand() async -> Bool {
-        guard started else { return false }
+        guard let command = open else { return false }
         switch flow.state {
         case .committed:
-            (started, name, currency, share) = (false, "", nil, "")
+            open = nil
+            if command == .create { (name, currency, share) = ("", nil, "") }
             await directory.load()
+            if let end { await loadCatalog(effectiveEnd: end) }
             return true
+        case .stopped(.refused(let refusal)) where command == .revision && refusal.field == "prior_revision":
+            open = nil
+            changed = "The account changed after Currents read it. Check it and make the change again."
+            if let end { await loadCatalog(effectiveEnd: end) }
         case .idle, .stopped, .notCommitted, .unapproved:
-            started = false
+            open = nil
         default:
             break
         }
         return false
+    }
+
+    /// Previews `SetAccountCatalog` of `account`'s current entry with
+    /// `field` of its catalog set to `value`: it names the entry's revision
+    /// as the prior one and sends its other catalog fields, ownership and
+    /// origin unchanged under a new revision ID.
+    private func revise(_ account: UUID, field: String, to value: String) async {
+        guard open == nil, let entry = entry(account), let revision = entry.revision, let origin = entry.origin,
+              var catalog = entry.catalog.json as? [String: Any] else { return }
+        catalog[field] = value
+        let request: [String: Any] = [
+            "revision_id": text(newID()), "prior_revision": text(revision), "catalog": catalog,
+            "ownership": entry.ownership.json, "origin": origin.json, "overlaps": [Any]()
+        ]
+        changed = nil
+        await start(.revision, request)
+    }
+
+    /// Opens `command` and previews `request` as a `SetAccountCatalog`.
+    private func start(_ command: Command, _ request: [String: Any]) async {
+        open = command
+        let operation: [String: Any] = ["kind": "SetAccountCatalog", "value": request]
+        await flow.preview((try? JSONSerialization.data(withJSONObject: operation)) ?? Data())
+        await afterCommand()
     }
 
     /// `text` as a fraction from 0 to 1 in lowest terms: a whole number, a

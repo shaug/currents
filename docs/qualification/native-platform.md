@@ -61,8 +61,8 @@ tests` JSON, rejects missing/skipped/failed or duplicate test cases, and require
 `cur_037_1()`, `cur_037_1_evidence()`, `cur_037_2()`, `cur_037_2_mark()`,
 `cur_037_history_register()`, `cur_037_history_reports()`,
 `cur_037_report_paging()`, `cur_037_history_trends()`, `cur_038_setup()`,
-`cur_038_accounts()`, `cur_038_import()`, `cur_038_adoption()` and
-`cur_038_loan_payment()`. The
+`cur_038_accounts()`, `cur_038_account_revisions()`, `cur_038_import()`,
+`cur_038_adoption()` and `cur_038_loan_payment()`. The
 `CurrentsSynthetic` plan turns on Address
 Sanitizer for every test it runs. A macOS entry without exactly one
 `rust_build` receipt that has those arguments and exit 0 fails evaluation. The
@@ -337,6 +337,19 @@ offers only the directory's currency units. With no share, or a share outside
 Asset, USD and share 1 sends the recorded `Preview` and `Submit` of an
 External `SetAccountCatalog`. The directory then lists the account, and its
 position row names an unknown opening. It opens no dataset.
+`cur_038_account_revisions()` in the same file replays
+`fixtures/native/v1/account-revisions-journey.json`, which
+`cur_038_account_revisions_fixture` records on a dataset with "Synthetic
+checking", an External account with one alias, "Synthetic dining" and one
+adopted leg on checking, with the fixture's command and record IDs and a fake
+helper. `AccountSetupModel` reads the catalog with `QueryCatalog`. Renaming
+checking to "Synthetic joint checking" sends the recorded `Preview` and
+`Submit` of a `SetAccountCatalog` whose `prior_revision`, ownership, origin
+and aliases equal checking's catalog entry, and the directory then lists the
+new name. Close sends lifecycle `Closed` the same way, and checking's register
+still lists its leg. After another client renames checking, the owner refuses
+a rename on `prior_revision`; the model reads the catalog again and says the
+account changed. It opens no dataset.
 `cur_038_import()` in `native/Tests/ImportTests.swift` replays
 `fixtures/native/v1/import-journey.json`, which `cur_038_import_fixture`
 records on a dataset set up with EUR and USD, with the fixture's command and
