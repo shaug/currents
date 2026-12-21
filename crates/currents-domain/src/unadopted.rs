@@ -9,7 +9,6 @@ use currents_types::{
     evidence::ObservationVersionV1,
     ids::{FacetId, ObservationId},
     queries::{UnadoptedPageV1, UnadoptedRowV1},
-    records::AuthoritativeRecordV1,
     state::DomainState,
     time::ReadBasis,
 };
@@ -42,15 +41,7 @@ impl UnadoptedEngine {
         }
         let pager = Pager::new(Listing::Unadopted, basis, &Value::Null)?;
         let records = state.records();
-        let replaced = crate::correction::replaced_adoptions(state);
-        let released = replaced.released_legs(state);
-        let binds = |record: &AuthoritativeRecordV1| match record {
-            AuthoritativeRecordV1::ActivityAdoption(a) => !replaced.retired.contains(&a.id),
-            AuthoritativeRecordV1::Recognition(r) => {
-                r.leg_ids.is_empty() || !r.leg_ids.iter().all(|l| released.contains(l))
-            }
-            _ => true,
-        };
+        let released = crate::correction::Released::of(state);
         let current = records
             .of::<ObservationVersionV1>()
             .filter(|o| o.tombstone_of.is_none() && current_version(state, o) == o.id);
@@ -60,7 +51,7 @@ impl UnadoptedEngine {
         for observation in current {
             for product in records.parse_products(observation.id) {
                 for facet in &product.product.facets {
-                    if records.binding(facet.lineage_key).any(binds) {
+                    if (records.binding(facet.lineage_key)).any(|r| released.binds(r)) {
                         continue;
                     }
                     found.insert(

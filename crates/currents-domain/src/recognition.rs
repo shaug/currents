@@ -863,7 +863,7 @@ impl RecognitionEngine {
         }
         // Legs whose adoption a correction retired, or this draft retires, no
         // longer own their facts.
-        let mut released = crate::correction::replaced_adoptions(state).released_legs(state);
+        let mut released = crate::correction::Released::of(state).legs;
         released.extend(retiring.iter().flat_map(|a| a.legs.iter().copied()));
         // Every recognition owns its legs and explicit allocations until a
         // retired adoption releases its legs; a new adoption cannot reuse them.

@@ -1099,14 +1099,31 @@ pub(crate) struct ReplacedAdoptions {
     pub(crate) retired: BTreeSet<AdoptionId>,
     pub(crate) replacements: BTreeSet<AdoptionId>,
 }
-impl ReplacedAdoptions {
-    /// The legs of each retired adoption. A recognition whose legs are all
-    /// released no longer binds its facts.
-    pub(crate) fn released_legs(&self, state: &DomainState) -> BTreeSet<LegId> {
-        (self.retired.iter())
+/// The adoptions corrections retired, and their legs.
+pub(crate) struct Released {
+    adoptions: BTreeSet<AdoptionId>,
+    pub(crate) legs: BTreeSet<LegId>,
+}
+impl Released {
+    pub(crate) fn of(state: &DomainState) -> Self {
+        let adoptions = replaced_adoptions(state).retired;
+        let legs = (adoptions.iter())
             .filter_map(|id| state.records().find(*id))
             .flat_map(|a| a.legs.iter().copied())
-            .collect()
+            .collect();
+        Self { adoptions, legs }
+    }
+    /// Whether `record` still binds its source facts. A retired adoption
+    /// binds none, and neither does a recognition whose legs are all a
+    /// retired adoption's.
+    pub(crate) fn binds(&self, record: &AuthoritativeRecordV1) -> bool {
+        match record {
+            AuthoritativeRecordV1::ActivityAdoption(a) => !self.adoptions.contains(&a.id),
+            AuthoritativeRecordV1::Recognition(r) => {
+                r.leg_ids.is_empty() || !r.leg_ids.iter().all(|l| self.legs.contains(l))
+            }
+            _ => true,
+        }
     }
 }
 pub(crate) fn replaced_adoptions(state: &DomainState) -> ReplacedAdoptions {

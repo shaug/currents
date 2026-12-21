@@ -379,25 +379,49 @@ async fn cur_024_wire_commands() {
     replays_identically(f, &dir.path().join("cur024.db")).await;
 }
 
-/// A withdrawal of the golden loan payment's recognition answers
-/// `UnsupportedVersion`, as every other correction route does: a payment
-/// changes only by the owner's resolution of its unresolved portion.
+/// The withdrawal of `recognition`'s adoption as revision `n`.
+fn withdraw(n: u32, recognition: u32) -> OperationV1 {
+    OperationV1::CorrectRecognition(CorrectionRequestV1 {
+        revision: fixture::id(n),
+        correction: CorrectionV1 {
+            active_recognition: fixture::id(recognition),
+            replacement: vec![],
+            remapping: vec![],
+            reason: "Synthetic: the owner undoes the adoption".into(),
+        },
+        change: CorrectionChangeV1::Withdraw,
+    })
+}
+
+/// The owner adopts the bank row that pays the loan as interest, withdraws
+/// the adoption, and records the row as the golden loan payment instead. A
+/// withdrawal of the payment's recognition answers `UnsupportedVersion`, as
+/// every other correction route does: a payment changes only by the owner's
+/// resolution of its unresolved portion.
 #[tokio::test]
 async fn cur_038_withdraw_loan_payment() {
     let dir = tempfile::tempdir().unwrap();
     let (mut f, _) = world(&dir, Arc::new(DomainPlanner)).await;
-    submit(&mut f, 38_100, golden("RecordLoanPayment")).await;
-    let withdrawal = OperationV1::CorrectRecognition(CorrectionRequestV1 {
-        revision: fixture::id(38_110),
-        correction: CorrectionV1 {
-            active_recognition: fixture::id(RECOGNITION),
-            replacement: vec![],
-            remapping: vec![],
-            reason: "Synthetic: the owner undoes the payment".into(),
-        },
-        change: CorrectionChangeV1::Withdraw,
-    });
-    let body = body(&f, 38_101, withdrawal).await;
+    let paid = SourceFacetBindingV1 {
+        observation: fixture::id(PAID),
+        parse_product: fixture::id(PAID + 1),
+        facet: fixture::id(900),
+        amount: fixture::amount(-1000),
+    };
+    let mut adoption = fixture::posted(paid, 38_200, I);
+    let day = fixture::date(DAY);
+    for item in &mut adoption.legs {
+        (item.leg.effective, item.leg.posting) = (day.clone(), day.clone());
+    }
+    let terms = fixture::TermsMut::terms_mut(&mut adoption);
+    for posting in &mut terms.postings {
+        (posting.effective, posting.posting) = (day.clone(), day.clone());
+    }
+    terms.bookkeeping_date = day;
+    submit(&mut f, 38_100, OperationV1::AdoptActivity(adoption)).await;
+    submit(&mut f, 38_101, withdraw(38_210, 38_203)).await;
+    submit(&mut f, 38_102, golden("RecordLoanPayment")).await;
+    let body = body(&f, 38_103, withdraw(38_211, RECOGNITION)).await;
     refuses(
         f.service.preview(f.ctx(), body).await,
         ErrorClass::UnsupportedVersion,

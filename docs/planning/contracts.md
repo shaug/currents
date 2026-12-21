@@ -822,7 +822,8 @@ adoption. The plan holds one revision with no `replacement_recognition` and a
 reverses the recognition at its own dates. The plan invalidates the
 recognition, its legs and the claims the change reaches. The adoption is then
 retired as a leg correction's is: it owns no facts, so `QueryUnadopted` lists
-its rows again and a new adoption may bind them. The chain audit ends a chain
+its rows again and a new adoption, loan payment, exchange or trade may bind
+them. The chain audit ends a chain
 at a withdrawal, whose tip stays reversed. History keeps the adoption and the
 revision, so a read at an earlier basis still shows the legs.
 
