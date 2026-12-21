@@ -598,6 +598,7 @@ pub(crate) const GATES: &[Gate] = &[
             "crates/currents-domain/src/planning.rs",
             "crates/currents-domain/src/recognition_replay.rs",
             "crates/currents-domain/src/reconciliation.rs",
+            "crates/currents-domain/src/rules.rs",
             "crates/currents-domain/src/unadopted.rs",
             "crates/currents-protocol/src/v1.rs",
             "crates/currents-protocol/tests/route_commands.rs",
@@ -613,6 +614,7 @@ pub(crate) const GATES: &[Gate] = &[
             "crates/currents-storage/src/references.rs",
             "crates/currents-types/src/evidence.rs",
             "crates/currents-types/src/ledger.rs",
+            "crates/currents-types/src/organization.rs",
             "crates/currents-types/src/planning.rs",
             "crates/currents-types/src/policy.rs",
             "crates/currents-types/src/queries.rs",
@@ -637,6 +639,7 @@ pub(crate) const GATES: &[Gate] = &[
             "fixtures/native/v1/import-journey.json",
             "fixtures/native/v1/loan-journey.json",
             "fixtures/native/v1/planning-journey.json",
+            "fixtures/native/v1/reconciliation-journey.json",
             "fixtures/native/v1/setup-journey.json",
             "native/App/AccountSetupView.swift",
             "native/App/CurrentsApp.swift",
@@ -646,6 +649,7 @@ pub(crate) const GATES: &[Gate] = &[
             "native/App/ImportedRowsView.swift",
             "native/App/LoanPaymentView.swift",
             "native/App/PlanningView.swift",
+            "native/App/ReconciliationView.swift",
             "native/CurrentsPlatform/Sources/CurrentsClient/AccountSetup.swift",
             "native/CurrentsPlatform/Sources/CurrentsClient/DatasetSetup.swift",
             "native/CurrentsPlatform/Sources/CurrentsClient/FixtureLink.swift",
@@ -655,6 +659,7 @@ pub(crate) const GATES: &[Gate] = &[
             "native/CurrentsPlatform/Sources/CurrentsClient/LoanPayment.swift",
             "native/CurrentsPlatform/Sources/CurrentsClient/Planning.swift",
             "native/CurrentsPlatform/Sources/CurrentsClient/ReadClient.swift",
+            "native/CurrentsPlatform/Sources/CurrentsClient/Reconciliation.swift",
             "native/CurrentsPlatform/Sources/CurrentsClient/Wire.swift",
             "native/Currents.xcodeproj/project.pbxproj",
             "native/Tests/AccountSetupTests.swift",
@@ -664,6 +669,7 @@ pub(crate) const GATES: &[Gate] = &[
             "native/Tests/ImportTests.swift",
             "native/Tests/LoanPaymentTests.swift",
             "native/Tests/PlanningTests.swift",
+            "native/Tests/ReconciliationTests.swift",
             "schemas/v1/contracts.json",
             "xtask/src/native.rs",
             "xtask/src/native/evidence.rs",
@@ -2169,7 +2175,7 @@ pub(crate) const SUITES: &[Suite] = &[
         "currents-service",
         "route_commands",
         "cur_038_",
-        &["cur_038_withdraw_loan_payment"],
+        &["cur_038_withdraw_loan_payment", "cur_038_rules_query"],
     ),
     Suite::exact(
         "CUR-038",
@@ -2207,8 +2213,8 @@ pub(crate) const SUITES: &[Suite] = &[
         &["cur_038_wire_vectors_round_trip"],
     ),
     // The app's setup, accounts, account revisions, import, adoption, loan,
-    // forecast and planning journeys, and the native evidence refuses a
-    // macOS entry that lacks a CUR-038 test.
+    // forecast, planning and reconciliation journeys, and the native evidence
+    // refuses a macOS entry that lacks a CUR-038 test.
     Suite::exact(
         "CUR-038",
         "currents-service",
@@ -2222,6 +2228,7 @@ pub(crate) const SUITES: &[Suite] = &[
             "cur_038_import_fixture",
             "cur_038_loan_fixture",
             "cur_038_planning_fixture",
+            "cur_038_reconciliation_fixture",
             "cur_038_setup_fixture",
         ],
     ),

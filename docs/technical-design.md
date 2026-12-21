@@ -301,6 +301,7 @@ Validation order: authenticate and authorize; check protocol and dataset; return
 | `QueryImportFormats` | List the staged import formats a client can name: each format's `ImportProfileV1` tag, its parser versions and the kind of values its profile holds, which the client supplies. |
 | `QueryCatalog` | List each account component's current catalog entry: its latest revision ID, catalog fields, ownership share and origin, which a rename or close names and keeps. |
 | `QueryClaims` | List the reconciliation claims on any of the named accounts, superseded and invalidated ones included, each as `QueryClaim` reads it, one page at a time. |
+| `QueryRules` | List the current revision of each organization rule or each rule grant, one page at a time. A rule revision or a grant's revoking revision names the listed one as its prior. |
 
 Stable error classes are unauthorized, locked, unsupported_version, stale_basis, invalid_reference, duplicate_recognition, allocation_conflict, unbalanced, precision_or_overflow, incomplete_basis, integrity_failure, storage_failure, canceled, result_unknown, and response_too_large. Errors identify affected scope and safe next action without exposing secrets. Successful queries identify processed commit and healthy/degraded/unavailable state. An older projection can be returned only as explicitly historical; it cannot satisfy a request for the current head.
 

@@ -14,9 +14,16 @@
 //! leg the rule would change goes back to the owner as a proposal. Replay
 //! recomputes the adoption for the legs the commit names against the prior
 //! commit and accepts exactly it.
+//!
+//! A client lists the current revision of each rule or each grant, one page
+//! at a time under the C09 paging rules.
+use crate::dependencies::stale;
+use crate::history::paged;
 use crate::organization::{
     ResolvedFieldV1, Resolver, adoptable, first_version, next_revision, resolved, revised,
 };
+use crate::paging::{Listing, Pager};
+use crate::planning::current;
 use crate::reconciliation::derived_id;
 use crate::replay::{Overlay, both, written};
 use currents_types::{
@@ -27,12 +34,12 @@ use currents_types::{
     organization::{
         AssignedValueV1, OrganizationAssignmentV1, OrganizationFieldV1, OrganizationSourceV1,
         OrganizationTierV1, OverrideActionV1, RuleDefinitionV1, RuleGrantV1, RuleScopeV1,
-        RuleSourceV1, ValueChangeV1,
+        RuleSourceV1, RulesListingV1, RulesPageV1, ValueChangeV1,
     },
     records::AuthoritativeRecordV1,
     results::{AccountingIntent, DecisionPlan, NoEffectV1},
     state::{DomainState, Records, Transition},
-    time::SourceValue,
+    time::{ReadBasis, SourceValue},
 };
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -116,6 +123,44 @@ impl RuleEvaluator {
         let rules = state.records().of::<RuleDefinitionV1>();
         let identities: BTreeSet<RuleId> = rules.map(|r| r.revision.identity).collect();
         identities.into_iter().collect()
+    }
+
+    /// One page of what `listing` lists in `state`, starting after `cursor`:
+    /// the current revision of each rule or each grant, sorted by identity.
+    /// A revoked grant lists its revoking revision. Only the vector
+    /// `listing` names holds items. A basis other than `state`'s commit is
+    /// stale, and a cursor that another basis or listing issued is refused
+    /// on `page_cursor`.
+    pub fn list(
+        state: &DomainState,
+        basis: &ReadBasis,
+        listing: RulesListingV1,
+        cursor: Option<&str>,
+    ) -> Result<RulesPageV1, EngineError> {
+        if basis.through_commit != state.through() {
+            return Err(stale());
+        }
+        let pager = |listing| Pager::new(listing, basis, &serde_json::Value::Null);
+        let mut page = RulesPageV1 {
+            rules: vec![],
+            grants: vec![],
+            next_cursor: None,
+        };
+        page.next_cursor = match listing {
+            RulesListingV1::Rules => {
+                let found = current::<RuleDefinitionV1>(state);
+                let (items, next) = paged(&pager(Listing::Rules)?, cursor, found)?;
+                page.rules = items;
+                next
+            }
+            RulesListingV1::Grants => {
+                let found = current::<RuleGrantV1>(state);
+                let (items, next) = paged(&pager(Listing::Grants)?, cursor, found)?;
+                page.grants = items;
+                next
+            }
+        };
+        Ok(page)
     }
 
     /// Adopt the latest version of `rule`, a rule's ID, on `legs` under the

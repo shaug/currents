@@ -3,11 +3,12 @@ import CurrentsTransport
 import SwiftUI
 
 /// The Mac app: one window that shows the owner's status, a new dataset's
-/// setup or else the accounts, their positions and evidence, the review
-/// inbox, the register, reports, the imported rows, the forecasts and the
-/// plan, and a sheet for each change it makes, renaming and closing the
-/// selected account included. It reaches the owner only through `XPCClient` as the `app` kind,
-/// and it restores no window content at launch.
+/// setup or else the accounts, their positions, evidence and
+/// reconciliation, the review inbox, the register, reports, the imported
+/// rows, the forecasts and the plan, and a sheet for each change it makes,
+/// renaming and closing the selected account included. It reaches the owner
+/// only through `XPCClient` as the `app` kind, and it restores no window
+/// content at launch.
 @main
 struct CurrentsApp: App {
     @State private var model: OwnerStatusModel
@@ -30,6 +31,9 @@ struct CurrentsApp: App {
     @State private var importedRows: ImportedRowsModel
     @State private var forecasts: ForecastModel
     @State private var planning: PlanningModel
+    @State private var reconciliation: ReconciliationModel
+    /// Whether the detail shows the selected account's reconciliation.
+    @State private var reconciling = false
     @State private var selection: Sidebar?
     /// The row whose evidence the detail shows, and the basis it read at.
     @State private var opened: (row: PositionRow, basis: ReadBasis)?
@@ -87,6 +91,7 @@ struct CurrentsApp: App {
         ))
         _forecasts = State(initialValue: ForecastModel(read: read, directory: directory, flow: commands))
         _planning = State(initialValue: PlanningModel(read: read, directory: directory, flow: commands, newID: newRecordID))
+        _reconciliation = State(initialValue: ReconciliationModel(read: read, directory: directory, flow: commands))
     }
 
     /// The bundled authorization helper. Over a `FixtureLink`, which has no
@@ -116,7 +121,7 @@ struct CurrentsApp: App {
     var body: some Scene {
         Window("Currents", id: "main") {
             NavigationSplitView { sidebar } detail: { detail }
-            .onChange(of: selection) { opened = nil }
+            .onChange(of: selection) { (opened, reconciling) = (nil, false) }
             .onChange(of: commands.state) {
                 Task {
                     await setup.afterCommand()
@@ -126,6 +131,7 @@ struct CurrentsApp: App {
                     await review.afterCommand()
                     await forecasts.afterCommand()
                     await planning.afterCommand()
+                    await reconciliation.afterCommand()
                 }
             }
             .task {
@@ -172,6 +178,12 @@ struct CurrentsApp: App {
                     if let account = selectedAccount { Task { await accounts.close(account) } }
                 }
                 .disabled(revisable?.lifecycle != "Open" || commands.state != .idle)
+                Button("Reconcile Account…") {
+                    guard let account = selectedAccount else { return }
+                    (opened, reconciling) = (nil, true)
+                    Task { await reconciliation.open(account: account, effectiveEnd: today) }
+                }
+                .disabled(selectedAccount == nil || commands.state != .idle)
                 Button("Import File…") {
                     importing = true
                     Task { await imports.loadFormats(effectiveEnd: today) }
@@ -297,9 +309,20 @@ struct CurrentsApp: App {
         }
     }
 
-    /// The opened row's evidence, or else the selected account's positions.
+    /// The selected account's reconciliation, the opened row's evidence, or
+    /// else the selected account's positions.
     @ViewBuilder private var positionsOrEvidence: some View {
-        if let opened, let component = opened.row.component {
+        if reconciling {
+            ReconciliationView(model: reconciliation, today: today, idle: commands.state == .idle) { action in
+                Task {
+                    await read(after: action)
+                    await reconciliation.load()
+                    if let end = reconciliation.periodEnd { await reconciliation.loadStatements(through: end) }
+                }
+            } done: {
+                reconciling = false
+            }
+        } else if let opened, let component = opened.row.component {
             EvidenceView(model: explanation, row: opened.row) { self.opened = nil } perform: { action in
                 Task {
                     guard action == .retry else { return await read(after: action) }

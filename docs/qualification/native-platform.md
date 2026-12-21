@@ -62,8 +62,8 @@ tests` JSON, rejects missing/skipped/failed or duplicate test cases, and require
 `cur_037_history_register()`, `cur_037_history_reports()`,
 `cur_037_report_paging()`, `cur_037_history_trends()`, `cur_038_setup()`,
 `cur_038_accounts()`, `cur_038_account_revisions()`, `cur_038_import()`,
-`cur_038_adoption()`, `cur_038_loan_payment()`, `cur_038_forecast()` and
-`cur_038_planning()`. The
+`cur_038_adoption()`, `cur_038_loan_payment()`, `cur_038_forecast()`,
+`cur_038_planning()` and `cur_038_reconciliation()`. The
 `CurrentsSynthetic` plan turns on Address
 Sanitizer for every test it runs. A macOS entry without exactly one
 `rust_build` receipt that has those arguments and exit 0 fails evaluation. The
@@ -417,6 +417,16 @@ expense on "Synthetic checking" due on the 1st from 1 January 2027 sends one
 Raising it to 1,550.00 USD sends version 2, which names the listed revision as
 prior. The owner refuses an end before the start at `end`, and the editor stays
 open with End marked. It opens no dataset.
+`cur_038_reconciliation()` in `native/Tests/ReconciliationTests.swift` replays
+`fixtures/native/v1/reconciliation-journey.json`, which
+`cur_038_reconciliation_fixture` records on a checking account with posted
+statement balances of 1,020.00 USD on 31 October and 1,000.00 USD on 30
+November and an older October claim. November's statement sends one `Preview`
+of a Balance `EvaluateReconciliation`, then one `Submit`; the claim shows
+"Proposed", and Confirm sends its dependency digest. October's claim shows
+"Partially supported", a 20.00 USD difference and its reason, with Dispute and
+no Confirm, and Dispute sends the owner's reason. The Claims list shows all
+three claims as `QueryClaims` gives them. It opens no dataset.
 None of these tests proves a real Keychain, LocalAuthentication, signing
 identity, launch by launchd or registration with macOS.
 `CurrentsPlatform`, `CurrentsClient`, the CurrentsApp and CurrentsOwner

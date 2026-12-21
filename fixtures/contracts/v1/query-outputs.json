@@ -600,6 +600,40 @@
       "next_cursor": null
     }
   },
+  "rules": {
+    "kind": "Rules",
+    "value": {
+      "rules": [],
+      "grants": [
+        {
+          "accounts": [
+            "00000000-0000-0000-0000-000000000010"
+          ],
+          "conditions": [
+            {
+              "name": "description",
+              "value": {
+                "state": "Known",
+                "value": "SYNTHETIC MERCHANT"
+              }
+            }
+          ],
+          "id": "00000000-0000-0000-0000-000000000402",
+          "operation_kinds": [
+            "Category"
+          ],
+          "revision": {
+            "identity": "00000000-0000-0000-0000-000000000401",
+            "prior": "00000000-0000-0000-0000-000000000401",
+            "version": 2
+          },
+          "rule_id": "00000000-0000-0000-0000-000000000301",
+          "rule_version": 2
+        }
+      ],
+      "next_cursor": null
+    }
+  },
   "investments": [
     {
       "kind": "Valuation",

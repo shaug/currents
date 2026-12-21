@@ -7,7 +7,7 @@
 //! recognition corrections and segment replacements, and CUR-038 dataset setup,
 //! currency declarations, the withdrawal of an adoption, the unadopted-rows
 //! query, the dataset query, the planning query, the import formats query,
-//! the catalog query and the claims query.
+//! the catalog query, the claims query and the rules query.
 #[path = "../../currents-domain/tests/support/refusal.rs"]
 mod refusal;
 use currents_protocol::{
@@ -15,6 +15,7 @@ use currents_protocol::{
 };
 use currents_types::{
     errors::ErrorClass,
+    organization::RulesPageV1,
     recognition::AccountOriginV1,
     reconciliation::{ClaimApplicabilityV1, ReconciliationStatus},
     time::SourceValue,
@@ -377,8 +378,9 @@ fn cur_016_route_wire_vectors() {
 /// Each vector decodes, re-encodes to its canonical bytes, has its recorded
 /// digest and satisfies the schema, which refuses it with a nil ID. The
 /// staged import's context holds no row count. The unadopted-rows, dataset,
-/// planning, import formats, catalog and claims queries and their output
-/// samples decode, re-encode to their canonical bytes and satisfy the schema.
+/// planning, import formats, catalog, claims and rules queries and their
+/// output samples decode, re-encode to their canonical bytes and satisfy the
+/// schema.
 #[test]
 fn cur_038_wire_vectors_round_trip() {
     round_trip(&CUR_038);
@@ -401,6 +403,7 @@ fn cur_038_wire_vectors_round_trip() {
         ("QueryImportFormats", "import_formats"),
         ("QueryCatalog", "catalog"),
         ("QueryClaims", "claims"),
+        ("QueryRules", "rules"),
     ] {
         let query = (queries.as_array().unwrap().iter())
             .find(|q| q["kind"] == kind)
@@ -480,6 +483,20 @@ fn cur_038_wire_vectors_round_trip() {
     assert_eq!(superseded.status, ReconciliationStatus::Superseded);
     assert_eq!(current.applicability, ClaimApplicabilityV1::Current);
     assert_eq!(claims.next_cursor, None);
+    let QueryOutputV1::Rules(RulesPageV1 {
+        rules,
+        grants,
+        next_cursor,
+    }) = decode(&serde_json::to_vec(&outputs["rules"]).unwrap()).unwrap()
+    else {
+        panic!("a rules page")
+    };
+    let [revoked] = grants.as_slice() else {
+        panic!("one grant")
+    };
+    assert_eq!(revoked.revision.version, 2);
+    assert_eq!(revoked.revision.prior, Some(revoked.revision.identity));
+    assert!(rules.is_empty() && next_cursor.is_none());
 }
 
 fn round_trip(vectors: &[Vector]) {
