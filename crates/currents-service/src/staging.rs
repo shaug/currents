@@ -110,7 +110,8 @@ impl Service {
     }
 
     /// The evidence of the completed staged file `request` names, parsed as
-    /// `staged` says, with record IDs allocated now.
+    /// `staged` says, with record IDs allocated now for each row the
+    /// profile's parser counts in the file.
     pub(crate) async fn staged_evidence(
         &self,
         request: &PublishImportV1,
@@ -128,10 +129,12 @@ impl Service {
         let profile = self
             .with_verified_projection(|v| Profile::resolve(&v.state, &staged.profile))
             .await??;
-        let rows = usize::try_from(staged.context.rows.0)
-            .ok()
-            .filter(|rows| *rows <= currents_acquisition::capture::MAX_OBSERVATIONS)
-            .ok_or_else(|| EngineError::refused("rows"))?;
+        let bytes = {
+            let store = self.store().await;
+            let store = store.as_ref().ok_or_else(|| error(ErrorClass::Locked))?;
+            store.read_staged(handle).await?
+        };
+        let rows = FileParser::count(&bytes, profile.format())?;
         let context = ImportContext {
             receipt_id: request.receipt,
             source: staged.context.source.clone(),
@@ -147,11 +150,6 @@ impl Service {
                     })
                 })
                 .collect::<Result<_, EngineError>>()?,
-        };
-        let bytes = {
-            let store = self.store().await;
-            let store = store.as_ref().ok_or_else(|| error(ErrorClass::Locked))?;
-            store.read_staged(handle).await?
         };
         let name: String = file.0.iter().map(|b| format!("{b:02x}")).collect();
         let input = BoundedEvidence::new(&name, bytes, context)?;
@@ -176,6 +174,14 @@ enum Profile {
     Rates(RatesProfile),
 }
 impl Profile {
+    /// The format whose rows this profile's parser reads.
+    fn format(&self) -> ImportFormat {
+        match self {
+            Self::Rows(profile) => profile.format,
+            Self::Holdings(_) => ImportFormat::SyntheticHoldings,
+            Self::Rates(_) => ImportFormat::SyntheticRates,
+        }
+    }
     /// Resolves each unit and security `profile` names in `state`, or
     /// refuses naming `profile`.
     fn resolve(state: &DomainState, profile: &ImportProfileV1) -> Result<Self, EngineError> {

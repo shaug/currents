@@ -353,6 +353,34 @@ fn optional(value: Option<&String>) -> SourceValue<String> {
     value.map_or(SourceValue::Absent, |v| SourceValue::Known(v.clone()))
 }
 impl FileParser {
+    /// The number of rows the `format` parser reads from `bytes`, read as
+    /// that parser reads them, so a caller can allocate each row's IDs
+    /// before it parses. Refuses a file that parser cannot read.
+    pub fn count(bytes: &[u8], format: ImportFormat) -> Result<usize, EngineError> {
+        if matches!(
+            format,
+            ImportFormat::SyntheticHoldings | ImportFormat::SyntheticRates
+        ) && bytes.len() > MAX_CHUNK_BYTES
+        {
+            return Err(EngineError::invalid());
+        }
+        match format {
+            ImportFormat::SyntheticCsv | ImportFormat::SyntheticManual => {
+                Ok(rows(bytes, format)?.len())
+            }
+            ImportFormat::InertText => Ok(0),
+            ImportFormat::SyntheticHoldings => {
+                let source: SyntheticHoldingsV1 = serde_json::from_slice(bytes).map_err(invalid)?;
+                Ok(source.positions.len().saturating_add(source.prices.len()))
+            }
+            ImportFormat::SyntheticRates => {
+                let source: Vec<SyntheticRateRowV1> =
+                    serde_json::from_slice(bytes).map_err(invalid)?;
+                Ok(source.len())
+            }
+        }
+    }
+
     pub fn parse(
         input: BoundedEvidence,
         profile: ParserProfile,

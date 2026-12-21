@@ -355,7 +355,7 @@ private func mcpEndToEndAccount(_ n: Int, expense: Bool = false) -> [String: Any
 private func mcpEndToEndImport(_ digest: String) -> [String: Any] {
     let context: [String: Any] = [
         "source": ["source": "synthetic", "connection_id": id(74651), "device_id": NSNull()],
-        "captured_at": "2026-11-01T12:00:00Z", "coverage": [Any](), "rows": "2"
+        "captured_at": "2026-11-01T12:00:00Z", "coverage": [Any]()
     ]
     return [
         "kind": "PublishImport",
