@@ -6,7 +6,7 @@ import SwiftUI
 /// setup or else the accounts, their positions and evidence, the review
 /// inbox, the register, reports, the imported rows and the forecasts, and a
 /// sheet for each change it makes, renaming and closing the selected account
-/// included. It reaches the owner only through `XPCClient` as the `app` kind,
+/// and recording its manual values included. It reaches the owner only through `XPCClient` as the `app` kind,
 /// and it restores no window content at launch.
 @main
 struct CurrentsApp: App {
@@ -29,6 +29,8 @@ struct CurrentsApp: App {
     @State private var importing = false
     @State private var importedRows: ImportedRowsModel
     @State private var forecasts: ForecastModel
+    @State private var manualValues: ManualValuesModel
+    @State private var valuing = false
     @State private var selection: Sidebar?
     /// The row whose evidence the detail shows, and the basis it read at.
     @State private var opened: (row: PositionRow, basis: ReadBasis)?
@@ -85,6 +87,9 @@ struct CurrentsApp: App {
             read: read, directory: directory, flow: commands, newID: newRecordID
         ))
         _forecasts = State(initialValue: ForecastModel(read: read, directory: directory, flow: commands))
+        _manualValues = State(initialValue: ManualValuesModel(
+            read: read, directory: directory, flow: commands, newID: newRecordID
+        ))
     }
 
     /// The bundled authorization helper. Over a `FixtureLink`, which has no
@@ -123,6 +128,7 @@ struct CurrentsApp: App {
                     if await importedRows.afterCommand() { await positions.load(effectiveEnd: today) }
                     await review.afterCommand()
                     await forecasts.afterCommand()
+                    if await manualValues.afterCommand() { await positions.load(effectiveEnd: today) }
                 }
             }
             .task {
@@ -166,6 +172,12 @@ struct CurrentsApp: App {
                     if let account = selectedAccount { Task { await accounts.close(account) } }
                 }
                 .disabled(revisable?.lifecycle != "Open" || commands.state != .idle)
+                Button("Values…") {
+                    guard let component = revisable?.component else { return }
+                    valuing = true
+                    Task { await manualValues.load(component: component, effectiveEnd: today) }
+                }
+                .disabled(revisable?.external != true || revisable?.lifecycle != "Open" || commands.state != .idle)
                 Button("Import File…") {
                     importing = true
                     Task { await imports.loadFormats(effectiveEnd: today) }
@@ -230,6 +242,9 @@ struct CurrentsApp: App {
         }
         .sheet(isPresented: $importing) {
             ImportView(model: imports) { importing = false }
+        }
+        .sheet(isPresented: $valuing) {
+            ManualValuesView(model: manualValues) { valuing = false }
         }
     }
 
