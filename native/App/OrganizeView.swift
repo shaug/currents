@@ -22,7 +22,7 @@ struct OrganizeView: View {
             ApprovalSheet(flow: flow, directory: directory, legName: legName)
         } else {
             Form {
-                Text(model.legs.count == 1 ? "1 leg selected" : "\(model.legs.count) legs selected")
+                Text(verbatim: model.legs.count == 1 ? "1 leg selected" : "\(model.legs.count) legs selected")
                 Picker("Field", selection: $field) {
                     ForEach(OrganizeField.allCases, id: \.self) { Text($0.rawValue).tag($0) }
                 }
@@ -31,7 +31,8 @@ struct OrganizeView: View {
                 } else if field == .tag {
                     ForEach(names, id: \.id) { tag in
                         Toggle(tag.text, isOn: Binding { tags.contains(tag.id) } set: { on in
-                            if on { tags.insert(tag.id) } else { tags.remove(tag.id) }
+                            tags.remove(tag.id)
+                            if on { tags.insert(tag.id) }
                         })
                     }
                 } else {
@@ -51,21 +52,23 @@ struct OrganizeView: View {
                     if field == .category {
                         Toggle("Split", isOn: $splitting)
                     }
-                    Button(splitting ? "Split" : "Set") {
-                        Task {
-                            if splitting {
-                                _ = await model.split()
-                            } else {
-                                await model.set(field, to: field == .tag ? names.map(\.id).filter(tags.contains) : choice.map { [$0] } ?? [])
-                            }
-                        }
-                    }
+                    Button(splitting ? "Split" : "Set") { Task { await apply() } }
                     .keyboardShortcut(.defaultAction)
                 }
             }
             .padding()
             .onChange(of: field) { (choice, tags, splitting) = (nil, [], false) }
         }
+    }
+
+    /// Splits the selected legs, or sets the chosen names on them.
+    private func apply() async {
+        guard !splitting else {
+            _ = await model.split()
+            return
+        }
+        let chosen: [UUID] = field == .tag ? names.map(\.id).filter { tags.contains($0) } : choice.map { [$0] } ?? []
+        await model.set(field, to: chosen)
     }
 
     /// One row per category: its category and its amount or share.

@@ -77,10 +77,13 @@ public final class OrganizationModel {
             let unit = leg.amount.known?.unitID
             let rows = portions.compactMap { row -> [String: Any]? in
                 guard let category = row.category.map(Self.text) else { return nil }
-                guard byShares else { return unit.flatMap { Self.amount(row.text, unit: $0) }.map { ["category": category, "amount": $0] } }
-                return AccountSetupModel.fraction(row.text).map { share in
-                    ["category": category, "share": ["numerator": String(share.numerator), "denominator": String(share.denominator)]]
+                guard byShares else {
+                    guard let unit, let amount = Self.amount(row.text, unit: unit) else { return nil }
+                    return ["category": category, "amount": amount]
                 }
+                guard let share = AccountSetupModel.fraction(row.text) else { return nil }
+                let fraction: [String: Any] = ["numerator": String(share.numerator), "denominator": String(share.denominator)]
+                return ["category": category, "share": fraction]
             }
             guard rows.count == portions.count, rows.count >= 2 else {
                 refusal = "Give each row a category and " + (byShares ? "a share from 0 to 1." : "an amount, such as 60.00.")
