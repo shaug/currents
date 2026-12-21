@@ -6,36 +6,6 @@ import Observation
 // forecasts view shows. A struct decodes only the fields it names; its enums
 // and tagged unions throw on a value they do not know.
 
-/// A JSON value as the engine wrote it, which a client sends back unchanged.
-public enum WireJSON: Decodable, Sendable {
-    case null, bool(Bool), integer(Int64), number(Double), string(String)
-    case array([WireJSON]), object([String: WireJSON])
-
-    public init(from decoder: any Decoder) throws {
-        let value = try decoder.singleValueContainer()
-        if value.decodeNil() { self = .null }
-        else if let bool = try? value.decode(Bool.self) { self = .bool(bool) }
-        else if let integer = try? value.decode(Int64.self) { self = .integer(integer) }
-        else if let number = try? value.decode(Double.self) { self = .number(number) }
-        else if let text = try? value.decode(String.self) { self = .string(text) }
-        else if let array = try? value.decode([WireJSON].self) { self = .array(array) }
-        else { self = .object(try value.decode([String: WireJSON].self)) }
-    }
-
-    /// The value as `JSONSerialization` writes it.
-    var serializable: Any {
-        switch self {
-        case .null: NSNull()
-        case .bool(let bool): bool
-        case .integer(let integer): integer
-        case .number(let number): number
-        case .string(let text): text
-        case .array(let array): array.map(\.serializable)
-        case .object(let object): object.mapValues(\.serializable)
-        }
-    }
-}
-
 /// A record's identity and the version of its revision.
 public struct RevisionV1: Decodable, Equatable, Sendable { public let identity: UUID, version: Int }
 
@@ -122,7 +92,9 @@ public struct ForecastRunV1: QueryOutput {
         }
     }
 
-    public let id: UUID, assumptions: [PlanningPageV1.Assumption], outputs: [Output], wire: WireJSON
+    public let id: UUID, assumptions: [PlanningPageV1.Assumption], outputs: [Output]
+    /// The run as the engine wrote it.
+    let wire: JSONValue
 
     private struct Inputs: Decodable { let assumptions: [PlanningPageV1.Assumption] }
     private enum CodingKeys: String, CodingKey { case id, inputs = "expanded_inputs", outputs }
@@ -132,7 +104,7 @@ public struct ForecastRunV1: QueryOutput {
         id = try run.decode(UUID.self, forKey: .id)
         assumptions = try run.decode(Inputs.self, forKey: .inputs).assumptions
         outputs = try run.decode([Output].self, forKey: .outputs)
-        wire = try WireJSON(from: decoder)
+        wire = try JSONValue(from: decoder)
     }
 }
 
@@ -287,7 +259,7 @@ public final class ForecastModel {
     public func save() async {
         guard !saving, let run = result?.value?.run else { return }
         saving = true
-        let operation: [String: Any] = ["kind": "SaveForecast", "value": run.wire.serializable]
+        let operation: [String: Any] = ["kind": "SaveForecast", "value": run.wire.json]
         await flow.preview((try? JSONSerialization.data(withJSONObject: operation)) ?? Data())
         await afterCommand()
     }
