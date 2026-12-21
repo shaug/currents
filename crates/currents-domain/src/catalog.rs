@@ -1,4 +1,5 @@
 //! Validated immutable account catalog revisions; native identity never changes.
+use crate::paging::{Listing, Pager};
 use crate::replay::Overlay;
 use currents_types::{
     amount::Amount,
@@ -8,13 +9,17 @@ use currents_types::{
         AccountAliasV1, AccountClass, AccountComponentV1, Lifecycle, NormalSign, UnitCatalogV1,
         UnitDefinition, UnitKind,
     },
-    recognition::{AccountCatalogRevisionV1, AccountOriginV1, CatalogRequestV1, ControlRoleV1},
+    recognition::{
+        AccountCatalogRevisionV1, AccountOriginV1, CatalogEntryV1, CatalogPageV1, CatalogRequestV1,
+        ControlRoleV1,
+    },
     records::{AuthoritativeRecordV1, RevisionV1},
     requests::SetAccountCatalogV1,
     results::{AccountingIntent, DecisionPlan, MetadataDeclarationV1, NoEffectV1},
     state::{DomainState, Kind},
-    time::{SourceValue, TemporalValue},
+    time::{ReadBasis, SourceValue, TemporalValue},
 };
+use serde_json::Value;
 use std::collections::BTreeSet;
 
 pub struct CatalogEngine;
@@ -265,6 +270,56 @@ impl CatalogEngine {
         Ok(chain
             .and_then(|r| records.current(r.revision.identity))
             .cloned())
+    }
+    /// One page of the catalog entries of `state`, in component ID order,
+    /// starting after `cursor`. Each entry gives its component's latest
+    /// revision, or the component's own fields when a genesis record
+    /// declared it with no revision. A basis other than `state`'s commit is
+    /// stale, and a cursor that another basis or listing issued is refused
+    /// on `page_cursor`.
+    pub fn query(
+        state: &DomainState,
+        basis: &ReadBasis,
+        cursor: Option<&str>,
+    ) -> Result<CatalogPageV1, EngineError> {
+        if basis.through_commit != state.through() {
+            return Err(crate::dependencies::stale());
+        }
+        let mut found = vec![];
+        for root in state.records().of::<AccountComponentV1>() {
+            let entry = match Self::latest(state, root.id)? {
+                Some(current) => CatalogEntryV1 {
+                    component: root.id,
+                    revision: Some(current.id),
+                    catalog: current.catalog,
+                    ownership: root.ownership.clone(),
+                    origin: Some(current.origin),
+                },
+                None => CatalogEntryV1 {
+                    component: root.id,
+                    revision: None,
+                    catalog: SetAccountCatalogV1 {
+                        account_id: root.account_id,
+                        component_id: root.id,
+                        account_class: root.account_class,
+                        unit_id: root.unit_id,
+                        normal_sign: root.normal_sign,
+                        aliases: root.aliases.clone(),
+                        lifecycle: root.lifecycle,
+                        display_name: root.display_name.clone(),
+                    },
+                    ownership: root.ownership.clone(),
+                    origin: None,
+                },
+            };
+            found.push((root.id, entry));
+        }
+        let pager = Pager::new(Listing::Catalog, basis, &Value::Null)?;
+        let (entries, next_cursor) = crate::history::paged(&pager, cursor, found)?;
+        Ok(CatalogPageV1 {
+            entries,
+            next_cursor,
+        })
     }
     pub fn set(
         state: &DomainState,
