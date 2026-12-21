@@ -63,7 +63,8 @@ tests` JSON, rejects missing/skipped/failed or duplicate test cases, and require
 `cur_037_report_paging()`, `cur_037_history_trends()`, `cur_038_setup()`,
 `cur_038_accounts()`, `cur_038_account_revisions()`, `cur_038_import()`,
 `cur_038_adoption()`, `cur_038_loan_payment()`, `cur_038_manual_values()`,
-`cur_038_forecast()`, `cur_038_reconciliation()` and `cur_038_backup_host()`. The
+`cur_038_forecast()`, `cur_038_planning()`, `cur_038_reconciliation()` and
+`cur_038_backup_host()`. The
 `CurrentsSynthetic` plan turns on Address
 Sanitizer for every test it runs. A macOS entry without exactly one
 `rust_build` receipt that has those arguments and exit 0 fails evaluation. The
@@ -424,6 +425,15 @@ assumption. Save sends the run back in one `SaveForecast` `Preview` and one
 `Submit`, and the Saved list shows it. A 12-month run shows savings omitted
 and December's rent match unresolved. On 1 February, Compare shows each
 prediction of 900.00 USD beside the actual 1,000.00 USD. It opens no dataset.
+`cur_038_planning()` in `native/Tests/PlanningTests.swift` replays
+`fixtures/native/v1/planning-journey.json`, which `cur_038_planning_fixture`
+records on a dataset set up through `DefineDataset`. A monthly 1,500.00 USD
+expense on "Synthetic checking" due on the 1st from 1 January 2027 sends one
+`SetCommitment` `Preview`, whose `calendar_data` is the definition's
+`household_calendar`, and one `Submit`; the Commitments list then shows it.
+Raising it to 1,550.00 USD sends version 2, which names the listed revision as
+prior. The owner refuses an end before the start at `end`, and the editor stays
+open with End marked. It opens no dataset.
 `cur_038_reconciliation()` in `native/Tests/ReconciliationTests.swift` replays
 `fixtures/native/v1/reconciliation-journey.json`, which
 `cur_038_reconciliation_fixture` records on a checking account with posted
