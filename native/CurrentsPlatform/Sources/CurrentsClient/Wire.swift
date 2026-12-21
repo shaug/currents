@@ -372,6 +372,20 @@ enum JSONValue: Decodable, Equatable, Sendable {
         }
     }
 
+    /// An object's member `key`, or null.
+    subscript(key: String) -> JSONValue {
+        if case .object(let object) = self { object[key] ?? .null } else { .null }
+    }
+
+    /// A string's text, or nil.
+    var text: String? { if case .string(let text) = self { text } else { nil } }
+
+    /// An integer's value, or nil.
+    var integer: Int? { if case .integer(let integer) = self { Int(integer) } else { nil } }
+
+    /// An array's items, or none.
+    var items: [JSONValue] { if case .array(let items) = self { items } else { [] } }
+
     /// The value as `JSONSerialization` writes it.
     var json: Any {
         switch self {
@@ -388,11 +402,20 @@ enum JSONValue: Decodable, Equatable, Sendable {
 
 /// A `DatasetV1`, which a `QueryDataset` answers: the latest version of
 /// the dataset policy and of the date conversion policy, which an adoption
-/// names.
+/// names, and the definition's household calendar, which a commitment
+/// names as its `calendar_data`.
 public struct DatasetV1: QueryOutput {
     public static let kind = "Dataset"
     public let datasetPolicy: PolicyReference
     public let dateConversionPolicy: PolicyReference
+    private let definition: Definition
+
+    var householdCalendar: JSONValue { definition.householdCalendar }
+
+    private struct Definition: Decodable, Sendable {
+        let householdCalendar: JSONValue
+        private enum CodingKeys: String, CodingKey { case householdCalendar = "household_calendar" }
+    }
 
     /// A policy's identity and version.
     public struct PolicyReference: Decodable, Equatable, Sendable {
@@ -401,7 +424,7 @@ public struct DatasetV1: QueryOutput {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case datasetPolicy = "dataset_policy", dateConversionPolicy = "date_conversion_policy"
+        case datasetPolicy = "dataset_policy", dateConversionPolicy = "date_conversion_policy", definition
     }
 }
 

@@ -4,9 +4,9 @@ import SwiftUI
 
 /// The Mac app: one window that shows the owner's status, a new dataset's
 /// setup or else the accounts, their positions and evidence, the review
-/// inbox, the register, reports, the imported rows and the forecasts, and a
-/// sheet for each change it makes, renaming and closing the selected account
-/// included. It reaches the owner only through `XPCClient` as the `app` kind,
+/// inbox, the register, reports, the imported rows, the forecasts and the
+/// plan, and a sheet for each change it makes, renaming and closing the
+/// selected account included. It reaches the owner only through `XPCClient` as the `app` kind,
 /// and it restores no window content at launch.
 @main
 struct CurrentsApp: App {
@@ -29,6 +29,7 @@ struct CurrentsApp: App {
     @State private var importing = false
     @State private var importedRows: ImportedRowsModel
     @State private var forecasts: ForecastModel
+    @State private var planning: PlanningModel
     @State private var selection: Sidebar?
     /// The row whose evidence the detail shows, and the basis it read at.
     @State private var opened: (row: PositionRow, basis: ReadBasis)?
@@ -85,6 +86,7 @@ struct CurrentsApp: App {
             read: read, directory: directory, flow: commands, newID: newRecordID
         ))
         _forecasts = State(initialValue: ForecastModel(read: read, directory: directory, flow: commands))
+        _planning = State(initialValue: PlanningModel(read: read, directory: directory, flow: commands, newID: newRecordID))
     }
 
     /// The bundled authorization helper. Over a `FixtureLink`, which has no
@@ -123,6 +125,7 @@ struct CurrentsApp: App {
                     if await importedRows.afterCommand() { await positions.load(effectiveEnd: today) }
                     await review.afterCommand()
                     await forecasts.afterCommand()
+                    await planning.afterCommand()
                 }
             }
             .task {
@@ -131,8 +134,11 @@ struct CurrentsApp: App {
                 await positions.load(effectiveEnd: today)
                 await accounts.loadCatalog(effectiveEnd: today)
             }
-            // The Adopt as Loan Payment sheet shows its own refusals.
-            .sheet(isPresented: Binding { commands.state != .idle && importedRows.loanPayment == nil } set: {
+            // The Adopt as Loan Payment sheet and the planning editor show
+            // their own refusals.
+            .sheet(isPresented: Binding {
+                commands.state != .idle && importedRows.loanPayment == nil && planning.editor == nil
+            } set: {
                 if !$0 { _ = commands.close() }
             }) {
                 ApprovalSheet(flow: commands, directory: directory.reading.value)
@@ -186,7 +192,7 @@ struct CurrentsApp: App {
     }
 
     /// The accounts once the dataset is set up, the review inbox, the
-    /// register, reports, the imported rows and the forecasts.
+    /// register, reports, the imported rows, the forecasts and the plan.
     private var sidebar: some View {
         List(selection: $selection) {
             if !setup.needed {
@@ -212,6 +218,7 @@ struct CurrentsApp: App {
             }
             Section("Forecasts") {
                 Text("Forecasts").tag(Sidebar.forecasts)
+                Text("Plan").tag(Sidebar.planning)
             }
         }
         .sheet(isPresented: $addingCurrency) {
@@ -233,8 +240,8 @@ struct CurrentsApp: App {
         }
     }
 
-    /// The review inbox, the register, reports, the imported rows or the
-    /// forecasts when the sidebar selects them, and otherwise the owner's status, the directory's reading and the
+    /// The review inbox, the register, reports, the imported rows, the
+    /// forecasts or the plan when the sidebar selects them, and otherwise the owner's status, the directory's reading and the
     /// dataset's setup or else the positions.
     @ViewBuilder private var detail: some View {
         if selection == .review {
@@ -266,6 +273,13 @@ struct CurrentsApp: App {
                 Task {
                     await read(after: action)
                     await forecasts.load(effectiveEnd: today)
+                }
+            }
+        } else if selection == .planning {
+            PlanningView(model: planning, directory: directory.reading.value, idle: commands.state == .idle, today: today) { action in
+                Task {
+                    await read(after: action)
+                    await planning.load(effectiveEnd: today)
                 }
             }
         } else {
@@ -345,10 +359,10 @@ struct CurrentsApp: App {
 }
 
 /// What the sidebar selects: an account, the review inbox, the register,
-/// reports, the imported rows or the forecasts.
+/// reports, the imported rows, the forecasts or the plan.
 private enum Sidebar: Hashable {
     case account(UUID)
-    case review, register, reports, importedRows, forecasts
+    case review, register, reports, importedRows, forecasts, planning
 }
 
 #if DEBUG

@@ -14,20 +14,37 @@ public struct RevisionV1: Decodable, Equatable, Sendable { public let identity: 
 public struct PlanningPageV1: QueryOutput {
     public static let kind = "Planning"
 
-    /// A commitment's current revision.
-    public struct Commitment: Decodable, Sendable { public let revision: RevisionV1 }
+    /// A commitment's current revision, under its own record ID, and the
+    /// record as the engine wrote it, which an edit revises.
+    public struct Commitment: Decodable, Sendable {
+        public let id: UUID, revision: RevisionV1
+        let wire: JSONValue
 
-    /// A forecast assumption's current revision, its account and its base
-    /// monthly amount: the nominal amount or a range's base.
+        private enum Key: String, CodingKey { case id, revision }
+
+        public init(from decoder: any Decoder) throws {
+            let commitment = try decoder.container(keyedBy: Key.self)
+            id = try commitment.decode(UUID.self, forKey: .id)
+            revision = try commitment.decode(RevisionV1.self, forKey: .revision)
+            wire = try JSONValue(from: decoder)
+        }
+    }
+
+    /// A forecast assumption's current revision, under its own record ID,
+    /// its account and its base monthly amount: the nominal amount or a
+    /// range's base. `wire` is the record as the engine wrote it.
     public struct Assumption: Decodable, Sendable {
-        public let revision: RevisionV1, account: UUID, amount: Amount
+        public let id: UUID, revision: RevisionV1, account: UUID, amount: Amount
+        let wire: JSONValue
 
         private struct Range: Decodable { let base: Amount }
-        private enum Key: String, CodingKey { case revision, account, amounts, kind, value }
+        private enum Key: String, CodingKey { case id, revision, account, amounts, kind, value }
 
         public init(from decoder: any Decoder) throws {
             let assumption = try decoder.container(keyedBy: Key.self)
+            id = try assumption.decode(UUID.self, forKey: .id)
             revision = try assumption.decode(RevisionV1.self, forKey: .revision)
+            wire = try JSONValue(from: decoder)
             account = try assumption.decode(UUID.self, forKey: .account)
             let amounts = try assumption.nestedContainer(keyedBy: Key.self, forKey: .amounts)
             switch try amounts.decode(String.self, forKey: .kind) {
@@ -38,9 +55,9 @@ public struct PlanningPageV1: QueryOutput {
         }
     }
 
-    /// A scenario's current revision and the commitment and assumption
-    /// identities it names.
-    public struct Scenario: Decodable, Sendable { public let revision: RevisionV1, commitments: [UUID], assumptions: [UUID] }
+    /// A scenario's current revision, under its own record ID, and the
+    /// commitment and assumption identities it names.
+    public struct Scenario: Decodable, Sendable { public let id: UUID, revision: RevisionV1, commitments: [UUID], assumptions: [UUID] }
 
     /// A saved run's ID and the start and months of the request it ran.
     public struct SavedRun: Decodable, Sendable, Identifiable {
@@ -212,6 +229,14 @@ public final class ForecastModel {
         if end == nil { start = effectiveEnd }
         end = effectiveEnd
         if directory.reading.value == nil { await directory.load() }
+        plan = await Self.plan(read, at: nil, effectiveEnd: effectiveEnd)
+        if scenario == nil { scenario = plan.value?.scenarios.first?.revision.identity }
+    }
+
+    /// Every page of the four planning listings as one page, read at
+    /// `basis`, or else at the directory's head with an effective scope that
+    /// ends on `effectiveEnd`.
+    static func plan(_ read: ReadClient, at basis: ReadBasis?, effectiveEnd: CivilDate) async -> Reading<PlanningPageV1> {
         var pages: [PlanningPageV1] = []
         var last: Reading<PlanningPageV1> = .loading
         listings: for listing in ["Scenarios", "Commitments", "Assumptions", "Runs"] {
@@ -219,7 +244,7 @@ public final class ForecastModel {
             repeat {
                 let fields: [String: any Sendable] = ["listing": listing, "page_cursor": cursor as any Sendable]
                 let query = ReadQuery<PlanningPageV1>(kind: "QueryPlanning", fields: fields)
-                last = if let basis = last.basis { await read.query(query, at: basis) } else {
+                last = if let basis = last.basis ?? basis { await read.query(query, at: basis) } else {
                     await read.query(query, effectiveEnd: effectiveEnd)
                 }
                 guard let page = last.value else { break listings }
@@ -227,13 +252,12 @@ public final class ForecastModel {
                 cursor = page.nextCursor
             } while cursor != nil
         }
-        plan = last.map { _ in
+        return last.map { _ in
             PlanningPageV1(
                 commitments: pages.flatMap(\.commitments), assumptions: pages.flatMap(\.assumptions),
                 scenarios: pages.flatMap(\.scenarios), runs: pages.flatMap(\.runs), nextCursor: nil
             )
         }
-        if scenario == nil { scenario = plan.value?.scenarios.first?.revision.identity }
     }
 
     /// Runs the chosen scenario at the listings' basis. It sends nothing

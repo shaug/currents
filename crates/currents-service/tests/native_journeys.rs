@@ -1867,6 +1867,118 @@ async fn run(f: &support::Fixture, pairs: &mut Vec<Value>, basis: &ReadBasis, mo
     query(f, pairs, basis, "RunForecast", fields).await
 }
 
+/// The planning journey's commands: the unrecorded setup, checking and
+/// "Synthetic groceries", then the app's new commitment, its raise, its
+/// refused end, the assumption and the scenario. Each app command's new
+/// record IDs follow its own ID in the order the app draws them.
+const PLANNING_SETUP: u32 = 4400;
+const PLANNING_CHECKING: u32 = 4410;
+const PLANNING_GROCERIES: u32 = 4420;
+const COMMIT: u32 = 4430;
+const RAISE: u32 = 4440;
+const ENDED: u32 = 4450;
+const ASSUME: u32 = 4460;
+const SCENARIO: u32 = 4470;
+
+/// The app's reads before each planning command: the directory, then the
+/// dataset and the four planning listings at its head. Answers the
+/// directory page and the dataset.
+async fn plan_reads(f: &support::Fixture, pairs: &mut Vec<Value>) -> (Value, Value) {
+    let page = directory(f, pairs).await;
+    let basis = read_basis(&page);
+    let dataset = query(f, pairs, &basis, "QueryDataset", json!({})).await;
+    planning(f, pairs, &basis).await;
+    (page, dataset)
+}
+
+/// The planning journey on a dataset set up in New York with EUR and USD,
+/// "Synthetic checking" and the category "Synthetic groceries". The app
+/// makes a monthly expense of 1,500.00 USD on checking, due on the 1st from
+/// 1 January 2027, raises it to 1,550.00 and then ends it before its start,
+/// which the owner refuses at `end`. It adds spending of 600.00 USD a month
+/// on checking for groceries from 1 January and a scenario of both.
+async fn planning_journey() -> Vec<Value> {
+    let mut f = support::Fixture::with_planner(Arc::new(DomainPlanner)).await;
+    f.host.every_record.store(true, SeqCst);
+    f.host.every_account.store(true, SeqCst);
+    f.host.helper.store(true, SeqCst);
+    let usd = PLANNING_SETUP + 3;
+    let setup = define(PLANNING_SETUP, "America/New_York");
+    submit(&mut f, PLANNING_SETUP.into(), setup).await;
+    let checking = account(PLANNING_CHECKING + 1, usd, "Synthetic checking", &[]);
+    let catalog = OperationV1::SetAccountCatalog(checking);
+    submit(&mut f, PLANNING_CHECKING.into(), catalog).await;
+    let category = OrganizationKindV1::Category { parent: None };
+    let groceries = definition(PLANNING_GROCERIES + 1, category, "Synthetic groceries");
+    let organize = OrganizationChangeV1 {
+        records: vec![groceries],
+        values: vec![],
+    };
+    let organize = OperationV1::SetOrganization(organize);
+    submit(&mut f, PLANNING_GROCERIES.into(), organize).await;
+
+    let id = |n: u32| json!(fixture::id::<RecordId>(n));
+    let first = |n: u32| json!({"identity": id(n), "version": 1, "prior": null});
+    let nominal = |cents: i128| {
+        let money = Amount::new(cents, 2, fixture::id(usd)).unwrap();
+        json!({"kind": "Nominal", "value": money})
+    };
+    let set = |kind: &str, value: &Value| {
+        serde_json::from_value(json!({"kind": kind, "value": value})).unwrap()
+    };
+    let provenance =
+        json!({"kind": "Planning", "authority": "Owner", "evidence": [], "reason": "Owner plan"});
+    let same_day = json!({"kind": "SameDay", "value": {}});
+    let leg = json!({
+        "id": id(COMMIT + 2), "account_id": id(PLANNING_CHECKING + 1),
+        "amounts": nominal(-150_000), "settlement": same_day
+    });
+    let mut pairs = vec![];
+    let (mut page, dataset) = plan_reads(&f, &mut pairs).await;
+    let mut commitment = json!({
+        "id": id(COMMIT + 1), "revision": first(COMMIT + 1), "series_generation": 1,
+        "calendar_data": dataset["definition"]["household_calendar"], "supersession": null,
+        "kind": "Expense", "payment": null, "amounts": nominal(150_000), "legs": [leg],
+        "due_date": "2027-01-01", "settlement": same_day,
+        "recurrence": {"kind": "Monthly", "value": {"interval": 1, "day": {"kind": "Day", "value": 1}}},
+        "start": "2027-01-01", "end": null, "exceptions": [], "provenance": provenance
+    });
+    command(&f, &mut pairs, &page, COMMIT, set("SetCommitment", &commitment)).await;
+    page = plan_reads(&f, &mut pairs).await.0;
+    // Each revision is a new record that names the listed one as prior.
+    for (n, prior, version) in [(RAISE, COMMIT, 2), (ENDED, RAISE, 3)] {
+        commitment["id"] = id(n + 1);
+        commitment["revision"] = json!({"identity": id(COMMIT + 1), "version": version, "prior": id(prior + 1)});
+        if n == RAISE {
+            commitment["amounts"] = nominal(155_000);
+            commitment["legs"][0]["amounts"] = nominal(-155_000);
+        } else {
+            commitment["end"] = json!("2026-12-31");
+        }
+        command(&f, &mut pairs, &page, n, set("SetCommitment", &commitment)).await;
+        if n == RAISE {
+            page = plan_reads(&f, &mut pairs).await.0;
+        }
+    }
+    assert_eq!(pairs.last().unwrap()["response"]["value"]["field"], "end");
+    let assumption = json!({
+        "id": id(ASSUME + 1), "revision": first(ASSUME + 1), "account": id(PLANNING_CHECKING + 1),
+        "category": id(PLANNING_GROCERIES + 1),
+        "dates": {"start": "2027-01-01", "end": null, "basis": "Effective"}, "exclusions": [],
+        "amounts": nominal(-60_000), "provenance": provenance
+    });
+    let assume = set("SetForecastAssumption", &assumption);
+    command(&f, &mut pairs, &page, ASSUME, assume).await;
+    page = plan_reads(&f, &mut pairs).await.0;
+    let scenario = json!({
+        "id": id(SCENARIO + 1), "revision": first(SCENARIO + 1), "basis": read_basis(&page),
+        "commitments": [id(COMMIT + 1)], "assumptions": [id(ASSUME + 1)]
+    });
+    command(&f, &mut pairs, &page, SCENARIO, set("SetScenario", &scenario)).await;
+    plan_reads(&f, &mut pairs).await;
+    pairs
+}
+
 /// The account revisions journey's commands: the unrecorded setup,
 /// accounts, import and adoption, the app's rename and close, another
 /// client's unrecorded rename and the app's refused rename. Each new record
@@ -2112,6 +2224,13 @@ async fn cur_038_forecast_fixture() {
     let dir = tempfile::tempdir().unwrap();
     let pairs = forecast_journey(&dir.path().join("forecast.db")).await;
     matches_fixture("forecast-journey.json", &pairs);
+}
+
+/// The planning journey's recorded pairs equal
+/// `fixtures/native/v1/planning-journey.json` byte for byte.
+#[tokio::test(flavor = "multi_thread")]
+async fn cur_038_planning_fixture() {
+    matches_fixture("planning-journey.json", &planning_journey().await);
 }
 
 /// The account revisions journey's recorded pairs equal
