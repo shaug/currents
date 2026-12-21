@@ -145,7 +145,7 @@ inert!(
 impl Walk for CorrectionChangeV1 {
     fn walk(&self, walker: &mut dyn Walker) {
         match self {
-            Self::Identity => {}
+            Self::Identity | Self::Withdraw => {}
             Self::Reinterpretation(new) => new.walk(walker),
             Self::Legs(adoption) => adoption.walk(walker),
         }
@@ -208,6 +208,7 @@ impl Walk for RecognitionCorrectionRemapV1 {
                 retired_disposal_bases.walk(walker);
                 retired_lot_transfers.walk(walker);
             }
+            Self::Withdrawn { adoption } => adoption.walk(walker),
             Self::UnchangedStableLegs => {}
         }
     }

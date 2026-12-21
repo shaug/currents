@@ -5,8 +5,8 @@
 //! CUR-023 currency exchanges, CUR-024 manual observations and loan
 //! payments, CUR-019 organization changes, rules and rule grants, and CUR-016
 //! recognition corrections and segment replacements, and CUR-038 dataset setup,
-//! currency declarations, the unadopted-rows query, the dataset query and the
-//! planning query and the import formats query.
+//! currency declarations, the withdrawal of an adoption, the unadopted-rows
+//! query, the dataset query, the planning query and the import formats query.
 #[path = "../../currents-domain/tests/support/refusal.rs"]
 mod refusal;
 use currents_protocol::{
@@ -16,7 +16,9 @@ use currents_types::{errors::ErrorClass, time::SourceValue};
 use refusal::refuses;
 use serde_json::Value;
 
-/// A vector's fixture file, operation kind and recorded command digest.
+/// A vector's fixture file, operation kind and recorded command digest. A
+/// kind `Operation/Change` names the vector of that operation whose change
+/// has that kind.
 type Vector = (&'static str, &'static str, &'static str);
 
 const CUR_017: [Vector; 6] = [
@@ -240,7 +242,7 @@ const CUR_016: [Vector; 4] = [
     ),
 ];
 
-const CUR_038: [Vector; 5] = [
+const CUR_038: [Vector; 6] = [
     (
         "specified-commands.json",
         "DefineDataset",
@@ -266,6 +268,11 @@ const CUR_038: [Vector; 5] = [
         "PublishImport",
         "045c9468b7815d9dea8c7a1fc09e8d9be5dfef3ffcf49dbc57a254a15195d33f",
     ),
+    (
+        "specified-commands.json",
+        "CorrectRecognition/Withdraw",
+        "575ab6a0a630a0206b8212e6fafcdc7c686423d164a621d20a77e40a0d7e8743",
+    ),
 ];
 
 fn fixture(name: &str) -> Value {
@@ -275,11 +282,15 @@ fn fixture(name: &str) -> Value {
 
 /// The first command in `file` whose operation is `kind`.
 fn vector(file: &str, kind: &str) -> Value {
+    let (operation, change) = kind.split_once('/').unzip();
     fixture(file)
         .as_array()
         .unwrap()
         .iter()
-        .find(|case| case["operation"]["kind"] == kind)
+        .find(|case| {
+            case["operation"]["kind"] == operation.unwrap_or(kind)
+                && change.is_none_or(|c| case["operation"]["value"]["change"]["kind"] == c)
+        })
         .unwrap_or_else(|| panic!("{file} has no {kind} vector"))
         .clone()
 }

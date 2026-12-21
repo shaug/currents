@@ -1986,7 +1986,7 @@ fn cur_022_4_cost_correction_reverses_gain() {
         &RecognitionCorrectionRevisionV1 {
             id: id(8390),
             prior_recognition: recognition(8200),
-            replacement_recognition: recognition(8400),
+            replacement_recognition: Some(recognition(8400)),
             reason: "Synthetic trade correction".into(),
             remap_disposition: RecognitionCorrectionRemapV1::ReplacedTrade {
                 retired_trade: id(8200),
