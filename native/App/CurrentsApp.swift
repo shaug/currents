@@ -114,7 +114,7 @@ struct CurrentsApp: App {
                     await setup.afterCommand()
                     if await accounts.afterCommand() { await positions.load(effectiveEnd: today) }
                     await imports.afterCommand()
-                    await importedRows.afterCommand()
+                    if await importedRows.afterCommand() { await positions.load(effectiveEnd: today) }
                     await review.afterCommand()
                 }
             }
@@ -123,7 +123,10 @@ struct CurrentsApp: App {
                 await directory.load()
                 await positions.load(effectiveEnd: today)
             }
-            .sheet(isPresented: Binding { commands.state != .idle } set: { if !$0 { _ = commands.close() } }) {
+            // The Adopt as Loan Payment sheet shows its own refusals.
+            .sheet(isPresented: Binding { commands.state != .idle && importedRows.loanPayment == nil } set: {
+                if !$0 { _ = commands.close() }
+            }) {
                 ApprovalSheet(flow: commands, directory: directory.reading.value)
             }
         }
