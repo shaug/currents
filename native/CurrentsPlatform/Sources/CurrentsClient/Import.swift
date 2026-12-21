@@ -82,9 +82,11 @@ public final class ImportModel {
     }
 
     /// Reads `file` and sends it in chunks of at most `chunkBytes`, in
-    /// order, and answers whether the owner holds all of it. When an
-    /// answer's `received` is not the count of bytes sent so far, or no
-    /// answer comes, it sends nothing more and keeps why in `problem`.
+    /// order, and answers whether the owner holds all of it. An answer that
+    /// the owner holds the whole file, as it does for a file it staged
+    /// before, ends staging early. When an answer's `received` is neither
+    /// the file's length nor the count of bytes sent so far, or no answer
+    /// comes, it sends nothing more and keeps why in `problem`.
     public func stage(_ file: URL) async -> Bool {
         (problem, staged) = (nil, nil)
         guard ready else { return false }
@@ -97,6 +99,9 @@ public final class ImportModel {
             let end = min(offset + Self.chunkBytes, bytes.count)
             let chunk = bytes.subdata(in: offset ..< end)
             switch await read.stage(file: digest, length: bytes.count, offset: offset, bytes: chunk) {
+            case .success(let received) where received == UInt64(bytes.count):
+                staged = digest
+                return true
             case .success(let received) where received == UInt64(end):
                 continue
             case .success(let received):
