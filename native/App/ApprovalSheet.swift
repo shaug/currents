@@ -9,6 +9,8 @@ struct ApprovalSheet: View {
     let flow: CommandFlow
     /// The directory that names the preview's accounts and units.
     let directory: Directory?
+    /// The words that name a leg in the preview's leg lists.
+    var legName: (UUID) -> String = { $0.uuidString.lowercased() }
     /// Whether Close was pressed while the flow held its command.
     @State private var held = false
 
@@ -21,6 +23,7 @@ struct ApprovalSheet: View {
                 Text("Records: \(preview.effects.records.count)")
                 Text("Invalidations: \(preview.effects.invalidations.count)")
                 ForEach(preview.warnings, id: \.self) { Text("Warning: \($0.rawValue)") }
+                ForEach(Array(preview.legLines(legName).enumerated()), id: \.offset) { Text($0.element) }
             }
             Text(flow.state.line)
             if held, let reason = flow.state.holdReason {

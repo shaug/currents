@@ -20,6 +20,8 @@ struct CurrentsApp: App {
     @State private var addingCurrency = false
     @State private var accounts: AccountSetupModel
     @State private var addingAccount = false
+    @State private var organization: OrganizationModel
+    @State private var organizing = false
     @State private var imports: ImportModel
     @State private var importing = false
     @State private var selection: Sidebar?
@@ -73,6 +75,7 @@ struct CurrentsApp: App {
             currency: Locale.current.currency?.identifier, newID: newRecordID
         ))
         _accounts = State(initialValue: AccountSetupModel(directory: directory, flow: commands, newID: newRecordID))
+        _organization = State(initialValue: OrganizationModel(directory: directory, flow: commands))
         _imports = State(initialValue: ImportModel(read: read, directory: directory, flow: commands, newID: newRecordID))
     }
 
@@ -106,6 +109,13 @@ struct CurrentsApp: App {
             .onChange(of: selection) { opened = nil }
             .onChange(of: commands.state) {
                 Task {
+                    // The organization model reads the flow's state first,
+                    // before any reload awaits, so a Close in the meantime
+                    // cannot drop its commit's inverse.
+                    if await organization.afterCommand() {
+                        await register.load()
+                        organization.reselect(from: register)
+                    }
                     await setup.afterCommand()
                     if await accounts.afterCommand() { await positions.load(effectiveEnd: today) }
                     await imports.afterCommand()
@@ -117,8 +127,13 @@ struct CurrentsApp: App {
                 await directory.load()
                 await positions.load(effectiveEnd: today)
             }
-            .sheet(isPresented: Binding { commands.state != .idle } set: { if !$0 { _ = commands.close() } }) {
-                ApprovalSheet(flow: commands, directory: directory.reading.value)
+            .sheet(isPresented: Binding { commands.state != .idle && !organizing } set: { if !$0 { _ = commands.close() } }) {
+                ApprovalSheet(flow: commands, directory: directory.reading.value) { legName($0) }
+            }
+            .sheet(isPresented: $organizing) {
+                OrganizeView(model: organization, flow: commands, directory: directory.reading.value) { legName($0) } close: {
+                    organizing = false
+                }
             }
         }
         .restorationBehavior(.disabled)
@@ -146,6 +161,11 @@ struct CurrentsApp: App {
                     Task { await imports.loadFormats(effectiveEnd: today) }
                 }
                 .disabled(directory.reading.value == nil || setup.needed || commands.state != .idle)
+            }
+            CommandGroup(after: .undoRedo) {
+                Button("Undo Organization Change") { Task { await organization.undo() } }
+                    .keyboardShortcut("z", modifiers: [.command, .option])
+                    .disabled(!organization.canUndo || commands.state != .idle)
             }
             CommandGroup(before: .toolbar) {
                 Button("Refresh") { Task { await read(after: .refresh) } }
@@ -200,6 +220,9 @@ struct CurrentsApp: App {
                     await read(after: action)
                     await register.load()
                 }
+            } organize: { legs in
+                organization.legs = register.legs(legs)
+                organizing = true
             }
         } else if selection == .reports {
             ReportsView(model: reports, accounts: directory.reading.value?.accounts ?? [], today: reportEnd) { action in
@@ -263,6 +286,12 @@ struct CurrentsApp: App {
         opened = nil
         await directory.load()
         await positions.load(effectiveEnd: today)
+    }
+
+    /// A leg's register row, or its ID when the register does not list it.
+    private func legName(_ leg: UUID) -> String {
+        let shown = register.reading.value
+        return ((shown?.dated ?? []) + (shown?.unknownDate ?? [])).first { $0.id == leg }?.text ?? leg.uuidString.lowercased()
     }
 
     /// Shows `row`'s evidence, read at the basis of the positions it is in.

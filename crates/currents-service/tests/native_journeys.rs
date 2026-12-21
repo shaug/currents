@@ -1198,6 +1198,163 @@ async fn accounts_journey() -> Vec<Value> {
     pairs
 }
 
+/// The organization journey's legs (observation `n`, adopted by `n + 100`
+/// with leg `n + 101`), its party and categories, and the app's commands.
+const BREAD: u32 = 4100;
+const LAMP: u32 = 4110;
+const REFUND: u32 = 4120;
+const GROCER: u32 = 640;
+const GROCERY: u32 = 641;
+const EATING_OUT: u32 = 642;
+const HOME: u32 = 643;
+const ORGANIZE: u32 = 3900;
+const UNDO: u32 = 3910;
+const UNEVEN_SPLIT: u32 = 3920;
+const EVEN_SPLIT: u32 = 3930;
+const NAME_PARTY: u32 = 3940;
+
+/// The organization journey: three legs on checking, the first already in
+/// "Synthetic dining" by the owner. The app reads the directory and the
+/// register, sets "Synthetic groceries" on the first two legs, undoes it,
+/// splits the 100-dollar leg 60 and 30, which the owner refuses, then 60
+/// and 40, and previews "Synthetic grocer" as the first two legs' party.
+/// It reads the directory and the register after each commit.
+async fn organization_journey(path: &Path) -> Vec<Value> {
+    use OrganizationFieldV1::{Category, Party};
+    use currents_protocol::HistoryQueryV1;
+    use currents_types::queries::{HistoryFilterV1, HistoryListingV1};
+    let legs = [
+        (BREAD, -30, "2026-11-02"),
+        (LAMP, -42, "2026-11-05"),
+        (REFUND, 100, "2026-11-08"),
+    ];
+    let texts = legs.map(|(n, ..)| format!("synthetic movement {n}"));
+    let evidence: Vec<RetainedEvidence> = (legs.iter().zip(&texts))
+        .map(|(&(n, value, day), text)| RetainedEvidence {
+            n,
+            value,
+            day,
+            kind: ObservationKind::Movement,
+            text,
+        })
+        .collect();
+    let (mut f, _) =
+        bootstrap_genesis(path, &evidence, |_, _, _| {}, Arc::new(DomainPlanner), &[]).await;
+    let mut dining = account(DINING, USD, "Synthetic dining", &[]);
+    dining.catalog.account_class = AccountClass::Expense;
+    dining.origin = AccountOriginV1::Internal(InternalAccountV1 {
+        role: ControlRoleV1::ExpenseFlow,
+        created_at: fixture::date("2026-01-01"),
+    });
+    let checking = account(CHECKING, USD, "Synthetic checking", &[]);
+    for (n, request) in (40_000..).zip([checking, dining]) {
+        submit(&mut f, n, OperationV1::SetAccountCatalog(request)).await;
+    }
+    for (n, &(leg, dollars, day)) in (40_010..).zip(&legs) {
+        submit(
+            &mut f,
+            n,
+            OperationV1::AdoptActivity(spent(leg, dollars, day)),
+        )
+        .await;
+    }
+    let category = |n, text| definition(n, OrganizationKindV1::Category { parent: None }, text);
+    let records = vec![
+        definition(GROCER, OrganizationKindV1::Party, "Synthetic grocer"),
+        category(GROCERY, "Synthetic groceries"),
+        category(EATING_OUT, "Synthetic dining"),
+        category(HOME, "Synthetic household"),
+    ];
+    let leg = |n: u32| fixture::id::<LegId>(n + 101);
+    let named = |n| LegValueV1::Definition(fixture::id(n));
+    let organize = |values| {
+        OperationV1::SetOrganization(OrganizationChangeV1 {
+            records: vec![],
+            values,
+        })
+    };
+    let dined = owned(Category, leg(BREAD), named(EATING_OUT));
+    let setup = OrganizationChangeV1 {
+        records,
+        values: vec![dined.clone()],
+    };
+    submit(&mut f, 40_020, OperationV1::SetOrganization(setup)).await;
+
+    f.host.every_record.store(true, SeqCst);
+    f.host.every_account.store(true, SeqCst);
+    f.host.helper.store(true, SeqCst);
+    let mut pairs = vec![];
+    // The app reads the directory, then the whole register at its head.
+    async fn read(f: &support::Fixture, pairs: &mut Vec<Value>) -> Value {
+        let page = directory(f, pairs).await;
+        let filter = HistoryFilterV1 {
+            listing: HistoryListingV1::Legs,
+            accounts: vec![],
+            components: vec![],
+            parties: vec![],
+            categories: vec![],
+            tags: vec![],
+            dates: DateScope {
+                start: None,
+                end: None,
+                basis: DateBasis::Effective,
+            },
+            page_cursor: None,
+        };
+        let basis = read_basis(&page);
+        exchange(
+            f,
+            pairs,
+            RequestV1::Query(QueryV1::QueryHistory(HistoryQueryV1 { basis, filter })),
+        )
+        .await;
+        page
+    }
+    let page = read(&f, &mut pairs).await;
+    let groceries = LegValueRequestV1 {
+        legs: vec![leg(BREAD), leg(LAMP)],
+        ..owned(Category, leg(BREAD), named(GROCERY))
+    };
+    command(&f, &mut pairs, &page, ORGANIZE, organize(vec![groceries])).await;
+    let page = read(&f, &mut pairs).await;
+    let cleared = LegValueRequestV1 {
+        legs: vec![leg(LAMP)],
+        change: ValueChangeV1::Clear,
+        ..dined.clone()
+    };
+    command(&f, &mut pairs, &page, UNDO, organize(vec![dined, cleared])).await;
+    let page = read(&f, &mut pairs).await;
+    let split = |dollars: i128| {
+        let portion = |category, dollars| CategoryPortionV1 {
+            category: fixture::id(category),
+            amount: Amount::new(dollars * 100, 2, fixture::id(USD)).unwrap(),
+        };
+        let portions = vec![portion(GROCERY, 60), portion(HOME, dollars)];
+        organize(vec![owned(
+            Category,
+            leg(REFUND),
+            LegValueV1::Amounts(portions),
+        )])
+    };
+    command(&f, &mut pairs, &page, UNEVEN_SPLIT, split(30)).await;
+    assert_eq!(pairs.last().unwrap()["response"]["kind"], "Error");
+    command(&f, &mut pairs, &page, EVEN_SPLIT, split(40)).await;
+    let page = read(&f, &mut pairs).await;
+    let grocer = LegValueRequestV1 {
+        legs: vec![leg(BREAD), leg(LAMP)],
+        ..owned(Party, leg(BREAD), named(GROCER))
+    };
+    let body = CommandBodyV1 {
+        protocol_version: ProtocolVersion,
+        dataset_id: support::id(1000),
+        command_id: fixture::id(NAME_PARTY),
+        expected_head: serde_json::from_value(page["processed_head"].clone()).unwrap(),
+        operation: organize(vec![grocer]),
+    };
+    exchange(&f, &mut pairs, RequestV1::Preview(body)).await;
+    pairs
+}
+
 /// The import journey's commands: the unrecorded setup and the import,
 /// whose receipt ID follows its command ID.
 const IMPORT_SETUP: u32 = 3860;
@@ -1370,6 +1527,15 @@ async fn cur_038_setup_fixture() {
 #[tokio::test(flavor = "multi_thread")]
 async fn cur_038_accounts_fixture() {
     matches_fixture("accounts-journey.json", &accounts_journey().await);
+}
+
+/// The organization journey's recorded pairs equal
+/// `fixtures/native/v1/organization-journey.json` byte for byte.
+#[tokio::test(flavor = "multi_thread")]
+async fn cur_038_organization_fixture() {
+    let dir = tempfile::tempdir().unwrap();
+    let pairs = organization_journey(&dir.path().join("organization.db")).await;
+    matches_fixture("organization-journey.json", &pairs);
 }
 
 /// The import journey's recorded pairs equal
