@@ -82,9 +82,9 @@ use currents_types::{
     evidence::{
         BalanceFacetKindV1, BalanceKindV1, CaptureBatch, CoverageStatus, EvidenceAllocationV1,
         EvidenceContent, HoldingsProfile, HoldingsSecurity, ImportContext, ImportFormat,
-        ImportReceiptV1, ImportResult, ImportRowIds, ObservationKind, ObservationVersionV1,
-        ParserProfile, RatesProfile, ReportedFieldV1, SourceAliasV1, SourceIdentityV1,
-        SyntheticHoldingRowV1, SyntheticHoldingsV1, SyntheticPriceRowV1, SyntheticRateRowV1,
+        ImportRowIds, ObservationKind, ObservationVersionV1, ParserProfile, RatesProfile,
+        ReportedFieldV1, SourceAliasV1, SourceIdentityV1, SyntheticHoldingRowV1,
+        SyntheticHoldingsV1, SyntheticPriceRowV1, SyntheticRateRowV1,
     },
     fx::{FxBasisV1, FxFeesV1, FxQuoteV1, FxRateTermsV1, FxRequestV1},
     ids::{
@@ -539,6 +539,7 @@ impl Generator {
                 AuthoritativeRecordV1::Dataset(mut d) => {
                     d.id = dataset();
                     d.household_timezone = SourceValue::Known(ZONE.into());
+                    d.household_calendar = calendar()?.calendar_data();
                     records.push(AuthoritativeRecordV1::Dataset(d));
                 }
                 AuthoritativeRecordV1::DatasetPolicy(_)
@@ -553,25 +554,9 @@ impl Generator {
             revision: RevisionV1::first(euro_catalog),
             units: vec![eur()],
         }));
+        // The definition's commit carries its household zone's bytes.
         let (_, tzif) = jiff_tzdb::get(ZONE).ok_or("no zone")?;
         let timezone = calendar()?.calendar_data().timezone_data;
-        let connection_id = generator.id();
-        records.push(AuthoritativeRecordV1::ImportReceipt(ImportReceiptV1 {
-            id: generator.id(),
-            source: SourceIdentityV1 {
-                source: "synthetic".into(),
-                connection_id,
-                device_id: None,
-            },
-            adapter_version: "synthetic-timezone/1".into(),
-            parser_version: "1".into(),
-            requested_coverage: vec![],
-            reported_coverage: vec![],
-            received_time: generator.today.instant("12:00:00")?,
-            result: ImportResult::Complete,
-            cursor: SourceValue::Absent,
-            contents: vec![timezone.clone()],
-        }));
         let evidence = vec![EvidenceContent {
             digest: timezone.digest,
             bytes: tzif.to_vec(),

@@ -600,6 +600,7 @@ pub(crate) const GATES: &[Gate] = &[
             "crates/currents-protocol/src/v1.rs",
             "crates/currents-protocol/tests/route_commands.rs",
             "crates/currents-service/src/planner.rs",
+            "crates/currents-service/src/service/calendar.rs",
             "crates/currents-service/tests/dataset_setup.rs",
             "crates/currents-service/tests/household_forecasts.rs",
             "crates/currents-service/tests/native_journeys.rs",
@@ -2131,6 +2132,7 @@ pub(crate) const SUITES: &[Suite] = &[
         "dataset_setup",
         "cur_038_",
         &[
+            "cur_038_dataset_calendar",
             "cur_038_dataset_query",
             "cur_038_dataset_setup",
             "cur_038_dataset_setup_refusals",

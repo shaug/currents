@@ -6999,6 +6999,49 @@
             "value": {
               "additionalProperties": false,
               "properties": {
+                "household_calendar": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "timezone": {
+                      "maxLength": 1048576,
+                      "type": "string"
+                    },
+                    "timezone_data": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "byte_count": {
+                          "maxLength": 20,
+                          "pattern": "^(0|[1-9][0-9]{0,19})$",
+                          "type": "string"
+                        },
+                        "digest": {
+                          "pattern": "^[0-9a-f]{64}$",
+                          "type": "string"
+                        },
+                        "media_type": {
+                          "maxLength": 1048576,
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "digest",
+                        "byte_count",
+                        "media_type"
+                      ],
+                      "type": "object"
+                    },
+                    "timezone_data_version": {
+                      "maxLength": 1048576,
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "timezone",
+                    "timezone_data_version",
+                    "timezone_data"
+                  ],
+                  "type": "object"
+                },
                 "household_timezone": {
                   "oneOf": [
                     {
@@ -7105,6 +7148,7 @@
               "required": [
                 "id",
                 "household_timezone",
+                "household_calendar",
                 "reporting_currency",
                 "unit_catalog"
               ],
@@ -63149,6 +63193,49 @@
                   "value": {
                     "additionalProperties": false,
                     "properties": {
+                      "household_calendar": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "timezone": {
+                            "maxLength": 1048576,
+                            "type": "string"
+                          },
+                          "timezone_data": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "byte_count": {
+                                "maxLength": 20,
+                                "pattern": "^(0|[1-9][0-9]{0,19})$",
+                                "type": "string"
+                              },
+                              "digest": {
+                                "pattern": "^[0-9a-f]{64}$",
+                                "type": "string"
+                              },
+                              "media_type": {
+                                "maxLength": 1048576,
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "digest",
+                              "byte_count",
+                              "media_type"
+                            ],
+                            "type": "object"
+                          },
+                          "timezone_data_version": {
+                            "maxLength": 1048576,
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "timezone",
+                          "timezone_data_version",
+                          "timezone_data"
+                        ],
+                        "type": "object"
+                      },
                       "household_timezone": {
                         "oneOf": [
                           {
@@ -63255,6 +63342,7 @@
                     "required": [
                       "id",
                       "household_timezone",
+                      "household_calendar",
                       "reporting_currency",
                       "unit_catalog"
                     ],
@@ -83471,6 +83559,49 @@
                   "value": {
                     "additionalProperties": false,
                     "properties": {
+                      "household_calendar": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "timezone": {
+                            "maxLength": 1048576,
+                            "type": "string"
+                          },
+                          "timezone_data": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "byte_count": {
+                                "maxLength": 20,
+                                "pattern": "^(0|[1-9][0-9]{0,19})$",
+                                "type": "string"
+                              },
+                              "digest": {
+                                "pattern": "^[0-9a-f]{64}$",
+                                "type": "string"
+                              },
+                              "media_type": {
+                                "maxLength": 1048576,
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "digest",
+                              "byte_count",
+                              "media_type"
+                            ],
+                            "type": "object"
+                          },
+                          "timezone_data_version": {
+                            "maxLength": 1048576,
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "timezone",
+                          "timezone_data_version",
+                          "timezone_data"
+                        ],
+                        "type": "object"
+                      },
                       "household_timezone": {
                         "oneOf": [
                           {
@@ -83577,6 +83708,7 @@
                     "required": [
                       "id",
                       "household_timezone",
+                      "household_calendar",
                       "reporting_currency",
                       "unit_catalog"
                     ],
@@ -126910,6 +127042,49 @@
                     "definition": {
                       "additionalProperties": false,
                       "properties": {
+                        "household_calendar": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "timezone": {
+                              "maxLength": 1048576,
+                              "type": "string"
+                            },
+                            "timezone_data": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "byte_count": {
+                                  "maxLength": 20,
+                                  "pattern": "^(0|[1-9][0-9]{0,19})$",
+                                  "type": "string"
+                                },
+                                "digest": {
+                                  "pattern": "^[0-9a-f]{64}$",
+                                  "type": "string"
+                                },
+                                "media_type": {
+                                  "maxLength": 1048576,
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "digest",
+                                "byte_count",
+                                "media_type"
+                              ],
+                              "type": "object"
+                            },
+                            "timezone_data_version": {
+                              "maxLength": 1048576,
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "timezone",
+                            "timezone_data_version",
+                            "timezone_data"
+                          ],
+                          "type": "object"
+                        },
                         "household_timezone": {
                           "oneOf": [
                             {
@@ -127016,6 +127191,7 @@
                       "required": [
                         "id",
                         "household_timezone",
+                        "household_calendar",
                         "reporting_currency",
                         "unit_catalog"
                       ],
@@ -218465,6 +218641,49 @@
                             "definition": {
                               "additionalProperties": false,
                               "properties": {
+                                "household_calendar": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "timezone": {
+                                      "maxLength": 1048576,
+                                      "type": "string"
+                                    },
+                                    "timezone_data": {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "byte_count": {
+                                          "maxLength": 20,
+                                          "pattern": "^(0|[1-9][0-9]{0,19})$",
+                                          "type": "string"
+                                        },
+                                        "digest": {
+                                          "pattern": "^[0-9a-f]{64}$",
+                                          "type": "string"
+                                        },
+                                        "media_type": {
+                                          "maxLength": 1048576,
+                                          "type": "string"
+                                        }
+                                      },
+                                      "required": [
+                                        "digest",
+                                        "byte_count",
+                                        "media_type"
+                                      ],
+                                      "type": "object"
+                                    },
+                                    "timezone_data_version": {
+                                      "maxLength": 1048576,
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "timezone",
+                                    "timezone_data_version",
+                                    "timezone_data"
+                                  ],
+                                  "type": "object"
+                                },
                                 "household_timezone": {
                                   "oneOf": [
                                     {
@@ -218571,6 +218790,7 @@
                               "required": [
                                 "id",
                                 "household_timezone",
+                                "household_calendar",
                                 "reporting_currency",
                                 "unit_catalog"
                               ],
