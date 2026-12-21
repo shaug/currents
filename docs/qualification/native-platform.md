@@ -64,7 +64,8 @@ tests` JSON, rejects missing/skipped/failed or duplicate test cases, and require
 `cur_038_accounts()`, `cur_038_account_revisions()`, `cur_038_import()`,
 `cur_038_adoption()`, `cur_038_loan_payment()`, `cur_038_manual_values()`,
 `cur_038_forecast()`, `cur_038_planning()`, `cur_038_reconciliation()`,
-`cur_038_backup_host()` and `cur_038_backup_helper()`. The
+`cur_038_investments()`, `cur_038_backup_host()` and
+`cur_038_backup_helper()`. The
 `CurrentsSynthetic` plan turns on Address
 Sanitizer for every test it runs. A macOS entry without exactly one
 `rust_build` receipt that has those arguments and exit 0 fails evaluation. The
@@ -457,6 +458,18 @@ of a Balance `EvaluateReconciliation`, then one `Submit`; the claim shows
 "Partially supported", a 20.00 USD difference and its reason, with Dispute and
 no Confirm, and Dispute sends the owner's reason. The Claims list shows all
 three claims as `QueryClaims` gives them. It opens no dataset.
+`cur_038_investments()` in `native/Tests/InvestmentTests.swift` replays
+`fixtures/native/v1/investments-journey.json`, which
+`cur_038_investments_fixture` records: brokerage cash of 3,000.00 USD, 10
+SYNA bought for 1,000.00 USD and priced at 111.00, 25 SYNA opened with an
+unknown cost, and 6 SYNB split 2-for-1 whose only price is on basis 1. Each
+valuation, allocation and unrealized query names the reporting currency
+from `QueryDataset`. The cash, SYNA and SYNB rows match the valuation, and
+the SYNB row reads "Unknown value: the latest price is for basis 1 and the
+holding is on basis 2". The lot of the 25 SYNA reads "Unknown basis"
+and its unrealized amount "Unavailable: a lot has an unknown cost". Selecting
+another account while the first answer is out shows only the second
+account's rows. It opens no dataset.
 None of these tests proves a real Keychain, LocalAuthentication, signing
 identity, launch by launchd or registration with macOS.
 `CurrentsPlatform`, `CurrentsClient`, the CurrentsApp and CurrentsOwner

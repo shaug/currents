@@ -3,7 +3,7 @@
 //! the setup a client reads back.
 use crate::catalog::incomplete;
 use crate::dependencies::stale;
-use crate::policy::dataset;
+use crate::policy::{PolicyEngine, dataset};
 use currents_types::{
     accounting::{BookkeepingFallbackV1, DateConversionPolicyV1, DateConversionV1},
     errors::EngineError,
@@ -13,12 +13,12 @@ use currents_types::{
     planning::ForecastCalendarDataV1,
     policy::{
         DatasetDefinitionV1, DatasetPolicyV1, DatasetV1, DatePolicyReferenceV1, DeclareCurrencyV1,
-        DefineDatasetV1, PolicyReferenceV1,
+        DefineDatasetV1, PolicyReferenceV1, PolicySettingV1,
     },
     records::{AuthoritativeRecordV1, RevisionV1},
     results::{AccountingIntent, DecisionPlan, MetadataDeclarationV1},
     state::{DomainState, Revised},
-    time::{ReadBasis, SourceValue},
+    time::{DateBasis, ReadBasis, SourceValue},
 };
 use sha2::{Digest as _, Sha256};
 use std::collections::BTreeSet;
@@ -148,12 +148,15 @@ impl DatasetEngine {
         crate::catalog::new_unit(state, request.unit_catalog, unit)
     }
 
-    /// The setup of the dataset `state` holds: its definition, and the
+    /// The setup of the dataset `state` holds: its definition, the
     /// identity and latest version of its dataset policy and of its date
-    /// conversion policy. A basis other than `state`'s commit is stale. A
-    /// state without a definition or either policy is incomplete, and one
-    /// with a second identity of either policy is refused on that policy's
-    /// field.
+    /// conversion policy, and the reporting currency that governs on the
+    /// basis's effective end day: the highest-version policy revision in
+    /// effect then that sets one, or else the definition's. A basis other
+    /// than `state`'s commit is stale. A state without a definition or
+    /// either policy is incomplete, and one with a second identity of
+    /// either policy is refused on that policy's field. A basis with no
+    /// effective end day is refused on `basis.effective_scope`.
     pub fn query(state: &DomainState, basis: &ReadBasis) -> Result<DatasetV1, EngineError> {
         if basis.through_commit != state.through() {
             return Err(stale());
@@ -161,7 +164,17 @@ impl DatasetEngine {
         let definition = dataset(state)?.clone();
         let policy = latest::<DatasetPolicyV1>(state, "dataset_policy")?;
         let date_policy = latest::<DateConversionPolicyV1>(state, "date_conversion_policy")?;
+        let (Some(day), DateBasis::Effective) =
+            (basis.effective_scope.end, basis.effective_scope.basis)
+        else {
+            return Err(EngineError::refused("basis.effective_scope"));
+        };
+        let reporting_currency = match PolicyEngine::governing(state, day)?.reporting_currency {
+            PolicySettingV1::NotSet => SourceValue::Known(definition.reporting_currency),
+            PolicySettingV1::Set { value, .. } => value,
+        };
         Ok(DatasetV1 {
+            reporting_currency,
             definition,
             dataset_policy: PolicyReferenceV1 {
                 identity: policy.identity,
