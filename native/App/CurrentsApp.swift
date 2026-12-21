@@ -3,7 +3,8 @@ import CurrentsTransport
 import SwiftUI
 
 /// The Mac app: one window that shows the owner's status, a new dataset's
-/// setup or else the accounts, their positions and evidence, the review
+/// setup or else the accounts, their positions, evidence and
+/// reconciliation, the review
 /// inbox, the register, reports and the imported rows, and a sheet for each
 /// change it makes. It reaches the owner only through
 /// `XPCClient` as the `app` kind, and it restores no window content at launch.
@@ -24,6 +25,9 @@ struct CurrentsApp: App {
     @State private var imports: ImportModel
     @State private var importing = false
     @State private var importedRows: ImportedRowsModel
+    @State private var reconciliation: ReconciliationModel
+    /// Whether the detail shows the selected account's reconciliation.
+    @State private var reconciling = false
     @State private var selection: Sidebar?
     /// The row whose evidence the detail shows, and the basis it read at.
     @State private var opened: (row: PositionRow, basis: ReadBasis)?
@@ -79,6 +83,7 @@ struct CurrentsApp: App {
         _importedRows = State(initialValue: ImportedRowsModel(
             read: read, directory: directory, flow: commands, newID: newRecordID
         ))
+        _reconciliation = State(initialValue: ReconciliationModel(read: read, directory: directory, flow: commands))
     }
 
     /// The bundled authorization helper. Over a `FixtureLink`, which has no
@@ -108,7 +113,7 @@ struct CurrentsApp: App {
     var body: some Scene {
         Window("Currents", id: "main") {
             NavigationSplitView { sidebar } detail: { detail }
-            .onChange(of: selection) { opened = nil }
+            .onChange(of: selection) { (opened, reconciling) = (nil, false) }
             .onChange(of: commands.state) {
                 Task {
                     await setup.afterCommand()
@@ -116,6 +121,7 @@ struct CurrentsApp: App {
                     await imports.afterCommand()
                     if await importedRows.afterCommand() { await positions.load(effectiveEnd: today) }
                     await review.afterCommand()
+                    await reconciliation.afterCommand()
                 }
             }
             .task {
@@ -150,6 +156,12 @@ struct CurrentsApp: App {
                     .disabled(directory.reading.value == nil || setup.needed || commands.state != .idle)
                 Button("New Account…") { addingAccount = true }
                     .disabled(directory.reading.value == nil || setup.needed || commands.state != .idle)
+                Button("Reconcile Account…") {
+                    guard let account = reconcilable else { return }
+                    (opened, reconciling) = (nil, true)
+                    Task { await reconciliation.open(account: account, effectiveEnd: today) }
+                }
+                .disabled(reconcilable == nil || commands.state != .idle)
                 Button("Import File…") {
                     importing = true
                     Task { await imports.loadFormats(effectiveEnd: today) }
@@ -247,9 +259,19 @@ struct CurrentsApp: App {
         }
     }
 
-    /// The opened row's evidence, or else the selected account's positions.
+    /// The selected account's reconciliation, the opened row's evidence, or
+    /// else the selected account's positions.
     @ViewBuilder private var positionsOrEvidence: some View {
-        if let opened, let component = opened.row.component {
+        if reconciling {
+            ReconciliationView(model: reconciliation, today: today, idle: commands.state == .idle) { action in
+                Task {
+                    await read(after: action)
+                    await reconciliation.load()
+                }
+            } done: {
+                reconciling = false
+            }
+        } else if let opened, let component = opened.row.component {
             EvidenceView(model: explanation, row: opened.row) { self.opened = nil } perform: { action in
                 Task {
                     guard action == .retry else { return await read(after: action) }
@@ -263,6 +285,12 @@ struct CurrentsApp: App {
                 Task { await read(after: action) }
             }
         }
+    }
+
+    /// The account the sidebar selects, which Reconcile Account opens, or
+    /// nil.
+    private var reconcilable: UUID? {
+        if case .account(let id) = selection { id } else { nil }
     }
 
     /// Where the positions' and the inbox's effective scope ends: the
