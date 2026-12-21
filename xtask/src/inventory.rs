@@ -2117,6 +2117,13 @@ pub(crate) const SUITES: &[Suite] = &[
     ),
     Suite::exact(
         "CUR-038",
+        "currents-service",
+        "staging",
+        "cur_038_",
+        &["cur_038_import_rows"],
+    ),
+    Suite::exact(
+        "CUR-038",
         "currents-protocol",
         "route_commands",
         "cur_038_",

@@ -13,8 +13,8 @@ mod support;
 #[allow(dead_code)]
 mod support_financial;
 use currents_protocol::{
-    CommandBodyV1, EvidenceBytesV1, EvidenceChunkV1, OperationV1, RequestV1, ResponseV1, decode,
-    encode_request,
+    CommandBodyV1, EvidenceBytesV1, EvidenceChunkV1, MAX_EVIDENCE_CHUNK_BYTES, OperationV1,
+    QueryOutputV1, QueryV1, RequestV1, ResponseV1, UnadoptedQueryV1, decode, encode_request,
 };
 use currents_service::{self as service_api, DomainPlanner};
 use currents_types::{
@@ -55,12 +55,12 @@ fn digest(bytes: &[u8]) -> Digest {
 
 /// The service's answer to `request`, decoded.
 async fn send(f: &Fixture, request: &RequestV1) -> Result<ResponseV1, EngineError> {
-    let answer: ResponseV1 = decode(
-        &f.service
-            .dispatch(f.ctx(), &encode_request(request).unwrap())
-            .await,
-    )
-    .unwrap();
+    dispatch(f, &encode_request(request).unwrap()).await
+}
+
+/// The service's answer to the request `bytes` encode, decoded.
+async fn dispatch(f: &Fixture, bytes: &[u8]) -> Result<ResponseV1, EngineError> {
+    let answer: ResponseV1 = decode(&f.service.dispatch(f.ctx(), bytes).await).unwrap();
     match answer {
         ResponseV1::Error(error) => Err(error),
         answer => Ok(answer),
@@ -92,11 +92,15 @@ async fn chunk(
     }
 }
 
-/// Stages all of `bytes` in one chunk and returns its digest.
+/// Stages all of `bytes` in chunks of the largest size and returns its
+/// digest.
 async fn stage(f: &Fixture, bytes: &[u8]) -> Digest {
     let file = digest(bytes);
-    let received = chunk(f, file, bytes.len(), 0, bytes).await.unwrap();
-    assert_eq!(received, Count(bytes.len() as u64));
+    for (n, part) in bytes.chunks(MAX_EVIDENCE_CHUNK_BYTES).enumerate() {
+        let offset = n * MAX_EVIDENCE_CHUNK_BYTES;
+        let received = chunk(f, file, bytes.len(), offset, part).await.unwrap();
+        assert_eq!(received, Count((offset + part.len()) as u64));
+    }
     file
 }
 
@@ -108,8 +112,8 @@ fn csv_profile(unit: u32) -> ImportProfileV1 {
 }
 
 /// Command `n`: a `PublishImport` of the staged file `file` as `profile`,
-/// with `rows` rows, under receipt `n`.
-fn import(f: &Fixture, n: u32, file: Digest, profile: ImportProfileV1, rows: u64) -> CommandBodyV1 {
+/// under receipt `n`.
+fn import(f: &Fixture, n: u32, file: Digest, profile: ImportProfileV1) -> CommandBodyV1 {
     let mut body = f.body(n.into());
     body.expected_head = f.state().through();
     body.operation = OperationV1::PublishImport(PublishImportV1 {
@@ -126,7 +130,6 @@ fn import(f: &Fixture, n: u32, file: Digest, profile: ImportProfileV1, rows: u64
                 },
                 captured_at: serde_json::from_str("\"2026-11-01T12:00:00Z\"").unwrap(),
                 coverage: vec![],
-                rows: Count(rows),
             },
         }),
     });
@@ -216,9 +219,9 @@ async fn a_file_whose_digest_differs_is_refused() {
     let bytes = csv("mismatched", 3);
     let claimed = digest(b"another file");
     refuses(chunk(&f, claimed, bytes.len(), 0, &bytes).await, "file");
-    let named = import(&f, 41_000, claimed, csv_profile(USD), 3);
+    let named = import(&f, 41_000, claimed, csv_profile(USD));
     refuses(preview(&f, &named).await, "staged_batch_digest");
-    let earlier = import(&f, 41_100, earlier, csv_profile(USD), 3);
+    let earlier = import(&f, 41_100, earlier, csv_profile(USD));
     assert!(matches!(
         preview(&f, &earlier).await,
         Ok(ResponseV1::Preview(_))
@@ -247,7 +250,7 @@ async fn a_staged_csv_previews_and_commits() {
     let dir = tempfile::tempdir().unwrap();
     let (f, _) = bootstrap(&dir.path().join("csv.db")).await;
     let file = stage(&f, &csv("csv", 3)).await;
-    let effects = commit(&f, &import(&f, 42_000, file, csv_profile(USD), 3), 3).await;
+    let effects = commit(&f, &import(&f, 42_000, file, csv_profile(USD)), 3).await;
     // Each row's observation and product, and the receipt.
     assert_eq!(effects.len(), 7);
     f.service.close().await.unwrap();
@@ -270,7 +273,7 @@ async fn staged_holdings_and_rates_preview_and_commit() {
     let profile = ImportProfileV1::SyntheticRates(RatesProfileV1 {
         currencies: vec![fixture::id::<UnitId>(USD), fixture::id(EUR)],
     });
-    let effects = commit(&f, &import(&f, 43_000, file, profile, 4), 4).await;
+    let effects = commit(&f, &import(&f, 43_000, file, profile), 4).await;
     let rates = effects
         .iter()
         .filter_map(|id| f.state().records().get(id).cloned());
@@ -293,7 +296,7 @@ async fn staged_holdings_and_rates_preview_and_commit() {
         currency: fixture::id(USD),
         securities: vec![],
     });
-    let effects = commit(&f, &import(&f, 43_100, file, profile, 2), 2).await;
+    let effects = commit(&f, &import(&f, 43_100, file, profile), 2).await;
     let snapshots = effects
         .iter()
         .filter_map(|id| f.state().records().get(id).cloned());
@@ -307,14 +310,12 @@ async fn staged_holdings_and_rates_preview_and_commit() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_profile_or_row_count_that_disagrees_is_refused() {
+async fn a_disagreeing_profile_is_refused() {
     let dir = tempfile::tempdir().unwrap();
     let (f, _) = bootstrap(&dir.path().join("disagrees.db")).await;
     let file = stage(&f, &csv("disagrees", 3)).await;
-    let unknown = import(&f, 44_000, file, csv_profile(77), 3);
+    let unknown = import(&f, 44_000, file, csv_profile(77));
     refuses(preview(&f, &unknown).await, "profile");
-    let short = import(&f, 44_100, file, csv_profile(USD), 2);
-    refuses(preview(&f, &short).await, ErrorClass::InvalidReference);
     f.service.close().await.unwrap();
 }
 
@@ -323,13 +324,13 @@ async fn completing_a_second_file_discards_the_first() {
     let dir = tempfile::tempdir().unwrap();
     let (f, _) = bootstrap(&dir.path().join("second.db")).await;
     let first = stage(&f, &csv("first", 3)).await;
-    let previewed = import(&f, 45_000, first, csv_profile(USD), 3);
+    let previewed = import(&f, 45_000, first, csv_profile(USD));
     assert!(matches!(
         preview(&f, &previewed).await,
         Ok(ResponseV1::Preview(_))
     ));
     stage(&f, &csv("second", 3)).await;
-    let late = import(&f, 45_100, first, csv_profile(USD), 3);
+    let late = import(&f, 45_100, first, csv_profile(USD));
     refuses(preview(&f, &late).await, "staged_batch_digest");
     // The preview keeps its parsed capture, so its submit still commits.
     submitted(&f, &previewed).await;
@@ -345,7 +346,119 @@ async fn a_reopen_forgets_staged_files() {
     f.service.close().await.unwrap();
     f.service = f.reopen().await;
     support::recover_service(&f.service).await;
-    let body = import(&f, 46_000, file, csv_profile(USD), 3);
+    let body = import(&f, 46_000, file, csv_profile(USD));
     refuses(preview(&f, &body).await, "staged_batch_digest");
+    f.service.close().await.unwrap();
+}
+
+/// The `request` bytes with `rows` in the import context, as a client that
+/// still counts the rows would send them.
+fn with_rows(request: &RequestV1) -> Vec<u8> {
+    let mut value: serde_json::Value =
+        serde_json::from_slice(&encode_request(request).unwrap()).unwrap();
+    let body = match request {
+        RequestV1::Submit { .. } => "/value/body",
+        _ => "/value",
+    };
+    let context = value
+        .pointer_mut(&format!("{body}/operation/value/staged/context"))
+        .unwrap();
+    context["rows"] = "3".into();
+    serde_json::to_vec(&value).unwrap()
+}
+
+/// The owner counts a staged file's rows under its profile: a CSV, a
+/// holdings snapshot and a rates file publish one observation for each row
+/// they hold. A context that sends a count does not decode, and a file
+/// over the parser's limit is refused. Neither commits.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn cur_038_import_rows() {
+    let dir = tempfile::tempdir().unwrap();
+    let eur = UnitDefinition {
+        id: fixture::id(EUR),
+        exponent: 2,
+        native_code: "EUR".into(),
+        kind: UnitKind::Currency,
+    };
+    let path = dir.path().join("rows.db");
+    let planner = Arc::new(DomainPlanner);
+    let (mut f, _) = bootstrap_genesis(&path, &[], |_, _, _| {}, planner, &[eur]).await;
+
+    let file = stage(&f, &csv("counted", 3)).await;
+    let counted = import(&f, 47_000, file, csv_profile(USD));
+    let effects = commit(&f, &counted, 3).await;
+    let query = QueryV1::QueryUnadopted(UnadoptedQueryV1 {
+        basis: f.basis(f.state().through()),
+        page_cursor: None,
+    });
+    let QueryOutputV1::Unadopted(page) = f.service.query(f.ctx(), query).await.unwrap().output
+    else {
+        panic!("an unadopted page")
+    };
+    assert_eq!(page.rows.len(), 3);
+    assert!(
+        (page.rows.iter()).all(|row| effects.contains(&row.observation.into())),
+        "{page:?}"
+    );
+
+    // Account 6100 is the snapshot's scope.
+    let mut account = fixture::catalog();
+    account.revision_id = fixture::id(6102);
+    account.catalog.component_id = fixture::id(6101);
+    account.catalog.account_id = fixture::id(6100);
+    account.ownership.account_id = fixture::id(6100);
+    submit(&mut f, 47_050, OperationV1::SetAccountCatalog(account)).await;
+    let holdings = br#"{
+  "as_of": "2026-11-29",
+  "scope": ["00000000-0000-0000-0000-000000006100"],
+  "completeness": "Partial",
+  "market_value": null,
+  "positions": [
+    {"source": "synthetic-broker", "identifier": "SYN-0001", "symbol": "SYNA", "quantity": "10", "market_value": null},
+    {"source": "synthetic-broker", "identifier": "SYN-0002", "symbol": "SYNB", "quantity": "4", "market_value": null}
+  ],
+  "prices": [
+    {"source": "synthetic-broker", "identifier": "SYN-0001", "venue": "synthetic-exchange", "price": "25.00", "currency": "USD", "observed": "2026-11-29", "precision": 2, "basis": 1}
+  ]
+}"#;
+    let file = stage(&f, holdings).await;
+    let profile = ImportProfileV1::SyntheticHoldings(HoldingsProfileV1 {
+        currency: fixture::id(USD),
+        securities: vec![],
+    });
+    commit(&f, &import(&f, 47_100, file, profile), 3).await;
+    let rates = br#"[
+  {"base": "EUR", "quote": "USD", "rate": "1.08", "observed": "2026-11-05", "venue": "synthetic-bank", "precision": 4},
+  {"base": "EUR", "quote": "USD", "rate": "1.10", "observed": "2026-11-10", "venue": "synthetic-bank", "precision": 4}
+]"#;
+    let file = stage(&f, rates).await;
+    let profile = ImportProfileV1::SyntheticRates(RatesProfileV1 {
+        currencies: vec![fixture::id::<UnitId>(USD), fixture::id(EUR)],
+    });
+    commit(&f, &import(&f, 47_200, file, profile), 2).await;
+
+    let head = f.state().through();
+    let file = stage(&f, &csv("sent", 3)).await;
+    let sent = import(&f, 47_300, file, csv_profile(USD));
+    let previewed = RequestV1::Preview(sent.clone());
+    refuses(
+        dispatch(&f, &with_rows(&previewed)).await,
+        ErrorClass::InvalidReference,
+    );
+    preview(&f, &sent).await.unwrap();
+    let submitted = RequestV1::Submit {
+        body: sent.clone(),
+        authorization: f.approval(&sent),
+    };
+    refuses(
+        dispatch(&f, &with_rows(&submitted)).await,
+        ErrorClass::InvalidReference,
+    );
+    assert_eq!(f.state().through(), head);
+
+    let file = stage(&f, &csv("over", 9_999)).await;
+    let over = import(&f, 47_400, file, csv_profile(USD));
+    refuses(preview(&f, &over).await, ErrorClass::InvalidReference);
+    assert_eq!(f.state().through(), head);
     f.service.close().await.unwrap();
 }
