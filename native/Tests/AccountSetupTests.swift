@@ -5,9 +5,11 @@ import Foundation
 import Testing
 
 // CUR-038: a new account over the accounts journey the Rust test
-// `cur_038_accounts_fixture` records, and a rename and a close over the
-// account revisions journey `cur_038_account_revisions_fixture` records,
-// each with a fake helper. These tests open no dataset.
+// `cur_038_accounts_fixture` records, new internal accounts over the
+// internal accounts journey `cur_038_internal_accounts_fixture` records, and
+// a rename and a close over the account revisions journey
+// `cur_038_account_revisions_fixture` records, each with a fake helper.
+// These tests open no dataset.
 
 /// A helper that approves every preview.
 private struct Approving: ApprovalLauncher {
@@ -86,6 +88,86 @@ private func object(_ data: Data) -> NSDictionary? {
     #expect(row.text.contains("Unknown opening"))
     #expect(await link.requests.compactMap(object) == recorded)
     #expect(accounts.name.isEmpty && accounts.share.isEmpty && accounts.currency == nil)
+}
+
+@MainActor @Test func cur_038_internal_accounts() async throws {
+    let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+        .appendingPathComponent("../../fixtures/native/v1/internal-accounts-journey.json").standardized
+    let pairs = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [NSDictionary])
+    let recorded = pairs.compactMap { $0["request"] as? NSDictionary }
+    let link = try FixtureLink(contentsOf: url)
+    // Each new account's, component's and catalog revision's IDs.
+    #expect(link.commands.count == 3 && link.records.count == 9)
+    let read = ReadClient(link: link, clock: { Date(timeIntervalSince1970: 1_794_744_000) })
+    let directory = DirectoryModel(read: read)
+    var commands = link.commands.makeIterator(), records = link.records.makeIterator()
+    let flow = CommandFlow(read: read, link: link, launcher: Approving(), newID: { commands.next() ?? UUID() })
+    let accounts = AccountSetupModel(read: read, directory: directory, flow: flow, newID: { records.next() ?? UUID() })
+    await directory.load()
+    let usd = try #require(accounts.currencies.first { $0.nativeCode == "USD" })
+
+    // An Internal account offers every class. With no role or no share,
+    // Create is disabled and sends nothing.
+    accounts.kind = .internal
+    #expect(accounts.classes.map(\.rawValue) == ["Asset", "Liability", "Equity", "Income", "Expense"])
+    (accounts.name, accounts.accountClass, accounts.currency, accounts.start) = ("Synthetic dining", .expense, usd.unitID, "2026-01-01")
+    #expect(accounts.role == nil && accounts.share.isEmpty)
+    for (role, share) in [(nil, ""), (.expenseFlow, ""), (nil, "1")] as [(AccountSetupModel.ControlRole?, String)] {
+        (accounts.role, accounts.share) = (role, share)
+        #expect(!accounts.ready)
+        await accounts.create()
+    }
+    #expect(await link.requests.count == 1 && flow.state == .idle)
+
+    // Create previews the form's account, and once the helper approves,
+    // submits it. It answers the preview's operation.
+    let create = { (name: String, role: AccountSetupModel.ControlRole, type: AccountSetupModel.AccountClass) async throws -> NSDictionary in
+        (accounts.kind, accounts.name, accounts.role, accounts.accountClass) = (.internal, name, role, type)
+        (accounts.currency, accounts.share, accounts.start) = (usd.unitID, "1", "2026-01-01")
+        #expect(accounts.ready)
+        let before = await link.requests.count
+        await accounts.create()
+        let sent = await link.requests.compactMap(object)
+        #expect(sent.count == before + 1 && sent.last?["kind"] as? String == "Preview")
+        return try #require(sent.last?.value(forKeyPath: "value.operation") as? NSDictionary)
+    }
+
+    // "Synthetic dining" and "Synthetic unresolved" each send one `Preview`
+    // of `SetAccountCatalog` with origin `Internal` and the form's values,
+    // then one `Submit`, and the sidebar then lists them.
+    for (name, role, type, sign) in [
+        ("Synthetic dining", .expenseFlow, .expense, "Debit"), ("Synthetic unresolved", .unresolvedEquity, .equity, "Credit")
+    ] as [(String, AccountSetupModel.ControlRole, AccountSetupModel.AccountClass, String)] {
+        let request = try await create(name, role, type)
+        #expect(flow.state == .previewed)
+        await flow.approve()
+        #expect(await accounts.afterCommand())
+        #expect(await link.requests.compactMap(object).suffix(2).map { $0["kind"] as? String } == ["Submit", "Directory"])
+        #expect(request["kind"] as? String == "SetAccountCatalog")
+        let catalog = try #require(request.value(forKeyPath: "value.catalog") as? NSDictionary)
+        #expect(catalog["display_name"] as? String == name && catalog["account_class"] as? String == type.rawValue)
+        #expect(catalog["normal_sign"] as? String == sign && catalog["unit_id"] as? String == usd.unitID.uuidString.lowercased())
+        #expect(request.value(forKeyPath: "value.ownership.share") as? NSDictionary == ["numerator": "1", "denominator": "1"])
+        #expect(request.value(forKeyPath: "value.origin") as? NSDictionary == [
+            "kind": "Internal",
+            "value": ["role": role.rawValue, "created_at": ["kind": "Date", "civil": "2026-01-01", "original_text": "2026-01-01"]]
+        ])
+        #expect(directory.reading.value?.accounts.contains { $0.displayName == name } == true)
+        #expect(accounts.name.isEmpty && accounts.role == nil && accounts.share.isEmpty && accounts.start.isEmpty)
+    }
+    #expect(directory.reading.value?.accounts.map(\.displayName) == ["Synthetic dining", "Synthetic unresolved"])
+
+    // `ExpenseFlow` with class Asset gets the owner's refusal at
+    // `catalog.account_class`: the form stays, marks the class field and
+    // sends no `Submit`. Dismissing it drops the refused preview.
+    let refused = try await create("Synthetic misfiled", .expenseFlow, .asset)
+    #expect(refused.value(forKeyPath: "value.origin.value.role") as? String == "ExpenseFlow")
+    guard case .stopped(.refused(let refusal)) = flow.state else { return #expect(Bool(false), "the owner refuses") }
+    #expect(refusal.field == "catalog.account_class" && accounts.refusedField == "catalog.account_class")
+    #expect(accounts.name == "Synthetic misfiled" && accounts.role == .expenseFlow && accounts.accountClass == .asset)
+    accounts.dismiss()
+    #expect(flow.state == .idle && accounts.stopped == nil)
+    #expect(await link.requests.compactMap(object) == recorded)
 }
 
 /// Checks that `request` is a `SetAccountCatalog` revision of `entry`, a

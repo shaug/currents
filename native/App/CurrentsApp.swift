@@ -150,10 +150,10 @@ struct CurrentsApp: App {
                 await positions.load(effectiveEnd: today)
                 await accounts.loadCatalog(effectiveEnd: today)
             }
-            // The Adopt as Loan Payment sheet and the planning editor show
-            // their own refusals.
+            // The Adopt as Loan Payment sheet, the planning editor and the
+            // New Account sheet show their own refusals.
             .sheet(isPresented: Binding {
-                commands.state != .idle && importedRows.loanPayment == nil && planning.editor == nil
+                commands.state != .idle && importedRows.loanPayment == nil && planning.editor == nil && !addingAccount
             } set: {
                 if !$0 { _ = commands.close() }
             }) {

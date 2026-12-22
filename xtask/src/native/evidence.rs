@@ -116,6 +116,7 @@ pub(super) const MACOS_TESTS: &[&str] = &[
     "cur_037_history_trends()",
     "cur_038_setup()",
     "cur_038_accounts()",
+    "cur_038_internal_accounts()",
     "cur_038_account_revisions()",
     "cur_038_import()",
     "cur_038_adoption()",

@@ -2,19 +2,40 @@ import CurrentsTransport
 import Foundation
 import Observation
 
-/// A new External account: its name, class, currency and the household's
-/// ownership share. Create previews one `SetAccountCatalog` through
-/// `CommandFlow`, and the approval sheet does the rest. Rename and Close
-/// preview a revision of an account's current catalog entry the same way.
+/// A new account: its name, class, currency and the household's ownership
+/// share, and for an Internal account its control role and the date it
+/// starts. Create previews one `SetAccountCatalog` through `CommandFlow`,
+/// and the approval sheet does the rest. Rename and Close preview a
+/// revision of an account's current catalog entry the same way.
 @MainActor @Observable
 public final class AccountSetupModel {
-    /// The classes an External account can have, as the engine names them.
-    public enum AccountClass: String, CaseIterable, Sendable {
-        case asset = "Asset", liability = "Liability"
+    /// Whether the account holds outside money or is one of the household's
+    /// own control accounts.
+    public enum Kind: String, CaseIterable, Sendable {
+        case external = "External", `internal` = "Internal"
     }
 
+    /// The account classes, as the engine names them.
+    public enum AccountClass: String, CaseIterable, Sendable {
+        case asset = "Asset", liability = "Liability", equity = "Equity", income = "Income", expense = "Expense"
+    }
+
+    /// The control roles an Internal account can have, as the engine names
+    /// them.
+    public enum ControlRole: String, CaseIterable, Sendable {
+        case unresolvedEquity = "UnresolvedEquity", openingEquity = "OpeningEquity", incomeFlow = "IncomeFlow"
+        case expenseFlow = "ExpenseFlow", clearing = "Clearing", taxPrepayment = "TaxPrepayment"
+        case quantityControl = "QuantityControl", investmentCarrying = "InvestmentCarrying"
+        case disposalClearing = "DisposalClearing", exchangeControl = "ExchangeControl", realizedGain = "RealizedGain"
+    }
+
+    public var kind = Kind.external
     public var name = ""
     public var accountClass = AccountClass.asset
+    /// An Internal account's control role. It has no default.
+    public var role: ControlRole?
+    /// The date an Internal account starts, as YYYY-MM-DD.
+    public var start = ""
     /// The chosen currency unit's ID, or nil.
     public var currency: UUID?
     /// The ownership share as the owner types it, such as 1, 0.5 or 1/3.
@@ -25,6 +46,8 @@ public final class AccountSetupModel {
     /// Why the owner refused this model's last revision, when the account
     /// changed after the catalog was read; nil otherwise.
     public private(set) var changed: String?
+    /// Why the owner stopped this model's last Create, until the next one.
+    public private(set) var stopped: NotCurrent?
 
     @ObservationIgnored private let read: ReadClient
     @ObservationIgnored private let directory: DirectoryModel
@@ -53,22 +76,42 @@ public final class AccountSetupModel {
     /// 1, or nil.
     public var fraction: (numerator: Int, denominator: Int)? { Self.fraction(share) }
 
-    /// Whether Create can send: the account has a name, a listed currency
-    /// and a share from 0 to 1.
-    public var ready: Bool {
-        !name.trimmingCharacters(in: .whitespaces).isEmpty
-            && currencies.contains { $0.unitID == currency } && fraction != nil
+    /// The classes the class picker offers: Asset and Liability for an
+    /// External account, and every class for an Internal one, whose role
+    /// the engine checks the class against.
+    public var classes: [AccountClass] {
+        kind == .external ? [.asset, .liability] : AccountClass.allCases
     }
 
-    /// Previews `SetAccountCatalog` of a new open External account with no
-    /// aliases and no overlaps, or sends nothing unless `ready`. It draws
-    /// the account's ID, the component's, then the catalog revision's.
+    /// The field the owner's refusal of the last Create names, such as
+    /// `catalog.account_class`, or nil.
+    public var refusedField: String? {
+        if case .refused(let refusal)? = stopped { refusal.field } else { nil }
+    }
+
+    /// Whether Create can send: the account has a name, an offered class, a
+    /// listed currency and a share from 0 to 1, and an Internal account
+    /// also has a role and a start date.
+    public var ready: Bool {
+        !name.trimmingCharacters(in: .whitespaces).isEmpty && classes.contains(accountClass)
+            && currencies.contains { $0.unitID == currency } && fraction != nil
+            && (kind == .external || (role != nil && startDate != nil))
+    }
+
+    /// Previews `SetAccountCatalog` of a new open account with no aliases
+    /// and no overlaps, or sends nothing unless `ready`. It draws the
+    /// account's ID, the component's, then the catalog revision's.
     public func create() async {
         guard ready, let currency, let share = fraction else { return }
+        var origin: [String: Any] = ["kind": "External"]
+        if kind == .internal, let role, let day = startDate {
+            let created: [String: Any] = ["kind": "Date", "civil": day.text, "original_text": day.text]
+            origin = ["kind": "Internal", "value": ["role": role.rawValue, "created_at": created]]
+        }
         let (account, component, revision) = (text(newID()), text(newID()), text(newID()))
         let catalog: [String: Any] = [
             "account_id": account, "component_id": component, "account_class": accountClass.rawValue,
-            "unit_id": text(currency), "normal_sign": accountClass == .asset ? "Debit" : "Credit",
+            "unit_id": text(currency), "normal_sign": [.asset, .expense].contains(accountClass) ? "Debit" : "Credit",
             "aliases": [Any](), "lifecycle": "Open", "display_name": name
         ]
         let ownership: [String: Any] = [
@@ -77,9 +120,17 @@ public final class AccountSetupModel {
         ]
         let request: [String: Any] = [
             "revision_id": revision, "prior_revision": NSNull(), "catalog": catalog, "ownership": ownership,
-            "origin": ["kind": "External"], "overlaps": [Any]()
+            "origin": origin, "overlaps": [Any]()
         ]
+        stopped = nil
         await start(.create, request)
+    }
+
+    /// Drops the preview the owner stopped, so the flow is idle again, and
+    /// forgets why.
+    public func dismiss() {
+        if stopped != nil { flow.cancel() }
+        stopped = nil
     }
 
     /// Reads every page of the catalog at the directory's head, with an
@@ -118,18 +169,21 @@ public final class AccountSetupModel {
 
     /// Once this model's command commits, clears a new account's form,
     /// reads the directory and the catalog again and answers true. When the
-    /// owner refuses a revision on `prior_revision`, it reads the catalog
-    /// again and says the account changed. Once the command ends without
-    /// committing, it keeps the form and answers false.
+    /// owner stops a new account's preview, it keeps the form and says why.
+    /// When the owner refuses a revision on `prior_revision`, it reads the
+    /// catalog again and says the account changed. Once the command ends
+    /// without committing, it keeps the form and answers false.
     @discardableResult public func afterCommand() async -> Bool {
         guard let command = open else { return false }
         switch flow.state {
         case .committed:
             open = nil
-            if command == .create { (name, currency, share) = ("", nil, "") }
+            if command == .create { (name, currency, share, role, start) = ("", nil, "", nil, "") }
             await directory.load()
             if let end { await loadCatalog(effectiveEnd: end) }
             return true
+        case .stopped(let reason) where command == .create:
+            (open, stopped) = (nil, reason)
         case .stopped(.refused(let refusal)) where command == .revision && refusal.field == "prior_revision":
             open = nil
             changed = "The account changed after Currents read it. Check it and make the change again."
@@ -165,6 +219,9 @@ public final class AccountSetupModel {
         await flow.preview((try? JSONSerialization.data(withJSONObject: operation)) ?? Data())
         await afterCommand()
     }
+
+    /// The start date when the field holds one as YYYY-MM-DD, or nil.
+    private var startDate: CivilDate? { CivilDate(text: start.trimmingCharacters(in: .whitespaces)) }
 
     /// `text` as a fraction from 0 to 1 in lowest terms: a whole number, a
     /// decimal such as 0.25, or a ratio such as 1/3.

@@ -61,7 +61,8 @@ tests` JSON, rejects missing/skipped/failed or duplicate test cases, and require
 `cur_037_1()`, `cur_037_1_evidence()`, `cur_037_2()`, `cur_037_2_mark()`,
 `cur_037_history_register()`, `cur_037_history_reports()`,
 `cur_037_report_paging()`, `cur_037_history_trends()`, `cur_038_setup()`,
-`cur_038_accounts()`, `cur_038_account_revisions()`, `cur_038_import()`,
+`cur_038_accounts()`, `cur_038_internal_accounts()`,
+`cur_038_account_revisions()`, `cur_038_import()`,
 `cur_038_adoption()`, `cur_038_loan_payment()`, `cur_038_manual_values()`,
 `cur_038_forecast()`, `cur_038_planning()`, `cur_038_reconciliation()`,
 `cur_038_investments()`, `cur_038_backup_host()`, `cur_038_backup_helper()`
@@ -361,6 +362,19 @@ offers only the directory's currency units. With no share, or a share outside
 Asset, USD and share 1 sends the recorded `Preview` and `Submit` of an
 External `SetAccountCatalog`. The directory then lists the account, and its
 position row names an unknown opening. It opens no dataset.
+`cur_038_internal_accounts()` in the same file replays
+`fixtures/native/v1/internal-accounts-journey.json`, which
+`cur_038_internal_accounts_fixture` records on a dataset set up with EUR and
+USD, with the fixture's command and record IDs and a fake helper. An Internal
+account offers every class, and its role and share have no default. With no
+role or no share, Create is disabled and sends nothing. "Synthetic dining",
+role `ExpenseFlow`, class Expense, and "Synthetic unresolved", role
+`UnresolvedEquity`, class Equity, each in USD with share 1 and starting on
+1 January 2026, each send the recorded `Preview` and `Submit` of a
+`SetAccountCatalog` with origin `Internal`, and the directory then lists
+them. The owner refuses `ExpenseFlow` with class Asset on
+`catalog.account_class`; the form keeps its values and marks the class field.
+It opens no dataset.
 `cur_038_account_revisions()` in the same file replays
 `fixtures/native/v1/account-revisions-journey.json`, which
 `cur_038_account_revisions_fixture` records on a dataset with "Synthetic

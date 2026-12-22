@@ -1212,6 +1212,67 @@ async fn accounts_journey() -> Vec<Value> {
     pairs
 }
 
+/// The internal accounts journey's commands: the unrecorded setup, the two
+/// new internal accounts and the refused one, whose account, component and
+/// catalog revision IDs follow each command ID in the order the app draws
+/// them.
+const INTERNAL_SETUP: u32 = 5200;
+const INTERNAL_DINING: u32 = 5210;
+const INTERNAL_UNRESOLVED: u32 = 5220;
+const INTERNAL_MISFILED: u32 = 5230;
+
+/// The internal accounts journey on a dataset set up in New York with EUR
+/// and USD: the app reads the directory, creates "Synthetic dining", an
+/// `ExpenseFlow` expense account, reads the directory again, creates
+/// "Synthetic unresolved", an `UnresolvedEquity` equity account, reads the
+/// directory again, and sends "Synthetic misfiled", an `ExpenseFlow` asset
+/// account, which the owner refuses on `catalog.account_class`. Each is in
+/// USD with share 1 and starts on 1 January 2026.
+async fn internal_accounts_journey() -> Vec<Value> {
+    let f = support::Fixture::with_planner(Arc::new(DomainPlanner)).await;
+    f.host.every_record.store(true, SeqCst);
+    f.host.every_account.store(true, SeqCst);
+    f.host.helper.store(true, SeqCst);
+    let (mut unrecorded, mut pairs) = (vec![], vec![]);
+    let empty = directory(&f, &mut unrecorded).await;
+    let setup = define(INTERNAL_SETUP, "America/New_York");
+    command(&f, &mut unrecorded, &empty, INTERNAL_SETUP, setup).await;
+    let mut page = directory(&f, &mut pairs).await;
+    let usd = INTERNAL_SETUP + 3;
+    let (expense, flow) = (AccountClass::Expense, ControlRoleV1::ExpenseFlow);
+    let mut unresolved = internal(
+        INTERNAL_UNRESOLVED + 1,
+        usd,
+        "Synthetic unresolved",
+        AccountClass::Equity,
+        ControlRoleV1::UnresolvedEquity,
+    );
+    unresolved.catalog.normal_sign = NormalSign::Credit;
+    for (n, request) in [
+        (
+            INTERNAL_DINING,
+            internal(INTERNAL_DINING + 1, usd, "Synthetic dining", expense, flow),
+        ),
+        (INTERNAL_UNRESOLVED, unresolved),
+    ] {
+        let create = OperationV1::SetAccountCatalog(request);
+        command(&f, &mut pairs, &page, n, create).await;
+        page = directory(&f, &mut pairs).await;
+    }
+    let misfiled = internal(
+        INTERNAL_MISFILED + 1,
+        usd,
+        "Synthetic misfiled",
+        AccountClass::Asset,
+        flow,
+    );
+    let create = OperationV1::SetAccountCatalog(misfiled);
+    command(&f, &mut pairs, &page, INTERNAL_MISFILED, create).await;
+    let refused = &pairs.last().unwrap()["response"];
+    assert_eq!(refused["value"]["field"], "catalog.account_class");
+    pairs
+}
+
 /// The import journey's commands: the unrecorded setup and the import,
 /// whose receipt ID follows its command ID.
 const IMPORT_SETUP: u32 = 3860;
@@ -2622,6 +2683,16 @@ async fn cur_038_setup_fixture() {
 #[tokio::test(flavor = "multi_thread")]
 async fn cur_038_accounts_fixture() {
     matches_fixture("accounts-journey.json", &accounts_journey().await);
+}
+
+/// The internal accounts journey's recorded pairs equal
+/// `fixtures/native/v1/internal-accounts-journey.json` byte for byte.
+#[tokio::test(flavor = "multi_thread")]
+async fn cur_038_internal_accounts_fixture() {
+    matches_fixture(
+        "internal-accounts-journey.json",
+        &internal_accounts_journey().await,
+    );
 }
 
 /// The import journey's recorded pairs equal
