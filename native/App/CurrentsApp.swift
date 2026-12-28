@@ -26,6 +26,8 @@ struct CurrentsApp: App {
     /// The account the Rename sheet renames, and the name it shows.
     @State private var renaming: UUID?
     @State private var newName = ""
+    @State private var organization: OrganizationModel
+    @State private var organizing = false
     @State private var imports: ImportModel
     @State private var importing = false
     @State private var importedRows: ImportedRowsModel
@@ -89,6 +91,7 @@ struct CurrentsApp: App {
             currency: Locale.current.currency?.identifier, newID: newRecordID
         ))
         _accounts = State(initialValue: AccountSetupModel(read: read, directory: directory, flow: commands, newID: newRecordID))
+        _organization = State(initialValue: OrganizationModel(directory: directory, flow: commands))
         _imports = State(initialValue: ImportModel(read: read, directory: directory, flow: commands, newID: newRecordID))
         _importedRows = State(initialValue: ImportedRowsModel(
             read: read, directory: directory, flow: commands, newID: newRecordID
@@ -133,6 +136,13 @@ struct CurrentsApp: App {
             .onChange(of: selection) { (opened, reconciling) = (nil, false) }
             .onChange(of: commands.state) {
                 Task {
+                    // The organization model reads the flow's state first,
+                    // before any reload awaits, so a Close in the meantime
+                    // cannot drop its commit's inverse.
+                    if await organization.afterCommand() {
+                        await register.load()
+                        organization.reselect(from: register)
+                    }
                     await setup.afterCommand()
                     if await accounts.afterCommand() { await positions.load(effectiveEnd: today) }
                     await imports.afterCommand()
@@ -153,11 +163,16 @@ struct CurrentsApp: App {
             // The Adopt as Loan Payment sheet and the planning editor show
             // their own refusals.
             .sheet(isPresented: Binding {
-                commands.state != .idle && importedRows.loanPayment == nil && planning.editor == nil
+                commands.state != .idle && importedRows.loanPayment == nil && planning.editor == nil && !organizing
             } set: {
                 if !$0 { _ = commands.close() }
             }) {
-                ApprovalSheet(flow: commands, directory: directory.reading.value)
+                ApprovalSheet(flow: commands, directory: directory.reading.value) { legName($0) }
+            }
+            .sheet(isPresented: $organizing) {
+                OrganizeView(model: organization, flow: commands, directory: directory.reading.value) { legName($0) } close: {
+                    organizing = false
+                }
             }
         }
         .restorationBehavior(.disabled)
@@ -211,6 +226,9 @@ struct CurrentsApp: App {
                     Button("Undo Adoption") { Task { await importedRows.undo() } }
                         .disabled(!importedRows.canUndo || commands.state != .idle)
                 }
+                Button("Undo Organization Change") { Task { await organization.undo() } }
+                    .keyboardShortcut("z", modifiers: [.command, .option])
+                    .disabled(!organization.canUndo || commands.state != .idle)
             }
             CommandGroup(before: .toolbar) {
                 Button("Refresh") { Task { await read(after: .refresh) } }
@@ -291,6 +309,9 @@ struct CurrentsApp: App {
                     await read(after: action)
                     await register.load()
                 }
+            } organize: { legs in
+                organization.legs = register.legs(legs)
+                organizing = true
             }
         } else if selection == .reports {
             ReportsView(model: reports, accounts: directory.reading.value?.accounts ?? [], today: reportEnd) { action in
@@ -407,6 +428,12 @@ struct CurrentsApp: App {
         await directory.load()
         await positions.load(effectiveEnd: today)
         await accounts.loadCatalog(effectiveEnd: today)
+    }
+
+    /// A leg's register row, or its ID when the register does not list it.
+    private func legName(_ leg: UUID) -> String {
+        let shown = register.reading.value
+        return ((shown?.dated ?? []) + (shown?.unknownDate ?? [])).first { $0.id == leg }?.text ?? leg.uuidString.lowercased()
     }
 
     /// Shows `row`'s evidence, read at the basis of the positions it is in.

@@ -61,7 +61,7 @@ tests` JSON, rejects missing/skipped/failed or duplicate test cases, and require
 `cur_037_1()`, `cur_037_1_evidence()`, `cur_037_2()`, `cur_037_2_mark()`,
 `cur_037_history_register()`, `cur_037_history_reports()`,
 `cur_037_report_paging()`, `cur_037_history_trends()`, `cur_038_setup()`,
-`cur_038_accounts()`, `cur_038_account_revisions()`, `cur_038_import()`,
+`cur_038_accounts()`, `cur_038_account_revisions()`, `cur_038_organization()`, `cur_038_import()`,
 `cur_038_adoption()`, `cur_038_loan_payment()`, `cur_038_manual_values()`,
 `cur_038_forecast()`, `cur_038_planning()`, `cur_038_reconciliation()`,
 `cur_038_investments()`, `cur_038_backup_host()`, `cur_038_backup_helper()`
@@ -361,6 +361,21 @@ offers only the directory's currency units. With no share, or a share outside
 Asset, USD and share 1 sends the recorded `Preview` and `Submit` of an
 External `SetAccountCatalog`. The directory then lists the account, and its
 position row names an unknown opening. It opens no dataset.
+`cur_038_organization()` in `native/Tests/OrganizationTests.swift` replays
+`fixtures/native/v1/organization-journey.json`, which
+`cur_038_organization_fixture` records on three checking legs, the first in
+"Synthetic dining" by the owner, with the fixture's command IDs and a fake
+helper that approves. `OrganizationModel` sets "Synthetic groceries" on the
+first two legs with one `Preview` of `SetOrganization` naming both, and the
+`Submit` body equals the previewed one although the selection changed while
+the preview waited. The register then shows the category on both. Undo sends
+one `Preview` that sets "Synthetic dining" on the first leg again and clears
+the second, which had no category. A split row without a category sends
+nothing. A split of the 100.00 USD leg into 60.00 and 30.00, which the owner
+refuses, keeps the editor's rows and the refusal and sends no `Submit`; 60.00
+and 40.00 sends `Amounts` with both portions, and the register shows the
+split. A party preview's sheet lines give its count of two party changes and
+name both legs. It opens no dataset.
 `cur_038_account_revisions()` in the same file replays
 `fixtures/native/v1/account-revisions-journey.json`, which
 `cur_038_account_revisions_fixture` records on a dataset with "Synthetic
