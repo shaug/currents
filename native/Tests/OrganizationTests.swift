@@ -43,7 +43,8 @@ private func text(_ id: UUID) -> String { id.uuidString.lowercased() }
     let row = { (leg: UUID) in register.reading.value?.dated.first { $0.id == leg }?.text ?? "" }
     let leg = { (amount: String) in register.reading.value?.dated.first { $0.text.contains(", \(amount) USD, ") }?.id ?? UUID() }
     let (bread, lamp, refund) = (leg("-30.00"), leg("-42.00"), leg("100.00"))
-    let sent = { await link.requests.compactMap(object) }
+    // The requests sent so far, as the link holds them.
+    let requested = { await link.requests }
     let values = { (request: NSDictionary) in request.value(forKeyPath: "value.operation.value.values") as? [NSDictionary] }
 
     // Setting a category on two selected legs sends one `Preview` naming
@@ -55,7 +56,7 @@ private func text(_ id: UUID) -> String { id.uuidString.lowercased() }
     organization.legs = register.legs([refund])
     await flow.approve()
     #expect(flow.state == .committed(8))
-    var requests = await sent()
+    var requests = await requested().compactMap(object)
     let (preview, submit) = (requests[requests.count - 2], requests[requests.count - 1])
     #expect([preview["kind"], submit["kind"]] as? [String] == ["Preview", "Submit"])
     #expect(submit.value(forKeyPath: "value.body") as? NSDictionary == preview["value"] as? NSDictionary)
@@ -68,7 +69,7 @@ private func text(_ id: UUID) -> String { id.uuidString.lowercased() }
     // Undo previews one change that gives the first leg its earlier
     // category and clears the second, which had none.
     await organization.undo()
-    requests = await sent()
+    requests = await requested().compactMap(object)
     let definition: NSDictionary = ["kind": "Definition", "value": text(dining)]
     let set: NSDictionary = ["kind": "Set", "value": ["value": definition, "action": "Replace"] as NSDictionary]
     let clear: NSDictionary = ["kind": "Clear"]
@@ -95,14 +96,15 @@ private func text(_ id: UUID) -> String { id.uuidString.lowercased() }
     #expect(!uneven)
     #expect(organization.refusal == "The owner refused this change (invalid_reference at value).")
     #expect(flow.state == .idle && organization.portions[1].text == "30.00")
-    #expect(await sent().suffix(1).map { $0["kind"] as? String } == ["Preview"])
+    let last = await requested().suffix(1).compactMap(object).map { $0["kind"] as? String }
+    #expect(last == ["Preview"])
 
     // Splitting the 100.00 USD leg into 60.00 and 40.00 sends `Amounts`
     // with both portions.
     organization.portions[1].text = "40.00"
     let even = await organization.split()
     #expect(even)
-    requests = await sent()
+    requests = await requested().compactMap(object)
     let usd = text(try #require(register.legs([refund]).first?.amount.known?.unitID))
     let portion = { (category: UUID, coefficient: String) -> NSDictionary in
         let amount: NSDictionary = ["coefficient": coefficient, "scale": 0, "unit_id": usd]
@@ -130,6 +132,7 @@ private func text(_ id: UUID) -> String { id.uuidString.lowercased() }
     let lines = shown.legLines { row($0) }
     #expect(lines == ["Party changes: 2", "  " + row(bread), "  " + row(lamp)])
     flow.cancel()
-    #expect(await sent() == recorded)
+    let all = await requested().compactMap(object)
+    #expect(all == recorded)
 }
 #endif
