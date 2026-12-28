@@ -1336,7 +1336,14 @@ async fn organization_journey(path: &Path) -> Vec<Value> {
         change: ValueChangeV1::Clear,
         ..dined.clone()
     };
-    command(&f, &mut pairs, &page, UNDO_ORGANIZE, organize(vec![dined, cleared])).await;
+    command(
+        &f,
+        &mut pairs,
+        &page,
+        UNDO_ORGANIZE,
+        organize(vec![dined, cleared]),
+    )
+    .await;
     let page = read(&f, &mut pairs).await;
     let split = |dollars: i128| {
         let portion = |category, dollars| CategoryPortionV1 {
