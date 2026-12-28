@@ -1222,7 +1222,7 @@ const GROCERY: u32 = 641;
 const EATING_OUT: u32 = 642;
 const HOME: u32 = 643;
 const ORGANIZE: u32 = 3900;
-const UNDO: u32 = 3910;
+const UNDO_ORGANIZE: u32 = 3910;
 const UNEVEN_SPLIT: u32 = 3920;
 const EVEN_SPLIT: u32 = 3930;
 const NAME_PARTY: u32 = 3940;
@@ -1336,7 +1336,7 @@ async fn organization_journey(path: &Path) -> Vec<Value> {
         change: ValueChangeV1::Clear,
         ..dined.clone()
     };
-    command(&f, &mut pairs, &page, UNDO, organize(vec![dined, cleared])).await;
+    command(&f, &mut pairs, &page, UNDO_ORGANIZE, organize(vec![dined, cleared])).await;
     let page = read(&f, &mut pairs).await;
     let split = |dollars: i128| {
         let portion = |category, dollars| CategoryPortionV1 {
