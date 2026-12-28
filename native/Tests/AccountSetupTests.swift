@@ -121,7 +121,7 @@ private func object(_ data: Data) -> NSDictionary? {
 
     // Create previews the form's account, and once the helper approves,
     // submits it. It answers the preview's operation.
-    let create = { (name: String, role: AccountSetupModel.ControlRole, type: AccountSetupModel.AccountClass) async throws -> NSDictionary in
+    func create(_ name: String, _ role: AccountSetupModel.ControlRole, _ type: AccountSetupModel.AccountClass) async throws -> NSDictionary {
         (accounts.kind, accounts.name, accounts.role, accounts.accountClass) = (.internal, name, role, type)
         (accounts.currency, accounts.share, accounts.start) = (usd.unitID, "1", "2026-01-01")
         #expect(accounts.ready)
