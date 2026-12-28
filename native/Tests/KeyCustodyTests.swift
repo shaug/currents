@@ -43,15 +43,32 @@ final class MemoryKeychain: KeychainAdapter {
         }
     }
 
+    func contains(service: String, account: String) -> Bool {
+        state.withLock { $0.items[service + account] != nil }
+    }
+
     func delete(service: String, account: String) throws {
         state.withLock { _ = $0.items.removeValue(forKey: service + account) }
     }
 }
 
+/// An engine whose backups a test of the host's other duties never reaches:
+/// it refuses the protection report, so a tick does nothing.
+protocol NoBackups: BackupEngine {}
+
+extension NoBackups {
+    func setBackupDestination(_ folder: URL, on session: EngineSession) {}
+    func protectionReport(recoveryKeyStored: Bool, on session: EngineSession) throws -> ProtectionReport {
+        throw EngineError.refused
+    }
+    func backUp(key: Data, on session: EngineSession) {}
+    func checkRestore(key: Data, on session: EngineSession) {}
+}
+
 /// An engine that counts opens and closes, records each maintenance
 /// request, and can hold its close until `release()`. Its sessions answer
 /// `locked`.
-actor FakeEngine: DatasetEngine, SessionEngine {
+actor FakeEngine: DatasetEngine, SessionEngine, NoBackups {
     private(set) var opens = 0
     private(set) var closes = 0
     /// Closes that have returned.

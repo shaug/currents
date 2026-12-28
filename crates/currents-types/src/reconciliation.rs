@@ -192,3 +192,14 @@ dto!(ClaimQueryV1 {
 // it still applies, and the owner's confirmation or dispute, if any.
 // `claim.dependency_digest` is the digest a confirmation or dispute names.
 dto!(ClaimReadV1 { claim:ReconciliationClaimV1, status:ReconciliationStatus, applicability:ClaimApplicabilityV1, disposition:Option<ReconciliationDispositionV1> });
+// A query for the claims whose accounts include one of `accounts`, read at
+// `basis`, one page at a time (C09). `page_cursor` is the `next_cursor` of
+// the page before.
+dto!(ClaimsQueryV1 {
+    basis: ReadBasis,
+    accounts: Vec<AccountId>,
+    page_cursor: Option<String>
+});
+// One page of claims in claim ID order, each as a claim query reads it, and
+// the cursor of the next page, absent on the last (C09).
+dto!(ClaimsPageV1 { claims:Vec<ClaimReadV1>, next_cursor:Option<String> });

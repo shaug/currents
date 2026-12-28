@@ -26,7 +26,7 @@ serde_json = { version = "=1.0.157", default-features = false, features = ["std"
 time = { version = "=0.3.55", default-features = false, features = ["serde", "parsing", "formatting"] }
 thiserror = { version = "=2.0.21", default-features = true }
 sha2 = { version = "=0.11.3", default-features = false }
-tracing = { version = "=0.1.44", default-features = false, features = ["std"] }
+tracing = { version = "=0.1.45", default-features = false, features = ["std"] }
 proptest = { version = "=1.12.0", default-features = true }
 tempfile = { version = "=3.27.0", default-features = true }
 rustix = { version = "=1.1.6", default-features = false, features = ["fs", "process", "std"] }
@@ -38,7 +38,7 @@ num-traits = { version = "=0.2.19", default-features = false, features = ["std"]
 uuid = { version = "=1.29.3", default-features = false, features = ["v4", "serde", "std"] }
 zeroize = { version = "=1.9.2", default-features = false, features = ["alloc"] }
 csv = { version = "=1.4.0", default-features = true }
-tracing-subscriber = { version = "=0.3.23", default-features = false, features = ["fmt", "registry"] }
+tracing-subscriber = { version = "=0.3.24", default-features = false, features = ["fmt", "registry"] }
 doubleentry = { git = "https://github.com/hupe1980/doubleentry", rev = "3c514c97169a98d96f0668e6addfd92e1e8f6f69", default-features = false, features = ["sqlite"] }
 
 [workspace.lints.rust]

@@ -307,7 +307,7 @@ fn cur_016_leg_provider_revision() {
         &RecognitionCorrectionRevisionV1 {
             id: id(LEG_REVISION),
             prior_recognition: recognition(OLD_PURCHASE),
-            replacement_recognition: recognition(NEW_ADOPTION + 3),
+            replacement_recognition: Some(recognition(NEW_ADOPTION + 3)),
             reason: correction.0.reason.clone(),
             remap_disposition: RecognitionCorrectionRemapV1::ReplacedLegs(
                 ReplacedLegsV1::Adoption(ReplacedAdoptionV1 {

@@ -54,6 +54,19 @@ public enum SendCode: Int, Sendable {
     case response, resultUnknown, locked, failed
 }
 
+/// What the owner's backup calls answer.
+public enum BackupCode: Int, Sendable {
+    case ok
+    /// The dataset is locked.
+    case locked
+    /// The typed key did not open the latest backup.
+    case wrongKey
+    /// No backup or recovery key the call needs exists, so the owner sets
+    /// backups up again.
+    case setUpAgain
+    case failed
+}
+
 /// The protocol on `ownerServiceName`. It holds no private payload.
 @objc public protocol OwnerBootstrap {
     /// Asks for a session endpoint for a client of kind `client`, a
@@ -68,6 +81,9 @@ public enum SendCode: Int, Sendable {
     /// and opens the dataset. The owner runs it only for the app or the CLI.
     /// The reply is a `SetupCode` raw value.
     func unlock(reason: String, reply: @escaping @Sendable (Int) -> Void)
+    /// Answers the open dataset's JSON `ProtectionReport`, or nil while
+    /// locked. The owner answers only the app.
+    func protection(reply: @escaping @Sendable (Data?) -> Void)
 }
 
 /// The protocol on a client's one-use endpoint. Every request runs on the
@@ -93,4 +109,18 @@ public enum SendCode: Int, Sendable {
     /// `command` published, whose preview has `digest`. The reply says
     /// whether the engine recorded the approval.
     func approve(session: UUID, command: UUID, nonce: UUID, digest: String, reply: @escaping @Sendable (Bool) -> Void)
+    /// Sets backups up into the folder at the absolute path `destination`
+    /// with a new recovery key, and backs up once. The reply is the key, as
+    /// 64 hex digits in groups of four, or nil, and a `BackupCode` raw
+    /// value.
+    func setUpBackups(destination: String, reply: @escaping @Sendable (String?, Int) -> Void)
+    /// Checks that the backup `setUpBackups` made restores under the typed
+    /// `key`. The reply is a `BackupCode` raw value.
+    func proveRecoveryKey(_ key: String, reply: @escaping @Sendable (Int) -> Void)
+    /// Stores the proved key as the Keychain's device copy when `keep` is
+    /// set, and drops it either way. The reply is a `BackupCode` raw value.
+    func keepDeviceCopy(_ keep: Bool, reply: @escaping @Sendable (Int) -> Void)
+    /// Checks that the latest backup restores under the typed `key`, backs
+    /// up with it and drops it. The reply is a `BackupCode` raw value.
+    func backUp(typed key: String, reply: @escaping @Sendable (Int) -> Void)
 }

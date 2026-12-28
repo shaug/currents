@@ -15,9 +15,17 @@ public protocol OwnerLink: Sendable {
     /// Asks the owner to open the dataset after the user authenticates for
     /// `reason`.
     func unlock(reason: String) async throws -> SetupCode
+    /// The open dataset's JSON protection report, or nil while locked.
+    func protection() async -> Data?
 }
 
 extension XPCClient: OwnerLink {}
+
+extension OwnerLink {
+    /// A link with no owner's report behind it, such as a fixture's,
+    /// answers nil, as while locked.
+    public func protection() async -> Data? { nil }
+}
 
 extension OwnerLink {
     /// Sends `request` and decodes its answer, or gives the reason there is

@@ -2,14 +2,33 @@
 //! restores its commitment's calendar here, and a `SetOccurrenceMatch`
 //! preview restores the calendar of the revision that expands its match's
 //! active key, from the timezone bytes the history retains, never from an
-//! installed timezone database.
+//! installed timezone database. A dataset's setup carries its household
+//! zone's bytes from the engine's bundled database.
 use super::Service;
 use crate::admission::error;
 use currents_planning::calendar::{CalendarEngine, MAX_TIMEZONE_BYTES};
 use currents_types::{
     errors::{EngineError, ErrorClass},
+    evidence::EvidenceContent,
     planning::ForecastCalendarDataV1,
+    records::AuthoritativeRecordV1,
 };
+
+/// The bundled TZif bytes of the household calendar that each dataset
+/// definition in `records` names, which the definition's commit carries.
+pub(crate) fn household_tzif(records: &[AuthoritativeRecordV1]) -> Vec<EvidenceContent> {
+    records
+        .iter()
+        .filter_map(|record| match record {
+            AuthoritativeRecordV1::Dataset(d) => jiff_tzdb::get(&d.household_calendar.timezone)
+                .map(|(_, tzif)| EvidenceContent {
+                    digest: d.household_calendar.timezone_data.digest,
+                    bytes: tzif.to_vec(),
+                }),
+            _ => None,
+        })
+        .collect()
+}
 
 impl Service {
     /// The calendar `data` names, restored from the timezone bytes the

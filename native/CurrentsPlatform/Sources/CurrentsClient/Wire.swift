@@ -326,6 +326,179 @@ public struct ImportFormatV1: Decodable, Equatable, Sendable {
     private enum CodingKeys: String, CodingKey { case kind, parserVersions = "parser_versions", parameters }
 }
 
+/// One page of the catalog, which a `QueryCatalog` answers: each
+/// component's current entry in component ID order, and the next page's
+/// cursor, nil on the last.
+public struct CatalogPageV1: QueryOutput {
+    public static let kind = "Catalog"
+    public let entries: [CatalogEntryV1]
+    public let nextCursor: String?
+
+    private enum CodingKeys: String, CodingKey { case entries, nextCursor = "next_cursor" }
+}
+
+/// One component's current catalog entry: its latest revision, that
+/// revision's catalog fields and origin, and the account's ownership. A
+/// component that a genesis record declared with no revision has neither a
+/// revision nor an origin. A revision sends the catalog, ownership and
+/// origin back as the engine wrote them, changing only what it revises.
+public struct CatalogEntryV1: Decodable, Equatable, Sendable {
+    public let component: UUID
+    public let revision: UUID?
+    public let accountID: UUID
+    public let displayName: String
+    public let lifecycle: String
+    let catalog: JSONValue
+    let ownership: JSONValue
+    let origin: JSONValue?
+
+    private enum CodingKeys: String, CodingKey { case component, revision, catalog, ownership, origin }
+    private enum CatalogKey: String, CodingKey { case accountID = "account_id", displayName = "display_name", lifecycle }
+
+    public init(from decoder: any Decoder) throws {
+        let entry = try decoder.container(keyedBy: CodingKeys.self)
+        component = try entry.decode(UUID.self, forKey: .component)
+        revision = try entry.decodeIfPresent(UUID.self, forKey: .revision)
+        let fields = try entry.nestedContainer(keyedBy: CatalogKey.self, forKey: .catalog)
+        accountID = try fields.decode(UUID.self, forKey: .accountID)
+        displayName = try fields.decode(String.self, forKey: .displayName)
+        lifecycle = try fields.decode(String.self, forKey: .lifecycle)
+        catalog = try entry.decode(JSONValue.self, forKey: .catalog)
+        ownership = try entry.decode(JSONValue.self, forKey: .ownership)
+        origin = try entry.decodeIfPresent(JSONValue.self, forKey: .origin)
+    }
+
+    /// Whether the entry's origin is `External`: an account the owner can
+    /// record manual values for.
+    public var external: Bool { origin == .object(["kind": .string("External")]) }
+}
+
+/// A JSON value as the engine wrote it, which a request sends back.
+enum JSONValue: Decodable, Equatable, Sendable {
+    case null, bool(Bool), integer(Int64), number(Double), string(String)
+    case array([JSONValue]), object([String: JSONValue])
+
+    init(from decoder: any Decoder) throws {
+        let value = try decoder.singleValueContainer()
+        if value.decodeNil() {
+            self = .null
+        } else if let bool = try? value.decode(Bool.self) {
+            self = .bool(bool)
+        } else if let integer = try? value.decode(Int64.self) {
+            self = .integer(integer)
+        } else if let number = try? value.decode(Double.self) {
+            self = .number(number)
+        } else if let text = try? value.decode(String.self) {
+            self = .string(text)
+        } else if let array = try? value.decode([JSONValue].self) {
+            self = .array(array)
+        } else {
+            self = .object(try value.decode([String: JSONValue].self))
+        }
+    }
+
+    /// An object's member `key`, or null.
+    subscript(key: String) -> JSONValue {
+        if case .object(let object) = self { object[key] ?? .null } else { .null }
+    }
+
+    /// A string's text, or nil.
+    var text: String? { if case .string(let text) = self { text } else { nil } }
+
+    /// An integer's value, or nil.
+    var integer: Int? { if case .integer(let integer) = self { Int(integer) } else { nil } }
+
+    /// An array's items, or none.
+    var items: [JSONValue] { if case .array(let items) = self { items } else { [] } }
+
+    /// The value as `JSONSerialization` writes it.
+    var json: Any {
+        switch self {
+        case .null: NSNull()
+        case .bool(let bool): bool
+        case .integer(let integer): integer
+        case .number(let number): number
+        case .string(let text): text
+        case .array(let array): array.map(\.json)
+        case .object(let object): object.mapValues(\.json)
+        }
+    }
+}
+
+/// A `DatasetV1`, which a `QueryDataset` answers: the latest version of
+/// the dataset policy and of the date conversion policy, which an adoption
+/// names, the definition's household calendar, which a commitment names as
+/// its `calendar_data`, and the reporting currency that governs on the
+/// basis's effective end day.
+public struct DatasetV1: QueryOutput {
+    public static let kind = "Dataset"
+    public let datasetPolicy: PolicyReference
+    public let dateConversionPolicy: PolicyReference
+    public let reportingCurrency: SourceValue<UUID>
+    private let definition: Definition
+
+    var householdCalendar: JSONValue { definition.householdCalendar }
+
+    private struct Definition: Decodable, Sendable {
+        let householdCalendar: JSONValue
+        private enum CodingKeys: String, CodingKey { case householdCalendar = "household_calendar" }
+    }
+
+    /// A policy's identity and version.
+    public struct PolicyReference: Decodable, Equatable, Sendable {
+        public let identity: UUID
+        public let version: Int
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case datasetPolicy = "dataset_policy", dateConversionPolicy = "date_conversion_policy", definition
+        case reportingCurrency = "reporting_currency"
+    }
+}
+
+/// One page of the imported rows that no record cites, which a
+/// `QueryUnadopted` answers, and the next page's cursor, nil on the last.
+public struct UnadoptedPageV1: QueryOutput {
+    public static let kind = "Unadopted"
+    public let rows: [UnadoptedRowV1]
+    public let nextCursor: String?
+
+    private enum CodingKeys: String, CodingKey { case rows, nextCursor = "next_cursor" }
+}
+
+/// An unadopted row: the observation and parse product an adoption binds,
+/// its source, the fields the source reported and the row's facet.
+public struct UnadoptedRowV1: Decodable, Sendable {
+    public let observation: UUID
+    public let parseProduct: UUID
+    public let source: Source
+    public let reportedFields: [ReportedField]
+    public let facet: Facet
+
+    /// The source's name.
+    public struct Source: Decodable, Sendable { public let source: String }
+
+    /// A field's name and the text the source reported for it.
+    public struct ReportedField: Decodable, Sendable {
+        public let name: String
+        public let value: SourceValue<String>
+    }
+
+    /// The row's movement: its facet ID, its amount, and its `TemporalValue`
+    /// as the engine wrote it, which an adoption sends back unchanged.
+    public struct Facet: Decodable, Sendable {
+        public let lineageKey: UUID
+        public let amount: SourceValue<Amount>
+        public let temporal: [String: String?]
+
+        private enum CodingKeys: String, CodingKey { case lineageKey = "lineage_key", amount, temporal }
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case observation, parseProduct = "parse_product", source, reportedFields = "reported_fields", facet
+    }
+}
+
 /// The owner's health as an answer reports it.
 public enum Health: String, Decodable, Sendable {
     case healthy, locked
@@ -740,19 +913,47 @@ extension ResolvedValueV1 {
     }
 }
 
-/// One page of the register: a `HistoryResponseV1` of the `Legs` listing.
-/// It decodes only the lists that listing fills.
+/// One page of a `HistoryResponseV1`: the register's legs of the `Legs`
+/// listing or the owner's values of the `ManualObservations` listing. It
+/// decodes only the lists those listings fill.
 public struct HistoryResponseV1: QueryOutput {
     public static let kind = "History"
     public let items: [HistoryItemV1]
     public let unknownDateBucket: [HistoryItemV1]
     public let incompleteBuckets: [IncompleteBucketV1]
+    public let manualObservations: [ManualAssertionV1]
     public let nextCursor: String?
 
     private enum CodingKeys: String, CodingKey {
         case items, unknownDateBucket = "unknown_date_bucket", incompleteBuckets = "incomplete_buckets"
-        case nextCursor = "next_cursor"
+        case manualObservations = "manual_observations", nextCursor = "next_cursor"
     }
+}
+
+/// One current manual observation: the owner's dated value of a
+/// component, the method behind it and the household's ownership share,
+/// nil when unknown.
+public struct ManualAssertionV1: Decodable, Sendable {
+    public let id: UUID
+    public let component: UUID
+    public let amount: Amount
+    public let asOf: TemporalValue
+    public let method: String
+    public let ownershipShare: SourceValue<Fraction>
+
+    private enum CodingKeys: String, CodingKey {
+        case id, component, amount, asOf = "as_of", method, ownershipShare = "ownership_share"
+    }
+}
+
+/// A fraction as the engine writes it, its numerator and denominator as
+/// decimal text.
+public struct Fraction: Decodable, Equatable, Sendable {
+    public let numerator: String
+    public let denominator: String
+
+    /// The fraction as the owner reads it, such as 1/2.
+    public var text: String { "\(numerator)/\(denominator)" }
 }
 
 /// One leg the register lists: its account, the amount the engine gives,
@@ -867,4 +1068,95 @@ extension RegisterBasis: Decodable {}
 /// or at its purchase's.
 public enum RefundDating: String, CaseIterable, Decodable, Sendable {
     case actualDate = "ActualDate", restated = "Restated"
+}
+
+/// One page of the claims on the queried accounts, which a `QueryClaims`
+/// answers, in claim ID order, and the next page's cursor, nil on the last.
+public struct ClaimsPageV1: QueryOutput {
+    public static let kind = "Claims"
+    public let claims: [ClaimReadV1]
+    public let nextCursor: String?
+
+    private enum CodingKeys: String, CodingKey { case claims, nextCursor = "next_cursor" }
+}
+
+/// One claim at the query's basis: its record, its lifecycle status, the
+/// inputs that changed since it was recorded, and the owner's confirmation
+/// or dispute, if any.
+public struct ClaimReadV1: Decodable, Sendable {
+    public let claim: Claim
+    public let status: ReconciliationStatus
+    public let applicability: Applicability
+    public let disposition: Disposition?
+
+    /// The recorded claim: its kind, such as `Balance`, its interval, the
+    /// evidence it compared, its differences and the reasons it is only
+    /// partially supported. A confirmation or dispute names its
+    /// `dependencyDigest`, 64 lowercase hexadecimal digits.
+    public struct Claim: Decodable, Sendable {
+        public let id: UUID
+        public let kind: String
+        public let cutoffs: DateScope
+        public let evidenceDependencies: [UUID]
+        public let dependencyDigest: String
+        public let differences: [Amount]
+        public let reasons: [ClaimReason]
+
+        private enum CodingKeys: String, CodingKey {
+            case id, kind, cutoffs, evidenceDependencies = "evidence_dependencies"
+            case dependencyDigest = "dependency_digest", differences, reasons
+        }
+    }
+
+    /// The inputs that changed since the claim was recorded, each named as
+    /// the engine names it, such as `ScopeActivity`; empty while it still
+    /// applies.
+    public struct Applicability: Decodable, Sendable {
+        public let invalidations: [String]
+
+        private enum Key: String, CodingKey { case kind, value }
+
+        public init(from decoder: any Decoder) throws {
+            let applicability = try decoder.container(keyedBy: Key.self)
+            switch try applicability.decode(String.self, forKey: .kind) {
+            case "Current": invalidations = []
+            case "Invalidated": invalidations = try applicability.decode([String].self, forKey: .value)
+            default: throw DecodingError.dataCorruptedError(forKey: .kind, in: applicability, debugDescription: "unknown applicability")
+            }
+        }
+    }
+
+    /// The owner's `ConfirmedForScope` or `Disputed`, and its reason.
+    public struct Disposition: Decodable, Sendable {
+        public let disposition: String
+        public let reason: String
+    }
+}
+
+/// A claim's lifecycle status.
+public enum ReconciliationStatus: String, Decodable, Sendable {
+    case proposed = "Proposed", partiallySupported = "PartiallySupported", confirmedForScope = "ConfirmedForScope"
+    case disputed = "Disputed", superseded = "Superseded"
+}
+
+/// Why a claim is only partially supported, by the name the engine gives
+/// it, such as `UnexplainedResidual`. A reason that names a source line or
+/// leg keeps only its name.
+public struct ClaimReason: Decodable, Equatable, Sendable {
+    public let name: String
+
+    /// A reason's line or leg, which the view does not show.
+    private struct Skipped: Decodable {
+        init(from decoder: any Decoder) {}
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let reason = try decoder.singleValueContainer()
+        let name = try? reason.decode(String.self)
+        let tagged = name == nil ? try? reason.decode([String: Skipped].self) : nil
+        guard let name = name ?? tagged.flatMap({ $0.count == 1 ? $0.keys.first : nil }) else {
+            throw DecodingError.dataCorruptedError(in: reason, debugDescription: "unknown reason")
+        }
+        self.name = name
+    }
 }

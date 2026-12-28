@@ -1245,10 +1245,12 @@ impl Service {
             })
             .collect();
         legs.sort();
-        let evidence = job
-            .preview
-            .import
-            .map_or_else(Vec::new, |e| e.contents(&plan.decision_plan.records));
+        // An import carries the content its records name, and a dataset's
+        // setup carries its household zone's bundled TZif bytes.
+        let evidence = match job.preview.import {
+            Some(import) => import.contents(&plan.decision_plan.records),
+            None => calendar::household_tzif(&plan.decision_plan.records),
+        };
         let decided = Decided {
             command_id: job.body.command_id,
             digest,

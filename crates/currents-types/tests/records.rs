@@ -270,6 +270,11 @@ fn a_dataset_holds_no_perimeter_commit_head_or_policy_versions() {
     let dataset = serde_json::json!({
         "id": one(),
         "household_timezone": {"state": "Known", "value": "Etc/UTC"},
+        "household_calendar": {
+            "timezone": "Etc/UTC",
+            "timezone_data_version": "synthetic",
+            "timezone_data": {"digest": "00".repeat(32), "byte_count": "1", "media_type": "application/tzif"},
+        },
         "reporting_currency": one(),
         "unit_catalog": one(),
     });

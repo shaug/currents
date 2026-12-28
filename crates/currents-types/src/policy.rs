@@ -6,6 +6,7 @@ use crate::{
         AccountId, AgentAccessId, ComponentId, ConnectionId, DatasetId, DatasetPolicyId,
         DatePolicyId, Fraction, PolicyRevisionId, Seconds, UnitCatalogId, UnitId,
     },
+    planning::ForecastCalendarDataV1,
     records::RevisionV1,
     time::{DateScope, ReadBasis, SourceValue},
 };
@@ -24,14 +25,19 @@ dto!(DatePolicyReferenceV1 {
     identity: DatePolicyId,
     version: u32
 });
-dto!(DatasetDefinitionV1 { id:DatasetId, household_timezone:SourceValue<String>, reporting_currency:UnitId, unit_catalog:UnitCatalogId });
-// A dataset's setup at a basis: its definition, and the identity and latest
+// `household_calendar` describes the household zone's TZif bytes from the
+// engine's bundled timezone database, which the definition's commit carries.
+dto!(DatasetDefinitionV1 { id:DatasetId, household_timezone:SourceValue<String>, household_calendar:ForecastCalendarDataV1, reporting_currency:UnitId, unit_catalog:UnitCatalogId });
+// A dataset's setup at a basis: its definition, the identity and latest
 // version of its dataset policy and of its date conversion policy, which an
-// adoption's `governing_policy` and `date_policy` name.
+// adoption's `governing_policy` and `date_policy` name, and the reporting
+// currency that governs on the basis's effective end day, which valuation
+// reads.
 dto!(DatasetV1 {
     definition: DatasetDefinitionV1,
     dataset_policy: PolicyReferenceV1,
-    date_conversion_policy: DatePolicyReferenceV1
+    date_conversion_policy: DatePolicyReferenceV1,
+    reporting_currency: SourceValue<UnitId>
 });
 // Each version has its own ID; `revision` names the policy's identity, the
 // version and the revision it replaces.

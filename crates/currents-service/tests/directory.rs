@@ -1,15 +1,17 @@
 //! CUR-037: the `Directory` request tells a client its dataset, head, basis
 //! versions, units, components and organization definitions before it
-//! sends a query. All input is synthetic.
+//! sends a query. CUR-038: the catalog query gives each component's current
+//! catalog entry, which a rename or close names and keeps. All input is
+//! synthetic.
 use currents_domain::{
     catalog::CatalogEngine,
     paging::{Listing, Pager},
 };
-use currents_protocol::{OperationV1, QueryOutputV1, QueryV1};
+use currents_protocol::{CatalogQueryV1, OperationV1, QueryOutputV1, QueryV1};
 // The lifecycle support names the service crate this way.
-use currents_service::{self as service_api, DomainPlanner};
+use currents_service::{self as service_api, DomainPlanner, ReadScope};
 use currents_types::{
-    errors::Health,
+    errors::{EngineError, ErrorClass, Health},
     evidence::ObservationKind,
     ids::{AccountId, CommitSeq, DatasetId, LegId, OrganizationId, UnitId},
     ledger::{AccountClass, Lifecycle, NormalSign, UnitDefinition, UnitKind},
@@ -20,8 +22,13 @@ use currents_types::{
         DirectoryComponentV1, DirectoryEntryV1, DirectoryOrganizationV1, DirectoryRequestV1,
         DirectoryUnitV1, DirectoryV1,
     },
-    recognition::{AccountOriginV1, CatalogRequestV1, ControlRoleV1, InternalAccountV1},
+    recognition::{
+        AccountOriginV1, CatalogEntryV1, CatalogPageV1, CatalogRequestV1, ControlRoleV1,
+        InternalAccountV1,
+    },
     records::{AuthoritativeRecordV1, RevisionV1},
+    requests::SetAccountCatalogV1,
+    time::ReadBasis,
 };
 use serde_json::{Value, json};
 use std::sync::Arc;
@@ -368,4 +375,170 @@ async fn cur_037_directory_pages() {
         };
         refuses(f.service.directory(f.ctx(), request).await, "page_cursor");
     }
+}
+
+/// The catalog page after `cursor` at `basis`.
+async fn catalog(
+    f: &support::Fixture,
+    basis: &ReadBasis,
+    cursor: Option<String>,
+) -> Result<CatalogPageV1, EngineError> {
+    let query = QueryV1::QueryCatalog(CatalogQueryV1 {
+        basis: basis.clone(),
+        page_cursor: cursor,
+    });
+    let QueryOutputV1::Catalog(page) = f.service.query(f.ctx(), query).await?.output else {
+        panic!("a catalog page")
+    };
+    Ok(page)
+}
+
+/// The catalog entry of `component` at the head.
+async fn entry(f: &support::Fixture, component: u32) -> CatalogEntryV1 {
+    let basis = f.basis(f.state().through());
+    let mut next = None;
+    loop {
+        let page = catalog(f, &basis, next).await.unwrap();
+        let mut found = page.entries.into_iter();
+        if let Some(entry) = found.find(|e| e.component == fixture::id(component)) {
+            return entry;
+        }
+        next = Some(page.next_cursor.expect("the component's entry"));
+    }
+}
+
+/// The catalog command that revises `entry` as revision `n`, with `change`
+/// applied to its catalog.
+fn revising(
+    entry: &CatalogEntryV1,
+    n: u32,
+    change: impl FnOnce(&mut SetAccountCatalogV1),
+) -> OperationV1 {
+    let mut catalog = entry.catalog.clone();
+    change(&mut catalog);
+    OperationV1::SetAccountCatalog(CatalogRequestV1 {
+        revision_id: fixture::id(n),
+        prior_revision: entry.revision,
+        catalog,
+        ownership: entry.ownership.clone(),
+        origin: entry.origin.clone().unwrap(),
+        overlaps: vec![],
+    })
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn cur_038_catalog_query() {
+    let dir = tempfile::tempdir().unwrap();
+    // Genesis declares 500 accounts with no catalog revision, each after
+    // checking in component ID order.
+    const FIRST: u32 = 100_000;
+    let external = AccountOriginV1::External;
+    let genesis: Vec<CatalogRequestV1> = (0..500)
+        .map(|i| account(FIRST + 10 * i, USD, AccountClass::Asset, external.clone()))
+        .collect();
+    let declared = (genesis.iter())
+        .flat_map(|request| {
+            CatalogEngine::set(&fixture::state(), request)
+                .unwrap()
+                .records
+        })
+        .filter(|r| matches!(r, AuthoritativeRecordV1::AccountComponent(_)))
+        .collect();
+    let (mut f, _) = bootstrap_genesis_with(
+        &dir.path().join("cur038-catalog.db"),
+        &[],
+        |_, _, _| {},
+        Arc::new(DomainPlanner),
+        &[],
+        None,
+        declared,
+    )
+    .await;
+
+    // The owner creates checking: account 10, component 11, revision 12,
+    // "Synthetic checking", Asset, USD, share 1, External.
+    let create = fixture::catalog();
+    submit(
+        &mut f,
+        40_000,
+        OperationV1::SetAccountCatalog(create.clone()),
+    )
+    .await;
+    let created = entry(&f, 11).await;
+    assert_eq!(
+        created,
+        CatalogEntryV1 {
+            component: fixture::id(11),
+            revision: Some(fixture::id(12)),
+            catalog: create.catalog.clone(),
+            ownership: create.ownership.clone(),
+            origin: Some(external.clone()),
+        }
+    );
+    assert!(created.catalog.aliases.is_empty());
+    assert_eq!(created.catalog.lifecycle, Lifecycle::Open);
+
+    // Two renames and a close, each built from the entry before it.
+    let renamed = |name: &str| {
+        let name = name.to_owned();
+        move |catalog: &mut SetAccountCatalogV1| catalog.display_name = name
+    };
+    let rename = revising(&created, 900_001, renamed("Synthetic everyday"));
+    submit(&mut f, 40_001, rename).await;
+    let first = entry(&f, 11).await;
+    assert_eq!(first.revision, Some(fixture::id(900_001)));
+    assert_eq!(first.catalog.display_name, "Synthetic everyday");
+    let rename = revising(&first, 900_002, renamed("Synthetic spending"));
+    submit(&mut f, 40_002, rename).await;
+    let second = entry(&f, 11).await;
+    assert_eq!(second.revision, Some(fixture::id(900_002)));
+    assert_eq!(second.catalog.display_name, "Synthetic spending");
+    let close = revising(&second, 900_003, |c| c.lifecycle = Lifecycle::Closed);
+    submit(&mut f, 40_003, close).await;
+    let closed = entry(&f, 11).await;
+    let mut expected = second.catalog.clone();
+    expected.lifecycle = Lifecycle::Closed;
+    assert_eq!(
+        (closed.revision, closed.catalog),
+        (Some(fixture::id(900_003)), expected)
+    );
+    assert_eq!(
+        (closed.ownership, closed.origin),
+        (create.ownership.clone(), Some(external))
+    );
+
+    // 501 accounts fill one page of 500 and a last page of one, in
+    // component ID order with no repeats.
+    let basis = f.basis(f.state().through());
+    let page = catalog(&f, &basis, None).await.unwrap();
+    assert_eq!(page.entries.len(), 500);
+    let last = catalog(&f, &basis, page.next_cursor.clone()).await.unwrap();
+    assert_eq!((last.entries.len(), last.next_cursor), (1, None));
+    let listed: Vec<_> = (page.entries.iter().chain(&last.entries))
+        .map(|e| e.component)
+        .collect();
+    let expected: Vec<_> = std::iter::once(fixture::id(11))
+        .chain(genesis.iter().map(|r| r.catalog.component_id))
+        .collect();
+    assert_eq!(listed, expected);
+    assert!(listed.is_sorted_by(|a, b| a < b));
+
+    // A component genesis declared with no revision lists its own fields
+    // with no revision and no origin.
+    let declared = genesis.last().unwrap();
+    assert_eq!(
+        last.entries,
+        [CatalogEntryV1 {
+            component: declared.catalog.component_id,
+            revision: None,
+            catalog: declared.catalog.clone(),
+            ownership: declared.ownership.clone(),
+            origin: None,
+        }]
+    );
+
+    // A session that reads one account, as an MCP session under an agent
+    // grant of one account does, may not list the catalog.
+    *f.host.read_scope.lock().unwrap() = ReadScope::Accounts([fixture::id(10)].into());
+    refuses(catalog(&f, &basis, None).await, ErrorClass::Unauthorized);
 }

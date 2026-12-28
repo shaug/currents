@@ -3,9 +3,12 @@ import CurrentsTransport
 import SwiftUI
 
 /// The Mac app: one window that shows the owner's status, a new dataset's
-/// setup or else the accounts, their positions and evidence, the review
-/// inbox, the register and reports, and a sheet for each change it makes. It reaches the owner only through
-/// `XPCClient` as the `app` kind, and it restores no window content at launch.
+/// setup or else the accounts, their positions, evidence and
+/// reconciliation, the review inbox, the register, reports, the imported
+/// rows, the forecasts, the plan, the holdings and backups, and a sheet for
+/// each change it makes, renaming and closing the selected account and
+/// recording its manual values included. It reaches the owner only through `XPCClient`
+/// as the `app` kind, and it restores no window content at launch.
 @main
 struct CurrentsApp: App {
     @State private var model: OwnerStatusModel
@@ -20,10 +23,23 @@ struct CurrentsApp: App {
     @State private var addingCurrency = false
     @State private var accounts: AccountSetupModel
     @State private var addingAccount = false
+    /// The account the Rename sheet renames, and the name it shows.
+    @State private var renaming: UUID?
+    @State private var newName = ""
     @State private var organization: OrganizationModel
     @State private var organizing = false
     @State private var imports: ImportModel
     @State private var importing = false
+    @State private var importedRows: ImportedRowsModel
+    @State private var forecasts: ForecastModel
+    @State private var planning: PlanningModel
+    @State private var manualValues: ManualValuesModel
+    @State private var valuing = false
+    @State private var reconciliation: ReconciliationModel
+    @State private var investments: InvestmentModel
+    @State private var backups: BackupStatusModel
+    /// Whether the detail shows the selected account's reconciliation.
+    @State private var reconciling = false
     @State private var selection: Sidebar?
     /// The row whose evidence the detail shows, and the basis it read at.
     @State private var opened: (row: PositionRow, basis: ReadBasis)?
@@ -74,9 +90,20 @@ struct CurrentsApp: App {
             directory: directory, flow: commands, timezone: TimeZone.current.identifier,
             currency: Locale.current.currency?.identifier, newID: newRecordID
         ))
-        _accounts = State(initialValue: AccountSetupModel(directory: directory, flow: commands, newID: newRecordID))
+        _accounts = State(initialValue: AccountSetupModel(read: read, directory: directory, flow: commands, newID: newRecordID))
         _organization = State(initialValue: OrganizationModel(directory: directory, flow: commands))
         _imports = State(initialValue: ImportModel(read: read, directory: directory, flow: commands, newID: newRecordID))
+        _importedRows = State(initialValue: ImportedRowsModel(
+            read: read, directory: directory, flow: commands, newID: newRecordID
+        ))
+        _forecasts = State(initialValue: ForecastModel(read: read, directory: directory, flow: commands))
+        _planning = State(initialValue: PlanningModel(read: read, directory: directory, flow: commands, newID: newRecordID))
+        _manualValues = State(initialValue: ManualValuesModel(
+            read: read, directory: directory, flow: commands, newID: newRecordID
+        ))
+        _reconciliation = State(initialValue: ReconciliationModel(read: read, directory: directory, flow: commands))
+        _investments = State(initialValue: InvestmentModel(read: read, directory: directory))
+        _backups = State(initialValue: BackupStatusModel(link: link, launcher: BundledHelper()))
     }
 
     /// The bundled authorization helper. Over a `FixtureLink`, which has no
@@ -106,7 +133,7 @@ struct CurrentsApp: App {
     var body: some Scene {
         Window("Currents", id: "main") {
             NavigationSplitView { sidebar } detail: { detail }
-            .onChange(of: selection) { opened = nil }
+            .onChange(of: selection) { (opened, reconciling) = (nil, false) }
             .onChange(of: commands.state) {
                 Task {
                     // The organization model reads the flow's state first,
@@ -119,15 +146,27 @@ struct CurrentsApp: App {
                     await setup.afterCommand()
                     if await accounts.afterCommand() { await positions.load(effectiveEnd: today) }
                     await imports.afterCommand()
+                    if await importedRows.afterCommand() { await positions.load(effectiveEnd: today) }
                     await review.afterCommand()
+                    await forecasts.afterCommand()
+                    await planning.afterCommand()
+                    if await manualValues.afterCommand() { await positions.load(effectiveEnd: today) }
+                    await reconciliation.afterCommand()
                 }
             }
             .task {
                 await model.refresh()
                 await directory.load()
                 await positions.load(effectiveEnd: today)
+                await accounts.loadCatalog(effectiveEnd: today)
             }
-            .sheet(isPresented: Binding { commands.state != .idle && !organizing } set: { if !$0 { _ = commands.close() } }) {
+            // The Adopt as Loan Payment sheet and the planning editor show
+            // their own refusals.
+            .sheet(isPresented: Binding {
+                commands.state != .idle && importedRows.loanPayment == nil && planning.editor == nil && !organizing
+            } set: {
+                if !$0 { _ = commands.close() }
+            }) {
                 ApprovalSheet(flow: commands, directory: directory.reading.value) { legName($0) }
             }
             .sheet(isPresented: $organizing) {
@@ -156,6 +195,26 @@ struct CurrentsApp: App {
                     .disabled(directory.reading.value == nil || setup.needed || commands.state != .idle)
                 Button("New Account…") { addingAccount = true }
                     .disabled(directory.reading.value == nil || setup.needed || commands.state != .idle)
+                Button("Rename Account…") {
+                    (renaming, newName) = (selectedAccount, revisable?.displayName ?? "")
+                }
+                .disabled(revisable == nil || commands.state != .idle)
+                Button("Close Account") {
+                    if let account = selectedAccount { Task { await accounts.close(account) } }
+                }
+                .disabled(revisable?.lifecycle != "Open" || commands.state != .idle)
+                Button("Values…") {
+                    guard let component = revisable?.component else { return }
+                    valuing = true
+                    Task { await manualValues.load(component: component, effectiveEnd: today) }
+                }
+                .disabled(revisable?.external != true || revisable?.lifecycle != "Open" || commands.state != .idle)
+                Button("Reconcile Account…") {
+                    guard let account = selectedAccount else { return }
+                    (opened, reconciling) = (nil, true)
+                    Task { await reconciliation.open(account: account, effectiveEnd: today) }
+                }
+                .disabled(selectedAccount == nil || commands.state != .idle)
                 Button("Import File…") {
                     importing = true
                     Task { await imports.loadFormats(effectiveEnd: today) }
@@ -163,6 +222,10 @@ struct CurrentsApp: App {
                 .disabled(directory.reading.value == nil || setup.needed || commands.state != .idle)
             }
             CommandGroup(after: .undoRedo) {
+                if selection == .importedRows {
+                    Button("Undo Adoption") { Task { await importedRows.undo() } }
+                        .disabled(!importedRows.canUndo || commands.state != .idle)
+                }
                 Button("Undo Organization Change") { Task { await organization.undo() } }
                     .keyboardShortcut("z", modifiers: [.command, .option])
                     .disabled(!organization.canUndo || commands.state != .idle)
@@ -175,7 +238,8 @@ struct CurrentsApp: App {
     }
 
     /// The accounts once the dataset is set up, the review inbox, the
-    /// register and reports.
+    /// register, reports, the imported rows, the forecasts, the plan and the
+    /// holdings.
     private var sidebar: some View {
         List(selection: $selection) {
             if !setup.needed {
@@ -196,6 +260,19 @@ struct CurrentsApp: App {
             Section("Reports") {
                 Text("Reports").tag(Sidebar.reports)
             }
+            Section("Imported Rows") {
+                Text("Imported Rows").tag(Sidebar.importedRows)
+            }
+            Section("Forecasts") {
+                Text("Forecasts").tag(Sidebar.forecasts)
+                Text("Plan").tag(Sidebar.planning)
+            }
+            Section("Investments") {
+                Text("Holdings").tag(Sidebar.holdings)
+            }
+            Section("Backups") {
+                Text("Backups").tag(Sidebar.backups)
+            }
         }
         .sheet(isPresented: $addingCurrency) {
             AddCurrencyView(model: setup) { addingCurrency = false }
@@ -203,12 +280,24 @@ struct CurrentsApp: App {
         .sheet(isPresented: $addingAccount) {
             AccountSetupView(model: accounts) { addingAccount = false }
         }
+        .sheet(isPresented: Binding { renaming != nil } set: { if !$0 { renaming = nil } }) {
+            RenameAccountView(name: $newName) {
+                if let account = renaming {
+                    let name = newName
+                    Task { await accounts.rename(account, to: name) }
+                }
+            } close: { renaming = nil }
+        }
         .sheet(isPresented: $importing) {
             ImportView(model: imports) { importing = false }
         }
+        .sheet(isPresented: $valuing) {
+            ManualValuesView(model: manualValues) { valuing = false }
+        }
     }
 
-    /// The review inbox, the register or reports when the sidebar selects
+    /// The review inbox, the register, reports, the imported rows, the
+    /// forecasts, the plan, the holdings or backups when the sidebar selects
     /// them, and otherwise the owner's status, the directory's reading and the
     /// dataset's setup or else the positions.
     @ViewBuilder private var detail: some View {
@@ -231,6 +320,37 @@ struct CurrentsApp: App {
                     await reports.load(effectiveEnd: reportEnd)
                 }
             }
+        } else if selection == .importedRows {
+            let accounts = directory.reading.value?.accounts ?? []
+            ImportedRowsView(model: importedRows, accounts: accounts, idle: commands.state == .idle, today: today) { action in
+                Task {
+                    await read(after: action)
+                    await importedRows.load(effectiveEnd: today)
+                }
+            }
+        } else if selection == .forecasts {
+            ForecastView(model: forecasts, idle: commands.state == .idle, today: today) { action in
+                Task {
+                    await read(after: action)
+                    await forecasts.load(effectiveEnd: today)
+                }
+            }
+        } else if selection == .planning {
+            PlanningView(model: planning, directory: directory.reading.value, idle: commands.state == .idle, today: today) { action in
+                Task {
+                    await read(after: action)
+                    await planning.load(effectiveEnd: today)
+                }
+            }
+        } else if selection == .holdings {
+            InvestmentView(model: investments, accounts: directory.reading.value?.accounts ?? [], today: today) { action in
+                Task {
+                    await read(after: action)
+                    await investments.load(effectiveEnd: today)
+                }
+            }
+        } else if selection == .backups {
+            BackupStatusView(model: backups)
         } else {
             VStack(spacing: 16) {
                 OwnerStatusView(model: model)
@@ -238,15 +358,27 @@ struct CurrentsApp: App {
                 if setup.needed {
                     DatasetSetupView(model: setup, idle: commands.state == .idle)
                 } else {
+                    if let changed = accounts.changed { Text(changed) }
                     positionsOrEvidence
                 }
             }
         }
     }
 
-    /// The opened row's evidence, or else the selected account's positions.
+    /// The selected account's reconciliation, the opened row's evidence, or
+    /// else the selected account's positions.
     @ViewBuilder private var positionsOrEvidence: some View {
-        if let opened, let component = opened.row.component {
+        if reconciling {
+            ReconciliationView(model: reconciliation, today: today, idle: commands.state == .idle) { action in
+                Task {
+                    await read(after: action)
+                    await reconciliation.load()
+                    if let end = reconciliation.periodEnd { await reconciliation.loadStatements(through: end) }
+                }
+            } done: {
+                reconciling = false
+            }
+        } else if let opened, let component = opened.row.component {
             EvidenceView(model: explanation, row: opened.row) { self.opened = nil } perform: { action in
                 Task {
                     guard action == .retry else { return await read(after: action) }
@@ -261,6 +393,15 @@ struct CurrentsApp: App {
             }
         }
     }
+
+    /// The account the sidebar selects, or nil.
+    private var selectedAccount: UUID? {
+        if case .account(let id) = selection { id } else { nil }
+    }
+
+    /// The selected account's catalog entry, which Rename and Close revise,
+    /// or nil.
+    private var revisable: CatalogEntryV1? { selectedAccount.flatMap { accounts.entry($0) } }
 
     /// Where the positions' and the inbox's effective scope ends: the
     /// fixture's date, or else today in the owner's calendar at each read.
@@ -286,6 +427,7 @@ struct CurrentsApp: App {
         opened = nil
         await directory.load()
         await positions.load(effectiveEnd: today)
+        await accounts.loadCatalog(effectiveEnd: today)
     }
 
     /// A leg's register row, or its ID when the register does not list it.
@@ -302,11 +444,12 @@ struct CurrentsApp: App {
     }
 }
 
-/// What the sidebar selects: an account, the review inbox, the register or
-/// reports.
+/// What the sidebar selects: an account, the review inbox, the register,
+/// reports, the imported rows, the forecasts, the plan, the holdings or
+/// backups.
 private enum Sidebar: Hashable {
     case account(UUID)
-    case review, register, reports
+    case review, register, reports, importedRows, forecasts, planning, holdings, backups
 }
 
 #if DEBUG

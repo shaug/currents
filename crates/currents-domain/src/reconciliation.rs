@@ -4,8 +4,10 @@
 use crate::activity_predicate::ActivityPredicateV1;
 use crate::catalog::{incomplete, journal_sign, unit};
 use crate::dependencies::{self, Anchor, ClaimInputs, ClaimScope};
+use crate::history::{catalog, paged};
 use crate::holdings::{HoldingDifferenceV1, HoldingPositionV1, compare_holdings};
 use crate::investments::{actions, quantity::security_of};
+use crate::paging::{Listing, Pager};
 use currents_types::{
     amount::Amount,
     associations::FacetAllocationModeV1,
@@ -18,9 +20,9 @@ use currents_types::{
     measure::Quantity,
     queries::AccountScope,
     reconciliation::{
-        ClaimApplicabilityV1, ClaimDispositionV1, ClaimReadV1, ClaimReasonV1, InvalidationReasonV1,
-        ReconciliationClaimV1, ReconciliationDispositionV1, ReconciliationKindV1,
-        ReconciliationRequestV1, ReconciliationStatus,
+        ClaimApplicabilityV1, ClaimDispositionV1, ClaimReadV1, ClaimReasonV1, ClaimsPageV1,
+        InvalidationReasonV1, ReconciliationClaimV1, ReconciliationDispositionV1,
+        ReconciliationKindV1, ReconciliationRequestV1, ReconciliationStatus,
     },
     records::AuthoritativeRecordV1,
     results::{AccountingIntent, DecisionPlan, DomainCommitV1, NoEffectV1},
@@ -331,6 +333,67 @@ impl ReconciliationEngine {
                 .find(|d| d.claim == claim)
                 .cloned(),
         })
+    }
+
+    /// One page of the claims at `state` whose accounts include one of
+    /// `accounts`, in claim ID order, each as `read` gives it, starting
+    /// after `cursor`. A claim lists once however many of its accounts
+    /// `accounts` names. An empty `accounts`, or one the catalog does not
+    /// name, is refused on `accounts`. `basis` must name the state's
+    /// commit, and a cursor that another basis or account list issued is
+    /// refused on `page_cursor`.
+    pub fn list(
+        state: &DomainState,
+        basis: &ReadBasis,
+        accounts: &[AccountId],
+        cursor: Option<&str>,
+    ) -> Result<ClaimsPageV1, EngineError> {
+        if basis.through_commit != state.through() {
+            return Err(dependencies::stale());
+        }
+        if accounts.is_empty() {
+            return Err(EngineError::refused("accounts"));
+        }
+        catalog(state, None, accounts)?;
+        let pager = Pager::new(Listing::Claims, basis, &serde_json::json!(accounts))?;
+        let mut found = Vec::new();
+        for claim in state.records().of::<ReconciliationClaimV1>() {
+            if Self::accounts(state, claim)?
+                .iter()
+                .any(|account| accounts.contains(account))
+            {
+                found.push((claim.id, Self::read(state, basis, claim.id)?));
+            }
+        }
+        let (claims, next_cursor) = paged(&pager, cursor, found)?;
+        Ok(ClaimsPageV1 {
+            claims,
+            next_cursor,
+        })
+    }
+
+    /// The accounts `claim` compares: its scope, or for a Relationship
+    /// claim, whose scope is empty, the account of each leg of the
+    /// association revision its accounting dependencies list.
+    pub fn accounts(
+        state: &DomainState,
+        claim: &ReconciliationClaimV1,
+    ) -> Result<Vec<AccountId>, EngineError> {
+        let mut accounts = claim.scope.clone();
+        for id in &claim.accounting_dependencies {
+            let Some(AuthoritativeRecordV1::AssociationRevision(revision)) =
+                state.records().get(id)
+            else {
+                continue;
+            };
+            for leg in &revision.legs {
+                let Some(leg) = state.records().find(*leg) else {
+                    return Err(EngineError::refused("legs").naming(*leg));
+                };
+                accounts.push(leg.account_id);
+            }
+        }
+        Ok(accounts)
     }
 
     fn claim(state: &DomainState, id: ClaimId) -> Result<&ReconciliationClaimV1, EngineError> {

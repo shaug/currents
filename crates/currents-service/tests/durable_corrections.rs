@@ -577,7 +577,7 @@ async fn cur_016_durable_correction_rebuilds_immutable_lineage() {
         current.records().get(&revision_id.into()),
         Some(AuthoritativeRecordV1::RecognitionCorrectionRevision(revision))
             if revision.prior_recognition == original_id
-                && revision.replacement_recognition == replacement.id
+                && revision.replacement_recognition == Some(replacement.id)
                 && revision.remap_disposition == RecognitionCorrectionRemapV1::UnchangedStableLegs
     ));
     let index = current.accounting().unwrap();

@@ -11,7 +11,7 @@ import Testing
 private let refused = EngineError.status(3)
 
 /// The real engine, counting the closes that have returned.
-private actor CountingEngine: DatasetEngine, SessionEngine {
+private actor CountingEngine: DatasetEngine, SessionEngine, NoBackups {
     let engine = EngineActor()
     private(set) var closed = 0
 

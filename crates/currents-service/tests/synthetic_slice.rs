@@ -285,10 +285,12 @@ async fn bootstrap(path: &Path) -> (Fixture, NativeHead) {
     let store = open(path).await;
     let mut fixture = data::monetary_state();
     let mut records = Vec::new();
+    let mut staged = Vec::new();
     for (_, r) in std::mem::take(fixture.records_mut()) {
         match r {
             AuthoritativeRecordV1::Dataset(mut d) => {
                 d.id = support::id::<DatasetId>(1000);
+                staged.push(support::stage_household_calendar(&store, &mut d, "Etc/UTC").await);
                 records.push(AuthoritativeRecordV1::Dataset(d));
             }
             AuthoritativeRecordV1::DatasetPolicy(_)
@@ -297,7 +299,6 @@ async fn bootstrap(path: &Path) -> (Fixture, NativeHead) {
             _ => {}
         }
     }
-    let mut staged = Vec::new();
     let units = records
         .iter()
         .filter_map(|r| match r {

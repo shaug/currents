@@ -1742,6 +1742,15 @@
             "state": "Known",
             "value": "America/New_York"
           },
+          "household_calendar": {
+            "timezone": "America/New_York",
+            "timezone_data_version": "synthetic",
+            "timezone_data": {
+              "digest": "a4d26868017c0ccffe2efe50944ef4211834660cca834c6e9f86dec6a88246fa",
+              "byte_count": "6",
+              "media_type": "application/tzif"
+            }
+          },
           "reporting_currency": "00000000-0000-0000-0000-000000000001",
           "unit_catalog": "00000000-0000-0000-0000-000000000101"
         },
@@ -1752,6 +1761,10 @@
         "date_conversion_policy": {
           "identity": "00000000-0000-0000-0000-000000000103",
           "version": 1
+        },
+        "reporting_currency": {
+          "state": "Known",
+          "value": "00000000-0000-0000-0000-000000000001"
         }
       }
     },
@@ -1842,6 +1855,191 @@
             "parameters": "Rates"
           }
         ]
+      }
+    },
+    "catalog": {
+      "kind": "Catalog",
+      "value": {
+        "entries": [
+          {
+            "catalog": {
+              "account_class": "Asset",
+              "account_id": "00000000-0000-0000-0000-000000000010",
+              "aliases": [],
+              "component_id": "00000000-0000-0000-0000-000000000011",
+              "display_name": "Synthetic checking",
+              "lifecycle": "Open",
+              "normal_sign": "Debit",
+              "unit_id": "00000000-0000-0000-0000-000000000001"
+            },
+            "component": "00000000-0000-0000-0000-000000000011",
+            "origin": {
+              "kind": "External"
+            },
+            "ownership": {
+              "account_id": "00000000-0000-0000-0000-000000000010",
+              "share": {
+                "denominator": "1",
+                "numerator": "1"
+              }
+            },
+            "revision": "00000000-0000-0000-0000-000000000012"
+          },
+          {
+            "catalog": {
+              "account_class": "Liability",
+              "account_id": "00000000-0000-0000-0000-000000000020",
+              "aliases": [],
+              "component_id": "00000000-0000-0000-0000-000000000021",
+              "display_name": "Synthetic card",
+              "lifecycle": "Open",
+              "normal_sign": "Credit",
+              "unit_id": "00000000-0000-0000-0000-000000000001"
+            },
+            "component": "00000000-0000-0000-0000-000000000021",
+            "origin": null,
+            "ownership": {
+              "account_id": "00000000-0000-0000-0000-000000000020",
+              "share": {
+                "denominator": "1",
+                "numerator": "1"
+              }
+            },
+            "revision": null
+          }
+        ],
+        "next_cursor": null
+      }
+    },
+    "claims": {
+      "kind": "Claims",
+      "value": {
+        "claims": [
+          {
+            "claim": {
+              "accounting_dependencies": [],
+              "basis": {
+                "dataset_id": "00000000-0000-0000-0000-000000000001",
+                "effective_scope": {
+                  "basis": "Effective",
+                  "end": "2026-11-09",
+                  "start": "2026-11-09"
+                },
+                "evaluation_instant": "2026-11-09T12:00:00Z",
+                "query_semantics_version": 1,
+                "selection_policy_version": 1,
+                "through_commit": "1",
+                "unit_catalog_version": 1
+              },
+              "cutoffs": {
+                "basis": "Effective",
+                "start": "2026-11-01",
+                "end": "2026-11-30"
+              },
+              "decision_dependencies": [],
+              "dependency_digest": "0000000000000000000000000000000000000000000000000000000000000000",
+              "differences": [],
+              "evidence_dependencies": [],
+              "exclusions": [],
+              "id": "00000000-0000-0000-0000-000000000301",
+              "kind": "Activity",
+              "matched_allocations": [],
+              "reason": "Activity coverage is partial for the listed reasons.",
+              "reasons": [],
+              "scope": [
+                "00000000-0000-0000-0000-000000000010"
+              ],
+              "status": "PartiallySupported",
+              "unit": "00000000-0000-0000-0000-000000000001"
+            },
+            "status": "Superseded",
+            "applicability": {
+              "kind": "Invalidated",
+              "value": [
+                "ScopeActivity"
+              ]
+            },
+            "disposition": null
+          },
+          {
+            "claim": {
+              "accounting_dependencies": [],
+              "basis": {
+                "dataset_id": "00000000-0000-0000-0000-000000000001",
+                "effective_scope": {
+                  "basis": "Effective",
+                  "end": "2026-11-09",
+                  "start": "2026-11-09"
+                },
+                "evaluation_instant": "2026-11-09T12:00:00Z",
+                "query_semantics_version": 1,
+                "selection_policy_version": 1,
+                "through_commit": "2",
+                "unit_catalog_version": 1
+              },
+              "cutoffs": {
+                "basis": "Effective",
+                "start": "2026-11-01",
+                "end": "2026-11-30"
+              },
+              "decision_dependencies": [],
+              "dependency_digest": "0000000000000000000000000000000000000000000000000000000000000000",
+              "differences": [],
+              "evidence_dependencies": [],
+              "exclusions": [],
+              "id": "00000000-0000-0000-0000-000000000304",
+              "kind": "Activity",
+              "matched_allocations": [],
+              "reason": "Activity coverage is partial for the listed reasons.",
+              "reasons": [],
+              "scope": [
+                "00000000-0000-0000-0000-000000000010"
+              ],
+              "status": "PartiallySupported",
+              "unit": "00000000-0000-0000-0000-000000000001"
+            },
+            "status": "PartiallySupported",
+            "applicability": {
+              "kind": "Current"
+            },
+            "disposition": null
+          }
+        ],
+        "next_cursor": null
+      }
+    },
+    "rules": {
+      "kind": "Rules",
+      "value": {
+        "rules": [],
+        "grants": [
+          {
+            "accounts": [
+              "00000000-0000-0000-0000-000000000010"
+            ],
+            "conditions": [
+              {
+                "name": "description",
+                "value": {
+                  "state": "Known",
+                  "value": "SYNTHETIC MERCHANT"
+                }
+              }
+            ],
+            "id": "00000000-0000-0000-0000-000000000402",
+            "operation_kinds": [
+              "Category"
+            ],
+            "revision": {
+              "identity": "00000000-0000-0000-0000-000000000401",
+              "prior": "00000000-0000-0000-0000-000000000401",
+              "version": 2
+            },
+            "rule_id": "00000000-0000-0000-0000-000000000301",
+            "rule_version": 2
+          }
+        ],
+        "next_cursor": null
       }
     }
   },

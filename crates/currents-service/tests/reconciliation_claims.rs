@@ -1,23 +1,27 @@
 //! CUR-017 reconciliation claims through the encrypted writer and replay,
-//! and the command routes that record, confirm and dispute them.
+//! and the command routes that record, confirm and dispute them, and
+//! CUR-038: the query that lists the claims on chosen accounts.
 use currents_accounting::AccountingAdapter;
 use currents_domain::correction::CorrectionEngine;
+use currents_domain::paging::{Listing, Pager};
 use currents_domain::reconciliation::ReconciliationEngine;
-use currents_protocol::{CommandBodyV1, OperationV1, QueryOutputV1, QueryV1};
-use currents_service as service_api;
+use currents_protocol::{CommandBodyV1, HistoryQueryV1, OperationV1, QueryOutputV1, QueryV1};
+use currents_service::{self as service_api, ReadScope};
 use currents_storage::{CommitControl, CommitFailure, PreparedCommit, UncheckedBasis};
 use currents_types::{
     associations::RelationshipSourceRowV1,
-    errors::ErrorClass,
+    errors::{EngineError, ErrorClass},
     evidence::{CoverageStatus, CoverageV1, ObservationKind},
     ids::{
-        AccountId, CommandId, CommitSeq, DatasetId, DecisionId, Digest, RecognitionId, RecordId,
+        AccountId, ClaimId, CommandId, CommitSeq, DatasetId, DecisionId, Digest, RecognitionId,
+        RecordId,
     },
     ledger::{CorrectionV1, DecisionKind},
+    queries::{HistoryFilterV1, HistoryListingV1},
     reconciliation::{
-        ClaimApplicabilityV1, ClaimDispositionV1, ClaimQueryV1, ConfirmReconciliationV1,
-        DisputeReconciliationV1, ReconciliationClaimV1, ReconciliationKindV1,
-        ReconciliationRequestV1, ReconciliationStatus,
+        ClaimApplicabilityV1, ClaimDispositionV1, ClaimQueryV1, ClaimReadV1, ClaimsPageV1,
+        ClaimsQueryV1, ConfirmReconciliationV1, DisputeReconciliationV1, ReconciliationClaimV1,
+        ReconciliationKindV1, ReconciliationRequestV1, ReconciliationStatus,
     },
     records::AuthoritativeRecordV1,
     results::{
@@ -26,6 +30,7 @@ use currents_types::{
     state::DomainState,
     time::{Date, DateBasis, DateScope, ReadBasis, TemporalValue},
 };
+use serde_json::json;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -697,5 +702,194 @@ async fn cur_017_service_reads_claim() {
     let past = CommitSeq(head.0 + 1);
     let error = f.service.query(f.ctx(), query(past)).await.unwrap_err();
     assert_eq!(error.class, ErrorClass::StaleBasis);
+    f.service.close().await.unwrap();
+}
+
+// CUR-038: the claims query.
+
+/// Account B, which the transfer's second leg names.
+const ACCOUNT_B: u32 = 60;
+
+/// The claims page the service answers for `accounts` at `through`, after
+/// `cursor`.
+async fn claims_at(
+    f: &support::Fixture,
+    through: CommitSeq,
+    accounts: &[u32],
+    cursor: Option<String>,
+) -> Result<ClaimsPageV1, EngineError> {
+    let query = QueryV1::QueryClaims(ClaimsQueryV1 {
+        basis: basis_at(f, through),
+        accounts: accounts.iter().map(|n| fixture::id(*n)).collect(),
+        page_cursor: cursor,
+    });
+    let QueryOutputV1::Claims(page) = f.service.query(f.ctx(), query).await?.output else {
+        panic!("a claims page")
+    };
+    Ok(page)
+}
+
+/// The claims `QueryClaim` reads at `through`, in claim ID order.
+async fn read_at(f: &support::Fixture, through: CommitSeq, ids: &[ClaimId]) -> Vec<ClaimReadV1> {
+    let mut ids = ids.to_vec();
+    ids.sort();
+    let mut reads = vec![];
+    for claim in ids {
+        let query = QueryV1::QueryClaim(ClaimQueryV1 {
+            basis: basis_at(f, through),
+            claim,
+        });
+        let QueryOutputV1::Claim(read) = f.service.query(f.ctx(), query).await.unwrap().output
+        else {
+            panic!("a claim read")
+        };
+        reads.push(read);
+    }
+    reads
+}
+
+/// The read basis of the service's claims at `through`.
+fn basis_at(f: &support::Fixture, through: CommitSeq) -> ReadBasis {
+    let mut basis = claims::request(
+        &f.state(),
+        fixture::id(ACCOUNT_A),
+        "2026-11-01",
+        "2026-11-30",
+    )
+    .basis;
+    basis.through_commit = through;
+    basis
+}
+
+/// Records `request` as command `n` and returns its claim's ID.
+async fn record_claim(
+    f: &mut support::Fixture,
+    n: u128,
+    request: ReconciliationRequestV1,
+) -> ClaimId {
+    let claim = ReconciliationEngine::evaluate(&f.state(), &request).unwrap();
+    submit(f, n, OperationV1::EvaluateReconciliation(request)).await;
+    claim.id
+}
+
+#[tokio::test]
+async fn cur_038_claims_query() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("claims-query.db");
+    let (mut f, _) = bootstrap(&path).await;
+    let (template, association) = association_fixtures::transfer_request();
+    declare_template(&mut f, &template).await;
+    let rows: Vec<RelationshipSourceRowV1> = serde_json::from_slice(include_bytes!(
+        "../../../fixtures/journeys/s2/relationship-source.json"
+    ))
+    .unwrap();
+    publish_relationship_rows(&mut f, 1500, rows).await;
+    let revision = association.revision.id;
+    submit(&mut f, 57_000, OperationV1::AssociateLegs(association)).await;
+    for widened in [&f.host.every_record, &f.host.every_account] {
+        widened.store(true, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    // K1 is a November claim on A and K2 one on B. K3 compares the transfer,
+    // whose legs are on A and B.
+    let november = |state: &DomainState, account| {
+        claims::request(state, fixture::id(account), "2026-11-01", "2026-11-30")
+    };
+    let request = november(&f.state(), ACCOUNT_A);
+    let k1 = record_claim(&mut f, 57_001, request).await;
+    let request = november(&f.state(), ACCOUNT_B);
+    let k2 = record_claim(&mut f, 57_002, request).await;
+    let mut transfer = november(&f.state(), ACCOUNT_A);
+    transfer.kind = ReconciliationKindV1::Relationship;
+    transfer.scope.accounts.clear();
+    transfer.cutoffs.start = None;
+    transfer.cutoffs.end = None;
+    transfer.evidence = vec![revision.into()];
+    let k3 = record_claim(&mut f, 57_003, transfer).await;
+    let first = f.state().through();
+
+    // Each list holds the claims on any account it names, once each, as
+    // `QueryClaim` reads them.
+    for (accounts, listed) in [
+        (vec![ACCOUNT_A], vec![k1, k3]),
+        (vec![ACCOUNT_B], vec![k2, k3]),
+        (vec![ACCOUNT_A, ACCOUNT_B], vec![k1, k2, k3]),
+    ] {
+        let page = claims_at(&f, first, &accounts, None).await.unwrap();
+        assert_eq!(
+            page,
+            ClaimsPageV1 {
+                claims: read_at(&f, first, &listed).await,
+                next_cursor: None,
+            }
+        );
+    }
+
+    // K4 claims A again over the same November. At the new head the list
+    // gives K1 as `QueryClaim` reads it there, and at the earlier basis as it
+    // read before.
+    let request = november(&f.state(), ACCOUNT_A);
+    let k4 = record_claim(&mut f, 57_004, request).await;
+    let head = f.state().through();
+    let page = claims_at(&f, head, &[ACCOUNT_A], None).await.unwrap();
+    assert_eq!(page.claims, read_at(&f, head, &[k1, k3, k4]).await);
+    let earlier = claims_at(&f, first, &[ACCOUNT_A], None).await.unwrap();
+    assert_eq!(earlier.claims, read_at(&f, first, &[k1, k3]).await);
+
+    // A cursor pages after the claim it records, at the basis and for the
+    // accounts it records.
+    let a = json!([fixture::id::<AccountId>(ACCOUNT_A)]);
+    let pager = Pager::at(Listing::Claims, head, &a).unwrap();
+    let mut ids = [k1, k3, k4];
+    ids.sort();
+    let (_, cursor) = pager.page(ids, |id| json!(id), |_| 0, |_| false).unwrap();
+    let cursor = cursor.expect("a cursor after the first claim");
+    let rest = claims_at(&f, head, &[ACCOUNT_A], Some(cursor.clone()))
+        .await
+        .unwrap();
+    assert_eq!(rest.claims, read_at(&f, head, &ids[1..]).await);
+    assert_eq!(rest.next_cursor, None);
+    refuses(
+        claims_at(&f, first, &[ACCOUNT_A], Some(cursor.clone())).await,
+        "page_cursor",
+    );
+    refuses(
+        claims_at(&f, head, &[ACCOUNT_B], Some(cursor)).await,
+        "page_cursor",
+    );
+
+    // An empty list is refused, and an account the dataset does not hold is
+    // refused as the history query refuses it.
+    refuses(claims_at(&f, head, &[], None).await, "accounts");
+    let unknown = refuses(claims_at(&f, head, &[999], None).await, "accounts");
+    let history = QueryV1::QueryHistory(HistoryQueryV1 {
+        basis: basis_at(&f, head),
+        filter: HistoryFilterV1 {
+            listing: HistoryListingV1::Legs,
+            accounts: vec![fixture::id(999)],
+            components: vec![],
+            parties: vec![],
+            categories: vec![],
+            tags: vec![],
+            dates: DateScope {
+                start: None,
+                end: None,
+                basis: DateBasis::Effective,
+            },
+            page_cursor: None,
+        },
+    });
+    assert_eq!(
+        f.service.query(f.ctx(), history).await.unwrap_err(),
+        unknown
+    );
+
+    // A session that reads only some accounts, as an MCP session does, may
+    // not list claims.
+    *f.host.read_scope.lock().unwrap() = ReadScope::Accounts([fixture::id(ACCOUNT_A)].into());
+    refuses(
+        claims_at(&f, head, &[ACCOUNT_A], None).await,
+        ErrorClass::Unauthorized,
+    );
     f.service.close().await.unwrap();
 }

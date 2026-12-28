@@ -3,28 +3,32 @@
 //! the setup a client reads back.
 use crate::catalog::incomplete;
 use crate::dependencies::stale;
-use crate::policy::dataset;
+use crate::policy::{PolicyEngine, dataset};
 use currents_types::{
     accounting::{BookkeepingFallbackV1, DateConversionPolicyV1, DateConversionV1},
     errors::EngineError,
-    ids::{CommitSeq, DatasetId, RecordId},
+    evidence::ContentReferenceV1,
+    ids::{CommitSeq, Count, DatasetId, Digest, RecordId},
     ledger::{UnitCatalogV1, UnitKind},
+    planning::ForecastCalendarDataV1,
     policy::{
         DatasetDefinitionV1, DatasetPolicyV1, DatasetV1, DatePolicyReferenceV1, DeclareCurrencyV1,
-        DefineDatasetV1, PolicyReferenceV1,
+        DefineDatasetV1, PolicyReferenceV1, PolicySettingV1,
     },
     records::{AuthoritativeRecordV1, RevisionV1},
     results::{AccountingIntent, DecisionPlan, MetadataDeclarationV1},
     state::{DomainState, Revised},
-    time::{ReadBasis, SourceValue},
+    time::{DateBasis, ReadBasis, SourceValue},
 };
+use sha2::{Digest as _, Sha256};
 use std::collections::BTreeSet;
 
 pub struct DatasetEngine;
 
 impl DatasetEngine {
     /// Sets up dataset `id` as its first commit: its definition in the
-    /// request's timezone and reporting currency, a unit catalog of the
+    /// request's timezone, with the calendar data of that zone's bundled
+    /// TZif bytes, and reporting currency, a unit catalog of the
     /// request's currencies, a dataset policy, and a date conversion policy
     /// that converts civil dates only and requires a posting date.
     pub fn define(
@@ -32,12 +36,40 @@ impl DatasetEngine {
         id: DatasetId,
         request: &DefineDatasetV1,
     ) -> Result<DecisionPlan, EngineError> {
+        let zone = request.household_timezone.as_str();
+        let Some((_, tzif)) = jiff_tzdb::get(zone).filter(|(name, _)| *name == zone) else {
+            return Err(EngineError::refused("household_timezone"));
+        };
+        Self::set_up(state, id, request, household_calendar(zone, tzif)?)
+    }
+
+    /// The setup `define` planned, derived again for replay with the
+    /// household calendar its commit stored, which a later bundled timezone
+    /// database does not change. The calendar must be TZif data of the
+    /// request's zone; the commit carries its bytes.
+    pub(crate) fn replay(
+        state: &DomainState,
+        id: DatasetId,
+        request: &DefineDatasetV1,
+        calendar: &ForecastCalendarDataV1,
+    ) -> Result<DecisionPlan, EngineError> {
+        if calendar.timezone != request.household_timezone
+            || calendar.timezone_data.media_type != "application/tzif"
+        {
+            return Err(EngineError::refused("household_calendar"));
+        }
+        Self::set_up(state, id, request, calendar.clone())
+    }
+
+    /// The setup records of `request` with `household_calendar`.
+    fn set_up(
+        state: &DomainState,
+        id: DatasetId,
+        request: &DefineDatasetV1,
+        household_calendar: ForecastCalendarDataV1,
+    ) -> Result<DecisionPlan, EngineError> {
         if state.through() != CommitSeq(0) {
             return Err(EngineError::refused("expected_head"));
-        }
-        let zone = request.household_timezone.as_str();
-        if jiff_tzdb::get(zone).is_none_or(|(name, _)| name != zone) {
-            return Err(EngineError::refused("household_timezone"));
         }
         let (mut units, mut codes) = (BTreeSet::new(), BTreeSet::new());
         let currencies = &request.currencies;
@@ -72,7 +104,8 @@ impl DatasetEngine {
             records: vec![
                 AuthoritativeRecordV1::Dataset(DatasetDefinitionV1 {
                     id,
-                    household_timezone: SourceValue::Known(zone.into()),
+                    household_timezone: SourceValue::Known(request.household_timezone.clone()),
+                    household_calendar,
                     reporting_currency: request.reporting_currency,
                     unit_catalog: request.unit_catalog,
                 }),
@@ -115,12 +148,15 @@ impl DatasetEngine {
         crate::catalog::new_unit(state, request.unit_catalog, unit)
     }
 
-    /// The setup of the dataset `state` holds: its definition, and the
+    /// The setup of the dataset `state` holds: its definition, the
     /// identity and latest version of its dataset policy and of its date
-    /// conversion policy. A basis other than `state`'s commit is stale. A
-    /// state without a definition or either policy is incomplete, and one
-    /// with a second identity of either policy is refused on that policy's
-    /// field.
+    /// conversion policy, and the reporting currency that governs on the
+    /// basis's effective end day: the highest-version policy revision in
+    /// effect then that sets one, or else the definition's. A basis other
+    /// than `state`'s commit is stale. A state without a definition or
+    /// either policy is incomplete, and one with a second identity of
+    /// either policy is refused on that policy's field. A basis with no
+    /// effective end day is refused on `basis.effective_scope`.
     pub fn query(state: &DomainState, basis: &ReadBasis) -> Result<DatasetV1, EngineError> {
         if basis.through_commit != state.through() {
             return Err(stale());
@@ -128,7 +164,17 @@ impl DatasetEngine {
         let definition = dataset(state)?.clone();
         let policy = latest::<DatasetPolicyV1>(state, "dataset_policy")?;
         let date_policy = latest::<DateConversionPolicyV1>(state, "date_conversion_policy")?;
+        let (Some(day), DateBasis::Effective) =
+            (basis.effective_scope.end, basis.effective_scope.basis)
+        else {
+            return Err(EngineError::refused("basis.effective_scope"));
+        };
+        let reporting_currency = match PolicyEngine::governing(state, day)?.reporting_currency {
+            PolicySettingV1::NotSet => SourceValue::Known(definition.reporting_currency),
+            PolicySettingV1::Set { value, .. } => value,
+        };
         Ok(DatasetV1 {
+            reporting_currency,
             definition,
             dataset_policy: PolicyReferenceV1 {
                 identity: policy.identity,
@@ -140,6 +186,21 @@ impl DatasetEngine {
             },
         })
     }
+}
+
+/// The calendar data of `zone`'s bundled TZif bytes `tzif`: the value
+/// `CalendarEngine::new` gives for them, which a commitment in the
+/// household zone names.
+fn household_calendar(zone: &str, tzif: &[u8]) -> Result<ForecastCalendarDataV1, EngineError> {
+    Ok(ForecastCalendarDataV1 {
+        timezone: zone.into(),
+        timezone_data_version: jiff_tzdb::VERSION.into(),
+        timezone_data: ContentReferenceV1 {
+            digest: Digest(Sha256::digest(tzif).into()),
+            byte_count: Count(u64::try_from(tzif.len()).map_err(|_| EngineError::precision())?),
+            media_type: "application/tzif".into(),
+        },
+    })
 }
 
 /// The latest revision of the one policy of kind `K` that `state` holds,

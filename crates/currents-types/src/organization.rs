@@ -252,6 +252,11 @@ dto!(RuleDefinitionV1 { id:RuleId, revision:RevisionV1<RuleId>, scope:RuleScopeV
 // grant by its identity. The second revision revokes the grant and changes
 // nothing else.
 dto!(RuleGrantV1 { id:RuleGrantId, revision:RevisionV1<RuleGrantId>, rule_id:RuleId, rule_version:u32, accounts:Vec<AccountId>, conditions:Vec<ReportedFieldV1>, operation_kinds:Vec<OrganizationFieldV1> });
+// The organization records a rules query lists (C09).
+choices!(RulesListingV1 { Rules, Grants });
+// One page of a rules listing and the cursor of the next page, absent on the
+// last (C09). Only the vector of the listing the query names holds items.
+dto!(RulesPageV1 { rules:Vec<RuleDefinitionV1>, grants:Vec<RuleGrantV1>, next_cursor:Option<String> });
 // The internal rule evaluator's adoption of rule `rule`, a rule's identity,
 // on `legs`, the new legs of one owner commit, in ID order. Only the service
 // sends it.

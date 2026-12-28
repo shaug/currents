@@ -54,7 +54,7 @@ private final class RecordingTrust: PeerTrust {
 /// sets or an empty `Query`, `pendingApproval` answers `pending`, and
 /// `approve` answers true. XPCClientTests, OwnerApprovalTests and CLITests use
 /// it too.
-actor Recorder: DatasetEngine, SessionEngine {
+actor Recorder: DatasetEngine, SessionEngine, NoBackups {
     enum Event: Hashable {
         case bind(client: UUID, session: UUID), revoke(UUID), send(UUID), pending(UUID), approve(UUID), close
     }

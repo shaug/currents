@@ -61,7 +61,11 @@ tests` JSON, rejects missing/skipped/failed or duplicate test cases, and require
 `cur_037_1()`, `cur_037_1_evidence()`, `cur_037_2()`, `cur_037_2_mark()`,
 `cur_037_history_register()`, `cur_037_history_reports()`,
 `cur_037_report_paging()`, `cur_037_history_trends()`, `cur_038_setup()`,
-`cur_038_accounts()`, `cur_038_organization()` and `cur_038_import()`. The
+`cur_038_accounts()`, `cur_038_account_revisions()`, `cur_038_organization()`, `cur_038_import()`,
+`cur_038_adoption()`, `cur_038_loan_payment()`, `cur_038_manual_values()`,
+`cur_038_forecast()`, `cur_038_planning()`, `cur_038_reconciliation()`,
+`cur_038_investments()`, `cur_038_backup_host()`, `cur_038_backup_helper()`
+and `cur_038_backup_status()`. The
 `CurrentsSynthetic` plan turns on Address
 Sanitizer for every test it runs. A macOS entry without exactly one
 `rust_build` receipt that has those arguments and exit 0 fails evaluation. The
@@ -123,7 +127,28 @@ key. `cur_033_native_typed_key_check()` types a wrong key and then the right
 one, and `cur_033_native_typed_key_setup_again()` answers a report with no
 backup under the active key ID. `cur_033_native_restore_failure()` fails the
 check with `Refused`, which warns of a wrong key, and with `ServiceFailed`,
-which asks the owner to set up backups again. The macOS-only `CurrentsOwner` library holds `OwnerHost`, the
+which asks the owner to set up backups again. `cur_038_backup_host()` in
+`native/Tests/BackupHostTests.swift` runs an `OwnerHost` over a fake engine
+and the in-memory Keychain, and opens no dataset. It reads `protection` as the
+app, the CLI and the MCP bridge, sets backups up and backs up with a typed key
+over a helper connection, and checks that a stored key backs up after unlock
+and that a lock stops the scheduler. `cur_038_backup_helper()`, in the same
+file, runs `BackupHelper` against a fake owner process, with a fake presenter
+and a fake authenticator, and opens no dataset. It checks that a failed
+authentication or a cancelled folder panel sends the owner nothing and exits
+2 or 1, that set-up shows the owner's key and passes the typed key and the
+Keychain answer once each, that back-up passes the typed key once and exits
+4 for a wrong key, and that standard output stays empty.
+`cur_038_backup_status()` in `native/Tests/BackupStatusTests.swift` drives
+`BackupStatusModel` over a fake owner link and a fake helper, and opens no
+dataset. Each report shows its headline and one sentence for each degraded
+reason in the engine's order. Set Up Backups shows whenever the dataset is
+unlocked, and Back Up Now only for `AskForRecoveryKey`. Each press runs the
+helper once in its mode and then reads the report again, and a press while
+the helper runs starts nothing. A stand-in helper script that exits 5 from
+back-up mode makes the view ask for a new setup. A rollback shows its label,
+and while the link answers nil the view says the records are locked and
+shows neither button. The macOS-only `CurrentsOwner` library holds `OwnerHost`, the
 owner process's lock and shutdown. The `cur_035_*` tests in
 `native/Tests/OwnerHostTests.swift` run two hosts against one directory, shut
 one down over the Rust engine, and read the plist in the built CurrentsApp.
@@ -351,6 +376,19 @@ refuses, keeps the editor's rows and the refusal and sends no `Submit`; 60.00
 and 40.00 sends `Amounts` with both portions, and the register shows the
 split. A party preview's sheet lines give its count of two party changes and
 name both legs. It opens no dataset.
+`cur_038_account_revisions()` in the same file replays
+`fixtures/native/v1/account-revisions-journey.json`, which
+`cur_038_account_revisions_fixture` records on a dataset with "Synthetic
+checking", an External account with one alias, "Synthetic dining" and one
+adopted leg on checking, with the fixture's command and record IDs and a fake
+helper. `AccountSetupModel` reads the catalog with `QueryCatalog`. Renaming
+checking to "Synthetic joint checking" sends the recorded `Preview` and
+`Submit` of a `SetAccountCatalog` whose `prior_revision`, ownership, origin
+and aliases equal checking's catalog entry, and the directory then lists the
+new name. Close sends lifecycle `Closed` the same way, and checking's register
+still lists its leg. After another client renames checking, the owner refuses
+a rename on `prior_revision`; the model reads the catalog again and says the
+account changed. It opens no dataset.
 `cur_038_import()` in `native/Tests/ImportTests.swift` replays
 `fixtures/native/v1/import-journey.json`, which `cur_038_import_fixture`
 records on a dataset set up with EUR and USD, with the fixture's command and
@@ -368,6 +406,95 @@ try, moves the next chunk past them; two imports from "Synthetic bank" name the
 same connection ID, the UUID version 5 of that name; and a refused preview
 leaves the flow stopped with the refusal and sends no `Submit`. It opens no
 dataset.
+`cur_038_adoption()` in `native/Tests/AdoptionTests.swift` replays
+`fixtures/native/v1/adoption-journey.json`, which `cur_038_adoption_fixture`
+records on a dataset with "Synthetic checking", "Synthetic dining" and a
+published two-row CSV, with the fixture's command and record IDs and a fake
+helper. `ImportedRowsModel` lists both rows with their dates, amounts and
+reported fields. Adopting the first row on checking
+against dining sends the recorded `Preview` and `Submit` of `AdoptActivity`,
+which binds the row and names the policies `QueryDataset` answered; a second
+Adopt press while the request is out, the preview waits or the helper runs
+sends nothing. The list then shows one row and checking's register the new
+leg. Undo sends the recorded `Preview` and `Submit` of `CorrectRecognition`
+with change `Withdraw`; the list then shows both rows, the register no leg,
+and Undo is disabled, as it is before the adoption. The owner refuses an
+adoption on dining against checking, and the list keeps both rows. Over a
+fake link, a row with an unknown amount says "Unknown amount" and offers no
+Adopt. It opens no dataset.
+`cur_038_loan_payment()` in `native/Tests/LoanPaymentTests.swift` replays
+`fixtures/native/v1/loan-journey.json`, which `cur_038_loan_fixture` records
+on a dataset with checking, a loan, `ExpenseFlow` interest and fee accounts,
+"Synthetic unresolved" and three imported 1,200.00 USD payments, with the
+fixture's command and record IDs and a fake helper that approves. Adopting the
+first row as principal 1,000.00, interest 180.00 and fee 20.00 sends the
+recorded `Preview` of `RecordLoanPayment` and closes the sheet, and approval
+sends one `Submit`. With the interest unknown, the sheet asks for an
+unresolved account and Record sends nothing until the owner picks "Synthetic
+unresolved"; the preview then puts 180.00 USD on it, and the loan's position
+moves by 1,000.00 USD. The owner refuses a third row as principal 1,200.00,
+interest 0.00 and fee 20.00 at `unresolved_account`; the sheet stays open with
+the refusal and nothing is submitted. It opens no dataset.
+`cur_038_manual_values()` in `native/Tests/ManualValuesTests.swift` replays
+`fixtures/native/v1/manual-journey.json`, which `cur_038_manual_fixture`
+records on a dataset with "Synthetic house", an External USD asset the
+household owns half of, with the fixture's command and record IDs and a fake
+helper that approves. With no share chosen, Record sends nothing. Recording
+450,000.00 USD as of 1 November by "Synthetic appraisal" with share 1/2 sends
+one `Preview` of `RecordManualPosition` with no prior observation and one
+`Submit`, and the Values list shows it. Correcting it to 440,000.00 USD sends
+the first value as `prior_observation`; the list then shows 440,000.00 USD, and
+the list read at the earlier basis shows 450,000.00 USD. A value with share
+"Unknown" sends an unknown share, and the list shows it. It opens no dataset.
+`cur_038_forecast()` in `native/Tests/ForecastTests.swift` replays
+`fixtures/native/v1/forecast-journey.json`, which `cur_038_forecast_fixture`
+records: checking holds 2,500.00 USD on 31 December and 1,000.00 USD on
+31 January, and the scenario names a monthly rent, a transfer to savings,
+which has no balance, and January spending. A one-month run from 1 January
+2027 sends one `RunForecast` that names each listed version and shows
+checking's minimum of 900.00 USD on 31 January, the coverage and the
+assumption. Save sends the run back in one `SaveForecast` `Preview` and one
+`Submit`, and the Saved list shows it. A 12-month run shows savings omitted
+and December's rent match unresolved. On 1 February, Compare shows each
+prediction of 900.00 USD beside the actual 1,000.00 USD. It opens no dataset.
+`cur_038_planning()` in `native/Tests/PlanningTests.swift` replays
+`fixtures/native/v1/planning-journey.json`, which `cur_038_planning_fixture`
+records on a dataset set up through `DefineDataset`. A monthly 1,500.00 USD
+expense on "Synthetic checking" due on the 1st from 1 January 2027 sends one
+`SetCommitment` `Preview`, whose `calendar_data` is the definition's
+`household_calendar`, and one `Submit`; the Commitments list then shows it as
+`AmountText` writes it. Raising it to 1,550.00 USD sends version 2, which names
+the listed revision as prior. The owner refuses an end before the start at
+`end`, and the editor stays open with End marked. Spending of 600.00 USD a month
+on checking for "Synthetic groceries" sends one `SetForecastAssumption`
+`Preview` and one `Submit`, and the Assumptions list shows it. A scenario of the
+commitment and the assumption sends `SetScenario` naming both, and the
+Scenarios list shows it. Raising the spending to 650.00 USD sends version 2,
+which names the listed revision as prior. The owner refuses an overlapping
+groceries assumption at `dates`, and the editor stays open with its dates
+marked. It opens no dataset.
+`cur_038_reconciliation()` in `native/Tests/ReconciliationTests.swift` replays
+`fixtures/native/v1/reconciliation-journey.json`, which
+`cur_038_reconciliation_fixture` records on a checking account with posted
+statement balances of 1,020.00 USD on 31 October and 1,000.00 USD on 30
+November and an older October claim. November's statement sends one `Preview`
+of a Balance `EvaluateReconciliation`, then one `Submit`; the claim shows
+"Proposed", and Confirm sends its dependency digest. October's claim shows
+"Partially supported", a 20.00 USD difference and its reason, with Dispute and
+no Confirm, and Dispute sends the owner's reason. The Claims list shows all
+three claims as `QueryClaims` gives them. It opens no dataset.
+`cur_038_investments()` in `native/Tests/InvestmentTests.swift` replays
+`fixtures/native/v1/investments-journey.json`, which
+`cur_038_investments_fixture` records: brokerage cash of 3,000.00 USD, 10
+SYNA bought for 1,000.00 USD and priced at 111.00, 25 SYNA opened with an
+unknown cost, and 6 SYNB split 2-for-1 whose only price is on basis 1. Each
+valuation, allocation and unrealized query names the reporting currency
+from `QueryDataset`. The cash, SYNA and SYNB rows match the valuation, and
+the SYNB row reads "Unknown value: the latest price is for basis 1 and the
+holding is on basis 2". The lot of the 25 SYNA reads "Unknown basis"
+and its unrealized amount "Unavailable: a lot has an unknown cost". Selecting
+another account while the first answer is out shows only the second
+account's rows. It opens no dataset.
 None of these tests proves a real Keychain, LocalAuthentication, signing
 identity, launch by launchd or registration with macOS.
 `CurrentsPlatform`, `CurrentsClient`, the CurrentsApp and CurrentsOwner

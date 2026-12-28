@@ -1,0 +1,933 @@
+[
+  {
+    "request": {
+      "kind": "Directory",
+      "value": {
+        "page_cursor": null
+      }
+    },
+    "response": {
+      "kind": "Directory",
+      "value": {
+        "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+        "entries": [
+          {
+            "kind": "Unit",
+            "value": {
+              "exponent": 2,
+              "kind": "Currency",
+              "native_code": "USD",
+              "unit_id": "00000000-0000-0000-0000-000000000001"
+            }
+          },
+          {
+            "kind": "Unit",
+            "value": {
+              "exponent": 4,
+              "kind": "Security",
+              "native_code": "SCA",
+              "unit_id": "00000000-0000-0000-0000-000000006001"
+            }
+          },
+          {
+            "kind": "Unit",
+            "value": {
+              "exponent": 4,
+              "kind": "Security",
+              "native_code": "SCB",
+              "unit_id": "00000000-0000-0000-0000-000000006011"
+            }
+          },
+          {
+            "kind": "Component",
+            "value": {
+              "account_class": "Asset",
+              "account_id": "00000000-0000-0000-0000-000000000010",
+              "component_id": "00000000-0000-0000-0000-000000000011",
+              "display_name": "Synthetic brokerage cash",
+              "lifecycle": "Open",
+              "unit_id": "00000000-0000-0000-0000-000000000001"
+            }
+          },
+          {
+            "kind": "Component",
+            "value": {
+              "account_class": "Asset",
+              "account_id": "00000000-0000-0000-0000-000000006100",
+              "component_id": "00000000-0000-0000-0000-000000006101",
+              "display_name": "Synthetic SYNA",
+              "lifecycle": "Open",
+              "unit_id": "00000000-0000-0000-0000-000000006001"
+            }
+          },
+          {
+            "kind": "Component",
+            "value": {
+              "account_class": "Asset",
+              "account_id": "00000000-0000-0000-0000-000000006110",
+              "component_id": "00000000-0000-0000-0000-000000006111",
+              "display_name": "Synthetic account 6110",
+              "lifecycle": "Open",
+              "unit_id": "00000000-0000-0000-0000-000000000001"
+            }
+          },
+          {
+            "kind": "Component",
+            "value": {
+              "account_class": "Equity",
+              "account_id": "00000000-0000-0000-0000-000000006120",
+              "component_id": "00000000-0000-0000-0000-000000006121",
+              "display_name": "Synthetic account 6120",
+              "lifecycle": "Open",
+              "unit_id": "00000000-0000-0000-0000-000000006001"
+            }
+          },
+          {
+            "kind": "Component",
+            "value": {
+              "account_class": "Asset",
+              "account_id": "00000000-0000-0000-0000-000000006150",
+              "component_id": "00000000-0000-0000-0000-000000006151",
+              "display_name": "Synthetic SYNB",
+              "lifecycle": "Open",
+              "unit_id": "00000000-0000-0000-0000-000000006011"
+            }
+          },
+          {
+            "kind": "Component",
+            "value": {
+              "account_class": "Asset",
+              "account_id": "00000000-0000-0000-0000-000000006160",
+              "component_id": "00000000-0000-0000-0000-000000006161",
+              "display_name": "Synthetic SYNA at Y",
+              "lifecycle": "Open",
+              "unit_id": "00000000-0000-0000-0000-000000006001"
+            }
+          },
+          {
+            "kind": "Component",
+            "value": {
+              "account_class": "Asset",
+              "account_id": "00000000-0000-0000-0000-000000006170",
+              "component_id": "00000000-0000-0000-0000-000000006171",
+              "display_name": "Synthetic account 6170",
+              "lifecycle": "Open",
+              "unit_id": "00000000-0000-0000-0000-000000000001"
+            }
+          },
+          {
+            "kind": "Component",
+            "value": {
+              "account_class": "Equity",
+              "account_id": "00000000-0000-0000-0000-000000006180",
+              "component_id": "00000000-0000-0000-0000-000000006181",
+              "display_name": "Synthetic account 6180",
+              "lifecycle": "Open",
+              "unit_id": "00000000-0000-0000-0000-000000006011"
+            }
+          },
+          {
+            "kind": "Component",
+            "value": {
+              "account_class": "Asset",
+              "account_id": "00000000-0000-0000-0000-000000006190",
+              "component_id": "00000000-0000-0000-0000-000000006191",
+              "display_name": "Synthetic account 6190",
+              "lifecycle": "Open",
+              "unit_id": "00000000-0000-0000-0000-000000000001"
+            }
+          },
+          {
+            "kind": "Component",
+            "value": {
+              "account_class": "Income",
+              "account_id": "00000000-0000-0000-0000-000000006195",
+              "component_id": "00000000-0000-0000-0000-000000006196",
+              "display_name": "Synthetic account 6195",
+              "lifecycle": "Open",
+              "unit_id": "00000000-0000-0000-0000-000000000001"
+            }
+          }
+        ],
+        "health": [
+          "healthy"
+        ],
+        "next_cursor": null,
+        "processed_head": "26",
+        "query_semantics_version": 1,
+        "selection_policy_version": 1,
+        "through_commit": "26",
+        "unit_catalog_version": 1
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "Query",
+      "value": {
+        "kind": "QueryDataset",
+        "value": {
+          "basis": {
+            "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+            "effective_scope": {
+              "basis": "Effective",
+              "end": "2026-11-30",
+              "start": null
+            },
+            "evaluation_instant": "2026-11-30T12:00:00Z",
+            "query_semantics_version": 1,
+            "selection_policy_version": 1,
+            "through_commit": "26",
+            "unit_catalog_version": 1
+          }
+        }
+      }
+    },
+    "response": {
+      "kind": "Query",
+      "value": {
+        "basis": {
+          "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+          "effective_scope": {
+            "basis": "Effective",
+            "end": "2026-11-30",
+            "start": null
+          },
+          "evaluation_instant": "2026-11-30T12:00:00Z",
+          "query_semantics_version": 1,
+          "selection_policy_version": 1,
+          "through_commit": "26",
+          "unit_catalog_version": 1
+        },
+        "health": [
+          "healthy"
+        ],
+        "output": {
+          "kind": "Dataset",
+          "value": {
+            "dataset_policy": {
+              "identity": "00000000-0000-0000-0000-000000000104",
+              "version": 1
+            },
+            "date_conversion_policy": {
+              "identity": "00000000-0000-0000-0000-000000000103",
+              "version": 1
+            },
+            "definition": {
+              "household_calendar": {
+                "timezone": "Etc/UTC",
+                "timezone_data": {
+                  "byte_count": "111",
+                  "digest": "fddce1e648a1732ac29afd9a16151b2973cdf082e7ec0c690f7e42be6b598b93",
+                  "media_type": "application/tzif"
+                },
+                "timezone_data_version": "2026f"
+              },
+              "household_timezone": {
+                "state": "Missing"
+              },
+              "id": "00000000-0000-0000-0000-0000000003e8",
+              "reporting_currency": "00000000-0000-0000-0000-000000000001",
+              "unit_catalog": "00000000-0000-0000-0000-000000000101"
+            },
+            "reporting_currency": {
+              "state": "Known",
+              "value": "00000000-0000-0000-0000-000000000001"
+            }
+          }
+        },
+        "processed_head": "26"
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "Query",
+      "value": {
+        "kind": "QueryValuation",
+        "value": {
+          "accounts": [
+            "00000000-0000-0000-0000-000000000010",
+            "00000000-0000-0000-0000-000000006100",
+            "00000000-0000-0000-0000-000000006150"
+          ],
+          "basis": {
+            "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+            "effective_scope": {
+              "basis": "Effective",
+              "end": "2026-11-30",
+              "start": null
+            },
+            "evaluation_instant": "2026-11-30T12:00:00Z",
+            "query_semantics_version": 1,
+            "selection_policy_version": 1,
+            "through_commit": "26",
+            "unit_catalog_version": 1
+          },
+          "currency": "00000000-0000-0000-0000-000000000001",
+          "on": "2026-11-30"
+        }
+      }
+    },
+    "response": {
+      "kind": "Query",
+      "value": {
+        "basis": {
+          "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+          "effective_scope": {
+            "basis": "Effective",
+            "end": "2026-11-30",
+            "start": null
+          },
+          "evaluation_instant": "2026-11-30T12:00:00Z",
+          "query_semantics_version": 1,
+          "selection_policy_version": 1,
+          "through_commit": "26",
+          "unit_catalog_version": 1
+        },
+        "health": [
+          "healthy"
+        ],
+        "output": {
+          "kind": "Valuation",
+          "value": {
+            "cash": [
+              {
+                "account": "00000000-0000-0000-0000-000000000010",
+                "balance": {
+                  "coefficient": "3000",
+                  "scale": 0,
+                  "unit_id": "00000000-0000-0000-0000-000000000001"
+                },
+                "converted": null
+              }
+            ],
+            "currency": "00000000-0000-0000-0000-000000000001",
+            "known": {
+              "coefficient": "4110",
+              "scale": 0,
+              "unit_id": "00000000-0000-0000-0000-000000000001"
+            },
+            "on": "2026-11-30",
+            "positions": [
+              {
+                "basis": 1,
+                "position": "00000000-0000-0000-0000-000000006200",
+                "quantity": {
+                  "coefficient": "10",
+                  "scale": 0,
+                  "unit_id": "00000000-0000-0000-0000-000000006001"
+                },
+                "quantity_account": "00000000-0000-0000-0000-000000006100",
+                "reported": null,
+                "security": "00000000-0000-0000-0000-000000006000",
+                "value": {
+                  "kind": "Computed",
+                  "value": {
+                    "converted": null,
+                    "observed": "2026-11-19",
+                    "price": "00000000-0000-0000-0000-000000009301",
+                    "remainder": {
+                      "coefficient": "0",
+                      "scale": 0,
+                      "unit_id": "00000000-0000-0000-0000-000000000001"
+                    },
+                    "value": {
+                      "coefficient": "1110",
+                      "scale": 0,
+                      "unit_id": "00000000-0000-0000-0000-000000000001"
+                    }
+                  }
+                }
+              },
+              {
+                "basis": 2,
+                "position": "00000000-0000-0000-0000-000000006220",
+                "quantity": {
+                  "coefficient": "12",
+                  "scale": 0,
+                  "unit_id": "00000000-0000-0000-0000-000000006011"
+                },
+                "quantity_account": "00000000-0000-0000-0000-000000006150",
+                "reported": {
+                  "as_of": "2026-11-02",
+                  "snapshot": "00000000-0000-0000-0000-000000009590",
+                  "value": {
+                    "coefficient": "240",
+                    "scale": 0,
+                    "unit_id": "00000000-0000-0000-0000-000000000001"
+                  }
+                },
+                "security": "00000000-0000-0000-0000-000000006010",
+                "value": {
+                  "kind": "Unknown",
+                  "value": {
+                    "kind": "BasisMismatch",
+                    "value": {
+                      "position_basis": 2,
+                      "price": "00000000-0000-0000-0000-000000009504",
+                      "price_basis": 1
+                    }
+                  }
+                }
+              }
+            ],
+            "source_total": null,
+            "unconverted": [],
+            "unknown": [
+              "00000000-0000-0000-0000-000000006220"
+            ]
+          }
+        },
+        "processed_head": "26"
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "Query",
+      "value": {
+        "kind": "QueryAllocation",
+        "value": {
+          "accounts": [
+            "00000000-0000-0000-0000-000000000010",
+            "00000000-0000-0000-0000-000000006100",
+            "00000000-0000-0000-0000-000000006150"
+          ],
+          "basis": {
+            "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+            "effective_scope": {
+              "basis": "Effective",
+              "end": "2026-11-30",
+              "start": null
+            },
+            "evaluation_instant": "2026-11-30T12:00:00Z",
+            "query_semantics_version": 1,
+            "selection_policy_version": 1,
+            "through_commit": "26",
+            "unit_catalog_version": 1
+          },
+          "currency": "00000000-0000-0000-0000-000000000001",
+          "on": "2026-11-30"
+        }
+      }
+    },
+    "response": {
+      "kind": "Query",
+      "value": {
+        "basis": {
+          "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+          "effective_scope": {
+            "basis": "Effective",
+            "end": "2026-11-30",
+            "start": null
+          },
+          "evaluation_instant": "2026-11-30T12:00:00Z",
+          "query_semantics_version": 1,
+          "selection_policy_version": 1,
+          "through_commit": "26",
+          "unit_catalog_version": 1
+        },
+        "health": [
+          "healthy"
+        ],
+        "output": {
+          "kind": "Allocation",
+          "value": {
+            "shares": [
+              {
+                "security": "00000000-0000-0000-0000-000000006000",
+                "share": {
+                  "denominator": "10000",
+                  "numerator": "2701"
+                },
+                "value": {
+                  "coefficient": "1110",
+                  "scale": 0,
+                  "unit_id": "00000000-0000-0000-0000-000000000001"
+                }
+              }
+            ],
+            "unknown": [
+              "00000000-0000-0000-0000-000000006010"
+            ]
+          }
+        },
+        "processed_head": "26"
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "Query",
+      "value": {
+        "kind": "QueryUnrealized",
+        "value": {
+          "basis": {
+            "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+            "effective_scope": {
+              "basis": "Effective",
+              "end": "2026-11-30",
+              "start": null
+            },
+            "evaluation_instant": "2026-11-30T12:00:00Z",
+            "query_semantics_version": 1,
+            "selection_policy_version": 1,
+            "through_commit": "26",
+            "unit_catalog_version": 1
+          },
+          "currency": "00000000-0000-0000-0000-000000000001",
+          "on": "2026-11-30",
+          "position": "00000000-0000-0000-0000-000000006200"
+        }
+      }
+    },
+    "response": {
+      "kind": "Query",
+      "value": {
+        "basis": {
+          "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+          "effective_scope": {
+            "basis": "Effective",
+            "end": "2026-11-30",
+            "start": null
+          },
+          "evaluation_instant": "2026-11-30T12:00:00Z",
+          "query_semantics_version": 1,
+          "selection_policy_version": 1,
+          "through_commit": "26",
+          "unit_catalog_version": 1
+        },
+        "health": [
+          "healthy"
+        ],
+        "output": {
+          "kind": "Unrealized",
+          "value": {
+            "kind": "Known",
+            "value": {
+              "difference": {
+                "coefficient": "110",
+                "scale": 0,
+                "unit_id": "00000000-0000-0000-0000-000000000001"
+              },
+              "remaining_cost": {
+                "coefficient": "1000",
+                "scale": 0,
+                "unit_id": "00000000-0000-0000-0000-000000000001"
+              },
+              "value": {
+                "coefficient": "1110",
+                "scale": 0,
+                "unit_id": "00000000-0000-0000-0000-000000000001"
+              }
+            }
+          }
+        },
+        "processed_head": "26"
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "Query",
+      "value": {
+        "kind": "QueryLots",
+        "value": {
+          "basis": {
+            "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+            "effective_scope": {
+              "basis": "Effective",
+              "end": "2026-11-30",
+              "start": null
+            },
+            "evaluation_instant": "2026-11-30T12:00:00Z",
+            "query_semantics_version": 1,
+            "selection_policy_version": 1,
+            "through_commit": "26",
+            "unit_catalog_version": 1
+          },
+          "on": "2026-11-30",
+          "position": "00000000-0000-0000-0000-000000006200"
+        }
+      }
+    },
+    "response": {
+      "kind": "Query",
+      "value": {
+        "basis": {
+          "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+          "effective_scope": {
+            "basis": "Effective",
+            "end": "2026-11-30",
+            "start": null
+          },
+          "evaluation_instant": "2026-11-30T12:00:00Z",
+          "query_semantics_version": 1,
+          "selection_policy_version": 1,
+          "through_commit": "26",
+          "unit_catalog_version": 1
+        },
+        "health": [
+          "healthy"
+        ],
+        "output": {
+          "kind": "Lots",
+          "value": [
+            {
+              "acquired": {
+                "state": "Known",
+                "value": "2026-11-03"
+              },
+              "cost": {
+                "state": "Known",
+                "value": {
+                  "coefficient": "1000",
+                  "scale": 0,
+                  "unit_id": "00000000-0000-0000-0000-000000000001"
+                }
+              },
+              "quantity": {
+                "coefficient": "10",
+                "scale": 0,
+                "unit_id": "00000000-0000-0000-0000-000000006001"
+              },
+              "recognition": "00000000-0000-0000-0000-000000008204",
+              "remaining": {
+                "coefficient": "10",
+                "scale": 0,
+                "unit_id": "00000000-0000-0000-0000-000000006001"
+              },
+              "remaining_cost": {
+                "state": "Known",
+                "value": {
+                  "coefficient": "1000",
+                  "scale": 0,
+                  "unit_id": "00000000-0000-0000-0000-000000000001"
+                }
+              }
+            }
+          ]
+        },
+        "processed_head": "26"
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "Query",
+      "value": {
+        "kind": "QueryValuation",
+        "value": {
+          "accounts": [
+            "00000000-0000-0000-0000-000000006160"
+          ],
+          "basis": {
+            "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+            "effective_scope": {
+              "basis": "Effective",
+              "end": "2026-11-30",
+              "start": null
+            },
+            "evaluation_instant": "2026-11-30T12:00:00Z",
+            "query_semantics_version": 1,
+            "selection_policy_version": 1,
+            "through_commit": "26",
+            "unit_catalog_version": 1
+          },
+          "currency": "00000000-0000-0000-0000-000000000001",
+          "on": "2026-11-30"
+        }
+      }
+    },
+    "response": {
+      "kind": "Query",
+      "value": {
+        "basis": {
+          "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+          "effective_scope": {
+            "basis": "Effective",
+            "end": "2026-11-30",
+            "start": null
+          },
+          "evaluation_instant": "2026-11-30T12:00:00Z",
+          "query_semantics_version": 1,
+          "selection_policy_version": 1,
+          "through_commit": "26",
+          "unit_catalog_version": 1
+        },
+        "health": [
+          "healthy"
+        ],
+        "output": {
+          "kind": "Valuation",
+          "value": {
+            "cash": [],
+            "currency": "00000000-0000-0000-0000-000000000001",
+            "known": {
+              "coefficient": "2775",
+              "scale": 0,
+              "unit_id": "00000000-0000-0000-0000-000000000001"
+            },
+            "on": "2026-11-30",
+            "positions": [
+              {
+                "basis": 1,
+                "position": "00000000-0000-0000-0000-000000006210",
+                "quantity": {
+                  "coefficient": "25",
+                  "scale": 0,
+                  "unit_id": "00000000-0000-0000-0000-000000006001"
+                },
+                "quantity_account": "00000000-0000-0000-0000-000000006160",
+                "reported": {
+                  "as_of": "2026-10-31",
+                  "snapshot": "00000000-0000-0000-0000-000000009490",
+                  "value": {
+                    "coefficient": "2500",
+                    "scale": 0,
+                    "unit_id": "00000000-0000-0000-0000-000000000001"
+                  }
+                },
+                "security": "00000000-0000-0000-0000-000000006000",
+                "value": {
+                  "kind": "Computed",
+                  "value": {
+                    "converted": null,
+                    "observed": "2026-11-19",
+                    "price": "00000000-0000-0000-0000-000000009301",
+                    "remainder": {
+                      "coefficient": "0",
+                      "scale": 0,
+                      "unit_id": "00000000-0000-0000-0000-000000000001"
+                    },
+                    "value": {
+                      "coefficient": "2775",
+                      "scale": 0,
+                      "unit_id": "00000000-0000-0000-0000-000000000001"
+                    }
+                  }
+                }
+              }
+            ],
+            "source_total": {
+              "as_of": "2026-10-31",
+              "snapshot": "00000000-0000-0000-0000-000000009490",
+              "value": {
+                "coefficient": "2500",
+                "scale": 0,
+                "unit_id": "00000000-0000-0000-0000-000000000001"
+              }
+            },
+            "unconverted": [],
+            "unknown": []
+          }
+        },
+        "processed_head": "26"
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "Query",
+      "value": {
+        "kind": "QueryAllocation",
+        "value": {
+          "accounts": [
+            "00000000-0000-0000-0000-000000006160"
+          ],
+          "basis": {
+            "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+            "effective_scope": {
+              "basis": "Effective",
+              "end": "2026-11-30",
+              "start": null
+            },
+            "evaluation_instant": "2026-11-30T12:00:00Z",
+            "query_semantics_version": 1,
+            "selection_policy_version": 1,
+            "through_commit": "26",
+            "unit_catalog_version": 1
+          },
+          "currency": "00000000-0000-0000-0000-000000000001",
+          "on": "2026-11-30"
+        }
+      }
+    },
+    "response": {
+      "kind": "Query",
+      "value": {
+        "basis": {
+          "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+          "effective_scope": {
+            "basis": "Effective",
+            "end": "2026-11-30",
+            "start": null
+          },
+          "evaluation_instant": "2026-11-30T12:00:00Z",
+          "query_semantics_version": 1,
+          "selection_policy_version": 1,
+          "through_commit": "26",
+          "unit_catalog_version": 1
+        },
+        "health": [
+          "healthy"
+        ],
+        "output": {
+          "kind": "Allocation",
+          "value": {
+            "shares": [
+              {
+                "security": "00000000-0000-0000-0000-000000006000",
+                "share": {
+                  "denominator": "1",
+                  "numerator": "1"
+                },
+                "value": {
+                  "coefficient": "2775",
+                  "scale": 0,
+                  "unit_id": "00000000-0000-0000-0000-000000000001"
+                }
+              }
+            ],
+            "unknown": []
+          }
+        },
+        "processed_head": "26"
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "Query",
+      "value": {
+        "kind": "QueryUnrealized",
+        "value": {
+          "basis": {
+            "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+            "effective_scope": {
+              "basis": "Effective",
+              "end": "2026-11-30",
+              "start": null
+            },
+            "evaluation_instant": "2026-11-30T12:00:00Z",
+            "query_semantics_version": 1,
+            "selection_policy_version": 1,
+            "through_commit": "26",
+            "unit_catalog_version": 1
+          },
+          "currency": "00000000-0000-0000-0000-000000000001",
+          "on": "2026-11-30",
+          "position": "00000000-0000-0000-0000-000000006210"
+        }
+      }
+    },
+    "response": {
+      "kind": "Query",
+      "value": {
+        "basis": {
+          "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+          "effective_scope": {
+            "basis": "Effective",
+            "end": "2026-11-30",
+            "start": null
+          },
+          "evaluation_instant": "2026-11-30T12:00:00Z",
+          "query_semantics_version": 1,
+          "selection_policy_version": 1,
+          "through_commit": "26",
+          "unit_catalog_version": 1
+        },
+        "health": [
+          "healthy"
+        ],
+        "output": {
+          "kind": "Unrealized",
+          "value": {
+            "kind": "Unavailable",
+            "value": {
+              "reason": {
+                "kind": "UnknownCost"
+              }
+            }
+          }
+        },
+        "processed_head": "26"
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "Query",
+      "value": {
+        "kind": "QueryLots",
+        "value": {
+          "basis": {
+            "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+            "effective_scope": {
+              "basis": "Effective",
+              "end": "2026-11-30",
+              "start": null
+            },
+            "evaluation_instant": "2026-11-30T12:00:00Z",
+            "query_semantics_version": 1,
+            "selection_policy_version": 1,
+            "through_commit": "26",
+            "unit_catalog_version": 1
+          },
+          "on": "2026-11-30",
+          "position": "00000000-0000-0000-0000-000000006210"
+        }
+      }
+    },
+    "response": {
+      "kind": "Query",
+      "value": {
+        "basis": {
+          "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+          "effective_scope": {
+            "basis": "Effective",
+            "end": "2026-11-30",
+            "start": null
+          },
+          "evaluation_instant": "2026-11-30T12:00:00Z",
+          "query_semantics_version": 1,
+          "selection_policy_version": 1,
+          "through_commit": "26",
+          "unit_catalog_version": 1
+        },
+        "health": [
+          "healthy"
+        ],
+        "output": {
+          "kind": "Lots",
+          "value": [
+            {
+              "acquired": {
+                "state": "Unknown"
+              },
+              "cost": {
+                "state": "Unknown"
+              },
+              "quantity": {
+                "coefficient": "25",
+                "scale": 0,
+                "unit_id": "00000000-0000-0000-0000-000000006001"
+              },
+              "recognition": "00000000-0000-0000-0000-000000009453",
+              "remaining": {
+                "coefficient": "25",
+                "scale": 0,
+                "unit_id": "00000000-0000-0000-0000-000000006001"
+              },
+              "remaining_cost": {
+                "state": "Unknown"
+              }
+            }
+          ]
+        },
+        "processed_head": "26"
+      }
+    }
+  }
+]

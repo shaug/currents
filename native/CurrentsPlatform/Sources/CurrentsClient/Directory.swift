@@ -10,6 +10,7 @@ public struct Directory: Equatable, Sendable {
         public struct Component: Equatable, Sendable {
             public let id: UUID
             public let displayName: String
+            public let unitID: UUID
             public let unitCode: String
             public let lifecycle: String
         }
@@ -46,7 +47,7 @@ public struct Directory: Equatable, Sendable {
             guard let unit = units.first(where: { $0.unitID == component.unitID }) else { return nil }
             let named = Account.Component(
                 id: component.componentID, displayName: component.displayName,
-                unitCode: unit.nativeCode, lifecycle: component.lifecycle
+                unitID: unit.unitID, unitCode: unit.nativeCode, lifecycle: component.lifecycle
             )
             if let index = accounts.firstIndex(where: { $0.id == component.accountID }) {
                 accounts[index].components.append(named)

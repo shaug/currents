@@ -100,6 +100,7 @@ private final class FakeVault: KeyVault {
     func createDatasetKey(keyID: UUID) throws -> DatasetKeyHandle { throw KeyVaultError.malformed }
     func loadDatasetKey(keyID: UUID, reason: String) throws -> DatasetKeyHandle { throw KeyVaultError.malformed }
     func storeRecoveryKeyWithConsent(keyID: UUID, key: borrowing DatasetKeyHandle) {}
+    func storesRecoveryKey(keyID: UUID) -> Bool { true }
     func retireKey(keyID: UUID) {}
 }
 
@@ -186,7 +187,7 @@ private func typo(_ hex: String) -> String { (hex.first == "0" ? "1" : "0") + he
     let (engine, owner) = (FakeBackups(), Owner())
     let vault = KeychainKeyVault(keychain: rig.keychain)
     let scheduler = BackupScheduler(
-        coordinator: rig.coordinator, engine: engine, vault: vault, owner: owner, recoveryKeyStored: true
+        coordinator: rig.coordinator, engine: engine, vault: vault, owner: owner
     )
     // Locked, before the first open and after a lock: nothing is asked or
     // loaded, even with a backup due.
@@ -233,7 +234,7 @@ private func typo(_ hex: String) -> String { (hex.first == "0" ? "1" : "0") + he
             let rig = try Rig()
             let (engine, vault, owner) = (FakeBackups(), FakeVault(), Owner())
             let scheduler = BackupScheduler(
-                coordinator: rig.coordinator, engine: engine, vault: vault, owner: owner, recoveryKeyStored: true
+                coordinator: rig.coordinator, engine: engine, vault: vault, owner: owner
             )
             try await rig.coordinator.create(rig.location)
             owner.type(String(repeating: "3c", count: 32))
@@ -264,7 +265,7 @@ private func typo(_ hex: String) -> String { (hex.first == "0" ? "1" : "0") + he
     let (engine, owner) = (FakeBackups(), Owner())
     let setup = BackupSetup(coordinator: rig.coordinator, engine: engine, vault: FakeVault(), owner: owner)
     let scheduler = BackupScheduler(
-        coordinator: rig.coordinator, engine: engine, vault: FakeVault(), owner: owner, recoveryKeyStored: false
+        coordinator: rig.coordinator, engine: engine, vault: FakeVault(), owner: owner
     )
     try await rig.coordinator.create(rig.location)
     try await setup.start(destination: rig.home)
@@ -293,7 +294,7 @@ private func typo(_ hex: String) -> String { (hex.first == "0" ? "1" : "0") + he
         let rig = try Rig()
         let (engine, owner) = (FakeBackups(), Owner())
         let scheduler = BackupScheduler(
-            coordinator: rig.coordinator, engine: engine, vault: FakeVault(), owner: owner, recoveryKeyStored: false
+            coordinator: rig.coordinator, engine: engine, vault: FakeVault(), owner: owner
         )
         try await rig.coordinator.create(rig.location)
         owner.type(String(repeating: "3c", count: 32))
@@ -313,7 +314,7 @@ private func typo(_ hex: String) -> String { (hex.first == "0" ? "1" : "0") + he
         let rig = try Rig()
         let (engine, owner) = (FakeBackups(), Owner())
         let scheduler = BackupScheduler(
-            coordinator: rig.coordinator, engine: engine, vault: FakeVault(), owner: owner, recoveryKeyStored: false
+            coordinator: rig.coordinator, engine: engine, vault: FakeVault(), owner: owner
         )
         try await rig.coordinator.create(rig.location)
         owner.type(String(repeating: "3c", count: 32))

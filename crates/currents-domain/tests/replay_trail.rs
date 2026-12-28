@@ -9,8 +9,9 @@
 //! Planning and queries read pending adoptions from a trail the same way.
 use currents_domain::{
     associations::IdentityEngine, audit_trail::AuditTrail, catalog::CatalogEngine,
-    expiry::PendingExpiryEngine, investments::InvestmentEngine, manual::ManualEngine,
-    policy::PolicyEngine, position::PositionEngine, recognition::RecognitionEngine,
+    dataset::DatasetEngine, expiry::PendingExpiryEngine, investments::InvestmentEngine,
+    manual::ManualEngine, policy::PolicyEngine, position::PositionEngine,
+    recognition::RecognitionEngine,
 };
 use currents_types::{
     accounting::NativeAccountMappingV1,
@@ -20,9 +21,10 @@ use currents_types::{
     errors::ErrorClass,
     evidence::{ContentReferenceV1, ObservationKind},
     ids::{AccountId, CommitSeq, Count, DatasetId, Digest, Fraction, RecordId},
-    ledger::{AccountClass, Lifecycle},
+    ledger::{AccountClass, DecisionKind, Lifecycle, UnitDefinition, UnitKind},
     manual::ManualPositionV1,
-    policy::{OwnershipV1, PolicyChangeV1, PolicyReferenceV1, SetDatasetPolicyV1},
+    planning::ForecastCalendarDataV1,
+    policy::{DefineDatasetV1, OwnershipV1, PolicyChangeV1, PolicyReferenceV1, SetDatasetPolicyV1},
     queries::AccountScope,
     recognition::{
         AccountOriginV1, ActivityAdoptionV1, ActivityRequestV1, ControlRoleV1, PendingExpiryV1,
@@ -811,5 +813,47 @@ fn a_trail_gives_no_earlier_trail_unless_it_describes_the_head_without_a_correct
         trail
             .at(&corrected, &corrected.at(basis).unwrap())
             .is_none()
+    );
+}
+
+/// A dataset's setup in New York, as `DatasetEngine::define` plans it, with
+/// `calendar` changing the definition's household calendar.
+fn set_up(state: &DomainState, calendar: impl Fn(&mut ForecastCalendarDataV1)) -> Candidate {
+    let usd = UnitDefinition {
+        id: id(1),
+        exponent: 2,
+        native_code: "USD".into(),
+        kind: UnitKind::Currency,
+    };
+    let request = DefineDatasetV1 {
+        household_timezone: "America/New_York".into(),
+        reporting_currency: usd.id,
+        unit_catalog: id(101),
+        currencies: vec![usd],
+        dataset_policy: id(104),
+        date_conversion_policy: id(103),
+    };
+    let mut plan = DatasetEngine::define(state, id(1000), &request).unwrap();
+    for record in &mut plan.records {
+        if let AuthoritativeRecordV1::Dataset(d) = record {
+            calendar(&mut d.household_calendar);
+        }
+    }
+    admission::decided(state, &plan, DecisionKind::Policy)
+}
+
+#[test]
+fn a_dataset_setup_keeps_its_stored_calendar_both_ways() {
+    let state = admission::indexed(DomainState::default());
+    // A setup that an earlier bundled timezone database wrote replays.
+    admit(
+        &state,
+        &set_up(&state, |c| c.timezone_data_version = "2019a".into()),
+    )
+    .unwrap();
+    rejected(
+        &state,
+        &set_up(&state, |c| c.timezone = "Europe/London".into()),
+        "household_calendar",
     );
 }

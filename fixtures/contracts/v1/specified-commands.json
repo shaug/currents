@@ -2243,6 +2243,27 @@
     "command_id": "00000000-0000-0000-0000-000000000001",
     "expected_head": "3",
     "operation": {
+      "kind": "CorrectRecognition",
+      "value": {
+        "revision": "00000000-0000-0000-0000-000000009320",
+        "correction": {
+          "active_recognition": "00000000-0000-0000-0000-000000003113",
+          "replacement": [],
+          "remapping": [],
+          "reason": "Synthetic: the owner undoes the adoption"
+        },
+        "change": {
+          "kind": "Withdraw"
+        }
+      }
+    }
+  },
+  {
+    "protocol_version": 1,
+    "dataset_id": "00000000-0000-0000-0000-000000000001",
+    "command_id": "00000000-0000-0000-0000-000000000001",
+    "expected_head": "3",
+    "operation": {
       "kind": "ReplaceAccountingSegment",
       "value": {
         "prior_segment": "00000000-0000-0000-0000-000000000707",

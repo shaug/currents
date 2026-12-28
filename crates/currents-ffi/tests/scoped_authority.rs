@@ -198,12 +198,19 @@ fn seed(home: &Home) {
             fixture::evidence(&mut state, n, -40, None);
         }
         let content = store.stage(b"synthetic movements").await.unwrap();
+        // The definition's commit carries the bytes its calendar names.
+        let tzif = store.stage(b"synthetic tzif").await.unwrap();
         let mut records = vec![];
         let mut source = None;
         for (_, record) in std::mem::take(state.records_mut()) {
             records.push(match record {
                 AuthoritativeRecordV1::Dataset(mut d) => {
                     d.id = dataset;
+                    d.household_calendar.timezone_data = ContentReferenceV1 {
+                        digest: tzif.digest(),
+                        byte_count: Count(14),
+                        media_type: "application/tzif".into(),
+                    };
                     AuthoritativeRecordV1::Dataset(d)
                 }
                 AuthoritativeRecordV1::ObservationVersion(mut o) => {
@@ -244,7 +251,7 @@ fn seed(home: &Home) {
         let intent = AccountingIntent::MetadataDeclaration(declaration);
         let batch = AccountingAdapter::freeze(&intent, &native).unwrap();
         let instructions = AccountingAdapter::instruction_bytes(&batch).unwrap();
-        let staged = vec![content, store.stage(&instructions).await.unwrap()];
+        let staged = vec![content, tzif, store.stage(&instructions).await.unwrap()];
         let manifest = AccountingAdapter::manifest(fixture::id(990), &batch).unwrap();
         records.push(AuthoritativeRecordV1::FrozenAccountingManifest(manifest));
         let result = CommandResultV1 {

@@ -97,6 +97,11 @@ private final class Squatter: NSObject, NSXPCListenerDelegate, OwnerBootstrap, O
         reply(SetupCode.ok.rawValue)
     }
 
+    func protection(reply: @escaping @Sendable (Data?) -> Void) {
+        recorded.withLock { $0.append("protection") }
+        reply(nil)
+    }
+
     func handshake(reply: @escaping @Sendable (UUID) -> Void) {
         recorded.withLock { $0.append("handshake") }
         reply(UUID())
@@ -128,10 +133,10 @@ final class HostOwner: @unchecked Sendable {
     let home: URL
     let support: URL
     let host: OwnerHost
-    private let listener = NSXPCListener.anonymous()
+    let listener = NSXPCListener.anonymous()
     private let first: HostOwner?
 
-    init(trust: any PeerTrust, engine: any DatasetEngine & SessionEngine = EngineActor(), after first: HostOwner? = nil) async throws {
+    init(trust: any PeerTrust, engine: any OwnerEngine = EngineActor(), after first: HostOwner? = nil) async throws {
         keychain = first?.keychain ?? MemoryKeychain()
         home = first?.home ?? FileManager.default.temporaryDirectory.appendingPathComponent("currents-setup-\(UUID().uuidString)")
         support = home.appendingPathComponent("Library/Application Support")

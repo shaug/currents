@@ -455,30 +455,32 @@ impl AccountingAdapter {
         // A correction commit starts with its one revision and ends with its
         // manifest. A stable-leg correction holds only its replacement between
         // them; a leg correction also holds the new adoption's records and
-        // organization successors, and a trade correction the new trade's.
+        // organization successors, and a trade correction the new trade's. A
+        // withdrawal holds nothing between them.
         let corrected = match commit.records.as_slice() {
             [
                 AuthoritativeRecordV1::RecognitionCorrectionRevision(revision),
                 body @ ..,
                 AuthoritativeRecordV1::FrozenAccountingManifest(_),
-            ] if (matches!(
-                revision.remap_disposition,
+            ] if (match revision.remap_disposition {
                 RecognitionCorrectionRemapV1::ReplacedLegs(_)
-                    | RecognitionCorrectionRemapV1::ReplacedTrade { .. }
-            ) || body.len() == 1)
-                && !body.iter().any(|r| {
-                    matches!(r, AuthoritativeRecordV1::RecognitionCorrectionRevision(_))
-                }) =>
+                | RecognitionCorrectionRemapV1::ReplacedTrade { .. } => true,
+                RecognitionCorrectionRemapV1::Withdrawn { .. } => body.is_empty(),
+                _ => body.len() == 1,
+            }) && !body
+                .iter()
+                .any(|r| matches!(r, AuthoritativeRecordV1::RecognitionCorrectionRevision(_))) =>
             {
-                let replacement = body.iter().find_map(|record| match record {
-                    AuthoritativeRecordV1::Recognition(r)
-                        if r.id == revision.replacement_recognition =>
-                    {
-                        Some(r)
-                    }
-                    _ => None,
-                });
-                replacement.map(|replacement| (revision, replacement))
+                match revision.replacement_recognition {
+                    None => Some((revision, None)),
+                    Some(id) => body
+                        .iter()
+                        .find_map(|record| match record {
+                            AuthoritativeRecordV1::Recognition(r) if r.id == id => Some(r),
+                            _ => None,
+                        })
+                        .map(|replacement| (revision, Some(replacement))),
+                }
             }
             _ => None,
         };
@@ -493,13 +495,26 @@ impl AccountingAdapter {
                 } => reversed_allocations(records, retired_disposal_bases, retired_lot_transfers)?,
                 _ => vec![],
             };
-            let [
-                FrozenNativeOperationV1::Entry(reversal),
-                FrozenNativeOperationV1::Entry(emitted),
-                rest @ ..,
-            ] = batch.operations.as_slice()
-            else {
-                return Err(EngineError::invalid());
+            // A withdrawal emits nothing after the reversal.
+            let (reversal, rest) = match (batch.operations.as_slice(), replacement) {
+                ([FrozenNativeOperationV1::Entry(reversal), rest @ ..], None) => (reversal, rest),
+                (
+                    [
+                        FrozenNativeOperationV1::Entry(reversal),
+                        FrozenNativeOperationV1::Entry(emitted),
+                        rest @ ..,
+                    ],
+                    Some(replacement),
+                ) => {
+                    if emitted.reverses.is_some()
+                        || Some(emitted.recognition_id) != revision.replacement_recognition
+                        || replacement.id != emitted.recognition_id
+                    {
+                        return Err(EngineError::invalid());
+                    }
+                    (reversal, rest)
+                }
+                _ => return Err(EngineError::invalid()),
             };
             if rest.len() != allocations.len()
                 || rest.iter().zip(&allocations).any(|(op, id)| {
@@ -511,11 +526,7 @@ impl AccountingAdapter {
             }
             // advance_index has independently checked the exact original
             // entry key, full inverse postings, and both frozen dates.
-            if reversal.recognition_id != revision.prior_recognition
-                || reversal.reverses.is_none()
-                || emitted.reverses.is_some()
-                || emitted.recognition_id != revision.replacement_recognition
-                || replacement.id != emitted.recognition_id
+            if reversal.recognition_id != revision.prior_recognition || reversal.reverses.is_none()
             {
                 return Err(EngineError::invalid());
             }

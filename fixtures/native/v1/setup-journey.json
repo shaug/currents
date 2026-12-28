@@ -64,7 +64,7 @@
           "accounts": [],
           "operation": "Policy"
         },
-        "closure_digest": "7108c2f76fa86ffb87c91f07aff2a19ba24cc6c5f25199b2d447c2febf348782",
+        "closure_digest": "6dbfd155502c49abb4895c8d81f36142bfd0babf948e68fcc76dc79c0aaab452",
         "conflicts": [],
         "conflicts_count": "0",
         "digest": "c3d45619f276193584f9685b3a9ae6476c873b76c09b0d9c747eef65a58db439",
@@ -224,7 +224,7 @@
           "accounts": [],
           "operation": "Catalog"
         },
-        "closure_digest": "7e8d1694f5897de1d939e23f35d02836e9ccf5a6933a59f09747b9481d6e3b41",
+        "closure_digest": "7ed1e09589488cc55a43f698803d9aad3793d7b838efa20c57674c12a47c45c3",
         "conflicts": [],
         "conflicts_count": "0",
         "digest": "fe9a844341ae63727d4d5a7aba0693f66ce6b9ebaa109def48c722ac8990f9dd",

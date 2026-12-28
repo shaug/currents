@@ -13,14 +13,15 @@ use currents_types::{
     amount::Amount,
     associations::{AssociationRequestV1, AssociationRevisionV1, RelationshipSourceRowV1},
     evidence::{
-        BalanceFacetKindV1, BalanceKindV1, CoverageStatus, CoverageV1, ImportContext, ImportRowIds,
-        ObservationKind, RatesProfile, RelationshipKind, ReportedFieldV1, SourceAliasV1,
-        SourceIdentityV1,
+        BalanceFacetKindV1, BalanceKindV1, CoverageStatus, CoverageV1, ImportContext, ImportFormat,
+        ImportRowIds, ObservationKind, ParserProfile, RatesProfile, RelationshipKind,
+        ReportedFieldV1, SourceAliasV1, SourceIdentityV1,
     },
-    ids::{ComponentId, Count, Digest, Fraction, LegId, RecordId, Seconds},
+    ids::{ComponentId, Count, Digest, Fraction, LegId, RecordId, Seconds, UnitId},
+    investments::{SplitAdjustmentRequestV1, TradeSideV1},
     ledger::{
         AccountClass, CorrectionChangeV1, CorrectionRequestV1, CorrectionV1, InterpretationV1,
-        UnitDefinition, UnitKind,
+        NormalSign, UnitDefinition, UnitKind,
     },
     manual::ManualPositionV1,
     organization::{
@@ -38,16 +39,17 @@ use currents_types::{
     },
     recognition::ActivityRequestV1,
     recognition::{
-        AccountOriginV1, CatalogRequestV1, ControlRoleV1, InternalAccountV1, SourceFacetBindingV1,
+        AccountOriginV1, CatalogRequestV1, ControlRoleV1, InternalAccountV1, OpeningBasisV1,
+        SourceFacetBindingV1,
     },
-    records::{ReviewDisposition, RevisionV1},
+    records::{AuthoritativeRecordV1, ReviewDisposition, RevisionV1},
     requests::{
         ImportContextV1, ImportProfileV1, PublishImportV1, ReviewDispositionV1, RowProfileV1,
         StagedImportV1,
     },
-    time::{DateBasis, DateScope, ReadBasis, SourceValue},
+    time::{DateBasis, DateScope, ReadBasis, SourceValue, TemporalValue},
 };
-use fixture::TermsMut;
+use fixture::{KindMut, TermsMut};
 use serde_json::{Value, json};
 use sha2::{Digest as _, Sha256};
 use std::{path::Path, sync::Arc, sync::atomic::Ordering::SeqCst};
@@ -65,6 +67,12 @@ mod support;
 #[allow(dead_code)]
 mod support_financial;
 use support_financial::*;
+#[path = "../../currents-domain/tests/support/admission.rs"]
+#[allow(dead_code)]
+mod admission;
+#[path = "../../currents-domain/tests/support/investments.rs"]
+#[allow(dead_code)]
+mod investments;
 
 const USD: u32 = 1;
 const EUR: u32 = 7000;
@@ -532,11 +540,17 @@ async fn register_journey(path: &Path) -> Vec<Value> {
 /// The basis the app sends on 15 November at noon UTC, with the dataset,
 /// commit and versions `page` names.
 fn read_basis(page: &Value) -> ReadBasis {
+    read_basis_on(page, "2026-11-15")
+}
+
+/// The basis the app sends on `day` at noon UTC, with the dataset, commit
+/// and versions `page` names.
+fn read_basis_on(page: &Value, day: &str) -> ReadBasis {
     serde_json::from_value(json!({
         "dataset_id": support::id::<currents_types::ids::DatasetId>(1000),
         "through_commit": page["through_commit"],
-        "effective_scope": {"start": null, "end": "2026-11-15", "basis": "Effective"},
-        "evaluation_instant": "2026-11-15T12:00:00Z",
+        "effective_scope": {"start": null, "end": day, "basis": "Effective"},
+        "evaluation_instant": format!("{day}T12:00:00Z"),
         "query_semantics_version": 1,
         "selection_policy_version": 1,
         "unit_catalog_version": 1
@@ -1468,6 +1482,1244 @@ fn fix_drawn_ids(pairs: &mut [Value]) {
     }
 }
 
+/// The adoption journey's commands: the unrecorded setup, accounts and
+/// import, then the adoption, its Undo and a refused adoption, whose new
+/// record IDs follow their command IDs in the order the app draws them.
+/// The import's rows are observations `ROWS` and `ROWS + 3`, each with its
+/// parse product and facet next.
+const ADOPTION_SETUP: u32 = 3880;
+const ADOPTION_CHECKING: u32 = 3890;
+const ADOPTION_DINING: u32 = 3895;
+const ADOPTION_IMPORT: u32 = 3900;
+const ROWS: u32 = 3902;
+const ADOPT: u32 = 3910;
+const UNDO: u32 = 3920;
+const REVERSED: u32 = 3930;
+
+/// The two-row synthetic CSV the adoption journey imports.
+const ADOPTION_CSV: &str = "original_id,amount,unit,effective,description\n\
+    syn-1,-12.50,USD,2026-11-02,synthetic coffee\n\
+    syn-2,-40.00,USD,2026-11-05,synthetic groceries\n";
+
+/// Sends the app's query `kind` with `fields` at `basis`, and answers its
+/// output.
+async fn query(
+    f: &support::Fixture,
+    pairs: &mut Vec<Value>,
+    basis: &ReadBasis,
+    kind: &str,
+    mut fields: Value,
+) -> Value {
+    fields["basis"] = json!(basis);
+    let request = json!({"kind": "Query", "value": {"kind": kind, "value": fields}});
+    exchange(f, pairs, serde_json::from_value(request).unwrap()).await;
+    pairs.last().unwrap()["response"]["value"]["output"]["value"].clone()
+}
+
+/// The app's `AdoptActivity` as command `n`, with records `n + 1` to
+/// `n + 7`: `row`, an unadopted row, posted on account `account` against
+/// `other` on its date, under the policies `dataset` names.
+fn adoption(n: u32, row: &Value, dataset: &Value, account: u32, other: u32) -> OperationV1 {
+    fn from<T: serde::de::DeserializeOwned>(value: &Value) -> T {
+        serde_json::from_value(value.clone()).unwrap()
+    }
+    let binding = SourceFacetBindingV1 {
+        observation: from(&row["observation"]),
+        parse_product: from(&row["parse_product"]),
+        facet: from(&row["facet"]["lineage_key"]),
+        amount: from(&row["facet"]["amount"]["value"]),
+    };
+    let mut request = fixture::posted(binding, n + 1, other);
+    let day: TemporalValue = from(&row["facet"]["temporal"]);
+    let leg = &mut request.legs[0].leg;
+    (leg.account_id, leg.effective, leg.posting) = (fixture::id(account), day.clone(), day.clone());
+    request.interpretation.reason = "Owner adoption".into();
+    request.governing_policy = from(&dataset["dataset_policy"]);
+    let terms = request.terms_mut();
+    (terms.bookkeeping_date, terms.date_policy) =
+        (day.clone(), from(&dataset["date_conversion_policy"]));
+    terms.postings[0].account_id = fixture::id(account);
+    for posting in &mut terms.postings {
+        (posting.effective, posting.posting) = (day.clone(), day.clone());
+    }
+    OperationV1::AdoptActivity(request)
+}
+
+/// The app's reads after the directory `page`: the dataset, every
+/// unadopted row at the same basis, then checking's register when
+/// `register` says so. Answers the dataset and the rows.
+async fn rows(
+    f: &support::Fixture,
+    pairs: &mut Vec<Value>,
+    page: &Value,
+    register: bool,
+) -> (Value, Value) {
+    let basis = read_basis(page);
+    let dataset = query(f, pairs, &basis, "QueryDataset", json!({})).await;
+    let rows = query(
+        f,
+        pairs,
+        &basis,
+        "QueryUnadopted",
+        json!({"page_cursor": null}),
+    )
+    .await;
+    if register {
+        let filter = json!({
+            "listing": "Legs", "accounts": [fixture::id::<RecordId>(ADOPTION_CHECKING + 1)],
+            "components": [], "parties": [], "categories": [], "tags": [], "page_cursor": null,
+            "dates": {"start": null, "end": null, "basis": "Effective"}
+        });
+        query(f, pairs, &basis, "QueryHistory", json!({"filter": filter})).await;
+    }
+    (dataset, rows["rows"][0].clone())
+}
+
+/// Publishes `csv`, a synthetic CSV in `unit`, from "synthetic" as command
+/// `n`, with receipt `n + 1`. Row `i` is observation `rows + 3 * i`, with
+/// its parse product and facet next.
+async fn import_csv(f: &mut support::Fixture, n: u32, rows: u32, csv: &str, unit: UnitDefinition) {
+    let at = || serde_json::from_value(json!("2026-11-15T12:00:00Z")).unwrap();
+    let count = u32::try_from(csv.lines().count() - 1).unwrap();
+    let context = ImportContext {
+        receipt_id: fixture::id(n + 1),
+        source: SourceIdentityV1 {
+            source: "synthetic".into(),
+            connection_id: serde_json::from_value(json!(SYNTHETIC)).unwrap(),
+            device_id: None,
+        },
+        captured_at: at(),
+        received_at: at(),
+        coverage: vec![],
+        row_ids: (0..count)
+            .map(|i| ImportRowIds {
+                observation: fixture::id(rows + 3 * i),
+                product: fixture::id(rows + 1 + 3 * i),
+                facet: fixture::id(rows + 2 + 3 * i),
+            })
+            .collect(),
+    };
+    let profile = ParserProfile {
+        format: ImportFormat::SyntheticCsv,
+        parser_version: "1".into(),
+        unit,
+    };
+    let input = BoundedEvidence::new("rows.csv", csv.into(), context).unwrap();
+    let capture = FileParser::parse(input, profile).unwrap();
+    submit_import(f, n.into(), ImportEvidence::new(capture).unwrap()).await;
+}
+
+/// The adoption journey on a dataset set up in New York with EUR and USD,
+/// with "Synthetic checking", an External USD asset, "Synthetic dining", an
+/// internal `ExpenseFlow` account, and a published two-row `SyntheticCsv`.
+/// The app reads the directory, the dataset and the unadopted rows, adopts
+/// the first row on checking against dining, reads them again with
+/// checking's register, undoes the adoption with a `Withdraw` and reads them
+/// again. Last, the owner refuses an adoption of the first row on dining
+/// against checking.
+async fn adoption_journey() -> Vec<Value> {
+    let mut f = support::Fixture::with_planner(Arc::new(DomainPlanner)).await;
+    f.host.every_record.store(true, SeqCst);
+    f.host.every_account.store(true, SeqCst);
+    f.host.helper.store(true, SeqCst);
+    let usd = ADOPTION_SETUP + 3;
+    let checking = account(ADOPTION_CHECKING + 1, usd, "Synthetic checking", &[]);
+    let (expense, flow) = (AccountClass::Expense, ControlRoleV1::ExpenseFlow);
+    let dining = internal(ADOPTION_DINING + 1, usd, "Synthetic dining", expense, flow);
+    for (n, operation) in [
+        (ADOPTION_SETUP, define(ADOPTION_SETUP, "America/New_York")),
+        (ADOPTION_CHECKING, OperationV1::SetAccountCatalog(checking)),
+        (ADOPTION_DINING, OperationV1::SetAccountCatalog(dining)),
+    ] {
+        submit(&mut f, n.into(), operation).await;
+    }
+    let unit = currency(usd, "USD");
+    import_csv(&mut f, ADOPTION_IMPORT, ROWS, ADOPTION_CSV, unit).await;
+    let mut pairs = vec![];
+    let page = directory(&f, &mut pairs).await;
+    let (dataset, first) = rows(&f, &mut pairs, &page, false).await;
+    let (on, against) = (ADOPTION_CHECKING + 1, ADOPTION_DINING + 1);
+    let adopt = adoption(ADOPT, &first, &dataset, on, against);
+    command(&f, &mut pairs, &page, ADOPT, adopt).await;
+    let page = directory(&f, &mut pairs).await;
+    rows(&f, &mut pairs, &page, true).await;
+    let undo = OperationV1::CorrectRecognition(CorrectionRequestV1 {
+        revision: fixture::id(UNDO + 1),
+        correction: CorrectionV1 {
+            active_recognition: fixture::id(ADOPT + 4),
+            replacement: vec![],
+            remapping: vec![],
+            reason: "Undo adoption".into(),
+        },
+        change: CorrectionChangeV1::Withdraw,
+    });
+    command(&f, &mut pairs, &page, UNDO, undo).await;
+    let page = directory(&f, &mut pairs).await;
+    rows(&f, &mut pairs, &page, true).await;
+    let reversed = adoption(REVERSED, &first, &dataset, against, on);
+    command(&f, &mut pairs, &page, REVERSED, reversed).await;
+    pairs
+}
+
+/// The loan journey's commands: the unrecorded setup, accounts and import,
+/// then three loan payments, whose new record IDs follow their command IDs
+/// in the order the app draws them. The import's rows are observations
+/// `LOAN_ROWS`, `LOAN_ROWS + 3` and `LOAN_ROWS + 6`.
+const LOAN_SETUP: u32 = 3940;
+const LOAN_CHECKING: u32 = 3950;
+const LOAN: u32 = 3955;
+const LOAN_INTEREST: u32 = 3960;
+const LOAN_FEES: u32 = 3965;
+const LOAN_UNRESOLVED: u32 = 3970;
+const LOAN_IMPORT: u32 = 3975;
+const LOAN_ROWS: u32 = 3977;
+const PAID: u32 = 3990;
+const PART_UNKNOWN: u32 = 4005;
+const OVERPAID: u32 = 4020;
+
+/// The three 1,200-dollar payments the loan journey imports.
+const LOAN_CSV: &str = "original_id,amount,unit,effective,description\n\
+    loan-1,-1200.00,USD,2026-11-03,synthetic loan payment\n\
+    loan-2,-1200.00,USD,2026-11-06,synthetic loan payment\n\
+    loan-3,-1200.00,USD,2026-11-09,synthetic loan payment\n";
+
+/// The app's `RecordLoanPayment` as command `n`, with records from `n + 1`
+/// in the order the app draws them: `row`, an unadopted row, paid from
+/// checking on the loan with `principal`, `interest` and `fee` in cents,
+/// `None` when unknown, under the policies `dataset` names. With a portion
+/// unknown, the rest of the payment posts to "Synthetic unresolved".
+fn loan_payment(
+    n: u32,
+    row: &Value,
+    dataset: &Value,
+    (principal, interest, fee): (Option<i128>, Option<i128>, i128),
+) -> OperationV1 {
+    let mut last = n;
+    let mut draw = || {
+        last += 1;
+        json!(fixture::id::<RecordId>(last))
+    };
+    let payment = &row["facet"]["amount"]["value"];
+    let paid: Amount = serde_json::from_value(payment.clone()).unwrap();
+    let money = |cents: i128| json!(Amount::new(cents, 2, paid.unit_id()).unwrap());
+    let portion = |cents: Option<i128>| match cents {
+        Some(cents) => json!({"state": "Known", "value": money(cents)}),
+        None => json!({"state": "Unknown"}),
+    };
+    let account = |n: u32| json!(fixture::id::<RecordId>(n + 1));
+    let (day, observation) = (&row["facet"]["temporal"], &row["observation"]);
+    let facet = &row["facet"]["lineage_key"];
+    let (id, event, cash) = (draw(), draw(), draw());
+    let principal_leg = principal.filter(|&cents| cents != 0).map(|cents| {
+        let leg = json!({
+            "id": draw(), "event_id": event, "account_id": account(LOAN), "movement": money(cents),
+            "allocations": [], "effective": day, "posting": day
+        });
+        json!({"leg": leg, "sources": []})
+    });
+    let (recognition, lineage) = (draw(), draw());
+    let mut postings = vec![(account(LOAN_CHECKING), payment.clone())];
+    for (on, cents) in [
+        (LOAN, principal),
+        (LOAN_INTEREST, interest),
+        (LOAN_FEES, Some(fee)),
+    ] {
+        if let Some(cents) = cents.filter(|&cents| cents != 0) {
+            postings.push((account(on), money(cents)));
+        }
+    }
+    let unknown = principal.is_none() || interest.is_none();
+    if unknown {
+        let known = principal.unwrap_or(0) + interest.unwrap_or(0) + fee;
+        let rest = -paid.coefficient_at(2).unwrap() - known;
+        postings.push((account(LOAN_UNRESOLVED), money(rest)));
+    }
+    let postings: Vec<Value> = (postings.into_iter())
+        .map(|(on, amount)| {
+            json!({"id": draw(), "account_id": on, "amount": amount, "effective": day, "posting": day})
+        })
+        .collect();
+    let mut legs = vec![cash.clone()];
+    legs.extend(principal_leg.as_ref().map(|item| item["leg"]["id"].clone()));
+    let cash = json!({
+        "id": cash, "event_id": event, "account_id": account(LOAN_CHECKING), "movement": payment,
+        "allocations": [{"observation": observation, "facet": facet, "amount": payment}],
+        "effective": day, "posting": day
+    });
+    let source = json!({
+        "observation": observation, "parse_product": row["parse_product"], "facet": facet,
+        "amount": payment
+    });
+    let request = json!({
+        "id": id, "loan": fixture::id::<RecordId>(LOAN + 2), "event": {"id": event, "legs": legs},
+        "cash": {"leg": cash, "sources": [source]}, "principal_leg": principal_leg,
+        "portions": {
+            "principal": portion(principal),
+            "interest": {"account": account(LOAN_INTEREST), "amount": portion(interest)},
+            "fees": [{"account": account(LOAN_FEES), "amount": money(fee)}]
+        },
+        "unresolved_account": unknown.then(|| account(LOAN_UNRESOLVED)),
+        "terms": {
+            "recognition_id": recognition, "lineage": lineage, "postings": postings,
+            "bookkeeping_date": day, "date_policy": dataset["date_conversion_policy"]
+        },
+        "interpretation": {
+            "kind": "Interpretation", "authority": "Owner", "evidence": [observation],
+            "reason": "Owner loan payment"
+        },
+        "governing_policy": dataset["dataset_policy"]
+    });
+    serde_json::from_value(json!({"kind": "RecordLoanPayment", "value": request})).unwrap()
+}
+
+/// The loan journey on a dataset set up in New York with EUR and USD, with
+/// "Synthetic checking", an External USD asset, "Synthetic loan", an
+/// External USD liability, "Synthetic interest" and "Synthetic loan fees",
+/// `ExpenseFlow` accounts, "Synthetic unresolved", an `UnresolvedEquity`
+/// account, and a published `SyntheticCsv` of three 1,200-dollar payments.
+/// The app reads the directory, the dataset and the unadopted rows, and pays
+/// the first row from checking as principal 1,000, interest 180 and fee 20.
+/// It reads the directory, the rows and the positions again, pays the next
+/// row as principal 1,000, unknown interest and fee 20, and reads them
+/// again. Last, the owner refuses the third row as principal 1,200,
+/// interest 0 and fee 20, which overpays it.
+async fn loan_journey() -> Vec<Value> {
+    let mut f = support::Fixture::with_planner(Arc::new(DomainPlanner)).await;
+    f.host.every_record.store(true, SeqCst);
+    f.host.every_account.store(true, SeqCst);
+    f.host.helper.store(true, SeqCst);
+    let usd = LOAN_SETUP + 3;
+    let checking = account(LOAN_CHECKING + 1, usd, "Synthetic checking", &[]);
+    let mut loan = account(LOAN + 1, usd, "Synthetic loan", &[]);
+    (loan.catalog.account_class, loan.catalog.normal_sign) =
+        (AccountClass::Liability, NormalSign::Credit);
+    let (expense, flow) = (AccountClass::Expense, ControlRoleV1::ExpenseFlow);
+    let interest = internal(LOAN_INTEREST + 1, usd, "Synthetic interest", expense, flow);
+    let fees = internal(LOAN_FEES + 1, usd, "Synthetic loan fees", expense, flow);
+    let (equity, role) = (AccountClass::Equity, ControlRoleV1::UnresolvedEquity);
+    let mut unresolved = internal(
+        LOAN_UNRESOLVED + 1,
+        usd,
+        "Synthetic unresolved",
+        equity,
+        role,
+    );
+    unresolved.catalog.normal_sign = NormalSign::Credit;
+    submit(
+        &mut f,
+        LOAN_SETUP.into(),
+        define(LOAN_SETUP, "America/New_York"),
+    )
+    .await;
+    for (n, request) in [
+        (LOAN_CHECKING, checking),
+        (LOAN, loan),
+        (LOAN_INTEREST, interest),
+        (LOAN_FEES, fees),
+        (LOAN_UNRESOLVED, unresolved),
+    ] {
+        submit(&mut f, n.into(), OperationV1::SetAccountCatalog(request)).await;
+    }
+    let unit = currency(usd, "USD");
+    import_csv(&mut f, LOAN_IMPORT, LOAN_ROWS, LOAN_CSV, unit).await;
+    let mut pairs = vec![];
+    let mut page = directory(&f, &mut pairs).await;
+    let (dataset, mut row) = rows(&f, &mut pairs, &page, false).await;
+    for (n, portions) in [
+        (PAID, (Some(100_000), Some(18_000), 2_000)),
+        (PART_UNKNOWN, (Some(100_000), None, 2_000)),
+    ] {
+        let payment = loan_payment(n, &row, &dataset, portions);
+        command(&f, &mut pairs, &page, n, payment).await;
+        page = directory(&f, &mut pairs).await;
+        row = rows(&f, &mut pairs, &page, false).await.1;
+        exchange(&f, &mut pairs, positions(&read_basis(&page), &page)).await;
+    }
+    let overpaid = loan_payment(OVERPAID, &row, &dataset, (Some(120_000), Some(0), 2_000));
+    command(&f, &mut pairs, &page, OVERPAID, overpaid).await;
+    pairs
+}
+
+/// The forecast journey's records: the monthly rent on checking and the
+/// monthly transfer from checking to savings, each with its legs next, the
+/// spending assumption, the scenario that names all three, and the match of
+/// December's rent. `SAVE` is the app's save of the 1-month run.
+const RENT: u32 = 9700;
+const TO_SAVINGS: u32 = 9710;
+const SPENDING: u32 = 9720;
+const PLAN: u32 = 9730;
+const DECEMBER_MATCH: u32 = 9740;
+const SAVE: u32 = 4200;
+/// The forecast journey's observations: checking's posted balances on
+/// 31 December and 31 January, and the rent paid on 15 December, which has
+/// no posting date, and on 15 January. Movement `n`'s adoption is `n + 100`
+/// with leg `n + 101`.
+const DECEMBER: u32 = 4100;
+const JANUARY: u32 = 4110;
+const DECEMBER_RENT: u32 = 4120;
+const JANUARY_RENT: u32 = 4130;
+
+/// `dollars` as a nominal planning amount.
+fn nominal(dollars: i128) -> Value {
+    json!({"kind": "Nominal", "value": fixture::dollars(dollars)})
+}
+
+/// The owner's provenance of a planning record.
+fn provenance() -> Value {
+    json!({"kind": "Planning", "authority": "Owner", "evidence": [], "reason": "Synthetic plan"})
+}
+
+/// Commitment `n` of `kind` for `dollars` in New York, due monthly on
+/// `day` from that day in December, with leg `n + 1 + i` of each
+/// `(account, dollars)`.
+fn monthly(n: u32, kind: &str, dollars: i128, day: u8, legs: &[(u32, i128)]) -> Value {
+    use currents_planning::calendar::CalendarEngine;
+    let (zone, tzif) = jiff_tzdb::get("America/New_York").unwrap();
+    let calendar = CalendarEngine::new(zone, jiff_tzdb::VERSION, tzif).unwrap();
+    let id = fixture::id::<RecordId>(n);
+    let first = format!("2026-12-{day}");
+    let same_day = json!({"kind": "SameDay", "value": {}});
+    let legs: Vec<Value> = (n + 1..)
+        .zip(legs)
+        .map(|(leg, &(account, dollars))| {
+            json!({
+                "id": fixture::id::<RecordId>(leg), "account_id": fixture::id::<RecordId>(account),
+                "amounts": nominal(dollars), "settlement": same_day
+            })
+        })
+        .collect();
+    json!({
+        "id": id, "revision": {"identity": id, "version": 1, "prior": null},
+        "series_generation": 1, "calendar_data": calendar.calendar_data(), "supersession": null,
+        "kind": kind, "payment": null, "amounts": nominal(dollars), "legs": legs,
+        "due_date": first, "settlement": same_day,
+        "recurrence": {"kind": "Monthly", "value": {"interval": 1, "day": {"kind": "Day", "value": day}}},
+        "start": first, "end": null, "exceptions": [], "provenance": provenance()
+    })
+}
+
+/// The forecast journey on a New York dataset whose genesis holds the
+/// observations above. December's rent is adopted on checking against
+/// "Synthetic dining" with no posting date, and "Synthetic savings" has no
+/// balance. The plan holds a rent of 1,200 dollars on the 15th, a transfer of
+/// 100 to savings on the 20th, spending of 300 on checking in January and a
+/// scenario of all three, and December's rent matches the rent's December
+/// occurrence. On 1 January the app reads the directory and the listings,
+/// runs one month and saves it, reads them again and runs 12 months. After
+/// January's rent is adopted, on 1 February it reads them again and compares
+/// the saved run.
+async fn forecast_journey(path: &Path) -> Vec<Value> {
+    use ObservationKind::{Balance, Movement};
+    let observations = [
+        (DECEMBER, 2_500, "2026-12-31", Balance),
+        (JANUARY, 1_000, "2027-01-31", Balance),
+        (DECEMBER_RENT, -1_200, "2026-12-15", Movement),
+        (JANUARY_RENT, -1_200, "2027-01-15", Movement),
+    ];
+    let texts = observations.map(|(n, ..)| format!("synthetic observation {n}"));
+    let evidence: Vec<RetainedEvidence> = (observations.iter().zip(&texts))
+        .map(|(&(n, value, day, kind), text)| RetainedEvidence {
+            n,
+            value,
+            day,
+            kind,
+            text,
+        })
+        .collect();
+    let (mut f, _) = bootstrap_genesis_in(
+        path,
+        &evidence,
+        |_, _, product| {
+            if product.product.facets[0].kind == Balance {
+                product.balance_kinds = vec![BalanceFacetKindV1 {
+                    facet: product.product.facets[0].lineage_key,
+                    kind: BalanceKindV1::Posted,
+                }];
+            }
+        },
+        Arc::new(DomainPlanner),
+        &[],
+        Some("America/New_York"),
+    )
+    .await;
+    f.host.every_record.store(true, SeqCst);
+    f.host.every_account.store(true, SeqCst);
+    f.host.helper.store(true, SeqCst);
+    let (expense, flow) = (AccountClass::Expense, ControlRoleV1::ExpenseFlow);
+    let alias = [(102, "fixture-only")];
+    for (n, request) in (40_000..).zip([
+        account(CHECKING, USD, "Synthetic checking", &alias),
+        account(SAVINGS, USD, "Synthetic savings", &[]),
+        internal(DINING, USD, "Synthetic dining", expense, flow),
+    ]) {
+        submit(&mut f, n, OperationV1::SetAccountCatalog(request)).await;
+    }
+    let mut paid = spent(DECEMBER_RENT, -1_200, "2026-12-15");
+    let unknown = json!({"kind": "Unknown", "original_text": "not yet posted"});
+    paid.legs[0].leg.posting = serde_json::from_value(unknown).unwrap();
+    submit(&mut f, 40_010, OperationV1::AdoptActivity(paid)).await;
+    let id = |n: u32| json!(fixture::id::<RecordId>(n));
+    let first = |n: u32| json!({"identity": id(n), "version": 1, "prior": null});
+    let spending = json!({
+        "id": id(SPENDING), "revision": first(SPENDING), "account": id(CHECKING), "category": null,
+        "dates": {"start": "2027-01-01", "end": "2027-01-31", "basis": "Effective"},
+        "exclusions": [], "amounts": nominal(-300), "provenance": provenance()
+    });
+    let head = f.service.head().unwrap();
+    let plan = json!({
+        "id": id(PLAN), "revision": first(PLAN),
+        "basis": read_basis_on(&json!({"through_commit": head}), "2026-12-31"),
+        "commitments": [id(RENT), id(TO_SAVINGS)], "assumptions": [id(SPENDING)]
+    });
+    let matched = json!({
+        "id": id(DECEMBER_MATCH),
+        "occurrence": {"commitment_id": id(RENT), "series_generation": 1, "ordinal": "0"},
+        "planned_leg": id(RENT + 1), "economic_leg": id(DECEMBER_RENT + 101),
+        "allocation_version": 1, "amount": fixture::amount(-1_200), "inclusion": "Unknown",
+        "pending": false
+    });
+    let rent = monthly(RENT, "Expense", 1_200, 15, &[(CHECKING, -1_200)]);
+    let legs = [(CHECKING, -100), (SAVINGS, 100)];
+    let transfer = monthly(TO_SAVINGS, "Transfer", 100, 20, &legs);
+    for (n, (kind, value)) in (40_020..).zip([
+        ("SetCommitment", rent),
+        ("SetCommitment", transfer),
+        ("SetForecastAssumption", spending),
+        ("SetScenario", plan),
+        ("SetOccurrenceMatch", matched),
+    ]) {
+        let operation = serde_json::from_value(json!({"kind": kind, "value": value}));
+        submit(&mut f, n, operation.unwrap()).await;
+    }
+
+    let mut pairs = vec![];
+    let mut page = directory(&f, &mut pairs).await;
+    let mut basis = read_basis_on(&page, "2027-01-01");
+    planning(&f, &mut pairs, &basis).await;
+    let one = run(&f, &mut pairs, &basis, 1).await;
+    let save = OperationV1::SaveForecast(serde_json::from_value(one.clone()).unwrap());
+    command(&f, &mut pairs, &page, SAVE, save).await;
+    page = directory(&f, &mut pairs).await;
+    basis = read_basis_on(&page, "2027-01-01");
+    planning(&f, &mut pairs, &basis).await;
+    run(&f, &mut pairs, &basis, 12).await;
+    let paid = OperationV1::AdoptActivity(spent(JANUARY_RENT, -1_200, "2027-01-15"));
+    submit(&mut f, 40_040, paid).await;
+    page = directory(&f, &mut pairs).await;
+    basis = read_basis_on(&page, "2027-02-01");
+    planning(&f, &mut pairs, &basis).await;
+    let compare = json!({"run": one["id"]});
+    query(&f, &mut pairs, &basis, "CompareForecast", compare).await;
+    pairs
+}
+
+/// The app's four planning listings at `basis`, each one page.
+async fn planning(f: &support::Fixture, pairs: &mut Vec<Value>, basis: &ReadBasis) {
+    for listing in ["Scenarios", "Commitments", "Assumptions", "Runs"] {
+        let fields = json!({"listing": listing, "page_cursor": null});
+        query(f, pairs, basis, "QueryPlanning", fields).await;
+    }
+}
+
+/// The app's `RunForecast` at `basis` of the scenario from 1 January for
+/// `months`, which names each listed commitment and assumption version.
+/// Answers the run.
+async fn run(f: &support::Fixture, pairs: &mut Vec<Value>, basis: &ReadBasis, months: u8) -> Value {
+    let version = |n: u32| json!({"identity": fixture::id::<RecordId>(n), "version": 1});
+    let fields = json!({
+        "start": "2027-01-01", "months": months, "scenario": fixture::id::<RecordId>(PLAN),
+        "commitment_versions": [version(RENT), version(TO_SAVINGS)],
+        "assumption_versions": [version(SPENDING)]
+    });
+    query(f, pairs, basis, "RunForecast", fields).await
+}
+
+/// The planning journey's commands: the unrecorded setup, checking and
+/// "Synthetic groceries", then the app's new commitment, its raise, its
+/// refused end, the assumption, the scenario, the assumption's raise and the
+/// refused overlapping assumption. Each app command's new record IDs follow
+/// its own ID in the order the app draws them.
+const PLANNING_SETUP: u32 = 4400;
+const PLANNING_CHECKING: u32 = 4410;
+const PLANNING_GROCERIES: u32 = 4420;
+const COMMIT: u32 = 4430;
+const RAISE: u32 = 4440;
+const ENDED: u32 = 4450;
+const ASSUME: u32 = 4460;
+const SCENARIO: u32 = 4470;
+const REASSUME: u32 = 4480;
+const OVERLAP: u32 = 4490;
+
+/// The app's reads before each planning command: the directory, then the
+/// dataset and the four planning listings at its head. Answers the
+/// directory page and the dataset.
+async fn plan_reads(f: &support::Fixture, pairs: &mut Vec<Value>) -> (Value, Value) {
+    let page = directory(f, pairs).await;
+    let basis = read_basis(&page);
+    let dataset = query(f, pairs, &basis, "QueryDataset", json!({})).await;
+    planning(f, pairs, &basis).await;
+    (page, dataset)
+}
+
+/// The planning journey on a dataset set up in New York with EUR and USD,
+/// "Synthetic checking" and the category "Synthetic groceries". The app
+/// makes a monthly expense of 1,500.00 USD on checking, due on the 1st from
+/// 1 January 2027, raises it to 1,550.00 and then ends it before its start,
+/// which the owner refuses at `end`. It adds spending of 600.00 USD a month
+/// on checking for groceries from 1 January and a scenario of both, raises
+/// the spending to 650.00, and then adds groceries spending from 1 February,
+/// which overlaps and the owner refuses at `dates`.
+async fn planning_journey() -> Vec<Value> {
+    let mut f = support::Fixture::with_planner(Arc::new(DomainPlanner)).await;
+    f.host.every_record.store(true, SeqCst);
+    f.host.every_account.store(true, SeqCst);
+    f.host.helper.store(true, SeqCst);
+    let usd = PLANNING_SETUP + 3;
+    let setup = define(PLANNING_SETUP, "America/New_York");
+    submit(&mut f, PLANNING_SETUP.into(), setup).await;
+    let checking = account(PLANNING_CHECKING + 1, usd, "Synthetic checking", &[]);
+    let catalog = OperationV1::SetAccountCatalog(checking);
+    submit(&mut f, PLANNING_CHECKING.into(), catalog).await;
+    let category = OrganizationKindV1::Category { parent: None };
+    let groceries = definition(PLANNING_GROCERIES + 1, category, "Synthetic groceries");
+    let organize = OperationV1::SetOrganization(OrganizationChangeV1 {
+        records: vec![groceries],
+        values: vec![],
+    });
+    submit(&mut f, PLANNING_GROCERIES.into(), organize).await;
+
+    let id = |n: u32| json!(fixture::id::<RecordId>(n));
+    let first = |n: u32| json!({"identity": id(n), "version": 1, "prior": null});
+    let nominal = |cents: i128| {
+        let money = Amount::new(cents, 2, fixture::id(usd)).unwrap();
+        json!({"kind": "Nominal", "value": money})
+    };
+    let set = |kind: &str, value: &Value| {
+        serde_json::from_value(json!({"kind": kind, "value": value})).unwrap()
+    };
+    let provenance =
+        json!({"kind": "Planning", "authority": "Owner", "evidence": [], "reason": "Owner plan"});
+    let same_day = json!({"kind": "SameDay", "value": {}});
+    let leg = json!({
+        "id": id(COMMIT + 2), "account_id": id(PLANNING_CHECKING + 1),
+        "amounts": nominal(-150_000), "settlement": same_day
+    });
+    let mut pairs = vec![];
+    let (mut page, dataset) = plan_reads(&f, &mut pairs).await;
+    let mut commitment = json!({
+        "id": id(COMMIT + 1), "revision": first(COMMIT + 1), "series_generation": 1,
+        "calendar_data": dataset["definition"]["household_calendar"], "supersession": null,
+        "kind": "Expense", "payment": null, "amounts": nominal(150_000), "legs": [leg],
+        "due_date": "2027-01-01", "settlement": same_day,
+        "recurrence": {"kind": "Monthly", "value": {"interval": 1, "day": {"kind": "Day", "value": 1}}},
+        "start": "2027-01-01", "end": null, "exceptions": [], "provenance": provenance
+    });
+    let make = set("SetCommitment", &commitment);
+    command(&f, &mut pairs, &page, COMMIT, make).await;
+    page = plan_reads(&f, &mut pairs).await.0;
+    // Each revision is a new record that names the listed one as prior.
+    for (n, prior, version) in [(RAISE, COMMIT, 2), (ENDED, RAISE, 3)] {
+        commitment["id"] = id(n + 1);
+        let (identity, prior) = (id(COMMIT + 1), id(prior + 1));
+        commitment["revision"] = json!({"identity": identity, "version": version, "prior": prior});
+        if n == RAISE {
+            commitment["amounts"] = nominal(155_000);
+            commitment["legs"][0]["amounts"] = nominal(-155_000);
+        } else {
+            commitment["end"] = json!("2026-12-31");
+        }
+        command(&f, &mut pairs, &page, n, set("SetCommitment", &commitment)).await;
+        if n == RAISE {
+            page = plan_reads(&f, &mut pairs).await.0;
+        }
+    }
+    assert_eq!(pairs.last().unwrap()["response"]["value"]["field"], "end");
+    let mut assumption = json!({
+        "id": id(ASSUME + 1), "revision": first(ASSUME + 1), "account": id(PLANNING_CHECKING + 1),
+        "category": id(PLANNING_GROCERIES + 1),
+        "dates": {"start": "2027-01-01", "end": null, "basis": "Effective"}, "exclusions": [],
+        "amounts": nominal(-60_000), "provenance": provenance
+    });
+    let assume = set("SetForecastAssumption", &assumption);
+    command(&f, &mut pairs, &page, ASSUME, assume).await;
+    page = plan_reads(&f, &mut pairs).await.0;
+    let scenario = json!({
+        "id": id(SCENARIO + 1), "revision": first(SCENARIO + 1), "basis": read_basis(&page),
+        "commitments": [id(COMMIT + 1)], "assumptions": [id(ASSUME + 1)]
+    });
+    let plan = set("SetScenario", &scenario);
+    command(&f, &mut pairs, &page, SCENARIO, plan).await;
+    page = plan_reads(&f, &mut pairs).await.0;
+    assumption["id"] = id(REASSUME + 1);
+    // The raise names the listed revision, the first, as prior.
+    let listed = id(ASSUME + 1);
+    assumption["revision"] = json!({"identity": listed, "version": 2, "prior": listed});
+    assumption["amounts"] = nominal(-65_000);
+    let reassume = set("SetForecastAssumption", &assumption);
+    command(&f, &mut pairs, &page, REASSUME, reassume).await;
+    page = plan_reads(&f, &mut pairs).await.0;
+    assumption["id"] = id(OVERLAP + 1);
+    assumption["revision"] = first(OVERLAP + 1);
+    assumption["dates"]["start"] = json!("2027-02-01");
+    let overlap = set("SetForecastAssumption", &assumption);
+    command(&f, &mut pairs, &page, OVERLAP, overlap).await;
+    assert_eq!(pairs.last().unwrap()["response"]["value"]["field"], "dates");
+    pairs
+}
+
+/// The account revisions journey's commands: the unrecorded setup,
+/// accounts, import and adoption, the app's rename and close, another
+/// client's unrecorded rename and the app's refused rename. Each new record
+/// ID follows its command ID in the order the app draws them.
+const REVISIONS_SETUP: u32 = 4200;
+const REVISIONS_CHECKING: u32 = 4210;
+const REVISIONS_DINING: u32 = 4215;
+const REVISIONS_IMPORT: u32 = 4220;
+const REVISIONS_ROWS: u32 = 4222;
+const REVISIONS_ADOPT: u32 = 4230;
+const RENAME: u32 = 4240;
+const CLOSE: u32 = 4250;
+const OTHER_RENAME: u32 = 4260;
+const STALE_RENAME: u32 = 4270;
+
+/// The app's catalog query at the basis of the directory `page`, and its
+/// answer's page.
+async fn catalog(f: &support::Fixture, pairs: &mut Vec<Value>, page: &Value) -> Value {
+    let basis = read_basis(page);
+    query(
+        f,
+        pairs,
+        &basis,
+        "QueryCatalog",
+        json!({"page_cursor": null}),
+    )
+    .await
+}
+
+/// The account revisions journey on a dataset set up in New York with EUR
+/// and USD, with "Synthetic checking", an External USD asset with one
+/// alias, "Synthetic dining", an internal `ExpenseFlow` account, and one
+/// imported row adopted on checking against dining. The app reads the
+/// directory and the catalog, renames checking to "Synthetic joint
+/// checking", reads both again, closes it, reads both again and reads
+/// checking's register. Another client then renames checking, and the app
+/// reads the directory, sends a rename that names the catalog revision it
+/// read before, which the owner refuses on `prior_revision`, and reads the
+/// catalog again.
+async fn account_revisions_journey() -> Vec<Value> {
+    let mut f = support::Fixture::with_planner(Arc::new(DomainPlanner)).await;
+    f.host.every_record.store(true, SeqCst);
+    f.host.every_account.store(true, SeqCst);
+    f.host.helper.store(true, SeqCst);
+    let usd = REVISIONS_SETUP + 3;
+    let (checking, dining) = (REVISIONS_CHECKING + 1, REVISIONS_DINING + 1);
+    let created = account(checking, usd, "Synthetic checking", &[(4290, "checking-1")]);
+    let (expense, flow) = (AccountClass::Expense, ControlRoleV1::ExpenseFlow);
+    let expenses = internal(dining, usd, "Synthetic dining", expense, flow);
+    for (n, operation) in [
+        (REVISIONS_SETUP, define(REVISIONS_SETUP, "America/New_York")),
+        (REVISIONS_CHECKING, OperationV1::SetAccountCatalog(created)),
+        (REVISIONS_DINING, OperationV1::SetAccountCatalog(expenses)),
+    ] {
+        submit(&mut f, n.into(), operation).await;
+    }
+    let at = || serde_json::from_value(json!("2026-11-15T12:00:00Z")).unwrap();
+    let context = ImportContext {
+        receipt_id: fixture::id(REVISIONS_IMPORT + 1),
+        source: SourceIdentityV1 {
+            source: "synthetic".into(),
+            connection_id: serde_json::from_value(json!(SYNTHETIC)).unwrap(),
+            device_id: None,
+        },
+        captured_at: at(),
+        received_at: at(),
+        coverage: vec![],
+        row_ids: vec![ImportRowIds {
+            observation: fixture::id(REVISIONS_ROWS),
+            product: fixture::id(REVISIONS_ROWS + 1),
+            facet: fixture::id(REVISIONS_ROWS + 2),
+        }],
+    };
+    let profile = ParserProfile {
+        format: ImportFormat::SyntheticCsv,
+        parser_version: "1".into(),
+        unit: currency(usd, "USD"),
+    };
+    let input = BoundedEvidence::new("rows.csv", IMPORT_CSV.into(), context).unwrap();
+    let capture = FileParser::parse(input, profile).unwrap();
+    submit_import(
+        &mut f,
+        REVISIONS_IMPORT.into(),
+        ImportEvidence::new(capture).unwrap(),
+    )
+    .await;
+    let mut unrecorded = vec![];
+    let page = directory(&f, &mut unrecorded).await;
+    let (dataset, row) = rows(&f, &mut unrecorded, &page, false).await;
+    let adopt = adoption(REVISIONS_ADOPT, &row, &dataset, checking, dining);
+    submit(&mut f, REVISIONS_ADOPT.into(), adopt).await;
+
+    let mut pairs = vec![];
+    // A revision of checking's catalog entry in `entries` as command `n`:
+    // `change` gives the new catalog fields.
+    let revise = |n: u32, entries: &Value, change: Value| {
+        let entry = (entries["entries"].as_array().unwrap().iter())
+            .find(|entry| {
+                entry["catalog"]["account_id"] == json!(fixture::id::<RecordId>(checking))
+            })
+            .unwrap();
+        let mut catalog = entry["catalog"].clone();
+        for (field, value) in change.as_object().unwrap() {
+            catalog[field] = value.clone();
+        }
+        let request = json!({
+            "revision_id": fixture::id::<RecordId>(n + 1), "prior_revision": entry["revision"],
+            "catalog": catalog, "ownership": entry["ownership"], "origin": entry["origin"],
+            "overlaps": []
+        });
+        OperationV1::SetAccountCatalog(serde_json::from_value(request).unwrap())
+    };
+    let page = directory(&f, &mut pairs).await;
+    let read = catalog(&f, &mut pairs, &page).await;
+    let rename = revise(
+        RENAME,
+        &read,
+        json!({"display_name": "Synthetic joint checking"}),
+    );
+    command(&f, &mut pairs, &page, RENAME, rename).await;
+    let page = directory(&f, &mut pairs).await;
+    let read = catalog(&f, &mut pairs, &page).await;
+    let close = revise(CLOSE, &read, json!({"lifecycle": "Closed"}));
+    command(&f, &mut pairs, &page, CLOSE, close).await;
+    let page = directory(&f, &mut pairs).await;
+    let read = catalog(&f, &mut pairs, &page).await;
+    let filter = json!({
+        "listing": "Legs", "accounts": [fixture::id::<RecordId>(checking)],
+        "components": [], "parties": [], "categories": [], "tags": [], "page_cursor": null,
+        "dates": {"start": null, "end": null, "basis": "Effective"}
+    });
+    query(
+        &f,
+        &mut pairs,
+        &read_basis(&page),
+        "QueryHistory",
+        json!({"filter": filter}),
+    )
+    .await;
+    let other = revise(
+        OTHER_RENAME,
+        &read,
+        json!({"display_name": "Synthetic old checking"}),
+    );
+    submit(&mut f, OTHER_RENAME.into(), other).await;
+    let page = directory(&f, &mut pairs).await;
+    let stale = revise(
+        STALE_RENAME,
+        &read,
+        json!({"display_name": "Synthetic shared checking"}),
+    );
+    command(&f, &mut pairs, &page, STALE_RENAME, stale).await;
+    catalog(&f, &mut pairs, &page).await;
+    pairs
+}
+
+/// The manual journey's commands: the unrecorded setup and house, then the
+/// appraisal, its correction and a value of unknown share, each with its
+/// observation ID next.
+const MANUAL_SETUP: u32 = 4500;
+const HOUSE: u32 = 4510;
+const APPRAISAL: u32 = 4520;
+const REAPPRAISAL: u32 = 4530;
+const UNKNOWN_SHARE: u32 = 4540;
+
+/// The app's `RecordManualPosition` as command `n`, with observation
+/// `n + 1`: `cents` on the house as of `day` by `method` with `share`,
+/// replacing command `prior`'s observation when it names one.
+fn manual_value(
+    n: u32,
+    prior: Option<u32>,
+    (cents, day, method): (i128, &str, &str),
+    share: SourceValue<Fraction>,
+) -> OperationV1 {
+    OperationV1::RecordManualPosition(ManualPositionV1 {
+        id: fixture::id(n + 1),
+        prior_observation: prior.map(|prior| fixture::id(prior + 1)),
+        component: fixture::id(HOUSE + 2),
+        amount: Amount::new(cents, 2, fixture::id(MANUAL_SETUP + 3)).unwrap(),
+        as_of: fixture::date(day),
+        method: method.into(),
+        evidence: vec![],
+        ownership_share: share,
+    })
+}
+
+/// The app's read of the house's values at `basis`.
+async fn manual_values(f: &support::Fixture, pairs: &mut Vec<Value>, basis: &ReadBasis) {
+    let filter = json!({
+        "listing": "ManualObservations", "accounts": [],
+        "components": [fixture::id::<RecordId>(HOUSE + 2)], "parties": [], "categories": [],
+        "tags": [], "page_cursor": null, "dates": {"start": null, "end": null, "basis": "Effective"}
+    });
+    query(f, pairs, basis, "QueryHistory", json!({"filter": filter})).await;
+}
+
+/// The manual journey on a dataset set up in New York with EUR and USD,
+/// with "Synthetic house", an External USD asset the household owns half
+/// of. The app reads the directory and the house's values, records
+/// 450,000.00 as of 1 November by "Synthetic appraisal" with share 1/2,
+/// and reads them again. It corrects that value to 440,000.00, reads them
+/// again and reads them at the basis before the correction. Last, it
+/// records 445,000.00 as of 10 November by "Synthetic estimate" with an
+/// unknown share, and reads them again.
+async fn manual_journey() -> Vec<Value> {
+    let mut f = support::Fixture::with_planner(Arc::new(DomainPlanner)).await;
+    f.host.every_record.store(true, SeqCst);
+    f.host.every_account.store(true, SeqCst);
+    f.host.helper.store(true, SeqCst);
+    let half = Fraction::new(1, 2).unwrap();
+    let mut house = account(HOUSE + 1, MANUAL_SETUP + 3, "Synthetic house", &[]);
+    house.ownership.share = half;
+    let setup = define(MANUAL_SETUP, "America/New_York");
+    submit(&mut f, MANUAL_SETUP.into(), setup).await;
+    submit(&mut f, HOUSE.into(), OperationV1::SetAccountCatalog(house)).await;
+    let mut pairs = vec![];
+    let page = directory(&f, &mut pairs).await;
+    manual_values(&f, &mut pairs, &read_basis(&page)).await;
+    let appraisal = (45_000_000, "2026-11-01", "Synthetic appraisal");
+    let first = manual_value(APPRAISAL, None, appraisal, SourceValue::Known(half));
+    command(&f, &mut pairs, &page, APPRAISAL, first).await;
+    let page = directory(&f, &mut pairs).await;
+    let appraised = read_basis(&page);
+    manual_values(&f, &mut pairs, &appraised).await;
+    let corrected = (44_000_000, "2026-11-01", "Synthetic appraisal");
+    let correction = manual_value(
+        REAPPRAISAL,
+        Some(APPRAISAL),
+        corrected,
+        SourceValue::Known(half),
+    );
+    command(&f, &mut pairs, &page, REAPPRAISAL, correction).await;
+    let page = directory(&f, &mut pairs).await;
+    manual_values(&f, &mut pairs, &read_basis(&page)).await;
+    manual_values(&f, &mut pairs, &appraised).await;
+    let estimate = (44_500_000, "2026-11-10", "Synthetic estimate");
+    let unknown = manual_value(UNKNOWN_SHARE, None, estimate, SourceValue::Unknown);
+    command(&f, &mut pairs, &page, UNKNOWN_SHARE, unknown).await;
+    let page = directory(&f, &mut pairs).await;
+    manual_values(&f, &mut pairs, &read_basis(&page)).await;
+    pairs
+}
+
+/// The reconciliation journey's balances: observation `n` reports the
+/// dollars `value` on checking at the end of `day` as a posted balance from
+/// `STATEMENTS`, with parse product `n + 1` and receipt `n + 2`.
+const STATEMENTS: u32 = 804;
+const OPENING_BALANCE: u32 = 4100;
+const OCTOBER_BALANCE: u32 = 4110;
+const NOVEMBER_BALANCE: u32 = 4120;
+/// Its opening adoption, from `OPENING_BALANCE` against `OPENING_EQUITY`,
+/// and the opening's segment.
+const OPENING_EQUITY: u32 = 4150;
+const OPENING_ADOPTION: u32 = 4160;
+const OPENING_SEGMENT: u32 = 4170;
+/// Its commands: the unrecorded older October claim, then the app's
+/// November claim and its confirmation, and its October claim and its
+/// dispute.
+const OLDER_CLAIM: u32 = 4180;
+const NOVEMBER_CLAIM: u32 = 4190;
+const CONFIRM: u32 = 4191;
+const OCTOBER_CLAIM: u32 = 4192;
+const DISPUTE: u32 = 4193;
+
+/// The basis the reconciliation journey's app sends on 15 December at noon
+/// UTC, with an effective scope that ends on `end` and the commit `page`
+/// names.
+fn reconcile_basis(page: &Value, end: &str) -> ReadBasis {
+    let mut basis = json!(read_basis(page));
+    basis["effective_scope"]["end"] = json!(end);
+    basis["evaluation_instant"] = json!("2026-12-15T12:00:00Z");
+    serde_json::from_value(basis).unwrap()
+}
+
+/// The app's Balance claim on checking through `end`, against the statement
+/// balance `statement`, at `basis`.
+fn balance_claim(basis: &ReadBasis, end: &str, statement: u32) -> OperationV1 {
+    let request = json!({
+        "kind": "Balance", "scope": {"accounts": [fixture::id::<RecordId>(10)], "components": []},
+        "cutoffs": {"start": null, "end": end, "basis": "Effective"},
+        "evidence": [fixture::id::<RecordId>(statement)], "exclusions": [], "basis": basis
+    });
+    serde_json::from_value(json!({"kind": "EvaluateReconciliation", "value": request})).unwrap()
+}
+
+/// The app's reads after a commit: the directory, then checking's claims at
+/// its head on 15 December. Answers the directory page and the claims.
+async fn claims(f: &support::Fixture, pairs: &mut Vec<Value>) -> (Value, Value) {
+    let page = directory(f, pairs).await;
+    let basis = reconcile_basis(&page, "2026-12-15");
+    let fields = json!({"accounts": [fixture::id::<RecordId>(10)], "page_cursor": null});
+    let claims = query(f, pairs, &basis, "QueryClaims", fields).await;
+    (page, claims)
+}
+
+/// The reconciliation journey on a dataset with "Synthetic checking", an
+/// External USD asset whose posted balances from `STATEMENTS` report 1,000
+/// dollars on 30 September, 1,020 on 31 October and 1,000 on 30 November,
+/// and an opening of 1,000 adopted from the first against an
+/// `OpeningEquity` account. An older October claim, recorded before the
+/// journey, finds a 20-dollar difference. The app reads the directory and
+/// checking's claims, reads checking's position through 30 November,
+/// evaluates a Balance claim on its statement and confirms it, then reads
+/// the position through 31 October, evaluates a claim on that statement
+/// and disputes it, reading the directory and the claims after each
+/// commit.
+async fn reconciliation_journey(path: &Path) -> Vec<Value> {
+    let balances = [
+        (OPENING_BALANCE, 1_000, "2026-09-30"),
+        (OCTOBER_BALANCE, 1_020, "2026-10-31"),
+        (NOVEMBER_BALANCE, 1_000, "2026-11-30"),
+    ];
+    let evidence: Vec<RetainedEvidence> = (balances.iter())
+        .map(|&(n, value, day)| RetainedEvidence {
+            n,
+            value,
+            day,
+            kind: ObservationKind::Balance,
+            text: "synthetic statement balance",
+        })
+        .collect();
+    let (mut f, _) = bootstrap_genesis(
+        path,
+        &evidence,
+        |_, observation, product| {
+            observation.source.connection_id = fixture::id(STATEMENTS);
+            observation.original_ids = vec!["checking-1".into()];
+            product.balance_kinds[0].kind = BalanceKindV1::Posted;
+        },
+        Arc::new(DomainPlanner),
+        &[],
+    )
+    .await;
+    f.host.every_record.store(true, SeqCst);
+    f.host.every_account.store(true, SeqCst);
+    f.host.helper.store(true, SeqCst);
+    let checking = account(10, USD, "Synthetic checking", &[(STATEMENTS, "checking-1")]);
+    let (equity, role) = (AccountClass::Equity, ControlRoleV1::OpeningEquity);
+    let mut opening_equity = internal(
+        OPENING_EQUITY,
+        USD,
+        "Synthetic opening equity",
+        equity,
+        role,
+    );
+    opening_equity.catalog.normal_sign = NormalSign::Credit;
+    for (n, request) in [(40_000, checking), (40_001, opening_equity)] {
+        submit(&mut f, n, OperationV1::SetAccountCatalog(request)).await;
+    }
+    let binding = SourceFacetBindingV1 {
+        observation: fixture::id(OPENING_BALANCE),
+        parse_product: fixture::id(OPENING_BALANCE + 1),
+        facet: fixture::id(900),
+        amount: fixture::amount(1_000),
+    };
+    let day = fixture::date("2026-09-30");
+    let mut opening = fixture::posted(binding.clone(), OPENING_ADOPTION, OPENING_EQUITY);
+    for item in &mut opening.legs {
+        (item.leg.effective, item.leg.posting) = (day.clone(), day.clone());
+    }
+    let terms = opening.terms_mut();
+    terms.bookkeeping_date = day.clone();
+    for posting in &mut terms.postings {
+        (posting.effective, posting.posting) = (day.clone(), day.clone());
+    }
+    opening.set_opening(OpeningBasisV1 {
+        segment_id: fixture::id(OPENING_SEGMENT),
+        component_id: fixture::id(11),
+        amount: binding.amount,
+        cutoff: day,
+        evidence: binding,
+        included_activity: vec![],
+    });
+    submit(&mut f, 40_002, OperationV1::AdoptActivity(opening)).await;
+    let head = json!({"through_commit": f.service.head().unwrap()});
+    let older = reconcile_basis(&head, "2026-10-31");
+    let older = balance_claim(&older, "2026-10-31", OCTOBER_BALANCE);
+    submit(&mut f, OLDER_CLAIM.into(), older).await;
+
+    let mut pairs = vec![];
+    let (mut page, _) = claims(&f, &mut pairs).await;
+    for (end, statement, n, decide) in [
+        ("2026-11-30", NOVEMBER_BALANCE, NOVEMBER_CLAIM, CONFIRM),
+        ("2026-10-31", OCTOBER_BALANCE, OCTOBER_CLAIM, DISPUTE),
+    ] {
+        // The app reads checking's position through `end` and evaluates at
+        // its basis.
+        let basis = reconcile_basis(&page, end);
+        let scope = json!({"scope": {"accounts": [], "components": [fixture::id::<RecordId>(11)]}});
+        query(&f, &mut pairs, &basis, "QueryPosition", scope).await;
+        let evaluate = balance_claim(&basis, end, statement);
+        command(&f, &mut pairs, &page, n, evaluate).await;
+        // The app opens the claim the preview writes.
+        let preview = &pairs[pairs.len() - 2]["response"]["value"];
+        let written = preview["effects"]["records"][0].clone();
+        let (next, read) = claims(&f, &mut pairs).await;
+        let mut on = read["claims"].as_array().unwrap().iter();
+        let claim = &on.find(|read| read["claim"]["id"] == written).unwrap()["claim"];
+        let mut decision = json!({"claim": claim["id"], "digest": claim["dependency_digest"]});
+        let kind = if decide == CONFIRM {
+            "ConfirmReconciliation"
+        } else {
+            decision["reason"] = json!("The October statement counts a deposit twice");
+            "DisputeReconciliation"
+        };
+        let decision = serde_json::from_value(json!({"kind": kind, "value": decision})).unwrap();
+        command(&f, &mut pairs, &next, decide, decision).await;
+        page = claims(&f, &mut pairs).await.0;
+    }
+    pairs
+}
+
+/// The investments journey's accounts beside the investment support's
+/// cash account B, SECA's quantity account Q, carrying account K and
+/// quantity control, and SECB's quantity account QB: SECA's second quantity
+/// and carrying accounts, SECB's quantity control and carrying account, and
+/// the deposits' income account. Position P holds SECA on Q, PY SECA on QY
+/// and PB SECB on QB.
+const QY: u32 = 6160;
+const KY: u32 = 6170;
+const QB_CONTROL: u32 = 6180;
+const KB: u32 = 6190;
+const DEPOSITS: u32 = 6195;
+const PY: u32 = 6210;
+const PB: u32 = 6220;
+/// B's deposit and P's buy, and the buy's quantity.
+const INVESTMENT_CASH: &str = "original_id,amount,unit,effective,description\n\
+                               deposit,4000.00,USD,2026-11-01,synthetic deposit\n\
+                               buy,-1000.00,USD,2026-11-03,synthetic buy of 10 SYNA\n";
+const INVESTMENT_QUANTITY: &str = "original_id,amount,unit,effective,description\n\
+                                   buy,10,SCA,2026-11-03,synthetic buy of 10 SYNA\n";
+/// Y's snapshot on 2026-10-31: 25 SECA in QY. B's snapshot on 2026-11-02:
+/// 6 SECB in QB, priced at 40.00 on basis 1.
+const QY_SNAPSHOT: &str = r#"{"as_of": "2026-10-31", "scope": ["00000000-0000-0000-0000-000000006160"],
+  "completeness": "Complete", "market_value": "2500.00", "prices": [],
+  "positions": [{"source": "synthetic-broker", "identifier": "SYN-0001", "symbol": "SYNA", "quantity": "25", "market_value": "2500.00"}]}"#;
+const QB_SNAPSHOT: &str = r#"{"as_of": "2026-11-02", "scope": ["00000000-0000-0000-0000-000000006150"],
+  "completeness": "Complete", "market_value": "240.00",
+  "positions": [{"source": "synthetic-broker", "identifier": "SYN-0002", "symbol": "SYNB", "quantity": "6", "market_value": "240.00"}],
+  "prices": [{"source": "synthetic-broker", "identifier": "SYN-0002", "venue": "synthetic-exchange", "price": "40", "currency": "USD", "observed": "2026-11-02", "precision": 2, "basis": 1}]}"#;
+
+/// The investments journey. B holds 3,000.00 USD: a 4,000.00 deposit less
+/// P's buy of 10 SECA for 1,000.00 on 2026-11-03. A price of 111.00 on
+/// 2026-11-19 values SECA on basis 1. QY opens at Y's 25 SECA with an
+/// unknown cost, and QB at 6 SECB, which split 2-for-1 on 2026-11-20 and
+/// has only its 40.00 price on basis 1. On 30 November the app reads the
+/// directory and the dataset, values B, Q and QB and opens P's lots and
+/// unrealized amount, then values QY and opens PY's.
+async fn investments_journey(path: &Path) -> Vec<Value> {
+    use TradeSideV1::Buy;
+    use investments::*;
+    let (mut f, _) = bootstrap_genesis(path, &[], |_, _, _| {}, Arc::new(DomainPlanner), &[]).await;
+    f.host.every_account.store(true, SeqCst);
+    f.host.every_record.store(true, SeqCst);
+    submit(&mut f, 22_100, OperationV1::DeclareSecurity(seca())).await;
+    submit(&mut f, 22_101, OperationV1::DeclareSecurity(secb())).await;
+    let (dollars, a, b) = (unit_id(1), unit_id(SECA_UNIT), unit_id(SECB_UNIT));
+    let carrying = control(ControlRoleV1::InvestmentCarrying);
+    let quantity = control(ControlRoleV1::QuantityControl);
+    let named = |n: u32, unit: UnitId, name: &str| {
+        let mut request = investments::account(n, unit, AccountOriginV1::External);
+        request.catalog.display_name = name.into();
+        request
+    };
+    let accounts = [
+        named(B, dollars, "Synthetic brokerage cash"),
+        named(Q, a, "Synthetic SYNA"),
+        named(QB, b, "Synthetic SYNB"),
+        named(QY, a, "Synthetic SYNA at Y"),
+        investments::account(K, dollars, carrying.clone()),
+        investments::account(KY, dollars, carrying.clone()),
+        investments::account(KB, dollars, carrying),
+        investments::account(QUANTITY_CONTROL, a, quantity.clone()),
+        investments::account(QB_CONTROL, b, quantity),
+        investments::account(DEPOSITS, dollars, control(ControlRoleV1::IncomeFlow)),
+    ];
+    for (n, request) in (22_110..).zip(accounts) {
+        submit(&mut f, n, OperationV1::SetAccountCatalog(request)).await;
+    }
+    let positions = [
+        position(P, SECA, Q, K),
+        position(PY, SECA, QY, KY),
+        position(PB, SECB, QB, KB),
+    ];
+    for (n, held) in (22_120..).zip(positions) {
+        submit(&mut f, n, OperationV1::DeclarePosition(held)).await;
+    }
+    import_csv(&mut f, 8000, 8010, INVESTMENT_CASH, usd()).await;
+    import_csv(&mut f, 8100, 8110, INVESTMENT_QUANTITY, seca().unit).await;
+    // The imported row that observation `n` holds, of `amount`.
+    let row = |n: u32, amount| SourceFacetBindingV1 {
+        observation: fixture::id(n),
+        parse_product: fixture::id(n + 1),
+        facet: fixture::id(n + 2),
+        amount,
+    };
+    let deposit = fixture::posted(row(8010, fixture::amount(4000)), 8150, DEPOSITS);
+    submit(&mut f, 22_130, OperationV1::AdoptActivity(deposit)).await;
+    let paid = row(8013, fixture::amount(-1000));
+    let bought = row(8110, units(10, SECA_UNIT));
+    let buy = trade(&f.state(), 8200, Buy, Some(&paid), Some(&bought), 0);
+    submit(&mut f, 22_140, OperationV1::RecordTrade(buy)).await;
+    let path = "investments/quantity/prices-2026-11-19.json";
+    let prices = holdings_batch(path, 9300, 9300, &[(SECA, "SYN-0001", seca().unit)]);
+    submit_import(&mut f, 22_150, ImportEvidence::new(prices).unwrap()).await;
+    for (n, (text, security, held, control, day)) in (9400..).step_by(100).zip([
+        (QY_SNAPSHOT, SECA, QY, QUANTITY_CONTROL, "2026-10-31"),
+        (QB_SNAPSHOT, SECB, QB, QB_CONTROL, "2026-11-02"),
+    ]) {
+        let declared = if security == SECA { seca() } else { secb() };
+        let identifier = declared.security.source_identifiers[0].identifier.as_str();
+        let held_security = [(security, identifier, declared.unit.clone())];
+        let batch = holdings_batch_of(text.into(), n, n, usd(), &held_security);
+        let command = u128::from(n) + 20_000;
+        submit_import(&mut f, command, ImportEvidence::new(batch).unwrap()).await;
+        let state = f.state();
+        let Some(AuthoritativeRecordV1::HoldingsSnapshot(snapshot)) =
+            state.records().get(&fixture::id(n + 90))
+        else {
+            panic!("a snapshot")
+        };
+        let mut opening = quantity_opening(&holding_binding(&state, snapshot), n + 50, day, held);
+        opening.terms_mut().postings[1].account_id = account_id(control);
+        submit(&mut f, command + 1, OperationV1::AdoptActivity(opening)).await;
+    }
+    let mut split = action_on(8500, SECB, investments::split(2, 1), "2026-11-20");
+    let doubled = action_terms_on(8501, (QB, QB_CONTROL), units(6, SECB_UNIT), "2026-11-20");
+    let adjustment = SplitAdjustmentRequestV1 {
+        position: fixture::id(PB),
+        terms: doubled,
+    };
+    split.split_mut().adjustments.push(adjustment);
+    submit(&mut f, 22_170, OperationV1::RecordCorporateAction(split)).await;
+
+    let mut pairs = vec![];
+    let page = directory(&f, &mut pairs).await;
+    let basis = read_basis_on(&page, "2026-11-30");
+    query(&f, &mut pairs, &basis, "QueryDataset", json!({})).await;
+    let on = json!({"currency": dollars, "on": "2026-11-30"});
+    for (scope, opened) in [(vec![B, Q, QB], P), (vec![QY], PY)] {
+        let mut fields = on.clone();
+        fields["accounts"] = json!(scope.into_iter().map(account_id).collect::<Vec<_>>());
+        query(&f, &mut pairs, &basis, "QueryValuation", fields.clone()).await;
+        query(&f, &mut pairs, &basis, "QueryAllocation", fields).await;
+        let mut fields = on.clone();
+        fields["position"] = json!(fixture::id::<RecordId>(opened));
+        query(&f, &mut pairs, &basis, "QueryUnrealized", fields.clone()).await;
+        fields.as_object_mut().unwrap().remove("currency");
+        query(&f, &mut pairs, &basis, "QueryLots", fields).await;
+    }
+    pairs
+}
+
 /// Records `pairs` as `name` and checks that they equal the committed
 /// fixture byte for byte. With `CURRENTS_NATIVE_FIXTURE_OUTPUT` set to a
 /// folder, it also writes the recorded file there for review.
@@ -1543,4 +2795,69 @@ async fn cur_038_organization_fixture() {
 #[tokio::test(flavor = "multi_thread")]
 async fn cur_038_import_fixture() {
     matches_fixture("import-journey.json", &import_journey().await);
+}
+
+/// The adoption journey's recorded pairs equal
+/// `fixtures/native/v1/adoption-journey.json` byte for byte.
+#[tokio::test(flavor = "multi_thread")]
+async fn cur_038_adoption_fixture() {
+    matches_fixture("adoption-journey.json", &adoption_journey().await);
+}
+
+/// The loan journey's recorded pairs equal
+/// `fixtures/native/v1/loan-journey.json` byte for byte.
+#[tokio::test(flavor = "multi_thread")]
+async fn cur_038_loan_fixture() {
+    matches_fixture("loan-journey.json", &loan_journey().await);
+}
+
+/// The forecast journey's recorded pairs equal
+/// `fixtures/native/v1/forecast-journey.json` byte for byte.
+#[tokio::test(flavor = "multi_thread")]
+async fn cur_038_forecast_fixture() {
+    let dir = tempfile::tempdir().unwrap();
+    let pairs = forecast_journey(&dir.path().join("forecast.db")).await;
+    matches_fixture("forecast-journey.json", &pairs);
+}
+
+/// The planning journey's recorded pairs equal
+/// `fixtures/native/v1/planning-journey.json` byte for byte.
+#[tokio::test(flavor = "multi_thread")]
+async fn cur_038_planning_fixture() {
+    matches_fixture("planning-journey.json", &planning_journey().await);
+}
+
+/// The account revisions journey's recorded pairs equal
+/// `fixtures/native/v1/account-revisions-journey.json` byte for byte.
+#[tokio::test(flavor = "multi_thread")]
+async fn cur_038_account_revisions_fixture() {
+    matches_fixture(
+        "account-revisions-journey.json",
+        &account_revisions_journey().await,
+    );
+}
+
+/// The manual journey's recorded pairs equal
+/// `fixtures/native/v1/manual-journey.json` byte for byte.
+#[tokio::test(flavor = "multi_thread")]
+async fn cur_038_manual_fixture() {
+    matches_fixture("manual-journey.json", &manual_journey().await);
+}
+
+/// The reconciliation journey's recorded pairs equal
+/// `fixtures/native/v1/reconciliation-journey.json` byte for byte.
+#[tokio::test(flavor = "multi_thread")]
+async fn cur_038_reconciliation_fixture() {
+    let dir = tempfile::tempdir().unwrap();
+    let pairs = reconciliation_journey(&dir.path().join("reconciliation.db")).await;
+    matches_fixture("reconciliation-journey.json", &pairs);
+}
+
+/// The investments journey's recorded pairs equal
+/// `fixtures/native/v1/investments-journey.json` byte for byte.
+#[tokio::test(flavor = "multi_thread")]
+async fn cur_038_investments_fixture() {
+    let dir = tempfile::tempdir().unwrap();
+    let pairs = investments_journey(&dir.path().join("investments.db")).await;
+    matches_fixture("investments-journey.json", &pairs);
 }

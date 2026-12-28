@@ -15,7 +15,6 @@ use currents_service as service_api;
 use currents_storage::{CommitFailure, EncryptedStore, HistoryAppend};
 use currents_types::{
     errors::{EngineError, ErrorClass, Health, SafeNextAction},
-    evidence::ImportResult,
     ids::{
         AccountId, AssumptionId, CommandId, CommitSeq, CommitmentId, DatasetId, Digest, InstanceId,
         Ordinal, RecordId, ScenarioId, UnitId,
@@ -117,8 +116,8 @@ async fn serve(f: &mut Fixture, store: EncryptedStore) {
 }
 
 /// The history at `path`: the support catalog's commit, then a commit that
-/// declares the dataset in America/New_York and retains that zone's TZif
-/// bytes, which `calendar` holds.
+/// declares the dataset in America/New_York with that zone's TZif bytes as
+/// its household calendar, which `calendar` holds.
 struct Seeded {
     f: Fixture,
     metadata_native: NativeHead,
@@ -139,8 +138,8 @@ async fn seeded(path: &Path) -> Seeded {
     let declared = f.state();
     f.service.close().await.unwrap();
 
-    // Synthetic trusted-host acquisition, before opening commitment Service.
-    // The receipt makes TZif content part of accepted authority, not staging-only.
+    // The definition names the TZif bytes as its household calendar, so its
+    // commit retains them.
     let (zone, tzif) = jiff_tzdb::get("America/New_York").unwrap();
     let version = jiff_tzdb::VERSION;
     let calendar = CalendarEngine::new(zone, version, tzif).unwrap();
@@ -157,6 +156,7 @@ async fn seeded(path: &Path) -> Seeded {
         .unwrap();
     dataset.id = id::<DatasetId>(1000);
     dataset.household_timezone = SourceValue::Known(zone.into());
+    dataset.household_calendar = calendar_data.clone();
     let unit_catalog = declared.records().of::<UnitCatalogV1>().next().unwrap();
     dataset.unit_catalog = unit_catalog.id;
     dataset.reporting_currency = unit_catalog.units[0].id;
@@ -167,26 +167,11 @@ async fn seeded(path: &Path) -> Seeded {
         .next()
         .unwrap()
         .account_id;
-    let mut receipt = fixtures()
-        .into_iter()
-        .find_map(|r| match r {
-            AuthoritativeRecordV1::ImportReceipt(v) => Some(v),
-            _ => None,
-        })
-        .unwrap();
-    receipt.id = id(50_001);
-    receipt.contents = vec![calendar_data.timezone_data.clone()];
-    receipt.requested_coverage.clear();
-    receipt.reported_coverage.clear();
-    receipt.result = ImportResult::Complete;
     let seed = store
         .writer()
         .synthetic_append_records(HistoryAppend {
             prior_head: CommitSeq(1),
-            records: vec![
-                AuthoritativeRecordV1::Dataset(dataset),
-                AuthoritativeRecordV1::ImportReceipt(receipt),
-            ],
+            records: vec![AuthoritativeRecordV1::Dataset(dataset)],
             decisions: vec![],
             staged: vec![staged],
             result: CommandResultV1 {

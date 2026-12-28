@@ -3,14 +3,14 @@ import Foundation
 
 /// The engine's judgment of a dataset's backups (C13): what the host does
 /// next, why protection is degraded and, after a restore, the rollback.
-public struct ProtectionReport: Decodable, Equatable, Sendable {
-    public enum Action: String, Decodable, Sendable {
+public struct ProtectionReport: Codable, Equatable, Sendable {
+    public enum Action: String, Codable, Sendable {
         case wait = "Wait", backUp = "BackUp", askForRecoveryKey = "AskForRecoveryKey"
     }
 
     /// A restored instance whose history ends before a recorded backup's.
-    public struct Rollback: Decodable, Equatable, Sendable {
-        struct Newer: Decodable, Equatable, Sendable { var cutoff: String }
+    public struct Rollback: Codable, Equatable, Sendable {
+        struct Newer: Codable, Equatable, Sendable { var cutoff: String }
         public var through: String
         var newer: Newer
 
@@ -20,7 +20,7 @@ public struct ProtectionReport: Decodable, Equatable, Sendable {
     }
 
     /// The active instance's latest backup.
-    public struct Backup: Decodable, Equatable, Sendable {
+    public struct Backup: Codable, Equatable, Sendable {
         /// The recovery key's ID, as 32 lowercase hex digits.
         public var recoveryKeyID: String
 
@@ -62,12 +62,23 @@ public protocol BackupOwner: Sendable {
     func askToSetUpAgain() async
 }
 
+extension EngineError {
+    /// `CurrentsStatus_Refused`, which a restore check answers for a key
+    /// that does not open the backup.
+    public static let refused = EngineError.status(Int32(CurrentsStatus_Refused.rawValue))
+}
+
 public enum BackupSetupError: Error, Equatable, Sendable {
     /// The dataset is locked.
     case locked
     /// No recovery key awaits: `start` has not backed up, or the device
     /// copy was already decided.
     case noKey
+    /// No backup under the active key ID exists to check a typed key
+    /// against, or the check failed other than by refusing the key.
+    case setUpAgain
+    /// A typed key passed the check and the backup with it failed.
+    case backUpFailed
 }
 
 /// Sets up backups for the open dataset. `start` records the destination,
@@ -129,17 +140,14 @@ public actor BackupScheduler {
     private let engine: any BackupEngine
     private let vault: any KeyVault
     private let owner: any BackupOwner
-    /// Whether the Keychain holds the recovery key's device copy.
-    private let recoveryKeyStored: Bool
     private var timer: Task<Void, Never>?
 
-    public init(
-        coordinator: LockCoordinator, engine: any BackupEngine, vault: any KeyVault, owner: any BackupOwner,
-        recoveryKeyStored: Bool
-    ) {
+    public init(coordinator: LockCoordinator, engine: any BackupEngine, vault: any KeyVault, owner: any BackupOwner) {
         (self.coordinator, self.engine, self.vault, self.owner) = (coordinator, engine, vault, owner)
-        self.recoveryKeyStored = recoveryKeyStored
     }
+
+    /// Whether the 15-minute timer runs.
+    var timing: Bool { timer.map { !$0.isCancelled } ?? false }
 
     public func start() {
         stop()
@@ -149,6 +157,15 @@ public actor BackupScheduler {
     }
 
     public func stop() { timer?.cancel() }
+
+    /// The engine's report on the open dataset, told whether the vault holds
+    /// the recovery key's device copy, or nil while locked or when the
+    /// engine makes none.
+    public func report() async -> ProtectionReport? {
+        guard let (session, location) = await coordinator.openDataset else { return nil }
+        let stored = await vault.storesRecoveryKey(keyID: location.keyID)
+        return try? await engine.protectionReport(recoveryKeyStored: stored, on: session)
+    }
 
     /// Shows the engine's report and acts on it. `backUp` loads the stored
     /// key. `askForRecoveryKey` asks for the key only when the latest backup
@@ -162,9 +179,7 @@ public actor BackupScheduler {
     /// typed key and before it backs up. A failed backup shows in the next
     /// report.
     public func tick() async {
-        guard let (session, location) = await coordinator.openDataset,
-              let report = try? await engine.protectionReport(recoveryKeyStored: recoveryKeyStored, on: session)
-        else { return }
+        guard let (session, location) = await coordinator.openDataset, let report = await report() else { return }
         await owner.show(report)
         switch report.action {
         case .wait: return
@@ -178,15 +193,42 @@ public actor BackupScheduler {
             guard report.current?.recoveryKeyID == location.keyID.keyHex else { return await owner.askToSetUpAgain() }
             guard await unlocked, let typed = await owner.typeRecoveryKey(), await unlocked else { return }
             do {
-                let key = try DatasetKeyHandle(hex: typed)
-                try await key.checkRestore(on: engine, session: session)
-                guard await unlocked else { return }
-                try? await key.backUp(on: engine, session: session)
-            } catch let error as EngineError where error != .status(Int32(CurrentsStatus_Refused.rawValue)) {
+                try await backUp(typed: typed, on: session)
+            } catch BackupSetupError.setUpAgain {
                 if await unlocked { await owner.askToSetUpAgain() }
+            } catch BackupSetupError.locked, BackupSetupError.backUpFailed {
             } catch {
                 if await unlocked { await owner.warnOfWrongKey() }
             }
+        }
+    }
+
+    /// Runs the typed-key path once, outside the timer and whatever the
+    /// report's action, with `typed` in place of the owner's answer. Throws
+    /// `locked` while locked, `setUpAgain` where `tick` asks the owner to
+    /// set up backups again, `backUpFailed` when the backup fails, and the
+    /// key's or the check's error where `tick` warns of a wrong key.
+    public func backUp(typed: String) async throws {
+        guard let (session, location) = await coordinator.openDataset else { throw BackupSetupError.locked }
+        guard let report = await report() else { throw BackupSetupError.backUpFailed }
+        guard report.current?.recoveryKeyID == location.keyID.keyHex else { throw BackupSetupError.setUpAgain }
+        try await backUp(typed: typed, on: session)
+    }
+
+    /// Checks that the latest backup restores under `typed` and backs up
+    /// with it, and drops the key either way.
+    private func backUp(typed: String, on session: EngineSession) async throws {
+        let key = try DatasetKeyHandle(hex: typed)
+        do {
+            try await key.checkRestore(on: engine, session: session)
+        } catch let error as EngineError where error != .refused {
+            throw BackupSetupError.setUpAgain
+        }
+        guard await unlocked else { throw BackupSetupError.locked }
+        do {
+            try await key.backUp(on: engine, session: session)
+        } catch {
+            throw BackupSetupError.backUpFailed
         }
     }
 

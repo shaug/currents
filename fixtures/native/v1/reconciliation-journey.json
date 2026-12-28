@@ -1,0 +1,2064 @@
+[
+  {
+    "request": {
+      "kind": "Directory",
+      "value": {
+        "page_cursor": null
+      }
+    },
+    "response": {
+      "kind": "Directory",
+      "value": {
+        "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+        "entries": [
+          {
+            "kind": "Unit",
+            "value": {
+              "exponent": 2,
+              "kind": "Currency",
+              "native_code": "USD",
+              "unit_id": "00000000-0000-0000-0000-000000000001"
+            }
+          },
+          {
+            "kind": "Component",
+            "value": {
+              "account_class": "Asset",
+              "account_id": "00000000-0000-0000-0000-000000000010",
+              "component_id": "00000000-0000-0000-0000-000000000011",
+              "display_name": "Synthetic checking",
+              "lifecycle": "Open",
+              "unit_id": "00000000-0000-0000-0000-000000000001"
+            }
+          },
+          {
+            "kind": "Component",
+            "value": {
+              "account_class": "Equity",
+              "account_id": "00000000-0000-0000-0000-000000004150",
+              "component_id": "00000000-0000-0000-0000-000000004151",
+              "display_name": "Synthetic opening equity",
+              "lifecycle": "Open",
+              "unit_id": "00000000-0000-0000-0000-000000000001"
+            }
+          }
+        ],
+        "health": [
+          "healthy"
+        ],
+        "next_cursor": null,
+        "processed_head": "5",
+        "query_semantics_version": 1,
+        "selection_policy_version": 1,
+        "through_commit": "5",
+        "unit_catalog_version": 1
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "Query",
+      "value": {
+        "kind": "QueryClaims",
+        "value": {
+          "accounts": [
+            "00000000-0000-0000-0000-000000000010"
+          ],
+          "basis": {
+            "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+            "effective_scope": {
+              "basis": "Effective",
+              "end": "2026-12-15",
+              "start": null
+            },
+            "evaluation_instant": "2026-12-15T12:00:00Z",
+            "query_semantics_version": 1,
+            "selection_policy_version": 1,
+            "through_commit": "5",
+            "unit_catalog_version": 1
+          },
+          "page_cursor": null
+        }
+      }
+    },
+    "response": {
+      "kind": "Query",
+      "value": {
+        "basis": {
+          "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+          "effective_scope": {
+            "basis": "Effective",
+            "end": "2026-12-15",
+            "start": null
+          },
+          "evaluation_instant": "2026-12-15T12:00:00Z",
+          "query_semantics_version": 1,
+          "selection_policy_version": 1,
+          "through_commit": "5",
+          "unit_catalog_version": 1
+        },
+        "health": [
+          "healthy"
+        ],
+        "output": {
+          "kind": "Claims",
+          "value": {
+            "claims": [
+              {
+                "applicability": {
+                  "kind": "Current"
+                },
+                "claim": {
+                  "accounting_dependencies": [
+                    "00000000-0000-0000-0000-000000004170"
+                  ],
+                  "basis": {
+                    "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+                    "effective_scope": {
+                      "basis": "Effective",
+                      "end": "2026-10-31",
+                      "start": null
+                    },
+                    "evaluation_instant": "2026-12-15T12:00:00Z",
+                    "query_semantics_version": 1,
+                    "selection_policy_version": 1,
+                    "through_commit": "4",
+                    "unit_catalog_version": 1
+                  },
+                  "cutoffs": {
+                    "basis": "Effective",
+                    "end": "2026-10-31",
+                    "start": null
+                  },
+                  "decision_dependencies": [],
+                  "dependency_digest": "c42beeb288f8cf757a8a20a769a038946edab3b74d9e07f87aa9ba8570cf8245",
+                  "differences": [
+                    {
+                      "coefficient": "20",
+                      "scale": 0,
+                      "unit_id": "00000000-0000-0000-0000-000000000001"
+                    }
+                  ],
+                  "evidence_dependencies": [
+                    "00000000-0000-0000-0000-000000004110"
+                  ],
+                  "exclusions": [],
+                  "id": "113c51db-1a33-8295-b20f-fa9c752150e5",
+                  "kind": "Balance",
+                  "matched_allocations": [],
+                  "reason": "Balance agreement is partial for the listed reasons.",
+                  "reasons": [
+                    "UnexplainedResidual"
+                  ],
+                  "scope": [
+                    "00000000-0000-0000-0000-000000000010"
+                  ],
+                  "status": "PartiallySupported",
+                  "unit": "00000000-0000-0000-0000-000000000001"
+                },
+                "disposition": null,
+                "status": "PartiallySupported"
+              }
+            ],
+            "next_cursor": null
+          }
+        },
+        "processed_head": "5"
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "Query",
+      "value": {
+        "kind": "QueryPosition",
+        "value": {
+          "basis": {
+            "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+            "effective_scope": {
+              "basis": "Effective",
+              "end": "2026-11-30",
+              "start": null
+            },
+            "evaluation_instant": "2026-12-15T12:00:00Z",
+            "query_semantics_version": 1,
+            "selection_policy_version": 1,
+            "through_commit": "5",
+            "unit_catalog_version": 1
+          },
+          "scope": {
+            "accounts": [],
+            "components": [
+              "00000000-0000-0000-0000-000000000011"
+            ]
+          }
+        }
+      }
+    },
+    "response": {
+      "kind": "Query",
+      "value": {
+        "basis": {
+          "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+          "effective_scope": {
+            "basis": "Effective",
+            "end": "2026-11-30",
+            "start": null
+          },
+          "evaluation_instant": "2026-12-15T12:00:00Z",
+          "query_semantics_version": 1,
+          "selection_policy_version": 1,
+          "through_commit": "5",
+          "unit_catalog_version": 1
+        },
+        "health": [
+          "healthy"
+        ],
+        "output": {
+          "kind": "Position",
+          "value": {
+            "aggregate": {
+              "kind": "Exact",
+              "value": {
+                "coefficient": "1000",
+                "scale": 0,
+                "unit_id": "00000000-0000-0000-0000-000000000001"
+              }
+            },
+            "anchored_balance": [
+              {
+                "amount": {
+                  "state": "Known",
+                  "value": {
+                    "coefficient": "1000",
+                    "scale": 0,
+                    "unit_id": "00000000-0000-0000-0000-000000000001"
+                  }
+                },
+                "component": "00000000-0000-0000-0000-000000000011",
+                "dependencies": [
+                  "00000000-0000-0000-0000-000000004170"
+                ],
+                "opening": "00000000-0000-0000-0000-000000004163",
+                "through": {
+                  "civil": "2026-11-30",
+                  "kind": "Date",
+                  "original_text": "2026-11-30"
+                }
+              }
+            ],
+            "assertions": [
+              {
+                "amount": {
+                  "coefficient": "1000",
+                  "scale": 0,
+                  "unit_id": "00000000-0000-0000-0000-000000000001"
+                },
+                "as_of": {
+                  "civil": "2026-11-30",
+                  "kind": "Date",
+                  "original_text": "2026-11-30"
+                },
+                "component": "00000000-0000-0000-0000-000000000011",
+                "id": "00000000-0000-0000-0000-000000004120",
+                "kind": "Posted",
+                "source": {
+                  "connection_id": "00000000-0000-0000-0000-000000000804",
+                  "device_id": null,
+                  "source": "synthetic"
+                }
+              }
+            ],
+            "basis": {
+              "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+              "effective_scope": {
+                "basis": "Effective",
+                "end": "2026-11-30",
+                "start": null
+              },
+              "evaluation_instant": "2026-12-15T12:00:00Z",
+              "query_semantics_version": 1,
+              "selection_policy_version": 1,
+              "through_commit": "5",
+              "unit_catalog_version": 1
+            },
+            "conversions": [],
+            "coverage": [],
+            "discrepancies": [],
+            "freshness": [
+              {
+                "as_of": {
+                  "civil": "2026-11-30",
+                  "kind": "Date",
+                  "original_text": "2026-11-30"
+                },
+                "source": "00000000-0000-0000-0000-000000004120",
+                "status": "NotAssessed",
+                "threshold_seconds": "0"
+              }
+            ],
+            "manual_assertions": [],
+            "missing_inputs": [],
+            "movements": [
+              {
+                "account": "00000000-0000-0000-0000-000000000010",
+                "component": "00000000-0000-0000-0000-000000000011",
+                "count": 0,
+                "net_movement": {
+                  "state": "Known",
+                  "value": {
+                    "coefficient": "0",
+                    "scale": 0,
+                    "unit_id": "00000000-0000-0000-0000-000000000001"
+                  }
+                }
+              }
+            ],
+            "ownership_effects": [],
+            "pending": [],
+            "scope": {
+              "accounts": [],
+              "components": [
+                "00000000-0000-0000-0000-000000000011"
+              ]
+            },
+            "selected_basis": [
+              "00000000-0000-0000-0000-000000004120"
+            ],
+            "unlisted": [
+              {
+                "assertions": 2,
+                "component": "00000000-0000-0000-0000-000000000011",
+                "manual_assertions": 0,
+                "ownership_effects": 0
+              }
+            ],
+            "valuations": []
+          }
+        },
+        "processed_head": "5"
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "Preview",
+      "value": {
+        "command_id": "00000000-0000-0000-0000-000000004190",
+        "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+        "expected_head": "5",
+        "operation": {
+          "kind": "EvaluateReconciliation",
+          "value": {
+            "basis": {
+              "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+              "effective_scope": {
+                "basis": "Effective",
+                "end": "2026-11-30",
+                "start": null
+              },
+              "evaluation_instant": "2026-12-15T12:00:00Z",
+              "query_semantics_version": 1,
+              "selection_policy_version": 1,
+              "through_commit": "5",
+              "unit_catalog_version": 1
+            },
+            "cutoffs": {
+              "basis": "Effective",
+              "end": "2026-11-30",
+              "start": null
+            },
+            "evidence": [
+              "00000000-0000-0000-0000-000000004120"
+            ],
+            "exclusions": [],
+            "kind": "Balance",
+            "scope": {
+              "accounts": [
+                "00000000-0000-0000-0000-000000000010"
+              ],
+              "components": []
+            }
+          }
+        },
+        "protocol_version": 1
+      }
+    },
+    "response": {
+      "kind": "Preview",
+      "value": {
+        "approval_scope": {
+          "accounts": [
+            "00000000-0000-0000-0000-000000000010"
+          ],
+          "operation": "Reconciliation"
+        },
+        "closure_digest": "833446838e477aa5f20d7d340631acd129fdda09a40f6e6dfd1a8bf4aceabdde",
+        "conflicts": [],
+        "conflicts_count": "0",
+        "digest": "eeb70adb764b1e274b61043bea067b377b1958a672b6edb2da70b3852f15ed75",
+        "effects": {
+          "accounts": [
+            "00000000-0000-0000-0000-000000000010"
+          ],
+          "amounts": [],
+          "invalidations": [],
+          "records": [
+            "6eb73d00-a801-8ca5-8e1d-930240b2e268"
+          ]
+        },
+        "expected_head": "5",
+        "party_changes": [],
+        "party_changes_count": "0",
+        "skipped": [],
+        "skipped_count": "0",
+        "warnings": []
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "Submit",
+      "value": {
+        "authorization": {
+          "approval": "helper",
+          "capability": "",
+          "session": "00000000-0000-0000-0000-000000000321"
+        },
+        "body": {
+          "command_id": "00000000-0000-0000-0000-000000004190",
+          "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+          "expected_head": "5",
+          "operation": {
+            "kind": "EvaluateReconciliation",
+            "value": {
+              "basis": {
+                "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+                "effective_scope": {
+                  "basis": "Effective",
+                  "end": "2026-11-30",
+                  "start": null
+                },
+                "evaluation_instant": "2026-12-15T12:00:00Z",
+                "query_semantics_version": 1,
+                "selection_policy_version": 1,
+                "through_commit": "5",
+                "unit_catalog_version": 1
+              },
+              "cutoffs": {
+                "basis": "Effective",
+                "end": "2026-11-30",
+                "start": null
+              },
+              "evidence": [
+                "00000000-0000-0000-0000-000000004120"
+              ],
+              "exclusions": [],
+              "kind": "Balance",
+              "scope": {
+                "accounts": [
+                  "00000000-0000-0000-0000-000000000010"
+                ],
+                "components": []
+              }
+            }
+          },
+          "protocol_version": 1
+        }
+      }
+    },
+    "response": {
+      "kind": "Result",
+      "value": {
+        "command_id": "00000000-0000-0000-0000-000000004190",
+        "commit": "6",
+        "digest": "eeb70adb764b1e274b61043bea067b377b1958a672b6edb2da70b3852f15ed75",
+        "effects": {
+          "accounts": [
+            "00000000-0000-0000-0000-000000000010"
+          ],
+          "amounts": [],
+          "invalidations": [],
+          "records": [
+            "6eb73d00-a801-8ca5-8e1d-930240b2e268"
+          ]
+        },
+        "health": [
+          "healthy"
+        ],
+        "rule_runs": [],
+        "state": "Committed"
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "Directory",
+      "value": {
+        "page_cursor": null
+      }
+    },
+    "response": {
+      "kind": "Directory",
+      "value": {
+        "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+        "entries": [
+          {
+            "kind": "Unit",
+            "value": {
+              "exponent": 2,
+              "kind": "Currency",
+              "native_code": "USD",
+              "unit_id": "00000000-0000-0000-0000-000000000001"
+            }
+          },
+          {
+            "kind": "Component",
+            "value": {
+              "account_class": "Asset",
+              "account_id": "00000000-0000-0000-0000-000000000010",
+              "component_id": "00000000-0000-0000-0000-000000000011",
+              "display_name": "Synthetic checking",
+              "lifecycle": "Open",
+              "unit_id": "00000000-0000-0000-0000-000000000001"
+            }
+          },
+          {
+            "kind": "Component",
+            "value": {
+              "account_class": "Equity",
+              "account_id": "00000000-0000-0000-0000-000000004150",
+              "component_id": "00000000-0000-0000-0000-000000004151",
+              "display_name": "Synthetic opening equity",
+              "lifecycle": "Open",
+              "unit_id": "00000000-0000-0000-0000-000000000001"
+            }
+          }
+        ],
+        "health": [
+          "healthy"
+        ],
+        "next_cursor": null,
+        "processed_head": "6",
+        "query_semantics_version": 1,
+        "selection_policy_version": 1,
+        "through_commit": "6",
+        "unit_catalog_version": 1
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "Query",
+      "value": {
+        "kind": "QueryClaims",
+        "value": {
+          "accounts": [
+            "00000000-0000-0000-0000-000000000010"
+          ],
+          "basis": {
+            "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+            "effective_scope": {
+              "basis": "Effective",
+              "end": "2026-12-15",
+              "start": null
+            },
+            "evaluation_instant": "2026-12-15T12:00:00Z",
+            "query_semantics_version": 1,
+            "selection_policy_version": 1,
+            "through_commit": "6",
+            "unit_catalog_version": 1
+          },
+          "page_cursor": null
+        }
+      }
+    },
+    "response": {
+      "kind": "Query",
+      "value": {
+        "basis": {
+          "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+          "effective_scope": {
+            "basis": "Effective",
+            "end": "2026-12-15",
+            "start": null
+          },
+          "evaluation_instant": "2026-12-15T12:00:00Z",
+          "query_semantics_version": 1,
+          "selection_policy_version": 1,
+          "through_commit": "6",
+          "unit_catalog_version": 1
+        },
+        "health": [
+          "healthy"
+        ],
+        "output": {
+          "kind": "Claims",
+          "value": {
+            "claims": [
+              {
+                "applicability": {
+                  "kind": "Current"
+                },
+                "claim": {
+                  "accounting_dependencies": [
+                    "00000000-0000-0000-0000-000000004170"
+                  ],
+                  "basis": {
+                    "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+                    "effective_scope": {
+                      "basis": "Effective",
+                      "end": "2026-10-31",
+                      "start": null
+                    },
+                    "evaluation_instant": "2026-12-15T12:00:00Z",
+                    "query_semantics_version": 1,
+                    "selection_policy_version": 1,
+                    "through_commit": "4",
+                    "unit_catalog_version": 1
+                  },
+                  "cutoffs": {
+                    "basis": "Effective",
+                    "end": "2026-10-31",
+                    "start": null
+                  },
+                  "decision_dependencies": [],
+                  "dependency_digest": "c42beeb288f8cf757a8a20a769a038946edab3b74d9e07f87aa9ba8570cf8245",
+                  "differences": [
+                    {
+                      "coefficient": "20",
+                      "scale": 0,
+                      "unit_id": "00000000-0000-0000-0000-000000000001"
+                    }
+                  ],
+                  "evidence_dependencies": [
+                    "00000000-0000-0000-0000-000000004110"
+                  ],
+                  "exclusions": [],
+                  "id": "113c51db-1a33-8295-b20f-fa9c752150e5",
+                  "kind": "Balance",
+                  "matched_allocations": [],
+                  "reason": "Balance agreement is partial for the listed reasons.",
+                  "reasons": [
+                    "UnexplainedResidual"
+                  ],
+                  "scope": [
+                    "00000000-0000-0000-0000-000000000010"
+                  ],
+                  "status": "PartiallySupported",
+                  "unit": "00000000-0000-0000-0000-000000000001"
+                },
+                "disposition": null,
+                "status": "PartiallySupported"
+              },
+              {
+                "applicability": {
+                  "kind": "Current"
+                },
+                "claim": {
+                  "accounting_dependencies": [
+                    "00000000-0000-0000-0000-000000004170"
+                  ],
+                  "basis": {
+                    "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+                    "effective_scope": {
+                      "basis": "Effective",
+                      "end": "2026-11-30",
+                      "start": null
+                    },
+                    "evaluation_instant": "2026-12-15T12:00:00Z",
+                    "query_semantics_version": 1,
+                    "selection_policy_version": 1,
+                    "through_commit": "5",
+                    "unit_catalog_version": 1
+                  },
+                  "cutoffs": {
+                    "basis": "Effective",
+                    "end": "2026-11-30",
+                    "start": null
+                  },
+                  "decision_dependencies": [],
+                  "dependency_digest": "6ca9dc5cf138cc386437027509db21565e61f829bda24e7e2daeb536ce6e47ba",
+                  "differences": [],
+                  "evidence_dependencies": [
+                    "00000000-0000-0000-0000-000000004120"
+                  ],
+                  "exclusions": [],
+                  "id": "6eb73d00-a801-8ca5-8e1d-930240b2e268",
+                  "kind": "Balance",
+                  "matched_allocations": [
+                    {
+                      "amount": {
+                        "coefficient": "1000",
+                        "scale": 0,
+                        "unit_id": "00000000-0000-0000-0000-000000000001"
+                      },
+                      "facet": "00000000-0000-0000-0000-000000000900",
+                      "observation": "00000000-0000-0000-0000-000000004120"
+                    }
+                  ],
+                  "reason": "The source balance equals the anchored journal balance.",
+                  "reasons": [],
+                  "scope": [
+                    "00000000-0000-0000-0000-000000000010"
+                  ],
+                  "status": "Proposed",
+                  "unit": "00000000-0000-0000-0000-000000000001"
+                },
+                "disposition": null,
+                "status": "Proposed"
+              }
+            ],
+            "next_cursor": null
+          }
+        },
+        "processed_head": "6"
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "Preview",
+      "value": {
+        "command_id": "00000000-0000-0000-0000-000000004191",
+        "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+        "expected_head": "6",
+        "operation": {
+          "kind": "ConfirmReconciliation",
+          "value": {
+            "claim": "6eb73d00-a801-8ca5-8e1d-930240b2e268",
+            "digest": "6ca9dc5cf138cc386437027509db21565e61f829bda24e7e2daeb536ce6e47ba"
+          }
+        },
+        "protocol_version": 1
+      }
+    },
+    "response": {
+      "kind": "Preview",
+      "value": {
+        "approval_scope": {
+          "accounts": [
+            "00000000-0000-0000-0000-000000000010"
+          ],
+          "operation": "Reconciliation"
+        },
+        "closure_digest": "8b216d5cdcfafe8773617e88e3d7ee34c789f6ae24f058dc2da02e130111cef1",
+        "conflicts": [],
+        "conflicts_count": "0",
+        "digest": "2eca2f62332742c4804046ae0e70186e15517d1cee7e913f2695a358e64c9a05",
+        "effects": {
+          "accounts": [
+            "00000000-0000-0000-0000-000000000010"
+          ],
+          "amounts": [],
+          "invalidations": [],
+          "records": [
+            "f412421c-79ea-82dd-83a1-5da848a71129"
+          ]
+        },
+        "expected_head": "6",
+        "party_changes": [],
+        "party_changes_count": "0",
+        "skipped": [],
+        "skipped_count": "0",
+        "warnings": []
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "Submit",
+      "value": {
+        "authorization": {
+          "approval": "helper",
+          "capability": "",
+          "session": "00000000-0000-0000-0000-000000000321"
+        },
+        "body": {
+          "command_id": "00000000-0000-0000-0000-000000004191",
+          "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+          "expected_head": "6",
+          "operation": {
+            "kind": "ConfirmReconciliation",
+            "value": {
+              "claim": "6eb73d00-a801-8ca5-8e1d-930240b2e268",
+              "digest": "6ca9dc5cf138cc386437027509db21565e61f829bda24e7e2daeb536ce6e47ba"
+            }
+          },
+          "protocol_version": 1
+        }
+      }
+    },
+    "response": {
+      "kind": "Result",
+      "value": {
+        "command_id": "00000000-0000-0000-0000-000000004191",
+        "commit": "7",
+        "digest": "2eca2f62332742c4804046ae0e70186e15517d1cee7e913f2695a358e64c9a05",
+        "effects": {
+          "accounts": [
+            "00000000-0000-0000-0000-000000000010"
+          ],
+          "amounts": [],
+          "invalidations": [],
+          "records": [
+            "f412421c-79ea-82dd-83a1-5da848a71129"
+          ]
+        },
+        "health": [
+          "healthy"
+        ],
+        "rule_runs": [],
+        "state": "Committed"
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "Directory",
+      "value": {
+        "page_cursor": null
+      }
+    },
+    "response": {
+      "kind": "Directory",
+      "value": {
+        "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+        "entries": [
+          {
+            "kind": "Unit",
+            "value": {
+              "exponent": 2,
+              "kind": "Currency",
+              "native_code": "USD",
+              "unit_id": "00000000-0000-0000-0000-000000000001"
+            }
+          },
+          {
+            "kind": "Component",
+            "value": {
+              "account_class": "Asset",
+              "account_id": "00000000-0000-0000-0000-000000000010",
+              "component_id": "00000000-0000-0000-0000-000000000011",
+              "display_name": "Synthetic checking",
+              "lifecycle": "Open",
+              "unit_id": "00000000-0000-0000-0000-000000000001"
+            }
+          },
+          {
+            "kind": "Component",
+            "value": {
+              "account_class": "Equity",
+              "account_id": "00000000-0000-0000-0000-000000004150",
+              "component_id": "00000000-0000-0000-0000-000000004151",
+              "display_name": "Synthetic opening equity",
+              "lifecycle": "Open",
+              "unit_id": "00000000-0000-0000-0000-000000000001"
+            }
+          }
+        ],
+        "health": [
+          "healthy"
+        ],
+        "next_cursor": null,
+        "processed_head": "7",
+        "query_semantics_version": 1,
+        "selection_policy_version": 1,
+        "through_commit": "7",
+        "unit_catalog_version": 1
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "Query",
+      "value": {
+        "kind": "QueryClaims",
+        "value": {
+          "accounts": [
+            "00000000-0000-0000-0000-000000000010"
+          ],
+          "basis": {
+            "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+            "effective_scope": {
+              "basis": "Effective",
+              "end": "2026-12-15",
+              "start": null
+            },
+            "evaluation_instant": "2026-12-15T12:00:00Z",
+            "query_semantics_version": 1,
+            "selection_policy_version": 1,
+            "through_commit": "7",
+            "unit_catalog_version": 1
+          },
+          "page_cursor": null
+        }
+      }
+    },
+    "response": {
+      "kind": "Query",
+      "value": {
+        "basis": {
+          "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+          "effective_scope": {
+            "basis": "Effective",
+            "end": "2026-12-15",
+            "start": null
+          },
+          "evaluation_instant": "2026-12-15T12:00:00Z",
+          "query_semantics_version": 1,
+          "selection_policy_version": 1,
+          "through_commit": "7",
+          "unit_catalog_version": 1
+        },
+        "health": [
+          "healthy"
+        ],
+        "output": {
+          "kind": "Claims",
+          "value": {
+            "claims": [
+              {
+                "applicability": {
+                  "kind": "Current"
+                },
+                "claim": {
+                  "accounting_dependencies": [
+                    "00000000-0000-0000-0000-000000004170"
+                  ],
+                  "basis": {
+                    "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+                    "effective_scope": {
+                      "basis": "Effective",
+                      "end": "2026-10-31",
+                      "start": null
+                    },
+                    "evaluation_instant": "2026-12-15T12:00:00Z",
+                    "query_semantics_version": 1,
+                    "selection_policy_version": 1,
+                    "through_commit": "4",
+                    "unit_catalog_version": 1
+                  },
+                  "cutoffs": {
+                    "basis": "Effective",
+                    "end": "2026-10-31",
+                    "start": null
+                  },
+                  "decision_dependencies": [],
+                  "dependency_digest": "c42beeb288f8cf757a8a20a769a038946edab3b74d9e07f87aa9ba8570cf8245",
+                  "differences": [
+                    {
+                      "coefficient": "20",
+                      "scale": 0,
+                      "unit_id": "00000000-0000-0000-0000-000000000001"
+                    }
+                  ],
+                  "evidence_dependencies": [
+                    "00000000-0000-0000-0000-000000004110"
+                  ],
+                  "exclusions": [],
+                  "id": "113c51db-1a33-8295-b20f-fa9c752150e5",
+                  "kind": "Balance",
+                  "matched_allocations": [],
+                  "reason": "Balance agreement is partial for the listed reasons.",
+                  "reasons": [
+                    "UnexplainedResidual"
+                  ],
+                  "scope": [
+                    "00000000-0000-0000-0000-000000000010"
+                  ],
+                  "status": "PartiallySupported",
+                  "unit": "00000000-0000-0000-0000-000000000001"
+                },
+                "disposition": null,
+                "status": "PartiallySupported"
+              },
+              {
+                "applicability": {
+                  "kind": "Current"
+                },
+                "claim": {
+                  "accounting_dependencies": [
+                    "00000000-0000-0000-0000-000000004170"
+                  ],
+                  "basis": {
+                    "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+                    "effective_scope": {
+                      "basis": "Effective",
+                      "end": "2026-11-30",
+                      "start": null
+                    },
+                    "evaluation_instant": "2026-12-15T12:00:00Z",
+                    "query_semantics_version": 1,
+                    "selection_policy_version": 1,
+                    "through_commit": "5",
+                    "unit_catalog_version": 1
+                  },
+                  "cutoffs": {
+                    "basis": "Effective",
+                    "end": "2026-11-30",
+                    "start": null
+                  },
+                  "decision_dependencies": [],
+                  "dependency_digest": "6ca9dc5cf138cc386437027509db21565e61f829bda24e7e2daeb536ce6e47ba",
+                  "differences": [],
+                  "evidence_dependencies": [
+                    "00000000-0000-0000-0000-000000004120"
+                  ],
+                  "exclusions": [],
+                  "id": "6eb73d00-a801-8ca5-8e1d-930240b2e268",
+                  "kind": "Balance",
+                  "matched_allocations": [
+                    {
+                      "amount": {
+                        "coefficient": "1000",
+                        "scale": 0,
+                        "unit_id": "00000000-0000-0000-0000-000000000001"
+                      },
+                      "facet": "00000000-0000-0000-0000-000000000900",
+                      "observation": "00000000-0000-0000-0000-000000004120"
+                    }
+                  ],
+                  "reason": "The source balance equals the anchored journal balance.",
+                  "reasons": [],
+                  "scope": [
+                    "00000000-0000-0000-0000-000000000010"
+                  ],
+                  "status": "Proposed",
+                  "unit": "00000000-0000-0000-0000-000000000001"
+                },
+                "disposition": {
+                  "claim": "6eb73d00-a801-8ca5-8e1d-930240b2e268",
+                  "dependency_digest": "6ca9dc5cf138cc386437027509db21565e61f829bda24e7e2daeb536ce6e47ba",
+                  "disposition": "ConfirmedForScope",
+                  "id": "f412421c-79ea-82dd-83a1-5da848a71129",
+                  "reason": "Confirmed for the claim's scope at its dependency digest"
+                },
+                "status": "ConfirmedForScope"
+              }
+            ],
+            "next_cursor": null
+          }
+        },
+        "processed_head": "7"
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "Query",
+      "value": {
+        "kind": "QueryPosition",
+        "value": {
+          "basis": {
+            "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+            "effective_scope": {
+              "basis": "Effective",
+              "end": "2026-10-31",
+              "start": null
+            },
+            "evaluation_instant": "2026-12-15T12:00:00Z",
+            "query_semantics_version": 1,
+            "selection_policy_version": 1,
+            "through_commit": "7",
+            "unit_catalog_version": 1
+          },
+          "scope": {
+            "accounts": [],
+            "components": [
+              "00000000-0000-0000-0000-000000000011"
+            ]
+          }
+        }
+      }
+    },
+    "response": {
+      "kind": "Query",
+      "value": {
+        "basis": {
+          "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+          "effective_scope": {
+            "basis": "Effective",
+            "end": "2026-10-31",
+            "start": null
+          },
+          "evaluation_instant": "2026-12-15T12:00:00Z",
+          "query_semantics_version": 1,
+          "selection_policy_version": 1,
+          "through_commit": "7",
+          "unit_catalog_version": 1
+        },
+        "health": [
+          "healthy"
+        ],
+        "output": {
+          "kind": "Position",
+          "value": {
+            "aggregate": {
+              "kind": "Exact",
+              "value": {
+                "coefficient": "1020",
+                "scale": 0,
+                "unit_id": "00000000-0000-0000-0000-000000000001"
+              }
+            },
+            "anchored_balance": [
+              {
+                "amount": {
+                  "state": "Known",
+                  "value": {
+                    "coefficient": "1000",
+                    "scale": 0,
+                    "unit_id": "00000000-0000-0000-0000-000000000001"
+                  }
+                },
+                "component": "00000000-0000-0000-0000-000000000011",
+                "dependencies": [
+                  "00000000-0000-0000-0000-000000004170"
+                ],
+                "opening": "00000000-0000-0000-0000-000000004163",
+                "through": {
+                  "civil": "2026-10-31",
+                  "kind": "Date",
+                  "original_text": "2026-10-31"
+                }
+              }
+            ],
+            "assertions": [
+              {
+                "amount": {
+                  "coefficient": "1020",
+                  "scale": 0,
+                  "unit_id": "00000000-0000-0000-0000-000000000001"
+                },
+                "as_of": {
+                  "civil": "2026-10-31",
+                  "kind": "Date",
+                  "original_text": "2026-10-31"
+                },
+                "component": "00000000-0000-0000-0000-000000000011",
+                "id": "00000000-0000-0000-0000-000000004110",
+                "kind": "Posted",
+                "source": {
+                  "connection_id": "00000000-0000-0000-0000-000000000804",
+                  "device_id": null,
+                  "source": "synthetic"
+                }
+              }
+            ],
+            "basis": {
+              "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+              "effective_scope": {
+                "basis": "Effective",
+                "end": "2026-10-31",
+                "start": null
+              },
+              "evaluation_instant": "2026-12-15T12:00:00Z",
+              "query_semantics_version": 1,
+              "selection_policy_version": 1,
+              "through_commit": "7",
+              "unit_catalog_version": 1
+            },
+            "conversions": [],
+            "coverage": [],
+            "discrepancies": [
+              {
+                "claim": "32f3c66a-b6a3-891e-b12a-986dec617a30",
+                "component": "00000000-0000-0000-0000-000000000011",
+                "differences": [
+                  {
+                    "coefficient": "20",
+                    "scale": 0,
+                    "unit_id": "00000000-0000-0000-0000-000000000001"
+                  }
+                ],
+                "observation": "00000000-0000-0000-0000-000000004110",
+                "reasons": [
+                  "UnexplainedResidual"
+                ]
+              }
+            ],
+            "freshness": [
+              {
+                "as_of": {
+                  "civil": "2026-10-31",
+                  "kind": "Date",
+                  "original_text": "2026-10-31"
+                },
+                "source": "00000000-0000-0000-0000-000000004110",
+                "status": "NotAssessed",
+                "threshold_seconds": "0"
+              }
+            ],
+            "manual_assertions": [],
+            "missing_inputs": [],
+            "movements": [
+              {
+                "account": "00000000-0000-0000-0000-000000000010",
+                "component": "00000000-0000-0000-0000-000000000011",
+                "count": 0,
+                "net_movement": {
+                  "state": "Known",
+                  "value": {
+                    "coefficient": "0",
+                    "scale": 0,
+                    "unit_id": "00000000-0000-0000-0000-000000000001"
+                  }
+                }
+              }
+            ],
+            "ownership_effects": [],
+            "pending": [],
+            "scope": {
+              "accounts": [],
+              "components": [
+                "00000000-0000-0000-0000-000000000011"
+              ]
+            },
+            "selected_basis": [
+              "00000000-0000-0000-0000-000000004110"
+            ],
+            "unlisted": [
+              {
+                "assertions": 1,
+                "component": "00000000-0000-0000-0000-000000000011",
+                "manual_assertions": 0,
+                "ownership_effects": 0
+              }
+            ],
+            "valuations": []
+          }
+        },
+        "processed_head": "7"
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "Preview",
+      "value": {
+        "command_id": "00000000-0000-0000-0000-000000004192",
+        "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+        "expected_head": "7",
+        "operation": {
+          "kind": "EvaluateReconciliation",
+          "value": {
+            "basis": {
+              "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+              "effective_scope": {
+                "basis": "Effective",
+                "end": "2026-10-31",
+                "start": null
+              },
+              "evaluation_instant": "2026-12-15T12:00:00Z",
+              "query_semantics_version": 1,
+              "selection_policy_version": 1,
+              "through_commit": "7",
+              "unit_catalog_version": 1
+            },
+            "cutoffs": {
+              "basis": "Effective",
+              "end": "2026-10-31",
+              "start": null
+            },
+            "evidence": [
+              "00000000-0000-0000-0000-000000004110"
+            ],
+            "exclusions": [],
+            "kind": "Balance",
+            "scope": {
+              "accounts": [
+                "00000000-0000-0000-0000-000000000010"
+              ],
+              "components": []
+            }
+          }
+        },
+        "protocol_version": 1
+      }
+    },
+    "response": {
+      "kind": "Preview",
+      "value": {
+        "approval_scope": {
+          "accounts": [
+            "00000000-0000-0000-0000-000000000010"
+          ],
+          "operation": "Reconciliation"
+        },
+        "closure_digest": "efbc6c912657a422f1f1e416b371ad54a221f7f43c7096cac59afadba0c21871",
+        "conflicts": [],
+        "conflicts_count": "0",
+        "digest": "d2b1544c69f0d7b14c78bb5e92fc6fb207dac097750b8a3691d3f1d169010b56",
+        "effects": {
+          "accounts": [
+            "00000000-0000-0000-0000-000000000010"
+          ],
+          "amounts": [],
+          "invalidations": [],
+          "records": [
+            "32f3c66a-b6a3-891e-b12a-986dec617a30"
+          ]
+        },
+        "expected_head": "7",
+        "party_changes": [],
+        "party_changes_count": "0",
+        "skipped": [],
+        "skipped_count": "0",
+        "warnings": []
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "Submit",
+      "value": {
+        "authorization": {
+          "approval": "helper",
+          "capability": "",
+          "session": "00000000-0000-0000-0000-000000000321"
+        },
+        "body": {
+          "command_id": "00000000-0000-0000-0000-000000004192",
+          "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+          "expected_head": "7",
+          "operation": {
+            "kind": "EvaluateReconciliation",
+            "value": {
+              "basis": {
+                "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+                "effective_scope": {
+                  "basis": "Effective",
+                  "end": "2026-10-31",
+                  "start": null
+                },
+                "evaluation_instant": "2026-12-15T12:00:00Z",
+                "query_semantics_version": 1,
+                "selection_policy_version": 1,
+                "through_commit": "7",
+                "unit_catalog_version": 1
+              },
+              "cutoffs": {
+                "basis": "Effective",
+                "end": "2026-10-31",
+                "start": null
+              },
+              "evidence": [
+                "00000000-0000-0000-0000-000000004110"
+              ],
+              "exclusions": [],
+              "kind": "Balance",
+              "scope": {
+                "accounts": [
+                  "00000000-0000-0000-0000-000000000010"
+                ],
+                "components": []
+              }
+            }
+          },
+          "protocol_version": 1
+        }
+      }
+    },
+    "response": {
+      "kind": "Result",
+      "value": {
+        "command_id": "00000000-0000-0000-0000-000000004192",
+        "commit": "8",
+        "digest": "d2b1544c69f0d7b14c78bb5e92fc6fb207dac097750b8a3691d3f1d169010b56",
+        "effects": {
+          "accounts": [
+            "00000000-0000-0000-0000-000000000010"
+          ],
+          "amounts": [],
+          "invalidations": [],
+          "records": [
+            "32f3c66a-b6a3-891e-b12a-986dec617a30"
+          ]
+        },
+        "health": [
+          "healthy"
+        ],
+        "rule_runs": [],
+        "state": "Committed"
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "Directory",
+      "value": {
+        "page_cursor": null
+      }
+    },
+    "response": {
+      "kind": "Directory",
+      "value": {
+        "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+        "entries": [
+          {
+            "kind": "Unit",
+            "value": {
+              "exponent": 2,
+              "kind": "Currency",
+              "native_code": "USD",
+              "unit_id": "00000000-0000-0000-0000-000000000001"
+            }
+          },
+          {
+            "kind": "Component",
+            "value": {
+              "account_class": "Asset",
+              "account_id": "00000000-0000-0000-0000-000000000010",
+              "component_id": "00000000-0000-0000-0000-000000000011",
+              "display_name": "Synthetic checking",
+              "lifecycle": "Open",
+              "unit_id": "00000000-0000-0000-0000-000000000001"
+            }
+          },
+          {
+            "kind": "Component",
+            "value": {
+              "account_class": "Equity",
+              "account_id": "00000000-0000-0000-0000-000000004150",
+              "component_id": "00000000-0000-0000-0000-000000004151",
+              "display_name": "Synthetic opening equity",
+              "lifecycle": "Open",
+              "unit_id": "00000000-0000-0000-0000-000000000001"
+            }
+          }
+        ],
+        "health": [
+          "healthy"
+        ],
+        "next_cursor": null,
+        "processed_head": "8",
+        "query_semantics_version": 1,
+        "selection_policy_version": 1,
+        "through_commit": "8",
+        "unit_catalog_version": 1
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "Query",
+      "value": {
+        "kind": "QueryClaims",
+        "value": {
+          "accounts": [
+            "00000000-0000-0000-0000-000000000010"
+          ],
+          "basis": {
+            "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+            "effective_scope": {
+              "basis": "Effective",
+              "end": "2026-12-15",
+              "start": null
+            },
+            "evaluation_instant": "2026-12-15T12:00:00Z",
+            "query_semantics_version": 1,
+            "selection_policy_version": 1,
+            "through_commit": "8",
+            "unit_catalog_version": 1
+          },
+          "page_cursor": null
+        }
+      }
+    },
+    "response": {
+      "kind": "Query",
+      "value": {
+        "basis": {
+          "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+          "effective_scope": {
+            "basis": "Effective",
+            "end": "2026-12-15",
+            "start": null
+          },
+          "evaluation_instant": "2026-12-15T12:00:00Z",
+          "query_semantics_version": 1,
+          "selection_policy_version": 1,
+          "through_commit": "8",
+          "unit_catalog_version": 1
+        },
+        "health": [
+          "healthy"
+        ],
+        "output": {
+          "kind": "Claims",
+          "value": {
+            "claims": [
+              {
+                "applicability": {
+                  "kind": "Current"
+                },
+                "claim": {
+                  "accounting_dependencies": [
+                    "00000000-0000-0000-0000-000000004170"
+                  ],
+                  "basis": {
+                    "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+                    "effective_scope": {
+                      "basis": "Effective",
+                      "end": "2026-10-31",
+                      "start": null
+                    },
+                    "evaluation_instant": "2026-12-15T12:00:00Z",
+                    "query_semantics_version": 1,
+                    "selection_policy_version": 1,
+                    "through_commit": "4",
+                    "unit_catalog_version": 1
+                  },
+                  "cutoffs": {
+                    "basis": "Effective",
+                    "end": "2026-10-31",
+                    "start": null
+                  },
+                  "decision_dependencies": [],
+                  "dependency_digest": "c42beeb288f8cf757a8a20a769a038946edab3b74d9e07f87aa9ba8570cf8245",
+                  "differences": [
+                    {
+                      "coefficient": "20",
+                      "scale": 0,
+                      "unit_id": "00000000-0000-0000-0000-000000000001"
+                    }
+                  ],
+                  "evidence_dependencies": [
+                    "00000000-0000-0000-0000-000000004110"
+                  ],
+                  "exclusions": [],
+                  "id": "113c51db-1a33-8295-b20f-fa9c752150e5",
+                  "kind": "Balance",
+                  "matched_allocations": [],
+                  "reason": "Balance agreement is partial for the listed reasons.",
+                  "reasons": [
+                    "UnexplainedResidual"
+                  ],
+                  "scope": [
+                    "00000000-0000-0000-0000-000000000010"
+                  ],
+                  "status": "PartiallySupported",
+                  "unit": "00000000-0000-0000-0000-000000000001"
+                },
+                "disposition": null,
+                "status": "Superseded"
+              },
+              {
+                "applicability": {
+                  "kind": "Current"
+                },
+                "claim": {
+                  "accounting_dependencies": [
+                    "00000000-0000-0000-0000-000000004170"
+                  ],
+                  "basis": {
+                    "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+                    "effective_scope": {
+                      "basis": "Effective",
+                      "end": "2026-10-31",
+                      "start": null
+                    },
+                    "evaluation_instant": "2026-12-15T12:00:00Z",
+                    "query_semantics_version": 1,
+                    "selection_policy_version": 1,
+                    "through_commit": "7",
+                    "unit_catalog_version": 1
+                  },
+                  "cutoffs": {
+                    "basis": "Effective",
+                    "end": "2026-10-31",
+                    "start": null
+                  },
+                  "decision_dependencies": [],
+                  "dependency_digest": "c42beeb288f8cf757a8a20a769a038946edab3b74d9e07f87aa9ba8570cf8245",
+                  "differences": [
+                    {
+                      "coefficient": "20",
+                      "scale": 0,
+                      "unit_id": "00000000-0000-0000-0000-000000000001"
+                    }
+                  ],
+                  "evidence_dependencies": [
+                    "00000000-0000-0000-0000-000000004110"
+                  ],
+                  "exclusions": [],
+                  "id": "32f3c66a-b6a3-891e-b12a-986dec617a30",
+                  "kind": "Balance",
+                  "matched_allocations": [],
+                  "reason": "Balance agreement is partial for the listed reasons.",
+                  "reasons": [
+                    "UnexplainedResidual"
+                  ],
+                  "scope": [
+                    "00000000-0000-0000-0000-000000000010"
+                  ],
+                  "status": "PartiallySupported",
+                  "unit": "00000000-0000-0000-0000-000000000001"
+                },
+                "disposition": null,
+                "status": "PartiallySupported"
+              },
+              {
+                "applicability": {
+                  "kind": "Current"
+                },
+                "claim": {
+                  "accounting_dependencies": [
+                    "00000000-0000-0000-0000-000000004170"
+                  ],
+                  "basis": {
+                    "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+                    "effective_scope": {
+                      "basis": "Effective",
+                      "end": "2026-11-30",
+                      "start": null
+                    },
+                    "evaluation_instant": "2026-12-15T12:00:00Z",
+                    "query_semantics_version": 1,
+                    "selection_policy_version": 1,
+                    "through_commit": "5",
+                    "unit_catalog_version": 1
+                  },
+                  "cutoffs": {
+                    "basis": "Effective",
+                    "end": "2026-11-30",
+                    "start": null
+                  },
+                  "decision_dependencies": [],
+                  "dependency_digest": "6ca9dc5cf138cc386437027509db21565e61f829bda24e7e2daeb536ce6e47ba",
+                  "differences": [],
+                  "evidence_dependencies": [
+                    "00000000-0000-0000-0000-000000004120"
+                  ],
+                  "exclusions": [],
+                  "id": "6eb73d00-a801-8ca5-8e1d-930240b2e268",
+                  "kind": "Balance",
+                  "matched_allocations": [
+                    {
+                      "amount": {
+                        "coefficient": "1000",
+                        "scale": 0,
+                        "unit_id": "00000000-0000-0000-0000-000000000001"
+                      },
+                      "facet": "00000000-0000-0000-0000-000000000900",
+                      "observation": "00000000-0000-0000-0000-000000004120"
+                    }
+                  ],
+                  "reason": "The source balance equals the anchored journal balance.",
+                  "reasons": [],
+                  "scope": [
+                    "00000000-0000-0000-0000-000000000010"
+                  ],
+                  "status": "Proposed",
+                  "unit": "00000000-0000-0000-0000-000000000001"
+                },
+                "disposition": {
+                  "claim": "6eb73d00-a801-8ca5-8e1d-930240b2e268",
+                  "dependency_digest": "6ca9dc5cf138cc386437027509db21565e61f829bda24e7e2daeb536ce6e47ba",
+                  "disposition": "ConfirmedForScope",
+                  "id": "f412421c-79ea-82dd-83a1-5da848a71129",
+                  "reason": "Confirmed for the claim's scope at its dependency digest"
+                },
+                "status": "ConfirmedForScope"
+              }
+            ],
+            "next_cursor": null
+          }
+        },
+        "processed_head": "8"
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "Preview",
+      "value": {
+        "command_id": "00000000-0000-0000-0000-000000004193",
+        "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+        "expected_head": "8",
+        "operation": {
+          "kind": "DisputeReconciliation",
+          "value": {
+            "claim": "32f3c66a-b6a3-891e-b12a-986dec617a30",
+            "digest": "c42beeb288f8cf757a8a20a769a038946edab3b74d9e07f87aa9ba8570cf8245",
+            "reason": "The October statement counts a deposit twice"
+          }
+        },
+        "protocol_version": 1
+      }
+    },
+    "response": {
+      "kind": "Preview",
+      "value": {
+        "approval_scope": {
+          "accounts": [
+            "00000000-0000-0000-0000-000000000010"
+          ],
+          "operation": "Reconciliation"
+        },
+        "closure_digest": "97334ece47cf44b2e8ffc32cbd3e6754e6ea0d0fd3e1bb0e5b8017320ecb0c1e",
+        "conflicts": [],
+        "conflicts_count": "0",
+        "digest": "22cfe753a0806cf4e14a0612c991923267b944ace1537665425004b8fcb23500",
+        "effects": {
+          "accounts": [
+            "00000000-0000-0000-0000-000000000010"
+          ],
+          "amounts": [],
+          "invalidations": [],
+          "records": [
+            "cffec7b9-d6b5-8e89-8c56-73e19e2b5d54"
+          ]
+        },
+        "expected_head": "8",
+        "party_changes": [],
+        "party_changes_count": "0",
+        "skipped": [],
+        "skipped_count": "0",
+        "warnings": []
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "Submit",
+      "value": {
+        "authorization": {
+          "approval": "helper",
+          "capability": "",
+          "session": "00000000-0000-0000-0000-000000000321"
+        },
+        "body": {
+          "command_id": "00000000-0000-0000-0000-000000004193",
+          "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+          "expected_head": "8",
+          "operation": {
+            "kind": "DisputeReconciliation",
+            "value": {
+              "claim": "32f3c66a-b6a3-891e-b12a-986dec617a30",
+              "digest": "c42beeb288f8cf757a8a20a769a038946edab3b74d9e07f87aa9ba8570cf8245",
+              "reason": "The October statement counts a deposit twice"
+            }
+          },
+          "protocol_version": 1
+        }
+      }
+    },
+    "response": {
+      "kind": "Result",
+      "value": {
+        "command_id": "00000000-0000-0000-0000-000000004193",
+        "commit": "9",
+        "digest": "22cfe753a0806cf4e14a0612c991923267b944ace1537665425004b8fcb23500",
+        "effects": {
+          "accounts": [
+            "00000000-0000-0000-0000-000000000010"
+          ],
+          "amounts": [],
+          "invalidations": [],
+          "records": [
+            "cffec7b9-d6b5-8e89-8c56-73e19e2b5d54"
+          ]
+        },
+        "health": [
+          "healthy"
+        ],
+        "rule_runs": [],
+        "state": "Committed"
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "Directory",
+      "value": {
+        "page_cursor": null
+      }
+    },
+    "response": {
+      "kind": "Directory",
+      "value": {
+        "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+        "entries": [
+          {
+            "kind": "Unit",
+            "value": {
+              "exponent": 2,
+              "kind": "Currency",
+              "native_code": "USD",
+              "unit_id": "00000000-0000-0000-0000-000000000001"
+            }
+          },
+          {
+            "kind": "Component",
+            "value": {
+              "account_class": "Asset",
+              "account_id": "00000000-0000-0000-0000-000000000010",
+              "component_id": "00000000-0000-0000-0000-000000000011",
+              "display_name": "Synthetic checking",
+              "lifecycle": "Open",
+              "unit_id": "00000000-0000-0000-0000-000000000001"
+            }
+          },
+          {
+            "kind": "Component",
+            "value": {
+              "account_class": "Equity",
+              "account_id": "00000000-0000-0000-0000-000000004150",
+              "component_id": "00000000-0000-0000-0000-000000004151",
+              "display_name": "Synthetic opening equity",
+              "lifecycle": "Open",
+              "unit_id": "00000000-0000-0000-0000-000000000001"
+            }
+          }
+        ],
+        "health": [
+          "healthy"
+        ],
+        "next_cursor": null,
+        "processed_head": "9",
+        "query_semantics_version": 1,
+        "selection_policy_version": 1,
+        "through_commit": "9",
+        "unit_catalog_version": 1
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "Query",
+      "value": {
+        "kind": "QueryClaims",
+        "value": {
+          "accounts": [
+            "00000000-0000-0000-0000-000000000010"
+          ],
+          "basis": {
+            "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+            "effective_scope": {
+              "basis": "Effective",
+              "end": "2026-12-15",
+              "start": null
+            },
+            "evaluation_instant": "2026-12-15T12:00:00Z",
+            "query_semantics_version": 1,
+            "selection_policy_version": 1,
+            "through_commit": "9",
+            "unit_catalog_version": 1
+          },
+          "page_cursor": null
+        }
+      }
+    },
+    "response": {
+      "kind": "Query",
+      "value": {
+        "basis": {
+          "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+          "effective_scope": {
+            "basis": "Effective",
+            "end": "2026-12-15",
+            "start": null
+          },
+          "evaluation_instant": "2026-12-15T12:00:00Z",
+          "query_semantics_version": 1,
+          "selection_policy_version": 1,
+          "through_commit": "9",
+          "unit_catalog_version": 1
+        },
+        "health": [
+          "healthy"
+        ],
+        "output": {
+          "kind": "Claims",
+          "value": {
+            "claims": [
+              {
+                "applicability": {
+                  "kind": "Current"
+                },
+                "claim": {
+                  "accounting_dependencies": [
+                    "00000000-0000-0000-0000-000000004170"
+                  ],
+                  "basis": {
+                    "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+                    "effective_scope": {
+                      "basis": "Effective",
+                      "end": "2026-10-31",
+                      "start": null
+                    },
+                    "evaluation_instant": "2026-12-15T12:00:00Z",
+                    "query_semantics_version": 1,
+                    "selection_policy_version": 1,
+                    "through_commit": "4",
+                    "unit_catalog_version": 1
+                  },
+                  "cutoffs": {
+                    "basis": "Effective",
+                    "end": "2026-10-31",
+                    "start": null
+                  },
+                  "decision_dependencies": [],
+                  "dependency_digest": "c42beeb288f8cf757a8a20a769a038946edab3b74d9e07f87aa9ba8570cf8245",
+                  "differences": [
+                    {
+                      "coefficient": "20",
+                      "scale": 0,
+                      "unit_id": "00000000-0000-0000-0000-000000000001"
+                    }
+                  ],
+                  "evidence_dependencies": [
+                    "00000000-0000-0000-0000-000000004110"
+                  ],
+                  "exclusions": [],
+                  "id": "113c51db-1a33-8295-b20f-fa9c752150e5",
+                  "kind": "Balance",
+                  "matched_allocations": [],
+                  "reason": "Balance agreement is partial for the listed reasons.",
+                  "reasons": [
+                    "UnexplainedResidual"
+                  ],
+                  "scope": [
+                    "00000000-0000-0000-0000-000000000010"
+                  ],
+                  "status": "PartiallySupported",
+                  "unit": "00000000-0000-0000-0000-000000000001"
+                },
+                "disposition": null,
+                "status": "Superseded"
+              },
+              {
+                "applicability": {
+                  "kind": "Current"
+                },
+                "claim": {
+                  "accounting_dependencies": [
+                    "00000000-0000-0000-0000-000000004170"
+                  ],
+                  "basis": {
+                    "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+                    "effective_scope": {
+                      "basis": "Effective",
+                      "end": "2026-10-31",
+                      "start": null
+                    },
+                    "evaluation_instant": "2026-12-15T12:00:00Z",
+                    "query_semantics_version": 1,
+                    "selection_policy_version": 1,
+                    "through_commit": "7",
+                    "unit_catalog_version": 1
+                  },
+                  "cutoffs": {
+                    "basis": "Effective",
+                    "end": "2026-10-31",
+                    "start": null
+                  },
+                  "decision_dependencies": [],
+                  "dependency_digest": "c42beeb288f8cf757a8a20a769a038946edab3b74d9e07f87aa9ba8570cf8245",
+                  "differences": [
+                    {
+                      "coefficient": "20",
+                      "scale": 0,
+                      "unit_id": "00000000-0000-0000-0000-000000000001"
+                    }
+                  ],
+                  "evidence_dependencies": [
+                    "00000000-0000-0000-0000-000000004110"
+                  ],
+                  "exclusions": [],
+                  "id": "32f3c66a-b6a3-891e-b12a-986dec617a30",
+                  "kind": "Balance",
+                  "matched_allocations": [],
+                  "reason": "Balance agreement is partial for the listed reasons.",
+                  "reasons": [
+                    "UnexplainedResidual"
+                  ],
+                  "scope": [
+                    "00000000-0000-0000-0000-000000000010"
+                  ],
+                  "status": "PartiallySupported",
+                  "unit": "00000000-0000-0000-0000-000000000001"
+                },
+                "disposition": {
+                  "claim": "32f3c66a-b6a3-891e-b12a-986dec617a30",
+                  "dependency_digest": "c42beeb288f8cf757a8a20a769a038946edab3b74d9e07f87aa9ba8570cf8245",
+                  "disposition": "Disputed",
+                  "id": "cffec7b9-d6b5-8e89-8c56-73e19e2b5d54",
+                  "reason": "The October statement counts a deposit twice"
+                },
+                "status": "Disputed"
+              },
+              {
+                "applicability": {
+                  "kind": "Current"
+                },
+                "claim": {
+                  "accounting_dependencies": [
+                    "00000000-0000-0000-0000-000000004170"
+                  ],
+                  "basis": {
+                    "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+                    "effective_scope": {
+                      "basis": "Effective",
+                      "end": "2026-11-30",
+                      "start": null
+                    },
+                    "evaluation_instant": "2026-12-15T12:00:00Z",
+                    "query_semantics_version": 1,
+                    "selection_policy_version": 1,
+                    "through_commit": "5",
+                    "unit_catalog_version": 1
+                  },
+                  "cutoffs": {
+                    "basis": "Effective",
+                    "end": "2026-11-30",
+                    "start": null
+                  },
+                  "decision_dependencies": [],
+                  "dependency_digest": "6ca9dc5cf138cc386437027509db21565e61f829bda24e7e2daeb536ce6e47ba",
+                  "differences": [],
+                  "evidence_dependencies": [
+                    "00000000-0000-0000-0000-000000004120"
+                  ],
+                  "exclusions": [],
+                  "id": "6eb73d00-a801-8ca5-8e1d-930240b2e268",
+                  "kind": "Balance",
+                  "matched_allocations": [
+                    {
+                      "amount": {
+                        "coefficient": "1000",
+                        "scale": 0,
+                        "unit_id": "00000000-0000-0000-0000-000000000001"
+                      },
+                      "facet": "00000000-0000-0000-0000-000000000900",
+                      "observation": "00000000-0000-0000-0000-000000004120"
+                    }
+                  ],
+                  "reason": "The source balance equals the anchored journal balance.",
+                  "reasons": [],
+                  "scope": [
+                    "00000000-0000-0000-0000-000000000010"
+                  ],
+                  "status": "Proposed",
+                  "unit": "00000000-0000-0000-0000-000000000001"
+                },
+                "disposition": {
+                  "claim": "6eb73d00-a801-8ca5-8e1d-930240b2e268",
+                  "dependency_digest": "6ca9dc5cf138cc386437027509db21565e61f829bda24e7e2daeb536ce6e47ba",
+                  "disposition": "ConfirmedForScope",
+                  "id": "f412421c-79ea-82dd-83a1-5da848a71129",
+                  "reason": "Confirmed for the claim's scope at its dependency digest"
+                },
+                "status": "ConfirmedForScope"
+              }
+            ],
+            "next_cursor": null
+          }
+        },
+        "processed_head": "9"
+      }
+    }
+  }
+]

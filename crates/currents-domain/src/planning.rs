@@ -85,7 +85,7 @@ impl PlanningEngine {
 
 /// The latest revision of each record of kind `K` in `state`, keyed by its
 /// identity.
-fn current<K>(state: &DomainState) -> Vec<(K::Id, K)>
+pub(crate) fn current<K>(state: &DomainState) -> Vec<(K::Id, K)>
 where
     K: Revised + Clone,
     K::Id: Ord + Serialize + DeserializeOwned,

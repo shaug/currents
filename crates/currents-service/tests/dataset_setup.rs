@@ -1,14 +1,16 @@
 //! CUR-038: the owner sets up a new dataset with `DefineDataset` and adds a
 //! currency later with `DeclareCurrency`, and a client reads the setup back
-//! and lists the imported rows that no record cites yet. Each setup test starts from an empty
+//! and lists the imported rows that no record cites yet, and withdraws an
+//! adoption so its row is unadopted again. Each setup test starts from an empty
 //! dataset, which holds only its schema as an owner-created one does, and
 //! runs its commands through the service and the domain planner. All data is
 //! synthetic.
 use currents_acquisition::{capture::BoundedEvidence, parse::FileParser};
 use currents_domain::{audit_trail::AuditTrail, paging::PAGE_ITEMS};
+use currents_planning::calendar::CalendarEngine;
 use currents_protocol::{
-    CommandBodyV1, DatasetQueryV1, OperationV1, PositionQueryV1, PreviewV1, QueryOutputV1, QueryV1,
-    UnadoptedQueryV1, canonical_bytes,
+    CommandBodyV1, DatasetQueryV1, HistoryQueryV1, OperationV1, PositionQueryV1, PreviewV1,
+    QueryOutputV1, QueryV1, UnadoptedQueryV1, canonical_bytes, decode,
 };
 // The lifecycle support names the service crate this way.
 use currents_service::{
@@ -18,19 +20,30 @@ use currents_types::{
     amount::Amount,
     errors::{EngineError, ErrorClass},
     evidence::{
-        AddressedParseProductV1, ImportContext, ImportFormat, ImportRowIds, ObservationKind,
-        ObservationVersionV1, ParserProfile, SourceIdentityV1,
+        AddressedParseProductV1, ImportContext, ImportFormat, ImportReceiptV1, ImportRowIds,
+        ObservationKind, ObservationVersionV1, ParserProfile, SourceIdentityV1,
     },
-    ids::{CommandId, CommitSeq, DatasetPolicyId, DatePolicyId, Fraction, ObservationId, UnitId},
-    ledger::{DecisionKind, UnitDefinition, UnitKind},
+    ids::{
+        CommandId, CommitSeq, CommitmentId, DatasetPolicyId, DatePolicyId, Fraction, LegId,
+        ObservationId, RecognitionId, UnitId,
+    },
+    ledger::{
+        CorrectionChangeV1, CorrectionRequestV1, CorrectionV1, DecisionKind, RecognitionV1,
+        UnitDefinition, UnitKind,
+    },
     manual::ManualPositionV1,
+    planning::{CommitmentV1, ForecastCalendarDataV1},
     policy::{
         DatasetDefinitionV1, DatasetPolicyRevisionV1, DatasetV1, DatePolicyReferenceV1,
         DeclareCurrencyV1, DefineDatasetV1, PolicyChangeV1, PolicyReferenceV1, SetDatasetPolicyV1,
     },
-    queries::{AccountScope, AggregateV1, DirectoryRequestV1, UnadoptedPageV1, UnadoptedRowV1},
+    queries::{
+        AccountScope, AggregateV1, DirectoryRequestV1, HistoryFilterV1, HistoryListingV1,
+        PositionResponseV1, UnadoptedPageV1, UnadoptedRowV1,
+    },
     recognition::{CatalogRequestV1, SourceFacetBindingV1},
     records::RevisionV1,
+    results::CommandState,
     time::{DateBasis, DateScope, ReadBasis, SourceValue},
 };
 use std::collections::BTreeSet;
@@ -70,6 +83,8 @@ const GBP_ACCOUNT: u32 = 7320;
 /// publishes into checking.
 const OBSERVED: u32 = 5200;
 const ROW: u32 = 200;
+/// A commitment on checking, and its leg.
+const BILL: u32 = 7400;
 
 fn currency(n: u32, code: &str) -> UnitDefinition {
     UnitDefinition {
@@ -199,6 +214,20 @@ async fn directory(f: &support::Fixture) -> Vec<u8> {
     canonical_bytes(&page).unwrap()
 }
 
+/// The owner's observation of 1,000 USD in checking on October 31.
+fn observed() -> OperationV1 {
+    OperationV1::RecordManualPosition(ManualPositionV1 {
+        id: fixture::id(OBSERVED),
+        prior_observation: None,
+        component: fixture::id(CHECKING + 1),
+        amount: Amount::new(100_000, 2, fixture::id(USD)).unwrap(),
+        as_of: fixture::date("2026-10-31"),
+        method: "synthetic statement".into(),
+        evidence: vec![],
+        ownership_share: SourceValue::Known(Fraction::ONE),
+    })
+}
+
 /// Sets up an empty dataset in Los Angeles, declares USD checking with the
 /// fixture's control accounts and a EUR account, and adopts one imported
 /// checking row as posted. It checks each step on the way.
@@ -214,17 +243,7 @@ async fn set_up(f: &mut support::Fixture) {
     submit(f, 3, account(EUR_ACCOUNT, EUR)).await;
     // The owner's observation of checking gives the household a known
     // amount; the EUR account has no opening, so the total leaves it out.
-    let observed = ManualPositionV1 {
-        id: fixture::id(OBSERVED),
-        prior_observation: None,
-        component: fixture::id(CHECKING + 1),
-        amount: Amount::new(100_000, 2, fixture::id(USD)).unwrap(),
-        as_of: fixture::date("2026-10-31"),
-        method: "synthetic statement".into(),
-        evidence: vec![],
-        ownership_share: SourceValue::Known(Fraction::ONE),
-    };
-    submit(f, 4, OperationV1::RecordManualPosition(observed)).await;
+    submit(f, 4, observed()).await;
     household(f).await;
     publish_csv(f, ROW, "1", "2026-11-01").await;
     let adoption = fixture::posted(csv_binding(ROW), ROW + 100, EXPENSE);
@@ -421,6 +440,11 @@ fn head(f: &support::Fixture) -> CommitSeq {
 /// The posted adoption into checking of the row `row` lists, with IDs from
 /// `ADOPTED`.
 fn adopt(row: &UnadoptedRowV1) -> OperationV1 {
+    adopt_as(row, ADOPTED)
+}
+
+/// `adopt`, with IDs from `n`.
+fn adopt_as(row: &UnadoptedRowV1, n: u32) -> OperationV1 {
     let SourceValue::Known(amount) = row.facet.amount else {
         panic!("a known amount")
     };
@@ -430,7 +454,7 @@ fn adopt(row: &UnadoptedRowV1) -> OperationV1 {
         facet: row.facet.lineage_key,
         amount,
     };
-    OperationV1::AdoptActivity(fixture::posted(binding, ADOPTED, EXPENSE))
+    OperationV1::AdoptActivity(fixture::posted(binding, n, EXPENSE))
 }
 
 /// A dataset set up with `DefineDataset` and the fixture's USD checking
@@ -570,10 +594,126 @@ async fn cur_038_unadopted_scope() {
     assert!(unadopted(&f, head(&f), None).await.unwrap().rows.is_empty());
 }
 
-/// The dataset's setup at commit `through`.
+/// The withdrawal of `recognition`'s adoption as revision `n`, with
+/// `replacement`.
+fn withdraw(n: u32, recognition: RecognitionId, replacement: Vec<RecognitionV1>) -> OperationV1 {
+    OperationV1::CorrectRecognition(CorrectionRequestV1 {
+        revision: fixture::id(n),
+        correction: CorrectionV1 {
+            active_recognition: recognition,
+            replacement,
+            remapping: vec![],
+            reason: "Synthetic: the owner undoes the adoption".into(),
+        },
+        change: CorrectionChangeV1::Withdraw,
+    })
+}
+
+/// The legs that the history at commit `through` lists on checking and
+/// expense in November.
+async fn legs(f: &support::Fixture, through: CommitSeq) -> Vec<LegId> {
+    let filter = HistoryFilterV1 {
+        listing: HistoryListingV1::Legs,
+        accounts: vec![fixture::id(CHECKING), fixture::id(EXPENSE)],
+        components: vec![],
+        parties: vec![],
+        categories: vec![],
+        tags: vec![],
+        dates: serde_json::from_value(serde_json::json!(
+            {"start": "2026-11-01", "end": "2026-11-30", "basis": "Effective"}
+        ))
+        .unwrap(),
+        page_cursor: None,
+    };
+    let query = QueryV1::QueryHistory(HistoryQueryV1 {
+        basis: f.basis(through),
+        filter,
+    });
+    let QueryOutputV1::History(page) = f.service.query(f.ctx(), query).await.unwrap().output else {
+        panic!("a history page")
+    };
+    page.items.iter().map(|item| item.leg).collect()
+}
+
+/// The position of checking at the head, read through November 15, with
+/// the basis left out.
+async fn checking(f: &support::Fixture) -> PositionResponseV1 {
+    let query = QueryV1::QueryPosition(PositionQueryV1 {
+        basis: dated(f, head(f)),
+        scope: AccountScope {
+            accounts: vec![fixture::id(CHECKING)],
+            components: vec![],
+        },
+    });
+    let QueryOutputV1::Position(mut position) =
+        f.service.query(f.ctx(), query).await.unwrap().output
+    else {
+        panic!("a position")
+    };
+    position.basis = f.basis(CommitSeq(0));
+    position
+}
+
+#[tokio::test]
+async fn cur_038_withdraw_adoption() {
+    let mut f = defined().await;
+    submit(&mut f, 2, observed()).await;
+    import_lines(&mut f, 3, 2).await;
+    let before = checking(&f).await;
+    let rows = unadopted(&f, head(&f), None).await.unwrap().rows;
+    assert_eq!(rows.len(), 2);
+    submit(&mut f, 4, adopt(&rows[0])).await;
+    let adopted = head(&f);
+    // The adoption moves checking.
+    assert_ne!(checking(&f).await, before);
+    let recognition = fixture::id::<RecognitionId>(ADOPTED + 3);
+    assert_eq!(legs(&f, adopted).await, [fixture::id::<LegId>(ADOPTED + 1)]);
+
+    // A withdrawal replaces nothing.
+    let mut replacement = f.state().records().find(recognition).unwrap().clone();
+    replacement.id = fixture::id(ADOPTED + 30);
+    for (posting, n) in replacement.postings.iter_mut().zip(ADOPTED + 31..) {
+        posting.id = fixture::id(n);
+    }
+    refuses(
+        preview(
+            &f,
+            5,
+            withdraw(ADOPTED + 20, recognition, vec![replacement]),
+        )
+        .await,
+        "replacement",
+    );
+
+    submit(&mut f, 6, withdraw(ADOPTED + 20, recognition, vec![])).await;
+    f.assert_decided(fixture::id::<CommandId>(6), DecisionKind::Correction, None);
+    let page = unadopted(&f, head(&f), None).await.unwrap();
+    assert_eq!(page.rows, rows);
+    // The legs retire; the history at the adoption's basis keeps the leg.
+    assert!(legs(&f, head(&f)).await.is_empty());
+    assert_eq!(legs(&f, adopted).await, [fixture::id::<LegId>(ADOPTED + 1)]);
+    assert_eq!(checking(&f).await, before);
+
+    // The withdrawal reversed the recognition, so it is no longer live.
+    refuses(
+        preview(&f, 7, withdraw(ADOPTED + 21, recognition, vec![])).await,
+        "active_recognition",
+    );
+
+    // The row may be adopted again.
+    submit(&mut f, 8, adopt_as(&rows[0], ADOPTED + 50)).await;
+    let page = unadopted(&f, head(&f), None).await.unwrap();
+    assert_eq!(page.rows, rows[1..]);
+    assert_eq!(
+        legs(&f, head(&f)).await,
+        [fixture::id::<LegId>(ADOPTED + 51)]
+    );
+}
+
+/// The dataset's setup at commit `through`, read through November 15.
 async fn dataset(f: &support::Fixture, through: CommitSeq) -> Result<DatasetV1, EngineError> {
     let query = QueryV1::QueryDataset(DatasetQueryV1 {
-        basis: f.basis(through),
+        basis: dated(f, through),
     });
     let QueryOutputV1::Dataset(dataset) = f.service.query(f.ctx(), query).await?.output else {
         panic!("a dataset")
@@ -599,6 +739,7 @@ async fn cur_038_dataset_query() {
         definition: DatasetDefinitionV1 {
             id: f.basis(defined).dataset_id,
             household_timezone: SourceValue::Known("America/New_York".into()),
+            household_calendar: calendar("America/New_York").calendar_data(),
             reporting_currency: fixture::id(USD),
             unit_catalog: fixture::id(CATALOG),
         },
@@ -610,11 +751,21 @@ async fn cur_038_dataset_query() {
             identity: fixture::id(DATE_POLICY),
             version: date_written.unwrap().revision.version,
         },
+        reporting_currency: SourceValue::Known(fixture::id(USD)),
     };
     assert_eq!(dataset(&f, defined).await.unwrap(), first);
+    // A basis with no effective end day names no day to govern.
+    let undated = QueryV1::QueryDataset(DatasetQueryV1 {
+        basis: f.basis(defined),
+    });
+    refuses(
+        f.service.query(f.ctx(), undated).await,
+        "basis.effective_scope",
+    );
 
-    // A revision of P: the answer at the new head names P at the revision's
-    // version, and the answer at the earlier basis is unchanged.
+    // A revision of P that reports in EUR: the answer at the new head names
+    // P at the revision's version and EUR, and the answer at the earlier
+    // basis is unchanged.
     let revision = SetDatasetPolicyV1 {
         policy_id: fixture::id(POLICY),
         prior_version: None,
@@ -627,7 +778,7 @@ async fn cur_038_dataset_query() {
         source_priority: None,
         freshness_thresholds: None,
         reporting_currency: Some(PolicyChangeV1 {
-            value: SourceValue::Known(fixture::id(USD)),
+            value: SourceValue::Known(fixture::id(EUR)),
             basis: dated(&f, defined),
         }),
     };
@@ -642,6 +793,7 @@ async fn cur_038_dataset_query() {
     };
     let mut after = first.clone();
     after.dataset_policy.version = revised.version;
+    after.reporting_currency = SourceValue::Known(fixture::id(EUR));
     assert_eq!(dataset(&f, head(&f)).await.unwrap(), after);
     assert_eq!(dataset(&f, defined).await.unwrap(), first);
 
@@ -651,4 +803,78 @@ async fn cur_038_dataset_query() {
     refuses(dataset(&f, head(&f)).await, ErrorClass::Unauthorized);
     *f.host.read_scope.lock().unwrap() = ReadScope::Every;
     assert_eq!(dataset(&f, head(&f)).await.unwrap(), after);
+}
+
+/// The calendar of `zone`'s bundled TZif bytes.
+fn calendar(zone: &str) -> CalendarEngine {
+    let (zone, tzif) = jiff_tzdb::get(zone).unwrap();
+    CalendarEngine::new(zone, jiff_tzdb::VERSION, tzif).unwrap()
+}
+
+/// The golden commitment as a 100 USD monthly bill on checking, in the
+/// calendar `data` describes.
+fn bill(data: ForecastCalendarDataV1) -> CommitmentV1 {
+    let cases: Vec<serde_json::Value> = serde_json::from_str(include_str!(
+        "../../../fixtures/contracts/v1/specified-commands.json"
+    ))
+    .unwrap();
+    let case = (cases.into_iter())
+        .find(|c| c["operation"]["kind"] == "SetCommitment")
+        .unwrap();
+    let body: CommandBodyV1 = decode(&serde_json::to_vec(&case).unwrap()).unwrap();
+    let OperationV1::SetCommitment(mut c) = body.operation else {
+        panic!("a commitment")
+    };
+    *c.calendar_data = data;
+    c.id = fixture::id(BILL);
+    c.revision = RevisionV1::first(c.id);
+    c.legs[0].id = fixture::id(BILL + 1);
+    c.legs[0].account_id = fixture::id(CHECKING);
+    c.provenance.evidence = vec![];
+    c
+}
+
+/// A dataset set up in New York holds that zone's bundled TZif bytes, so a
+/// commitment in its calendar commits with no import, and the same preview
+/// passes after replay. A commitment in London's calendar is refused.
+#[tokio::test]
+async fn cur_038_dataset_calendar() {
+    let mut f = empty().await;
+    let mut request = setup();
+    request.household_timezone = "America/New_York".into();
+    submit(&mut f, 1, OperationV1::DefineDataset(request)).await;
+    declare_template(&mut f, &fixture::monetary_state()).await;
+    let household = OperationV1::SetCommitment(bill(calendar("America/New_York").calendar_data()));
+    let previewed = preview(&f, 2, household.clone()).await.unwrap();
+
+    // The history holds no London bytes, so the service refuses those
+    // first. Given London's calendar, the planner refuses its zone.
+    let london = OperationV1::SetCommitment(bill(calendar("Europe/London").calendar_data()));
+    refuses(preview(&f, 3, london.clone()).await, "timezone_data");
+    let state = f.state();
+    let trail = AuditTrail::verified(&state).unwrap();
+    let planned = DomainPlanner.prepare(
+        &body(&f, 3, london),
+        &state,
+        &trail,
+        None,
+        Some(calendar("Europe/London")),
+    );
+    refuses(planned.map(|_| ()), "calendar_data.timezone");
+
+    // Opening the dataset again replays its history.
+    f.service.close().await.unwrap();
+    f.service = f.reopen().await;
+    support::recover_service(&f.service).await;
+    assert_eq!(preview(&f, 2, household.clone()).await.unwrap(), previewed);
+    let result = submit(&mut f, 2, household).await;
+    assert_eq!(result.state, CommandState::Committed);
+    let state = f.state();
+    assert!(
+        state
+            .records()
+            .find(fixture::id::<CommitmentId>(BILL))
+            .is_some()
+    );
+    assert_eq!(state.records().of::<ImportReceiptV1>().count(), 0);
 }

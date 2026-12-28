@@ -141,10 +141,11 @@ dto!(PostingV1 {
     posting: TemporalValue
 });
 dto!(RecognitionV1 { id:RecognitionId, lineage:LineageId, postings:Vec<PostingV1>, kind:RecognitionKind, evidence_allocations:Vec<EvidenceAllocationV1>, leg_ids:Vec<LegId>, scope:DateScope, bookkeeping_date:TemporalValue, date_policy:DatePolicyReferenceV1 });
+// A withdrawal has no replacement recognition.
 dto!(RecognitionCorrectionRevisionV1 {
     id: CorrectionRevisionId,
     prior_recognition: RecognitionId,
-    replacement_recognition: RecognitionId,
+    replacement_recognition: Option<RecognitionId>,
     reason: String,
     remap_disposition: RecognitionCorrectionRemapV1
 });
@@ -156,7 +157,9 @@ dto!(RecognitionCorrectionRevisionV1 {
 /// them for the same source facts. `ReplacedTrade` retires a trade, names
 /// the fresh trade of the same position and side that replaces it, and lists
 /// each disposal basis the correction reverses, in disposal order, and each
-/// lot transfer, by departure.
+/// lot transfer, by departure. `Withdrawn` retires the adoption that owns
+/// the legs, names no replacement and releases the source facets the
+/// adoption bound.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub enum RecognitionCorrectionRemapV1 {
@@ -168,6 +171,9 @@ pub enum RecognitionCorrectionRemapV1 {
         replacement_trade: TradeId,
         retired_disposal_bases: Vec<DisposalBasisId>,
         retired_lot_transfers: Vec<LotTransferId>,
+    },
+    Withdrawn {
+        adoption: AdoptionId,
     },
 }
 // The adoption a leg correction retires and the fresh one that replaces it.
@@ -225,6 +231,19 @@ impl Schema for RecognitionCorrectionRemapV1 {
                         }
                     }
                 }
+            },
+            {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["Withdrawn"],
+                "properties": {
+                    "Withdrawn": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": ["adoption"],
+                        "properties": {"adoption": AdoptionId::schema()}
+                    }
+                }
             }
         ]})
     }
@@ -265,20 +284,23 @@ dto!(ReinterpretationV1 {
 /// What a correction changes. `Identity` changes the recognition and posting
 /// identities only; `Reinterpretation` keeps the legs and changes their
 /// interpretation; `Legs` replaces the legs with those of a fresh posted
-/// adoption of the same source facts.
+/// adoption of the same source facts; `Withdraw` reverses the recognition,
+/// retires its adoption and replaces nothing.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "kind", content = "value", deny_unknown_fields)]
 pub enum CorrectionChangeV1 {
     Identity,
     Reinterpretation(ReinterpretationV1),
     Legs(Box<ActivityRequestV1>),
+    Withdraw,
 }
 impl Schema for CorrectionChangeV1 {
     fn schema() -> serde_json::Value {
         serde_json::json!({"oneOf":[
             {"type":"object","additionalProperties":false,"required":["kind"],"properties":{"kind":{"const":"Identity"}}},
             {"type":"object","additionalProperties":false,"required":["kind","value"],"properties":{"kind":{"const":"Reinterpretation"},"value":ReinterpretationV1::schema()}},
-            {"type":"object","additionalProperties":false,"required":["kind","value"],"properties":{"kind":{"const":"Legs"},"value":ActivityRequestV1::schema()}}
+            {"type":"object","additionalProperties":false,"required":["kind","value"],"properties":{"kind":{"const":"Legs"},"value":ActivityRequestV1::schema()}},
+            {"type":"object","additionalProperties":false,"required":["kind"],"properties":{"kind":{"const":"Withdraw"}}}
         ]})
     }
 }

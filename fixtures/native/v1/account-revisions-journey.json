@@ -1,0 +1,1262 @@
+[
+  {
+    "request": {
+      "kind": "Directory",
+      "value": {
+        "page_cursor": null
+      }
+    },
+    "response": {
+      "kind": "Directory",
+      "value": {
+        "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+        "entries": [
+          {
+            "kind": "Unit",
+            "value": {
+              "exponent": 2,
+              "kind": "Currency",
+              "native_code": "EUR",
+              "unit_id": "00000000-0000-0000-0000-000000004202"
+            }
+          },
+          {
+            "kind": "Unit",
+            "value": {
+              "exponent": 2,
+              "kind": "Currency",
+              "native_code": "USD",
+              "unit_id": "00000000-0000-0000-0000-000000004203"
+            }
+          },
+          {
+            "kind": "Component",
+            "value": {
+              "account_class": "Asset",
+              "account_id": "00000000-0000-0000-0000-000000004211",
+              "component_id": "00000000-0000-0000-0000-000000004212",
+              "display_name": "Synthetic checking",
+              "lifecycle": "Open",
+              "unit_id": "00000000-0000-0000-0000-000000004203"
+            }
+          },
+          {
+            "kind": "Component",
+            "value": {
+              "account_class": "Expense",
+              "account_id": "00000000-0000-0000-0000-000000004216",
+              "component_id": "00000000-0000-0000-0000-000000004217",
+              "display_name": "Synthetic dining",
+              "lifecycle": "Open",
+              "unit_id": "00000000-0000-0000-0000-000000004203"
+            }
+          }
+        ],
+        "health": [
+          "healthy"
+        ],
+        "next_cursor": null,
+        "processed_head": "5",
+        "query_semantics_version": 1,
+        "selection_policy_version": 1,
+        "through_commit": "5",
+        "unit_catalog_version": 1
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "Query",
+      "value": {
+        "kind": "QueryCatalog",
+        "value": {
+          "basis": {
+            "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+            "effective_scope": {
+              "basis": "Effective",
+              "end": "2026-11-15",
+              "start": null
+            },
+            "evaluation_instant": "2026-11-15T12:00:00Z",
+            "query_semantics_version": 1,
+            "selection_policy_version": 1,
+            "through_commit": "5",
+            "unit_catalog_version": 1
+          },
+          "page_cursor": null
+        }
+      }
+    },
+    "response": {
+      "kind": "Query",
+      "value": {
+        "basis": {
+          "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+          "effective_scope": {
+            "basis": "Effective",
+            "end": "2026-11-15",
+            "start": null
+          },
+          "evaluation_instant": "2026-11-15T12:00:00Z",
+          "query_semantics_version": 1,
+          "selection_policy_version": 1,
+          "through_commit": "5",
+          "unit_catalog_version": 1
+        },
+        "health": [
+          "healthy"
+        ],
+        "output": {
+          "kind": "Catalog",
+          "value": {
+            "entries": [
+              {
+                "catalog": {
+                  "account_class": "Asset",
+                  "account_id": "00000000-0000-0000-0000-000000004211",
+                  "aliases": [
+                    {
+                      "original_id": "checking-1",
+                      "source": {
+                        "connection_id": "00000000-0000-0000-0000-000000004290",
+                        "device_id": null,
+                        "source": "synthetic"
+                      }
+                    }
+                  ],
+                  "component_id": "00000000-0000-0000-0000-000000004212",
+                  "display_name": "Synthetic checking",
+                  "lifecycle": "Open",
+                  "normal_sign": "Debit",
+                  "unit_id": "00000000-0000-0000-0000-000000004203"
+                },
+                "component": "00000000-0000-0000-0000-000000004212",
+                "origin": {
+                  "kind": "External"
+                },
+                "ownership": {
+                  "account_id": "00000000-0000-0000-0000-000000004211",
+                  "share": {
+                    "denominator": "1",
+                    "numerator": "1"
+                  }
+                },
+                "revision": "00000000-0000-0000-0000-000000004213"
+              },
+              {
+                "catalog": {
+                  "account_class": "Expense",
+                  "account_id": "00000000-0000-0000-0000-000000004216",
+                  "aliases": [],
+                  "component_id": "00000000-0000-0000-0000-000000004217",
+                  "display_name": "Synthetic dining",
+                  "lifecycle": "Open",
+                  "normal_sign": "Debit",
+                  "unit_id": "00000000-0000-0000-0000-000000004203"
+                },
+                "component": "00000000-0000-0000-0000-000000004217",
+                "origin": {
+                  "kind": "Internal",
+                  "value": {
+                    "created_at": {
+                      "civil": "2026-01-01",
+                      "kind": "Date",
+                      "original_text": "2026-01-01"
+                    },
+                    "role": "ExpenseFlow"
+                  }
+                },
+                "ownership": {
+                  "account_id": "00000000-0000-0000-0000-000000004216",
+                  "share": {
+                    "denominator": "1",
+                    "numerator": "1"
+                  }
+                },
+                "revision": "00000000-0000-0000-0000-000000004218"
+              }
+            ],
+            "next_cursor": null
+          }
+        },
+        "processed_head": "5"
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "Preview",
+      "value": {
+        "command_id": "00000000-0000-0000-0000-000000004240",
+        "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+        "expected_head": "5",
+        "operation": {
+          "kind": "SetAccountCatalog",
+          "value": {
+            "catalog": {
+              "account_class": "Asset",
+              "account_id": "00000000-0000-0000-0000-000000004211",
+              "aliases": [
+                {
+                  "original_id": "checking-1",
+                  "source": {
+                    "connection_id": "00000000-0000-0000-0000-000000004290",
+                    "device_id": null,
+                    "source": "synthetic"
+                  }
+                }
+              ],
+              "component_id": "00000000-0000-0000-0000-000000004212",
+              "display_name": "Synthetic joint checking",
+              "lifecycle": "Open",
+              "normal_sign": "Debit",
+              "unit_id": "00000000-0000-0000-0000-000000004203"
+            },
+            "origin": {
+              "kind": "External"
+            },
+            "overlaps": [],
+            "ownership": {
+              "account_id": "00000000-0000-0000-0000-000000004211",
+              "share": {
+                "denominator": "1",
+                "numerator": "1"
+              }
+            },
+            "prior_revision": "00000000-0000-0000-0000-000000004213",
+            "revision_id": "00000000-0000-0000-0000-000000004241"
+          }
+        },
+        "protocol_version": 1
+      }
+    },
+    "response": {
+      "kind": "Preview",
+      "value": {
+        "approval_scope": {
+          "accounts": [
+            "00000000-0000-0000-0000-000000004211"
+          ],
+          "operation": "Catalog"
+        },
+        "closure_digest": "89334b1a8245f9536914f452e03fc0aedfcdaccbaf60c61499476d5d58880c0b",
+        "conflicts": [],
+        "conflicts_count": "0",
+        "digest": "d3b2d7dad3ba6b450a923cb424f78075383bbdfe57085df212882b1728ef443b",
+        "effects": {
+          "accounts": [
+            "00000000-0000-0000-0000-000000004211"
+          ],
+          "amounts": [],
+          "invalidations": [
+            "00000000-0000-0000-0000-000000004212"
+          ],
+          "records": [
+            "00000000-0000-0000-0000-000000004241"
+          ]
+        },
+        "expected_head": "5",
+        "party_changes": [],
+        "party_changes_count": "0",
+        "skipped": [],
+        "skipped_count": "0",
+        "warnings": []
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "Submit",
+      "value": {
+        "authorization": {
+          "approval": "helper",
+          "capability": "",
+          "session": "00000000-0000-0000-0000-000000000321"
+        },
+        "body": {
+          "command_id": "00000000-0000-0000-0000-000000004240",
+          "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+          "expected_head": "5",
+          "operation": {
+            "kind": "SetAccountCatalog",
+            "value": {
+              "catalog": {
+                "account_class": "Asset",
+                "account_id": "00000000-0000-0000-0000-000000004211",
+                "aliases": [
+                  {
+                    "original_id": "checking-1",
+                    "source": {
+                      "connection_id": "00000000-0000-0000-0000-000000004290",
+                      "device_id": null,
+                      "source": "synthetic"
+                    }
+                  }
+                ],
+                "component_id": "00000000-0000-0000-0000-000000004212",
+                "display_name": "Synthetic joint checking",
+                "lifecycle": "Open",
+                "normal_sign": "Debit",
+                "unit_id": "00000000-0000-0000-0000-000000004203"
+              },
+              "origin": {
+                "kind": "External"
+              },
+              "overlaps": [],
+              "ownership": {
+                "account_id": "00000000-0000-0000-0000-000000004211",
+                "share": {
+                  "denominator": "1",
+                  "numerator": "1"
+                }
+              },
+              "prior_revision": "00000000-0000-0000-0000-000000004213",
+              "revision_id": "00000000-0000-0000-0000-000000004241"
+            }
+          },
+          "protocol_version": 1
+        }
+      }
+    },
+    "response": {
+      "kind": "Result",
+      "value": {
+        "command_id": "00000000-0000-0000-0000-000000004240",
+        "commit": "6",
+        "digest": "d3b2d7dad3ba6b450a923cb424f78075383bbdfe57085df212882b1728ef443b",
+        "effects": {
+          "accounts": [
+            "00000000-0000-0000-0000-000000004211"
+          ],
+          "amounts": [],
+          "invalidations": [
+            "00000000-0000-0000-0000-000000004212"
+          ],
+          "records": [
+            "00000000-0000-0000-0000-000000004241"
+          ]
+        },
+        "health": [
+          "healthy"
+        ],
+        "rule_runs": [],
+        "state": "Committed"
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "Directory",
+      "value": {
+        "page_cursor": null
+      }
+    },
+    "response": {
+      "kind": "Directory",
+      "value": {
+        "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+        "entries": [
+          {
+            "kind": "Unit",
+            "value": {
+              "exponent": 2,
+              "kind": "Currency",
+              "native_code": "EUR",
+              "unit_id": "00000000-0000-0000-0000-000000004202"
+            }
+          },
+          {
+            "kind": "Unit",
+            "value": {
+              "exponent": 2,
+              "kind": "Currency",
+              "native_code": "USD",
+              "unit_id": "00000000-0000-0000-0000-000000004203"
+            }
+          },
+          {
+            "kind": "Component",
+            "value": {
+              "account_class": "Asset",
+              "account_id": "00000000-0000-0000-0000-000000004211",
+              "component_id": "00000000-0000-0000-0000-000000004212",
+              "display_name": "Synthetic joint checking",
+              "lifecycle": "Open",
+              "unit_id": "00000000-0000-0000-0000-000000004203"
+            }
+          },
+          {
+            "kind": "Component",
+            "value": {
+              "account_class": "Expense",
+              "account_id": "00000000-0000-0000-0000-000000004216",
+              "component_id": "00000000-0000-0000-0000-000000004217",
+              "display_name": "Synthetic dining",
+              "lifecycle": "Open",
+              "unit_id": "00000000-0000-0000-0000-000000004203"
+            }
+          }
+        ],
+        "health": [
+          "healthy"
+        ],
+        "next_cursor": null,
+        "processed_head": "6",
+        "query_semantics_version": 1,
+        "selection_policy_version": 1,
+        "through_commit": "6",
+        "unit_catalog_version": 1
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "Query",
+      "value": {
+        "kind": "QueryCatalog",
+        "value": {
+          "basis": {
+            "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+            "effective_scope": {
+              "basis": "Effective",
+              "end": "2026-11-15",
+              "start": null
+            },
+            "evaluation_instant": "2026-11-15T12:00:00Z",
+            "query_semantics_version": 1,
+            "selection_policy_version": 1,
+            "through_commit": "6",
+            "unit_catalog_version": 1
+          },
+          "page_cursor": null
+        }
+      }
+    },
+    "response": {
+      "kind": "Query",
+      "value": {
+        "basis": {
+          "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+          "effective_scope": {
+            "basis": "Effective",
+            "end": "2026-11-15",
+            "start": null
+          },
+          "evaluation_instant": "2026-11-15T12:00:00Z",
+          "query_semantics_version": 1,
+          "selection_policy_version": 1,
+          "through_commit": "6",
+          "unit_catalog_version": 1
+        },
+        "health": [
+          "healthy"
+        ],
+        "output": {
+          "kind": "Catalog",
+          "value": {
+            "entries": [
+              {
+                "catalog": {
+                  "account_class": "Asset",
+                  "account_id": "00000000-0000-0000-0000-000000004211",
+                  "aliases": [
+                    {
+                      "original_id": "checking-1",
+                      "source": {
+                        "connection_id": "00000000-0000-0000-0000-000000004290",
+                        "device_id": null,
+                        "source": "synthetic"
+                      }
+                    }
+                  ],
+                  "component_id": "00000000-0000-0000-0000-000000004212",
+                  "display_name": "Synthetic joint checking",
+                  "lifecycle": "Open",
+                  "normal_sign": "Debit",
+                  "unit_id": "00000000-0000-0000-0000-000000004203"
+                },
+                "component": "00000000-0000-0000-0000-000000004212",
+                "origin": {
+                  "kind": "External"
+                },
+                "ownership": {
+                  "account_id": "00000000-0000-0000-0000-000000004211",
+                  "share": {
+                    "denominator": "1",
+                    "numerator": "1"
+                  }
+                },
+                "revision": "00000000-0000-0000-0000-000000004241"
+              },
+              {
+                "catalog": {
+                  "account_class": "Expense",
+                  "account_id": "00000000-0000-0000-0000-000000004216",
+                  "aliases": [],
+                  "component_id": "00000000-0000-0000-0000-000000004217",
+                  "display_name": "Synthetic dining",
+                  "lifecycle": "Open",
+                  "normal_sign": "Debit",
+                  "unit_id": "00000000-0000-0000-0000-000000004203"
+                },
+                "component": "00000000-0000-0000-0000-000000004217",
+                "origin": {
+                  "kind": "Internal",
+                  "value": {
+                    "created_at": {
+                      "civil": "2026-01-01",
+                      "kind": "Date",
+                      "original_text": "2026-01-01"
+                    },
+                    "role": "ExpenseFlow"
+                  }
+                },
+                "ownership": {
+                  "account_id": "00000000-0000-0000-0000-000000004216",
+                  "share": {
+                    "denominator": "1",
+                    "numerator": "1"
+                  }
+                },
+                "revision": "00000000-0000-0000-0000-000000004218"
+              }
+            ],
+            "next_cursor": null
+          }
+        },
+        "processed_head": "6"
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "Preview",
+      "value": {
+        "command_id": "00000000-0000-0000-0000-000000004250",
+        "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+        "expected_head": "6",
+        "operation": {
+          "kind": "SetAccountCatalog",
+          "value": {
+            "catalog": {
+              "account_class": "Asset",
+              "account_id": "00000000-0000-0000-0000-000000004211",
+              "aliases": [
+                {
+                  "original_id": "checking-1",
+                  "source": {
+                    "connection_id": "00000000-0000-0000-0000-000000004290",
+                    "device_id": null,
+                    "source": "synthetic"
+                  }
+                }
+              ],
+              "component_id": "00000000-0000-0000-0000-000000004212",
+              "display_name": "Synthetic joint checking",
+              "lifecycle": "Closed",
+              "normal_sign": "Debit",
+              "unit_id": "00000000-0000-0000-0000-000000004203"
+            },
+            "origin": {
+              "kind": "External"
+            },
+            "overlaps": [],
+            "ownership": {
+              "account_id": "00000000-0000-0000-0000-000000004211",
+              "share": {
+                "denominator": "1",
+                "numerator": "1"
+              }
+            },
+            "prior_revision": "00000000-0000-0000-0000-000000004241",
+            "revision_id": "00000000-0000-0000-0000-000000004251"
+          }
+        },
+        "protocol_version": 1
+      }
+    },
+    "response": {
+      "kind": "Preview",
+      "value": {
+        "approval_scope": {
+          "accounts": [
+            "00000000-0000-0000-0000-000000004211"
+          ],
+          "operation": "Catalog"
+        },
+        "closure_digest": "6816a9bdbcdd40d7e71cd04c7ded5eb38050d3d272b3ed71520afbc8e14c6d8e",
+        "conflicts": [],
+        "conflicts_count": "0",
+        "digest": "97876c23f3393c26a9ce2cd0e2aa5a390d22841eb18efc124b4a9ec2becfe40b",
+        "effects": {
+          "accounts": [
+            "00000000-0000-0000-0000-000000004211"
+          ],
+          "amounts": [],
+          "invalidations": [
+            "00000000-0000-0000-0000-000000004212"
+          ],
+          "records": [
+            "00000000-0000-0000-0000-000000004251"
+          ]
+        },
+        "expected_head": "6",
+        "party_changes": [],
+        "party_changes_count": "0",
+        "skipped": [],
+        "skipped_count": "0",
+        "warnings": []
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "Submit",
+      "value": {
+        "authorization": {
+          "approval": "helper",
+          "capability": "",
+          "session": "00000000-0000-0000-0000-000000000321"
+        },
+        "body": {
+          "command_id": "00000000-0000-0000-0000-000000004250",
+          "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+          "expected_head": "6",
+          "operation": {
+            "kind": "SetAccountCatalog",
+            "value": {
+              "catalog": {
+                "account_class": "Asset",
+                "account_id": "00000000-0000-0000-0000-000000004211",
+                "aliases": [
+                  {
+                    "original_id": "checking-1",
+                    "source": {
+                      "connection_id": "00000000-0000-0000-0000-000000004290",
+                      "device_id": null,
+                      "source": "synthetic"
+                    }
+                  }
+                ],
+                "component_id": "00000000-0000-0000-0000-000000004212",
+                "display_name": "Synthetic joint checking",
+                "lifecycle": "Closed",
+                "normal_sign": "Debit",
+                "unit_id": "00000000-0000-0000-0000-000000004203"
+              },
+              "origin": {
+                "kind": "External"
+              },
+              "overlaps": [],
+              "ownership": {
+                "account_id": "00000000-0000-0000-0000-000000004211",
+                "share": {
+                  "denominator": "1",
+                  "numerator": "1"
+                }
+              },
+              "prior_revision": "00000000-0000-0000-0000-000000004241",
+              "revision_id": "00000000-0000-0000-0000-000000004251"
+            }
+          },
+          "protocol_version": 1
+        }
+      }
+    },
+    "response": {
+      "kind": "Result",
+      "value": {
+        "command_id": "00000000-0000-0000-0000-000000004250",
+        "commit": "7",
+        "digest": "97876c23f3393c26a9ce2cd0e2aa5a390d22841eb18efc124b4a9ec2becfe40b",
+        "effects": {
+          "accounts": [
+            "00000000-0000-0000-0000-000000004211"
+          ],
+          "amounts": [],
+          "invalidations": [
+            "00000000-0000-0000-0000-000000004212"
+          ],
+          "records": [
+            "00000000-0000-0000-0000-000000004251"
+          ]
+        },
+        "health": [
+          "healthy"
+        ],
+        "rule_runs": [],
+        "state": "Committed"
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "Directory",
+      "value": {
+        "page_cursor": null
+      }
+    },
+    "response": {
+      "kind": "Directory",
+      "value": {
+        "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+        "entries": [
+          {
+            "kind": "Unit",
+            "value": {
+              "exponent": 2,
+              "kind": "Currency",
+              "native_code": "EUR",
+              "unit_id": "00000000-0000-0000-0000-000000004202"
+            }
+          },
+          {
+            "kind": "Unit",
+            "value": {
+              "exponent": 2,
+              "kind": "Currency",
+              "native_code": "USD",
+              "unit_id": "00000000-0000-0000-0000-000000004203"
+            }
+          },
+          {
+            "kind": "Component",
+            "value": {
+              "account_class": "Asset",
+              "account_id": "00000000-0000-0000-0000-000000004211",
+              "component_id": "00000000-0000-0000-0000-000000004212",
+              "display_name": "Synthetic joint checking",
+              "lifecycle": "Closed",
+              "unit_id": "00000000-0000-0000-0000-000000004203"
+            }
+          },
+          {
+            "kind": "Component",
+            "value": {
+              "account_class": "Expense",
+              "account_id": "00000000-0000-0000-0000-000000004216",
+              "component_id": "00000000-0000-0000-0000-000000004217",
+              "display_name": "Synthetic dining",
+              "lifecycle": "Open",
+              "unit_id": "00000000-0000-0000-0000-000000004203"
+            }
+          }
+        ],
+        "health": [
+          "healthy"
+        ],
+        "next_cursor": null,
+        "processed_head": "7",
+        "query_semantics_version": 1,
+        "selection_policy_version": 1,
+        "through_commit": "7",
+        "unit_catalog_version": 1
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "Query",
+      "value": {
+        "kind": "QueryCatalog",
+        "value": {
+          "basis": {
+            "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+            "effective_scope": {
+              "basis": "Effective",
+              "end": "2026-11-15",
+              "start": null
+            },
+            "evaluation_instant": "2026-11-15T12:00:00Z",
+            "query_semantics_version": 1,
+            "selection_policy_version": 1,
+            "through_commit": "7",
+            "unit_catalog_version": 1
+          },
+          "page_cursor": null
+        }
+      }
+    },
+    "response": {
+      "kind": "Query",
+      "value": {
+        "basis": {
+          "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+          "effective_scope": {
+            "basis": "Effective",
+            "end": "2026-11-15",
+            "start": null
+          },
+          "evaluation_instant": "2026-11-15T12:00:00Z",
+          "query_semantics_version": 1,
+          "selection_policy_version": 1,
+          "through_commit": "7",
+          "unit_catalog_version": 1
+        },
+        "health": [
+          "healthy"
+        ],
+        "output": {
+          "kind": "Catalog",
+          "value": {
+            "entries": [
+              {
+                "catalog": {
+                  "account_class": "Asset",
+                  "account_id": "00000000-0000-0000-0000-000000004211",
+                  "aliases": [
+                    {
+                      "original_id": "checking-1",
+                      "source": {
+                        "connection_id": "00000000-0000-0000-0000-000000004290",
+                        "device_id": null,
+                        "source": "synthetic"
+                      }
+                    }
+                  ],
+                  "component_id": "00000000-0000-0000-0000-000000004212",
+                  "display_name": "Synthetic joint checking",
+                  "lifecycle": "Closed",
+                  "normal_sign": "Debit",
+                  "unit_id": "00000000-0000-0000-0000-000000004203"
+                },
+                "component": "00000000-0000-0000-0000-000000004212",
+                "origin": {
+                  "kind": "External"
+                },
+                "ownership": {
+                  "account_id": "00000000-0000-0000-0000-000000004211",
+                  "share": {
+                    "denominator": "1",
+                    "numerator": "1"
+                  }
+                },
+                "revision": "00000000-0000-0000-0000-000000004251"
+              },
+              {
+                "catalog": {
+                  "account_class": "Expense",
+                  "account_id": "00000000-0000-0000-0000-000000004216",
+                  "aliases": [],
+                  "component_id": "00000000-0000-0000-0000-000000004217",
+                  "display_name": "Synthetic dining",
+                  "lifecycle": "Open",
+                  "normal_sign": "Debit",
+                  "unit_id": "00000000-0000-0000-0000-000000004203"
+                },
+                "component": "00000000-0000-0000-0000-000000004217",
+                "origin": {
+                  "kind": "Internal",
+                  "value": {
+                    "created_at": {
+                      "civil": "2026-01-01",
+                      "kind": "Date",
+                      "original_text": "2026-01-01"
+                    },
+                    "role": "ExpenseFlow"
+                  }
+                },
+                "ownership": {
+                  "account_id": "00000000-0000-0000-0000-000000004216",
+                  "share": {
+                    "denominator": "1",
+                    "numerator": "1"
+                  }
+                },
+                "revision": "00000000-0000-0000-0000-000000004218"
+              }
+            ],
+            "next_cursor": null
+          }
+        },
+        "processed_head": "7"
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "Query",
+      "value": {
+        "kind": "QueryHistory",
+        "value": {
+          "basis": {
+            "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+            "effective_scope": {
+              "basis": "Effective",
+              "end": "2026-11-15",
+              "start": null
+            },
+            "evaluation_instant": "2026-11-15T12:00:00Z",
+            "query_semantics_version": 1,
+            "selection_policy_version": 1,
+            "through_commit": "7",
+            "unit_catalog_version": 1
+          },
+          "filter": {
+            "accounts": [
+              "00000000-0000-0000-0000-000000004211"
+            ],
+            "categories": [],
+            "components": [],
+            "dates": {
+              "basis": "Effective",
+              "end": null,
+              "start": null
+            },
+            "listing": "Legs",
+            "page_cursor": null,
+            "parties": [],
+            "tags": []
+          }
+        }
+      }
+    },
+    "response": {
+      "kind": "Query",
+      "value": {
+        "basis": {
+          "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+          "effective_scope": {
+            "basis": "Effective",
+            "end": "2026-11-15",
+            "start": null
+          },
+          "evaluation_instant": "2026-11-15T12:00:00Z",
+          "query_semantics_version": 1,
+          "selection_policy_version": 1,
+          "through_commit": "7",
+          "unit_catalog_version": 1
+        },
+        "health": [
+          "healthy"
+        ],
+        "output": {
+          "kind": "History",
+          "value": {
+            "balances": [],
+            "basis": {
+              "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+              "effective_scope": {
+                "basis": "Effective",
+                "end": "2026-11-15",
+                "start": null
+              },
+              "evaluation_instant": "2026-11-15T12:00:00Z",
+              "query_semantics_version": 1,
+              "selection_policy_version": 1,
+              "through_commit": "7",
+              "unit_catalog_version": 1
+            },
+            "incomplete_buckets": [
+              {
+                "accounts": [
+                  "00000000-0000-0000-0000-000000004211"
+                ],
+                "missing_inputs": [
+                  "incomplete_coverage"
+                ],
+                "scope": {
+                  "basis": "Effective",
+                  "end": null,
+                  "start": null
+                }
+              }
+            ],
+            "items": [
+              {
+                "account": "00000000-0000-0000-0000-000000004211",
+                "amount": {
+                  "state": "Known",
+                  "value": {
+                    "coefficient": "-125",
+                    "scale": 1,
+                    "unit_id": "00000000-0000-0000-0000-000000004203"
+                  }
+                },
+                "effective": {
+                  "civil": "2026-11-02",
+                  "kind": "Date",
+                  "original_text": "2026-11-02"
+                },
+                "evidence": [
+                  "00000000-0000-0000-0000-000000004222"
+                ],
+                "leg": "00000000-0000-0000-0000-000000004232",
+                "organization": [],
+                "posting": {
+                  "civil": "2026-11-02",
+                  "kind": "Date",
+                  "original_text": "2026-11-02"
+                },
+                "values": {
+                  "category": {
+                    "kind": "Unknown"
+                  },
+                  "description": {
+                    "state": "Known",
+                    "value": "synthetic coffee"
+                  },
+                  "party": {
+                    "kind": "Unknown"
+                  },
+                  "tags": {
+                    "kind": "Unknown"
+                  }
+                }
+              }
+            ],
+            "manual_observations": [],
+            "next_cursor": null,
+            "ownership_effects": [],
+            "unknown_date_bucket": []
+          }
+        },
+        "processed_head": "7"
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "Directory",
+      "value": {
+        "page_cursor": null
+      }
+    },
+    "response": {
+      "kind": "Directory",
+      "value": {
+        "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+        "entries": [
+          {
+            "kind": "Unit",
+            "value": {
+              "exponent": 2,
+              "kind": "Currency",
+              "native_code": "EUR",
+              "unit_id": "00000000-0000-0000-0000-000000004202"
+            }
+          },
+          {
+            "kind": "Unit",
+            "value": {
+              "exponent": 2,
+              "kind": "Currency",
+              "native_code": "USD",
+              "unit_id": "00000000-0000-0000-0000-000000004203"
+            }
+          },
+          {
+            "kind": "Component",
+            "value": {
+              "account_class": "Asset",
+              "account_id": "00000000-0000-0000-0000-000000004211",
+              "component_id": "00000000-0000-0000-0000-000000004212",
+              "display_name": "Synthetic old checking",
+              "lifecycle": "Closed",
+              "unit_id": "00000000-0000-0000-0000-000000004203"
+            }
+          },
+          {
+            "kind": "Component",
+            "value": {
+              "account_class": "Expense",
+              "account_id": "00000000-0000-0000-0000-000000004216",
+              "component_id": "00000000-0000-0000-0000-000000004217",
+              "display_name": "Synthetic dining",
+              "lifecycle": "Open",
+              "unit_id": "00000000-0000-0000-0000-000000004203"
+            }
+          }
+        ],
+        "health": [
+          "healthy"
+        ],
+        "next_cursor": null,
+        "processed_head": "8",
+        "query_semantics_version": 1,
+        "selection_policy_version": 1,
+        "through_commit": "8",
+        "unit_catalog_version": 1
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "Preview",
+      "value": {
+        "command_id": "00000000-0000-0000-0000-000000004270",
+        "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+        "expected_head": "8",
+        "operation": {
+          "kind": "SetAccountCatalog",
+          "value": {
+            "catalog": {
+              "account_class": "Asset",
+              "account_id": "00000000-0000-0000-0000-000000004211",
+              "aliases": [
+                {
+                  "original_id": "checking-1",
+                  "source": {
+                    "connection_id": "00000000-0000-0000-0000-000000004290",
+                    "device_id": null,
+                    "source": "synthetic"
+                  }
+                }
+              ],
+              "component_id": "00000000-0000-0000-0000-000000004212",
+              "display_name": "Synthetic shared checking",
+              "lifecycle": "Closed",
+              "normal_sign": "Debit",
+              "unit_id": "00000000-0000-0000-0000-000000004203"
+            },
+            "origin": {
+              "kind": "External"
+            },
+            "overlaps": [],
+            "ownership": {
+              "account_id": "00000000-0000-0000-0000-000000004211",
+              "share": {
+                "denominator": "1",
+                "numerator": "1"
+              }
+            },
+            "prior_revision": "00000000-0000-0000-0000-000000004251",
+            "revision_id": "00000000-0000-0000-0000-000000004271"
+          }
+        },
+        "protocol_version": 1
+      }
+    },
+    "response": {
+      "kind": "Error",
+      "value": {
+        "affected_scope": [
+          "00000000-0000-0000-0000-000000004261"
+        ],
+        "class": "invalid_reference",
+        "detail": null,
+        "field": "prior_revision",
+        "next_action": "correct_input"
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "Query",
+      "value": {
+        "kind": "QueryCatalog",
+        "value": {
+          "basis": {
+            "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+            "effective_scope": {
+              "basis": "Effective",
+              "end": "2026-11-15",
+              "start": null
+            },
+            "evaluation_instant": "2026-11-15T12:00:00Z",
+            "query_semantics_version": 1,
+            "selection_policy_version": 1,
+            "through_commit": "8",
+            "unit_catalog_version": 1
+          },
+          "page_cursor": null
+        }
+      }
+    },
+    "response": {
+      "kind": "Query",
+      "value": {
+        "basis": {
+          "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+          "effective_scope": {
+            "basis": "Effective",
+            "end": "2026-11-15",
+            "start": null
+          },
+          "evaluation_instant": "2026-11-15T12:00:00Z",
+          "query_semantics_version": 1,
+          "selection_policy_version": 1,
+          "through_commit": "8",
+          "unit_catalog_version": 1
+        },
+        "health": [
+          "healthy"
+        ],
+        "output": {
+          "kind": "Catalog",
+          "value": {
+            "entries": [
+              {
+                "catalog": {
+                  "account_class": "Asset",
+                  "account_id": "00000000-0000-0000-0000-000000004211",
+                  "aliases": [
+                    {
+                      "original_id": "checking-1",
+                      "source": {
+                        "connection_id": "00000000-0000-0000-0000-000000004290",
+                        "device_id": null,
+                        "source": "synthetic"
+                      }
+                    }
+                  ],
+                  "component_id": "00000000-0000-0000-0000-000000004212",
+                  "display_name": "Synthetic old checking",
+                  "lifecycle": "Closed",
+                  "normal_sign": "Debit",
+                  "unit_id": "00000000-0000-0000-0000-000000004203"
+                },
+                "component": "00000000-0000-0000-0000-000000004212",
+                "origin": {
+                  "kind": "External"
+                },
+                "ownership": {
+                  "account_id": "00000000-0000-0000-0000-000000004211",
+                  "share": {
+                    "denominator": "1",
+                    "numerator": "1"
+                  }
+                },
+                "revision": "00000000-0000-0000-0000-000000004261"
+              },
+              {
+                "catalog": {
+                  "account_class": "Expense",
+                  "account_id": "00000000-0000-0000-0000-000000004216",
+                  "aliases": [],
+                  "component_id": "00000000-0000-0000-0000-000000004217",
+                  "display_name": "Synthetic dining",
+                  "lifecycle": "Open",
+                  "normal_sign": "Debit",
+                  "unit_id": "00000000-0000-0000-0000-000000004203"
+                },
+                "component": "00000000-0000-0000-0000-000000004217",
+                "origin": {
+                  "kind": "Internal",
+                  "value": {
+                    "created_at": {
+                      "civil": "2026-01-01",
+                      "kind": "Date",
+                      "original_text": "2026-01-01"
+                    },
+                    "role": "ExpenseFlow"
+                  }
+                },
+                "ownership": {
+                  "account_id": "00000000-0000-0000-0000-000000004216",
+                  "share": {
+                    "denominator": "1",
+                    "numerator": "1"
+                  }
+                },
+                "revision": "00000000-0000-0000-0000-000000004218"
+              }
+            ],
+            "next_cursor": null
+          }
+        },
+        "processed_head": "8"
+      }
+    }
+  }
+]

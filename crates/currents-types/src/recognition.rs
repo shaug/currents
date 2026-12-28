@@ -48,6 +48,15 @@ impl schema::Schema for AccountOriginV1 {
 // a new total component, such as a brokerage total, contains.
 dto!(CatalogRequestV1 { revision_id:CatalogRevisionId, prior_revision:Option<CatalogRevisionId>, catalog:SetAccountCatalogV1, ownership:OwnershipV1, origin:AccountOriginV1, overlaps:Vec<ComponentId> });
 dto!(AccountCatalogRevisionV1 { id:CatalogRevisionId, revision:RevisionV1<CatalogRevisionId>, component_id:ComponentId, account_id:AccountId, catalog:SetAccountCatalogV1, origin:AccountOriginV1 });
+// One account component's current catalog entry (C08): what a revision
+// must name and keep. `revision` and `catalog` are the latest catalog
+// revision's, and `origin` is its origin. A component a genesis record
+// declared with no revision has neither a revision nor an origin, and its
+// `catalog` holds the component's own fields.
+dto!(CatalogEntryV1 { component:ComponentId, revision:Option<CatalogRevisionId>, catalog:SetAccountCatalogV1, ownership:OwnershipV1, origin:Option<AccountOriginV1> });
+// One page of catalog entries in component ID order and the cursor of the
+// next page, absent on the last (C09).
+dto!(CatalogPageV1 { entries:Vec<CatalogEntryV1>, next_cursor:Option<String> });
 dto!(SourceFacetBindingV1 {
     observation: ObservationId,
     parse_product: ParseProductId,
