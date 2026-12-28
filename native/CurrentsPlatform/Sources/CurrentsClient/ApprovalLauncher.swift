@@ -52,26 +52,40 @@ public struct BundledHelper: ApprovalLauncher {
     }
 
     /// Runs the helper as `currents-approve --session <UUID> --command
-    /// <UUID>` with no input or output, waits for it to exit, and answers
-    /// the outcome its exit status names.
+    /// <UUID>` and answers the outcome its exit status names.
     public func run(session: UUID, command: UUID) async -> HelperOutcome {
+        HelperOutcome(status: await launch(["--session", session.uuidString.lowercased(), "--command", command.uuidString.lowercased()]))
+    }
+
+    /// Runs the helper with `arguments` and no input or output, waits for
+    /// it to exit, and answers its exit status: 128 plus the signal number
+    /// when a signal stopped it, or -1 when it did not start.
+    func launch(_ arguments: [String]) async -> Int32 {
         let child = Process()
         child.executableURL = executable
-        child.arguments = ["--session", session.uuidString.lowercased(), "--command", command.uuidString.lowercased()]
+        child.arguments = arguments
         child.standardInput = FileHandle.nullDevice
         child.standardOutput = FileHandle.nullDevice
         child.standardError = FileHandle.nullDevice
         return await withCheckedContinuation { continuation in
             child.terminationHandler = { child in
                 let signaled = child.terminationReason == .uncaughtSignal
-                continuation.resume(returning: HelperOutcome(status: (signaled ? 128 : 0) + child.terminationStatus))
+                continuation.resume(returning: (signaled ? 128 : 0) + child.terminationStatus)
             }
             do {
                 try child.run()
             } catch {
                 child.terminationHandler = nil
-                continuation.resume(returning: .failed(-1))
+                continuation.resume(returning: -1)
             }
         }
+    }
+}
+
+extension BundledHelper: BackupLauncher {
+    /// Runs the helper as `currents-approve --set-up-backups` or
+    /// `--back-up` and answers the outcome its exit status names.
+    public func run(_ mode: BackupMode) async -> BackupRunOutcome {
+        BackupRunOutcome(status: await launch([mode == .setUp ? "--set-up-backups" : "--back-up"]))
     }
 }
