@@ -78,8 +78,8 @@ public final class OrganizationModel {
             let rows = portions.compactMap { row -> [String: Any]? in
                 guard let category = row.category.map(Self.text) else { return nil }
                 guard byShares else {
-                    guard let unit, let amount = Self.amount(row.text, unit: unit) else { return nil }
-                    return ["category": category, "amount": amount]
+                    guard let unit, let amount = ExactDecimal(signed: row.text) else { return nil }
+                    return ["category": category, "amount": amount.json(unit)]
                 }
                 guard let share = AccountSetupModel.fraction(row.text) else { return nil }
                 let fraction: [String: Any] = ["numerator": String(share.numerator), "denominator": String(share.denominator)]
@@ -204,22 +204,6 @@ public final class OrganizationModel {
     /// A change that sets `value`, replacing any value a leg holds.
     private static func set(_ value: [String: Any]) -> [String: Any] {
         ["kind": "Set", "value": ["value": value, "action": "Replace"]]
-    }
-
-    /// `text` as an amount in `unit`, written as the engine writes one,
-    /// with no leading zeros and no trailing zeros after the point. The
-    /// text is an optional minus sign, digits and an optional point with
-    /// digits after it; any other text gives nil.
-    private static func amount(_ text: String, unit: UUID) -> [String: Any]? {
-        let trimmed = text.trimmingCharacters(in: .whitespaces)
-        let negative = trimmed.hasPrefix("-")
-        let parts = trimmed.dropFirst(negative ? 1 : 0).split(separator: ".", omittingEmptySubsequences: false)
-        guard parts.count <= 2, parts.allSatisfy({ !$0.isEmpty && $0.allSatisfy { ("0"..."9").contains($0) } }) else { return nil }
-        var fraction = parts.count == 2 ? parts[1] : ""
-        while fraction.hasSuffix("0") { fraction.removeLast() }
-        let digits = String((parts[0] + fraction).drop { $0 == "0" })
-        let coefficient = digits.isEmpty ? "0" : (negative ? "-" : "") + digits
-        return ["coefficient": coefficient, "scale": fraction.count, "unit_id": Self.text(unit)]
     }
 
     /// A UUID as the engine writes it.
