@@ -1,0 +1,3483 @@
+[
+  {
+    "request": {
+      "kind": "Directory",
+      "value": {
+        "page_cursor": null
+      }
+    },
+    "response": {
+      "kind": "Directory",
+      "value": {
+        "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+        "entries": [
+          {
+            "kind": "Unit",
+            "value": {
+              "exponent": 2,
+              "kind": "Currency",
+              "native_code": "USD",
+              "unit_id": "00000000-0000-0000-0000-000000000001"
+            }
+          },
+          {
+            "kind": "Component",
+            "value": {
+              "account_class": "Asset",
+              "account_id": "00000000-0000-0000-0000-000000000010",
+              "component_id": "00000000-0000-0000-0000-000000000011",
+              "display_name": "Synthetic checking",
+              "lifecycle": "Open",
+              "unit_id": "00000000-0000-0000-0000-000000000001"
+            }
+          },
+          {
+            "kind": "Component",
+            "value": {
+              "account_class": "Expense",
+              "account_id": "00000000-0000-0000-0000-000000000050",
+              "component_id": "00000000-0000-0000-0000-000000000051",
+              "display_name": "Synthetic dining",
+              "lifecycle": "Open",
+              "unit_id": "00000000-0000-0000-0000-000000000001"
+            }
+          },
+          {
+            "kind": "Organization",
+            "value": {
+              "field": "Category",
+              "id": "00000000-0000-0000-0000-000000000641",
+              "parent": null,
+              "text": "Synthetic groceries"
+            }
+          },
+          {
+            "kind": "Organization",
+            "value": {
+              "field": "Category",
+              "id": "00000000-0000-0000-0000-000000000642",
+              "parent": null,
+              "text": "Synthetic dining"
+            }
+          },
+          {
+            "kind": "Organization",
+            "value": {
+              "field": "Category",
+              "id": "00000000-0000-0000-0000-000000000643",
+              "parent": null,
+              "text": "Synthetic household"
+            }
+          }
+        ],
+        "health": [
+          "healthy"
+        ],
+        "next_cursor": null,
+        "processed_head": "7",
+        "query_semantics_version": 1,
+        "selection_policy_version": 1,
+        "through_commit": "7",
+        "unit_catalog_version": 1
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "Query",
+      "value": {
+        "kind": "QueryRules",
+        "value": {
+          "basis": {
+            "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+            "effective_scope": {
+              "basis": "Effective",
+              "end": "2026-11-15",
+              "start": null
+            },
+            "evaluation_instant": "2026-11-15T12:00:00Z",
+            "query_semantics_version": 1,
+            "selection_policy_version": 1,
+            "through_commit": "7",
+            "unit_catalog_version": 1
+          },
+          "listing": "Rules",
+          "page_cursor": null
+        }
+      }
+    },
+    "response": {
+      "kind": "Query",
+      "value": {
+        "basis": {
+          "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+          "effective_scope": {
+            "basis": "Effective",
+            "end": "2026-11-15",
+            "start": null
+          },
+          "evaluation_instant": "2026-11-15T12:00:00Z",
+          "query_semantics_version": 1,
+          "selection_policy_version": 1,
+          "through_commit": "7",
+          "unit_catalog_version": 1
+        },
+        "health": [
+          "healthy"
+        ],
+        "output": {
+          "kind": "Rules",
+          "value": {
+            "grants": [],
+            "next_cursor": null,
+            "rules": [
+              {
+                "adopted_value": "00000000-0000-0000-0000-000000000642",
+                "field": "Category",
+                "id": "00000000-0000-0000-0000-000000004600",
+                "predicate": [
+                  {
+                    "name": "memo",
+                    "value": {
+                      "state": "Known",
+                      "value": "SYNTHETIC STALL"
+                    }
+                  }
+                ],
+                "priority": 10,
+                "revision": {
+                  "identity": "00000000-0000-0000-0000-000000004600",
+                  "prior": null,
+                  "version": 1
+                },
+                "scope": {
+                  "kind": "Account",
+                  "value": "00000000-0000-0000-0000-000000000010"
+                }
+              }
+            ]
+          }
+        },
+        "processed_head": "7"
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "Query",
+      "value": {
+        "kind": "QueryRules",
+        "value": {
+          "basis": {
+            "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+            "effective_scope": {
+              "basis": "Effective",
+              "end": "2026-11-15",
+              "start": null
+            },
+            "evaluation_instant": "2026-11-15T12:00:00Z",
+            "query_semantics_version": 1,
+            "selection_policy_version": 1,
+            "through_commit": "7",
+            "unit_catalog_version": 1
+          },
+          "listing": "Grants",
+          "page_cursor": null
+        }
+      }
+    },
+    "response": {
+      "kind": "Query",
+      "value": {
+        "basis": {
+          "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+          "effective_scope": {
+            "basis": "Effective",
+            "end": "2026-11-15",
+            "start": null
+          },
+          "evaluation_instant": "2026-11-15T12:00:00Z",
+          "query_semantics_version": 1,
+          "selection_policy_version": 1,
+          "through_commit": "7",
+          "unit_catalog_version": 1
+        },
+        "health": [
+          "healthy"
+        ],
+        "output": {
+          "kind": "Rules",
+          "value": {
+            "grants": [],
+            "next_cursor": null,
+            "rules": []
+          }
+        },
+        "processed_head": "7"
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "Query",
+      "value": {
+        "kind": "QueryHistory",
+        "value": {
+          "basis": {
+            "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+            "effective_scope": {
+              "basis": "Effective",
+              "end": "2026-11-15",
+              "start": null
+            },
+            "evaluation_instant": "2026-11-15T12:00:00Z",
+            "query_semantics_version": 1,
+            "selection_policy_version": 1,
+            "through_commit": "7",
+            "unit_catalog_version": 1
+          },
+          "filter": {
+            "accounts": [],
+            "categories": [],
+            "components": [],
+            "dates": {
+              "basis": "Effective",
+              "end": null,
+              "start": null
+            },
+            "listing": "Legs",
+            "page_cursor": null,
+            "parties": [],
+            "tags": []
+          }
+        }
+      }
+    },
+    "response": {
+      "kind": "Query",
+      "value": {
+        "basis": {
+          "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+          "effective_scope": {
+            "basis": "Effective",
+            "end": "2026-11-15",
+            "start": null
+          },
+          "evaluation_instant": "2026-11-15T12:00:00Z",
+          "query_semantics_version": 1,
+          "selection_policy_version": 1,
+          "through_commit": "7",
+          "unit_catalog_version": 1
+        },
+        "health": [
+          "healthy"
+        ],
+        "output": {
+          "kind": "History",
+          "value": {
+            "balances": [],
+            "basis": {
+              "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+              "effective_scope": {
+                "basis": "Effective",
+                "end": "2026-11-15",
+                "start": null
+              },
+              "evaluation_instant": "2026-11-15T12:00:00Z",
+              "query_semantics_version": 1,
+              "selection_policy_version": 1,
+              "through_commit": "7",
+              "unit_catalog_version": 1
+            },
+            "incomplete_buckets": [
+              {
+                "accounts": [
+                  "00000000-0000-0000-0000-000000000010"
+                ],
+                "missing_inputs": [
+                  "incomplete_coverage"
+                ],
+                "scope": {
+                  "basis": "Effective",
+                  "end": null,
+                  "start": null
+                }
+              },
+              {
+                "accounts": [
+                  "00000000-0000-0000-0000-000000000050"
+                ],
+                "missing_inputs": [
+                  "incomplete_coverage"
+                ],
+                "scope": {
+                  "basis": "Effective",
+                  "end": null,
+                  "start": null
+                }
+              }
+            ],
+            "items": [
+              {
+                "account": "00000000-0000-0000-0000-000000000010",
+                "amount": {
+                  "state": "Known",
+                  "value": {
+                    "coefficient": "-18",
+                    "scale": 0,
+                    "unit_id": "00000000-0000-0000-0000-000000000001"
+                  }
+                },
+                "effective": {
+                  "civil": "2026-11-03",
+                  "kind": "Date",
+                  "original_text": "2026-11-03"
+                },
+                "evidence": [
+                  "00000000-0000-0000-0000-000000004200"
+                ],
+                "leg": "00000000-0000-0000-0000-000000004301",
+                "organization": [
+                  "00000000-0000-0000-0000-000000004600",
+                  "c31d08b0-b8ff-866f-9e68-b5a909fbbb41"
+                ],
+                "posting": {
+                  "civil": "2026-11-03",
+                  "kind": "Date",
+                  "original_text": "2026-11-03"
+                },
+                "values": {
+                  "category": {
+                    "kind": "Known",
+                    "value": {
+                      "tier": "AccountRule",
+                      "value": {
+                        "kind": "Reference",
+                        "value": "00000000-0000-0000-0000-000000000642"
+                      }
+                    }
+                  },
+                  "description": {
+                    "state": "Known",
+                    "value": "SYNTHETIC MARKET"
+                  },
+                  "party": {
+                    "kind": "Unknown"
+                  },
+                  "tags": {
+                    "kind": "Unknown"
+                  }
+                }
+              },
+              {
+                "account": "00000000-0000-0000-0000-000000000010",
+                "amount": {
+                  "state": "Known",
+                  "value": {
+                    "coefficient": "-26",
+                    "scale": 0,
+                    "unit_id": "00000000-0000-0000-0000-000000000001"
+                  }
+                },
+                "effective": {
+                  "civil": "2026-11-06",
+                  "kind": "Date",
+                  "original_text": "2026-11-06"
+                },
+                "evidence": [
+                  "00000000-0000-0000-0000-000000004210"
+                ],
+                "leg": "00000000-0000-0000-0000-000000004311",
+                "organization": [],
+                "posting": {
+                  "civil": "2026-11-06",
+                  "kind": "Date",
+                  "original_text": "2026-11-06"
+                },
+                "values": {
+                  "category": {
+                    "kind": "Unknown"
+                  },
+                  "description": {
+                    "state": "Known",
+                    "value": "SYNTHETIC MARKET"
+                  },
+                  "party": {
+                    "kind": "Unknown"
+                  },
+                  "tags": {
+                    "kind": "Unknown"
+                  }
+                }
+              }
+            ],
+            "manual_observations": [],
+            "next_cursor": null,
+            "ownership_effects": [],
+            "unknown_date_bucket": []
+          }
+        },
+        "processed_head": "7"
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "Preview",
+      "value": {
+        "command_id": "00000000-0000-0000-0000-000000003950",
+        "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+        "expected_head": "7",
+        "operation": {
+          "kind": "SetRule",
+          "value": {
+            "adopted_value": "00000000-0000-0000-0000-000000000641",
+            "field": "Category",
+            "id": "00000000-0000-0000-0000-000000004610",
+            "predicate": [
+              {
+                "name": "description",
+                "value": {
+                  "state": "Known",
+                  "value": "SYNTHETIC MARKET"
+                }
+              }
+            ],
+            "priority": 10,
+            "revision": {
+              "identity": "00000000-0000-0000-0000-000000004610",
+              "prior": null,
+              "version": 1
+            },
+            "scope": {
+              "kind": "Account",
+              "value": "00000000-0000-0000-0000-000000000010"
+            }
+          }
+        },
+        "protocol_version": 1
+      }
+    },
+    "response": {
+      "kind": "Preview",
+      "value": {
+        "approval_scope": {
+          "accounts": [
+            "00000000-0000-0000-0000-000000000010"
+          ],
+          "operation": "Organization"
+        },
+        "closure_digest": "3fb6557df34b4640cd3f4f5dcf53dadf2b7eee0bfb4106bc5668c7d9ca63a616",
+        "conflicts": [
+          "00000000-0000-0000-0000-000000004301"
+        ],
+        "conflicts_count": "1",
+        "digest": "a2bd4c684c1444c3c20ac320e2d36a42b99ea121f8a540f8625be29e84559177",
+        "effects": {
+          "accounts": [
+            "00000000-0000-0000-0000-000000000010"
+          ],
+          "amounts": [],
+          "invalidations": [],
+          "records": [
+            "00000000-0000-0000-0000-000000004610",
+            "05a6a62b-e13f-86e3-89ea-4e06e3044daa"
+          ]
+        },
+        "expected_head": "7",
+        "party_changes": [],
+        "party_changes_count": "0",
+        "skipped": [],
+        "skipped_count": "0",
+        "warnings": []
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "Submit",
+      "value": {
+        "authorization": {
+          "approval": "helper",
+          "capability": "",
+          "session": "00000000-0000-0000-0000-000000000321"
+        },
+        "body": {
+          "command_id": "00000000-0000-0000-0000-000000003950",
+          "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+          "expected_head": "7",
+          "operation": {
+            "kind": "SetRule",
+            "value": {
+              "adopted_value": "00000000-0000-0000-0000-000000000641",
+              "field": "Category",
+              "id": "00000000-0000-0000-0000-000000004610",
+              "predicate": [
+                {
+                  "name": "description",
+                  "value": {
+                    "state": "Known",
+                    "value": "SYNTHETIC MARKET"
+                  }
+                }
+              ],
+              "priority": 10,
+              "revision": {
+                "identity": "00000000-0000-0000-0000-000000004610",
+                "prior": null,
+                "version": 1
+              },
+              "scope": {
+                "kind": "Account",
+                "value": "00000000-0000-0000-0000-000000000010"
+              }
+            }
+          },
+          "protocol_version": 1
+        }
+      }
+    },
+    "response": {
+      "kind": "Result",
+      "value": {
+        "command_id": "00000000-0000-0000-0000-000000003950",
+        "commit": "8",
+        "digest": "a2bd4c684c1444c3c20ac320e2d36a42b99ea121f8a540f8625be29e84559177",
+        "effects": {
+          "accounts": [
+            "00000000-0000-0000-0000-000000000010"
+          ],
+          "amounts": [],
+          "invalidations": [],
+          "records": [
+            "00000000-0000-0000-0000-000000004610",
+            "05a6a62b-e13f-86e3-89ea-4e06e3044daa"
+          ]
+        },
+        "health": [
+          "healthy"
+        ],
+        "rule_runs": [],
+        "state": "Committed"
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "Directory",
+      "value": {
+        "page_cursor": null
+      }
+    },
+    "response": {
+      "kind": "Directory",
+      "value": {
+        "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+        "entries": [
+          {
+            "kind": "Unit",
+            "value": {
+              "exponent": 2,
+              "kind": "Currency",
+              "native_code": "USD",
+              "unit_id": "00000000-0000-0000-0000-000000000001"
+            }
+          },
+          {
+            "kind": "Component",
+            "value": {
+              "account_class": "Asset",
+              "account_id": "00000000-0000-0000-0000-000000000010",
+              "component_id": "00000000-0000-0000-0000-000000000011",
+              "display_name": "Synthetic checking",
+              "lifecycle": "Open",
+              "unit_id": "00000000-0000-0000-0000-000000000001"
+            }
+          },
+          {
+            "kind": "Component",
+            "value": {
+              "account_class": "Expense",
+              "account_id": "00000000-0000-0000-0000-000000000050",
+              "component_id": "00000000-0000-0000-0000-000000000051",
+              "display_name": "Synthetic dining",
+              "lifecycle": "Open",
+              "unit_id": "00000000-0000-0000-0000-000000000001"
+            }
+          },
+          {
+            "kind": "Organization",
+            "value": {
+              "field": "Category",
+              "id": "00000000-0000-0000-0000-000000000641",
+              "parent": null,
+              "text": "Synthetic groceries"
+            }
+          },
+          {
+            "kind": "Organization",
+            "value": {
+              "field": "Category",
+              "id": "00000000-0000-0000-0000-000000000642",
+              "parent": null,
+              "text": "Synthetic dining"
+            }
+          },
+          {
+            "kind": "Organization",
+            "value": {
+              "field": "Category",
+              "id": "00000000-0000-0000-0000-000000000643",
+              "parent": null,
+              "text": "Synthetic household"
+            }
+          }
+        ],
+        "health": [
+          "healthy"
+        ],
+        "next_cursor": null,
+        "processed_head": "8",
+        "query_semantics_version": 1,
+        "selection_policy_version": 1,
+        "through_commit": "8",
+        "unit_catalog_version": 1
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "Query",
+      "value": {
+        "kind": "QueryRules",
+        "value": {
+          "basis": {
+            "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+            "effective_scope": {
+              "basis": "Effective",
+              "end": "2026-11-15",
+              "start": null
+            },
+            "evaluation_instant": "2026-11-15T12:00:00Z",
+            "query_semantics_version": 1,
+            "selection_policy_version": 1,
+            "through_commit": "8",
+            "unit_catalog_version": 1
+          },
+          "listing": "Rules",
+          "page_cursor": null
+        }
+      }
+    },
+    "response": {
+      "kind": "Query",
+      "value": {
+        "basis": {
+          "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+          "effective_scope": {
+            "basis": "Effective",
+            "end": "2026-11-15",
+            "start": null
+          },
+          "evaluation_instant": "2026-11-15T12:00:00Z",
+          "query_semantics_version": 1,
+          "selection_policy_version": 1,
+          "through_commit": "8",
+          "unit_catalog_version": 1
+        },
+        "health": [
+          "healthy"
+        ],
+        "output": {
+          "kind": "Rules",
+          "value": {
+            "grants": [],
+            "next_cursor": null,
+            "rules": [
+              {
+                "adopted_value": "00000000-0000-0000-0000-000000000642",
+                "field": "Category",
+                "id": "00000000-0000-0000-0000-000000004600",
+                "predicate": [
+                  {
+                    "name": "memo",
+                    "value": {
+                      "state": "Known",
+                      "value": "SYNTHETIC STALL"
+                    }
+                  }
+                ],
+                "priority": 10,
+                "revision": {
+                  "identity": "00000000-0000-0000-0000-000000004600",
+                  "prior": null,
+                  "version": 1
+                },
+                "scope": {
+                  "kind": "Account",
+                  "value": "00000000-0000-0000-0000-000000000010"
+                }
+              },
+              {
+                "adopted_value": "00000000-0000-0000-0000-000000000641",
+                "field": "Category",
+                "id": "00000000-0000-0000-0000-000000004610",
+                "predicate": [
+                  {
+                    "name": "description",
+                    "value": {
+                      "state": "Known",
+                      "value": "SYNTHETIC MARKET"
+                    }
+                  }
+                ],
+                "priority": 10,
+                "revision": {
+                  "identity": "00000000-0000-0000-0000-000000004610",
+                  "prior": null,
+                  "version": 1
+                },
+                "scope": {
+                  "kind": "Account",
+                  "value": "00000000-0000-0000-0000-000000000010"
+                }
+              }
+            ]
+          }
+        },
+        "processed_head": "8"
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "Query",
+      "value": {
+        "kind": "QueryRules",
+        "value": {
+          "basis": {
+            "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+            "effective_scope": {
+              "basis": "Effective",
+              "end": "2026-11-15",
+              "start": null
+            },
+            "evaluation_instant": "2026-11-15T12:00:00Z",
+            "query_semantics_version": 1,
+            "selection_policy_version": 1,
+            "through_commit": "8",
+            "unit_catalog_version": 1
+          },
+          "listing": "Grants",
+          "page_cursor": null
+        }
+      }
+    },
+    "response": {
+      "kind": "Query",
+      "value": {
+        "basis": {
+          "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+          "effective_scope": {
+            "basis": "Effective",
+            "end": "2026-11-15",
+            "start": null
+          },
+          "evaluation_instant": "2026-11-15T12:00:00Z",
+          "query_semantics_version": 1,
+          "selection_policy_version": 1,
+          "through_commit": "8",
+          "unit_catalog_version": 1
+        },
+        "health": [
+          "healthy"
+        ],
+        "output": {
+          "kind": "Rules",
+          "value": {
+            "grants": [],
+            "next_cursor": null,
+            "rules": []
+          }
+        },
+        "processed_head": "8"
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "Query",
+      "value": {
+        "kind": "QueryHistory",
+        "value": {
+          "basis": {
+            "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+            "effective_scope": {
+              "basis": "Effective",
+              "end": "2026-11-15",
+              "start": null
+            },
+            "evaluation_instant": "2026-11-15T12:00:00Z",
+            "query_semantics_version": 1,
+            "selection_policy_version": 1,
+            "through_commit": "8",
+            "unit_catalog_version": 1
+          },
+          "filter": {
+            "accounts": [],
+            "categories": [],
+            "components": [],
+            "dates": {
+              "basis": "Effective",
+              "end": null,
+              "start": null
+            },
+            "listing": "Legs",
+            "page_cursor": null,
+            "parties": [],
+            "tags": []
+          }
+        }
+      }
+    },
+    "response": {
+      "kind": "Query",
+      "value": {
+        "basis": {
+          "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+          "effective_scope": {
+            "basis": "Effective",
+            "end": "2026-11-15",
+            "start": null
+          },
+          "evaluation_instant": "2026-11-15T12:00:00Z",
+          "query_semantics_version": 1,
+          "selection_policy_version": 1,
+          "through_commit": "8",
+          "unit_catalog_version": 1
+        },
+        "health": [
+          "healthy"
+        ],
+        "output": {
+          "kind": "History",
+          "value": {
+            "balances": [],
+            "basis": {
+              "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+              "effective_scope": {
+                "basis": "Effective",
+                "end": "2026-11-15",
+                "start": null
+              },
+              "evaluation_instant": "2026-11-15T12:00:00Z",
+              "query_semantics_version": 1,
+              "selection_policy_version": 1,
+              "through_commit": "8",
+              "unit_catalog_version": 1
+            },
+            "incomplete_buckets": [
+              {
+                "accounts": [
+                  "00000000-0000-0000-0000-000000000010"
+                ],
+                "missing_inputs": [
+                  "incomplete_coverage"
+                ],
+                "scope": {
+                  "basis": "Effective",
+                  "end": null,
+                  "start": null
+                }
+              },
+              {
+                "accounts": [
+                  "00000000-0000-0000-0000-000000000050"
+                ],
+                "missing_inputs": [
+                  "incomplete_coverage"
+                ],
+                "scope": {
+                  "basis": "Effective",
+                  "end": null,
+                  "start": null
+                }
+              }
+            ],
+            "items": [
+              {
+                "account": "00000000-0000-0000-0000-000000000010",
+                "amount": {
+                  "state": "Known",
+                  "value": {
+                    "coefficient": "-18",
+                    "scale": 0,
+                    "unit_id": "00000000-0000-0000-0000-000000000001"
+                  }
+                },
+                "effective": {
+                  "civil": "2026-11-03",
+                  "kind": "Date",
+                  "original_text": "2026-11-03"
+                },
+                "evidence": [
+                  "00000000-0000-0000-0000-000000004200"
+                ],
+                "leg": "00000000-0000-0000-0000-000000004301",
+                "organization": [
+                  "00000000-0000-0000-0000-000000004600",
+                  "00000000-0000-0000-0000-000000004610",
+                  "c31d08b0-b8ff-866f-9e68-b5a909fbbb41"
+                ],
+                "posting": {
+                  "civil": "2026-11-03",
+                  "kind": "Date",
+                  "original_text": "2026-11-03"
+                },
+                "values": {
+                  "category": {
+                    "kind": "Conflict",
+                    "value": {
+                      "tier": "AccountRule"
+                    }
+                  },
+                  "description": {
+                    "state": "Known",
+                    "value": "SYNTHETIC MARKET"
+                  },
+                  "party": {
+                    "kind": "Unknown"
+                  },
+                  "tags": {
+                    "kind": "Unknown"
+                  }
+                }
+              },
+              {
+                "account": "00000000-0000-0000-0000-000000000010",
+                "amount": {
+                  "state": "Known",
+                  "value": {
+                    "coefficient": "-26",
+                    "scale": 0,
+                    "unit_id": "00000000-0000-0000-0000-000000000001"
+                  }
+                },
+                "effective": {
+                  "civil": "2026-11-06",
+                  "kind": "Date",
+                  "original_text": "2026-11-06"
+                },
+                "evidence": [
+                  "00000000-0000-0000-0000-000000004210"
+                ],
+                "leg": "00000000-0000-0000-0000-000000004311",
+                "organization": [
+                  "00000000-0000-0000-0000-000000004610",
+                  "05a6a62b-e13f-86e3-89ea-4e06e3044daa"
+                ],
+                "posting": {
+                  "civil": "2026-11-06",
+                  "kind": "Date",
+                  "original_text": "2026-11-06"
+                },
+                "values": {
+                  "category": {
+                    "kind": "Known",
+                    "value": {
+                      "tier": "AccountRule",
+                      "value": {
+                        "kind": "Reference",
+                        "value": "00000000-0000-0000-0000-000000000641"
+                      }
+                    }
+                  },
+                  "description": {
+                    "state": "Known",
+                    "value": "SYNTHETIC MARKET"
+                  },
+                  "party": {
+                    "kind": "Unknown"
+                  },
+                  "tags": {
+                    "kind": "Unknown"
+                  }
+                }
+              }
+            ],
+            "manual_observations": [],
+            "next_cursor": null,
+            "ownership_effects": [],
+            "unknown_date_bucket": []
+          }
+        },
+        "processed_head": "8"
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "Preview",
+      "value": {
+        "command_id": "00000000-0000-0000-0000-000000003960",
+        "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+        "expected_head": "8",
+        "operation": {
+          "kind": "SetRuleGrant",
+          "value": {
+            "accounts": [
+              "00000000-0000-0000-0000-000000000010"
+            ],
+            "conditions": [],
+            "id": "00000000-0000-0000-0000-000000004620",
+            "operation_kinds": [
+              "Category"
+            ],
+            "revision": {
+              "identity": "00000000-0000-0000-0000-000000004620",
+              "prior": null,
+              "version": 1
+            },
+            "rule_id": "00000000-0000-0000-0000-000000004610",
+            "rule_version": 1
+          }
+        },
+        "protocol_version": 1
+      }
+    },
+    "response": {
+      "kind": "Preview",
+      "value": {
+        "approval_scope": {
+          "accounts": [
+            "00000000-0000-0000-0000-000000000010"
+          ],
+          "operation": "Organization"
+        },
+        "closure_digest": "2fcfa33fb275d256915c65edccfd9ac7a91c6226dc6e025812f83734963f89bb",
+        "conflicts": [],
+        "conflicts_count": "0",
+        "digest": "415901dd85ab26b9082f89be3c4af0d03703fe61c0abf6aa54f64b3a8eaa280d",
+        "effects": {
+          "accounts": [
+            "00000000-0000-0000-0000-000000000010"
+          ],
+          "amounts": [],
+          "invalidations": [],
+          "records": [
+            "00000000-0000-0000-0000-000000004620"
+          ]
+        },
+        "expected_head": "8",
+        "party_changes": [],
+        "party_changes_count": "0",
+        "skipped": [],
+        "skipped_count": "0",
+        "warnings": []
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "Submit",
+      "value": {
+        "authorization": {
+          "approval": "helper",
+          "capability": "",
+          "session": "00000000-0000-0000-0000-000000000321"
+        },
+        "body": {
+          "command_id": "00000000-0000-0000-0000-000000003960",
+          "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+          "expected_head": "8",
+          "operation": {
+            "kind": "SetRuleGrant",
+            "value": {
+              "accounts": [
+                "00000000-0000-0000-0000-000000000010"
+              ],
+              "conditions": [],
+              "id": "00000000-0000-0000-0000-000000004620",
+              "operation_kinds": [
+                "Category"
+              ],
+              "revision": {
+                "identity": "00000000-0000-0000-0000-000000004620",
+                "prior": null,
+                "version": 1
+              },
+              "rule_id": "00000000-0000-0000-0000-000000004610",
+              "rule_version": 1
+            }
+          },
+          "protocol_version": 1
+        }
+      }
+    },
+    "response": {
+      "kind": "Result",
+      "value": {
+        "command_id": "00000000-0000-0000-0000-000000003960",
+        "commit": "9",
+        "digest": "415901dd85ab26b9082f89be3c4af0d03703fe61c0abf6aa54f64b3a8eaa280d",
+        "effects": {
+          "accounts": [
+            "00000000-0000-0000-0000-000000000010"
+          ],
+          "amounts": [],
+          "invalidations": [],
+          "records": [
+            "00000000-0000-0000-0000-000000004620"
+          ]
+        },
+        "health": [
+          "healthy"
+        ],
+        "rule_runs": [],
+        "state": "Committed"
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "Directory",
+      "value": {
+        "page_cursor": null
+      }
+    },
+    "response": {
+      "kind": "Directory",
+      "value": {
+        "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+        "entries": [
+          {
+            "kind": "Unit",
+            "value": {
+              "exponent": 2,
+              "kind": "Currency",
+              "native_code": "USD",
+              "unit_id": "00000000-0000-0000-0000-000000000001"
+            }
+          },
+          {
+            "kind": "Component",
+            "value": {
+              "account_class": "Asset",
+              "account_id": "00000000-0000-0000-0000-000000000010",
+              "component_id": "00000000-0000-0000-0000-000000000011",
+              "display_name": "Synthetic checking",
+              "lifecycle": "Open",
+              "unit_id": "00000000-0000-0000-0000-000000000001"
+            }
+          },
+          {
+            "kind": "Component",
+            "value": {
+              "account_class": "Expense",
+              "account_id": "00000000-0000-0000-0000-000000000050",
+              "component_id": "00000000-0000-0000-0000-000000000051",
+              "display_name": "Synthetic dining",
+              "lifecycle": "Open",
+              "unit_id": "00000000-0000-0000-0000-000000000001"
+            }
+          },
+          {
+            "kind": "Organization",
+            "value": {
+              "field": "Category",
+              "id": "00000000-0000-0000-0000-000000000641",
+              "parent": null,
+              "text": "Synthetic groceries"
+            }
+          },
+          {
+            "kind": "Organization",
+            "value": {
+              "field": "Category",
+              "id": "00000000-0000-0000-0000-000000000642",
+              "parent": null,
+              "text": "Synthetic dining"
+            }
+          },
+          {
+            "kind": "Organization",
+            "value": {
+              "field": "Category",
+              "id": "00000000-0000-0000-0000-000000000643",
+              "parent": null,
+              "text": "Synthetic household"
+            }
+          }
+        ],
+        "health": [
+          "healthy"
+        ],
+        "next_cursor": null,
+        "processed_head": "9",
+        "query_semantics_version": 1,
+        "selection_policy_version": 1,
+        "through_commit": "9",
+        "unit_catalog_version": 1
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "Query",
+      "value": {
+        "kind": "QueryRules",
+        "value": {
+          "basis": {
+            "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+            "effective_scope": {
+              "basis": "Effective",
+              "end": "2026-11-15",
+              "start": null
+            },
+            "evaluation_instant": "2026-11-15T12:00:00Z",
+            "query_semantics_version": 1,
+            "selection_policy_version": 1,
+            "through_commit": "9",
+            "unit_catalog_version": 1
+          },
+          "listing": "Rules",
+          "page_cursor": null
+        }
+      }
+    },
+    "response": {
+      "kind": "Query",
+      "value": {
+        "basis": {
+          "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+          "effective_scope": {
+            "basis": "Effective",
+            "end": "2026-11-15",
+            "start": null
+          },
+          "evaluation_instant": "2026-11-15T12:00:00Z",
+          "query_semantics_version": 1,
+          "selection_policy_version": 1,
+          "through_commit": "9",
+          "unit_catalog_version": 1
+        },
+        "health": [
+          "healthy"
+        ],
+        "output": {
+          "kind": "Rules",
+          "value": {
+            "grants": [],
+            "next_cursor": null,
+            "rules": [
+              {
+                "adopted_value": "00000000-0000-0000-0000-000000000642",
+                "field": "Category",
+                "id": "00000000-0000-0000-0000-000000004600",
+                "predicate": [
+                  {
+                    "name": "memo",
+                    "value": {
+                      "state": "Known",
+                      "value": "SYNTHETIC STALL"
+                    }
+                  }
+                ],
+                "priority": 10,
+                "revision": {
+                  "identity": "00000000-0000-0000-0000-000000004600",
+                  "prior": null,
+                  "version": 1
+                },
+                "scope": {
+                  "kind": "Account",
+                  "value": "00000000-0000-0000-0000-000000000010"
+                }
+              },
+              {
+                "adopted_value": "00000000-0000-0000-0000-000000000641",
+                "field": "Category",
+                "id": "00000000-0000-0000-0000-000000004610",
+                "predicate": [
+                  {
+                    "name": "description",
+                    "value": {
+                      "state": "Known",
+                      "value": "SYNTHETIC MARKET"
+                    }
+                  }
+                ],
+                "priority": 10,
+                "revision": {
+                  "identity": "00000000-0000-0000-0000-000000004610",
+                  "prior": null,
+                  "version": 1
+                },
+                "scope": {
+                  "kind": "Account",
+                  "value": "00000000-0000-0000-0000-000000000010"
+                }
+              }
+            ]
+          }
+        },
+        "processed_head": "9"
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "Query",
+      "value": {
+        "kind": "QueryRules",
+        "value": {
+          "basis": {
+            "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+            "effective_scope": {
+              "basis": "Effective",
+              "end": "2026-11-15",
+              "start": null
+            },
+            "evaluation_instant": "2026-11-15T12:00:00Z",
+            "query_semantics_version": 1,
+            "selection_policy_version": 1,
+            "through_commit": "9",
+            "unit_catalog_version": 1
+          },
+          "listing": "Grants",
+          "page_cursor": null
+        }
+      }
+    },
+    "response": {
+      "kind": "Query",
+      "value": {
+        "basis": {
+          "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+          "effective_scope": {
+            "basis": "Effective",
+            "end": "2026-11-15",
+            "start": null
+          },
+          "evaluation_instant": "2026-11-15T12:00:00Z",
+          "query_semantics_version": 1,
+          "selection_policy_version": 1,
+          "through_commit": "9",
+          "unit_catalog_version": 1
+        },
+        "health": [
+          "healthy"
+        ],
+        "output": {
+          "kind": "Rules",
+          "value": {
+            "grants": [
+              {
+                "accounts": [
+                  "00000000-0000-0000-0000-000000000010"
+                ],
+                "conditions": [],
+                "id": "00000000-0000-0000-0000-000000004620",
+                "operation_kinds": [
+                  "Category"
+                ],
+                "revision": {
+                  "identity": "00000000-0000-0000-0000-000000004620",
+                  "prior": null,
+                  "version": 1
+                },
+                "rule_id": "00000000-0000-0000-0000-000000004610",
+                "rule_version": 1
+              }
+            ],
+            "next_cursor": null,
+            "rules": []
+          }
+        },
+        "processed_head": "9"
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "Query",
+      "value": {
+        "kind": "QueryHistory",
+        "value": {
+          "basis": {
+            "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+            "effective_scope": {
+              "basis": "Effective",
+              "end": "2026-11-15",
+              "start": null
+            },
+            "evaluation_instant": "2026-11-15T12:00:00Z",
+            "query_semantics_version": 1,
+            "selection_policy_version": 1,
+            "through_commit": "9",
+            "unit_catalog_version": 1
+          },
+          "filter": {
+            "accounts": [],
+            "categories": [],
+            "components": [],
+            "dates": {
+              "basis": "Effective",
+              "end": null,
+              "start": null
+            },
+            "listing": "Legs",
+            "page_cursor": null,
+            "parties": [],
+            "tags": []
+          }
+        }
+      }
+    },
+    "response": {
+      "kind": "Query",
+      "value": {
+        "basis": {
+          "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+          "effective_scope": {
+            "basis": "Effective",
+            "end": "2026-11-15",
+            "start": null
+          },
+          "evaluation_instant": "2026-11-15T12:00:00Z",
+          "query_semantics_version": 1,
+          "selection_policy_version": 1,
+          "through_commit": "9",
+          "unit_catalog_version": 1
+        },
+        "health": [
+          "healthy"
+        ],
+        "output": {
+          "kind": "History",
+          "value": {
+            "balances": [],
+            "basis": {
+              "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+              "effective_scope": {
+                "basis": "Effective",
+                "end": "2026-11-15",
+                "start": null
+              },
+              "evaluation_instant": "2026-11-15T12:00:00Z",
+              "query_semantics_version": 1,
+              "selection_policy_version": 1,
+              "through_commit": "9",
+              "unit_catalog_version": 1
+            },
+            "incomplete_buckets": [
+              {
+                "accounts": [
+                  "00000000-0000-0000-0000-000000000010"
+                ],
+                "missing_inputs": [
+                  "incomplete_coverage"
+                ],
+                "scope": {
+                  "basis": "Effective",
+                  "end": null,
+                  "start": null
+                }
+              },
+              {
+                "accounts": [
+                  "00000000-0000-0000-0000-000000000050"
+                ],
+                "missing_inputs": [
+                  "incomplete_coverage"
+                ],
+                "scope": {
+                  "basis": "Effective",
+                  "end": null,
+                  "start": null
+                }
+              }
+            ],
+            "items": [
+              {
+                "account": "00000000-0000-0000-0000-000000000010",
+                "amount": {
+                  "state": "Known",
+                  "value": {
+                    "coefficient": "-18",
+                    "scale": 0,
+                    "unit_id": "00000000-0000-0000-0000-000000000001"
+                  }
+                },
+                "effective": {
+                  "civil": "2026-11-03",
+                  "kind": "Date",
+                  "original_text": "2026-11-03"
+                },
+                "evidence": [
+                  "00000000-0000-0000-0000-000000004200"
+                ],
+                "leg": "00000000-0000-0000-0000-000000004301",
+                "organization": [
+                  "00000000-0000-0000-0000-000000004600",
+                  "00000000-0000-0000-0000-000000004610",
+                  "c31d08b0-b8ff-866f-9e68-b5a909fbbb41"
+                ],
+                "posting": {
+                  "civil": "2026-11-03",
+                  "kind": "Date",
+                  "original_text": "2026-11-03"
+                },
+                "values": {
+                  "category": {
+                    "kind": "Conflict",
+                    "value": {
+                      "tier": "AccountRule"
+                    }
+                  },
+                  "description": {
+                    "state": "Known",
+                    "value": "SYNTHETIC MARKET"
+                  },
+                  "party": {
+                    "kind": "Unknown"
+                  },
+                  "tags": {
+                    "kind": "Unknown"
+                  }
+                }
+              },
+              {
+                "account": "00000000-0000-0000-0000-000000000010",
+                "amount": {
+                  "state": "Known",
+                  "value": {
+                    "coefficient": "-26",
+                    "scale": 0,
+                    "unit_id": "00000000-0000-0000-0000-000000000001"
+                  }
+                },
+                "effective": {
+                  "civil": "2026-11-06",
+                  "kind": "Date",
+                  "original_text": "2026-11-06"
+                },
+                "evidence": [
+                  "00000000-0000-0000-0000-000000004210"
+                ],
+                "leg": "00000000-0000-0000-0000-000000004311",
+                "organization": [
+                  "00000000-0000-0000-0000-000000004610",
+                  "05a6a62b-e13f-86e3-89ea-4e06e3044daa"
+                ],
+                "posting": {
+                  "civil": "2026-11-06",
+                  "kind": "Date",
+                  "original_text": "2026-11-06"
+                },
+                "values": {
+                  "category": {
+                    "kind": "Known",
+                    "value": {
+                      "tier": "AccountRule",
+                      "value": {
+                        "kind": "Reference",
+                        "value": "00000000-0000-0000-0000-000000000641"
+                      }
+                    }
+                  },
+                  "description": {
+                    "state": "Known",
+                    "value": "SYNTHETIC MARKET"
+                  },
+                  "party": {
+                    "kind": "Unknown"
+                  },
+                  "tags": {
+                    "kind": "Unknown"
+                  }
+                }
+              }
+            ],
+            "manual_observations": [],
+            "next_cursor": null,
+            "ownership_effects": [],
+            "unknown_date_bucket": []
+          }
+        },
+        "processed_head": "9"
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "Preview",
+      "value": {
+        "command_id": "00000000-0000-0000-0000-000000003970",
+        "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+        "expected_head": "9",
+        "operation": {
+          "kind": "SetRule",
+          "value": {
+            "adopted_value": "00000000-0000-0000-0000-000000000643",
+            "field": "Category",
+            "id": "00000000-0000-0000-0000-000000004630",
+            "predicate": [
+              {
+                "name": "description",
+                "value": {
+                  "state": "Known",
+                  "value": "SYNTHETIC MARKET"
+                }
+              }
+            ],
+            "priority": 10,
+            "revision": {
+              "identity": "00000000-0000-0000-0000-000000004610",
+              "prior": "00000000-0000-0000-0000-000000004610",
+              "version": 2
+            },
+            "scope": {
+              "kind": "Account",
+              "value": "00000000-0000-0000-0000-000000000010"
+            }
+          }
+        },
+        "protocol_version": 1
+      }
+    },
+    "response": {
+      "kind": "Preview",
+      "value": {
+        "approval_scope": {
+          "accounts": [
+            "00000000-0000-0000-0000-000000000010"
+          ],
+          "operation": "Organization"
+        },
+        "closure_digest": "373d7295fe964027764bfc4c72cffcefdfdffd35c4eed91f555edd9c67bb1310",
+        "conflicts": [
+          "00000000-0000-0000-0000-000000004301",
+          "00000000-0000-0000-0000-000000004311"
+        ],
+        "conflicts_count": "2",
+        "digest": "e2138bd6346bd852111f046569e74e129bb51baad4a284c4eb58fd5e141ba054",
+        "effects": {
+          "accounts": [
+            "00000000-0000-0000-0000-000000000010"
+          ],
+          "amounts": [],
+          "invalidations": [],
+          "records": [
+            "00000000-0000-0000-0000-000000004630"
+          ]
+        },
+        "expected_head": "9",
+        "party_changes": [],
+        "party_changes_count": "0",
+        "skipped": [],
+        "skipped_count": "0",
+        "warnings": []
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "Submit",
+      "value": {
+        "authorization": {
+          "approval": "helper",
+          "capability": "",
+          "session": "00000000-0000-0000-0000-000000000321"
+        },
+        "body": {
+          "command_id": "00000000-0000-0000-0000-000000003970",
+          "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+          "expected_head": "9",
+          "operation": {
+            "kind": "SetRule",
+            "value": {
+              "adopted_value": "00000000-0000-0000-0000-000000000643",
+              "field": "Category",
+              "id": "00000000-0000-0000-0000-000000004630",
+              "predicate": [
+                {
+                  "name": "description",
+                  "value": {
+                    "state": "Known",
+                    "value": "SYNTHETIC MARKET"
+                  }
+                }
+              ],
+              "priority": 10,
+              "revision": {
+                "identity": "00000000-0000-0000-0000-000000004610",
+                "prior": "00000000-0000-0000-0000-000000004610",
+                "version": 2
+              },
+              "scope": {
+                "kind": "Account",
+                "value": "00000000-0000-0000-0000-000000000010"
+              }
+            }
+          },
+          "protocol_version": 1
+        }
+      }
+    },
+    "response": {
+      "kind": "Result",
+      "value": {
+        "command_id": "00000000-0000-0000-0000-000000003970",
+        "commit": "10",
+        "digest": "e2138bd6346bd852111f046569e74e129bb51baad4a284c4eb58fd5e141ba054",
+        "effects": {
+          "accounts": [
+            "00000000-0000-0000-0000-000000000010"
+          ],
+          "amounts": [],
+          "invalidations": [],
+          "records": [
+            "00000000-0000-0000-0000-000000004630"
+          ]
+        },
+        "health": [
+          "healthy"
+        ],
+        "rule_runs": [],
+        "state": "Committed"
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "Directory",
+      "value": {
+        "page_cursor": null
+      }
+    },
+    "response": {
+      "kind": "Directory",
+      "value": {
+        "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+        "entries": [
+          {
+            "kind": "Unit",
+            "value": {
+              "exponent": 2,
+              "kind": "Currency",
+              "native_code": "USD",
+              "unit_id": "00000000-0000-0000-0000-000000000001"
+            }
+          },
+          {
+            "kind": "Component",
+            "value": {
+              "account_class": "Asset",
+              "account_id": "00000000-0000-0000-0000-000000000010",
+              "component_id": "00000000-0000-0000-0000-000000000011",
+              "display_name": "Synthetic checking",
+              "lifecycle": "Open",
+              "unit_id": "00000000-0000-0000-0000-000000000001"
+            }
+          },
+          {
+            "kind": "Component",
+            "value": {
+              "account_class": "Expense",
+              "account_id": "00000000-0000-0000-0000-000000000050",
+              "component_id": "00000000-0000-0000-0000-000000000051",
+              "display_name": "Synthetic dining",
+              "lifecycle": "Open",
+              "unit_id": "00000000-0000-0000-0000-000000000001"
+            }
+          },
+          {
+            "kind": "Organization",
+            "value": {
+              "field": "Category",
+              "id": "00000000-0000-0000-0000-000000000641",
+              "parent": null,
+              "text": "Synthetic groceries"
+            }
+          },
+          {
+            "kind": "Organization",
+            "value": {
+              "field": "Category",
+              "id": "00000000-0000-0000-0000-000000000642",
+              "parent": null,
+              "text": "Synthetic dining"
+            }
+          },
+          {
+            "kind": "Organization",
+            "value": {
+              "field": "Category",
+              "id": "00000000-0000-0000-0000-000000000643",
+              "parent": null,
+              "text": "Synthetic household"
+            }
+          }
+        ],
+        "health": [
+          "healthy"
+        ],
+        "next_cursor": null,
+        "processed_head": "10",
+        "query_semantics_version": 1,
+        "selection_policy_version": 1,
+        "through_commit": "10",
+        "unit_catalog_version": 1
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "Query",
+      "value": {
+        "kind": "QueryRules",
+        "value": {
+          "basis": {
+            "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+            "effective_scope": {
+              "basis": "Effective",
+              "end": "2026-11-15",
+              "start": null
+            },
+            "evaluation_instant": "2026-11-15T12:00:00Z",
+            "query_semantics_version": 1,
+            "selection_policy_version": 1,
+            "through_commit": "10",
+            "unit_catalog_version": 1
+          },
+          "listing": "Rules",
+          "page_cursor": null
+        }
+      }
+    },
+    "response": {
+      "kind": "Query",
+      "value": {
+        "basis": {
+          "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+          "effective_scope": {
+            "basis": "Effective",
+            "end": "2026-11-15",
+            "start": null
+          },
+          "evaluation_instant": "2026-11-15T12:00:00Z",
+          "query_semantics_version": 1,
+          "selection_policy_version": 1,
+          "through_commit": "10",
+          "unit_catalog_version": 1
+        },
+        "health": [
+          "healthy"
+        ],
+        "output": {
+          "kind": "Rules",
+          "value": {
+            "grants": [],
+            "next_cursor": null,
+            "rules": [
+              {
+                "adopted_value": "00000000-0000-0000-0000-000000000642",
+                "field": "Category",
+                "id": "00000000-0000-0000-0000-000000004600",
+                "predicate": [
+                  {
+                    "name": "memo",
+                    "value": {
+                      "state": "Known",
+                      "value": "SYNTHETIC STALL"
+                    }
+                  }
+                ],
+                "priority": 10,
+                "revision": {
+                  "identity": "00000000-0000-0000-0000-000000004600",
+                  "prior": null,
+                  "version": 1
+                },
+                "scope": {
+                  "kind": "Account",
+                  "value": "00000000-0000-0000-0000-000000000010"
+                }
+              },
+              {
+                "adopted_value": "00000000-0000-0000-0000-000000000643",
+                "field": "Category",
+                "id": "00000000-0000-0000-0000-000000004630",
+                "predicate": [
+                  {
+                    "name": "description",
+                    "value": {
+                      "state": "Known",
+                      "value": "SYNTHETIC MARKET"
+                    }
+                  }
+                ],
+                "priority": 10,
+                "revision": {
+                  "identity": "00000000-0000-0000-0000-000000004610",
+                  "prior": "00000000-0000-0000-0000-000000004610",
+                  "version": 2
+                },
+                "scope": {
+                  "kind": "Account",
+                  "value": "00000000-0000-0000-0000-000000000010"
+                }
+              }
+            ]
+          }
+        },
+        "processed_head": "10"
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "Query",
+      "value": {
+        "kind": "QueryRules",
+        "value": {
+          "basis": {
+            "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+            "effective_scope": {
+              "basis": "Effective",
+              "end": "2026-11-15",
+              "start": null
+            },
+            "evaluation_instant": "2026-11-15T12:00:00Z",
+            "query_semantics_version": 1,
+            "selection_policy_version": 1,
+            "through_commit": "10",
+            "unit_catalog_version": 1
+          },
+          "listing": "Grants",
+          "page_cursor": null
+        }
+      }
+    },
+    "response": {
+      "kind": "Query",
+      "value": {
+        "basis": {
+          "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+          "effective_scope": {
+            "basis": "Effective",
+            "end": "2026-11-15",
+            "start": null
+          },
+          "evaluation_instant": "2026-11-15T12:00:00Z",
+          "query_semantics_version": 1,
+          "selection_policy_version": 1,
+          "through_commit": "10",
+          "unit_catalog_version": 1
+        },
+        "health": [
+          "healthy"
+        ],
+        "output": {
+          "kind": "Rules",
+          "value": {
+            "grants": [
+              {
+                "accounts": [
+                  "00000000-0000-0000-0000-000000000010"
+                ],
+                "conditions": [],
+                "id": "00000000-0000-0000-0000-000000004620",
+                "operation_kinds": [
+                  "Category"
+                ],
+                "revision": {
+                  "identity": "00000000-0000-0000-0000-000000004620",
+                  "prior": null,
+                  "version": 1
+                },
+                "rule_id": "00000000-0000-0000-0000-000000004610",
+                "rule_version": 1
+              }
+            ],
+            "next_cursor": null,
+            "rules": []
+          }
+        },
+        "processed_head": "10"
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "Query",
+      "value": {
+        "kind": "QueryHistory",
+        "value": {
+          "basis": {
+            "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+            "effective_scope": {
+              "basis": "Effective",
+              "end": "2026-11-15",
+              "start": null
+            },
+            "evaluation_instant": "2026-11-15T12:00:00Z",
+            "query_semantics_version": 1,
+            "selection_policy_version": 1,
+            "through_commit": "10",
+            "unit_catalog_version": 1
+          },
+          "filter": {
+            "accounts": [],
+            "categories": [],
+            "components": [],
+            "dates": {
+              "basis": "Effective",
+              "end": null,
+              "start": null
+            },
+            "listing": "Legs",
+            "page_cursor": null,
+            "parties": [],
+            "tags": []
+          }
+        }
+      }
+    },
+    "response": {
+      "kind": "Query",
+      "value": {
+        "basis": {
+          "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+          "effective_scope": {
+            "basis": "Effective",
+            "end": "2026-11-15",
+            "start": null
+          },
+          "evaluation_instant": "2026-11-15T12:00:00Z",
+          "query_semantics_version": 1,
+          "selection_policy_version": 1,
+          "through_commit": "10",
+          "unit_catalog_version": 1
+        },
+        "health": [
+          "healthy"
+        ],
+        "output": {
+          "kind": "History",
+          "value": {
+            "balances": [],
+            "basis": {
+              "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+              "effective_scope": {
+                "basis": "Effective",
+                "end": "2026-11-15",
+                "start": null
+              },
+              "evaluation_instant": "2026-11-15T12:00:00Z",
+              "query_semantics_version": 1,
+              "selection_policy_version": 1,
+              "through_commit": "10",
+              "unit_catalog_version": 1
+            },
+            "incomplete_buckets": [
+              {
+                "accounts": [
+                  "00000000-0000-0000-0000-000000000010"
+                ],
+                "missing_inputs": [
+                  "incomplete_coverage"
+                ],
+                "scope": {
+                  "basis": "Effective",
+                  "end": null,
+                  "start": null
+                }
+              },
+              {
+                "accounts": [
+                  "00000000-0000-0000-0000-000000000050"
+                ],
+                "missing_inputs": [
+                  "incomplete_coverage"
+                ],
+                "scope": {
+                  "basis": "Effective",
+                  "end": null,
+                  "start": null
+                }
+              }
+            ],
+            "items": [
+              {
+                "account": "00000000-0000-0000-0000-000000000010",
+                "amount": {
+                  "state": "Known",
+                  "value": {
+                    "coefficient": "-18",
+                    "scale": 0,
+                    "unit_id": "00000000-0000-0000-0000-000000000001"
+                  }
+                },
+                "effective": {
+                  "civil": "2026-11-03",
+                  "kind": "Date",
+                  "original_text": "2026-11-03"
+                },
+                "evidence": [
+                  "00000000-0000-0000-0000-000000004200"
+                ],
+                "leg": "00000000-0000-0000-0000-000000004301",
+                "organization": [
+                  "00000000-0000-0000-0000-000000004600",
+                  "00000000-0000-0000-0000-000000004630",
+                  "c31d08b0-b8ff-866f-9e68-b5a909fbbb41"
+                ],
+                "posting": {
+                  "civil": "2026-11-03",
+                  "kind": "Date",
+                  "original_text": "2026-11-03"
+                },
+                "values": {
+                  "category": {
+                    "kind": "Conflict",
+                    "value": {
+                      "tier": "AccountRule"
+                    }
+                  },
+                  "description": {
+                    "state": "Known",
+                    "value": "SYNTHETIC MARKET"
+                  },
+                  "party": {
+                    "kind": "Unknown"
+                  },
+                  "tags": {
+                    "kind": "Unknown"
+                  }
+                }
+              },
+              {
+                "account": "00000000-0000-0000-0000-000000000010",
+                "amount": {
+                  "state": "Known",
+                  "value": {
+                    "coefficient": "-26",
+                    "scale": 0,
+                    "unit_id": "00000000-0000-0000-0000-000000000001"
+                  }
+                },
+                "effective": {
+                  "civil": "2026-11-06",
+                  "kind": "Date",
+                  "original_text": "2026-11-06"
+                },
+                "evidence": [
+                  "00000000-0000-0000-0000-000000004210"
+                ],
+                "leg": "00000000-0000-0000-0000-000000004311",
+                "organization": [
+                  "00000000-0000-0000-0000-000000004610",
+                  "05a6a62b-e13f-86e3-89ea-4e06e3044daa"
+                ],
+                "posting": {
+                  "civil": "2026-11-06",
+                  "kind": "Date",
+                  "original_text": "2026-11-06"
+                },
+                "values": {
+                  "category": {
+                    "kind": "Known",
+                    "value": {
+                      "tier": "AccountRule",
+                      "value": {
+                        "kind": "Reference",
+                        "value": "00000000-0000-0000-0000-000000000641"
+                      }
+                    }
+                  },
+                  "description": {
+                    "state": "Known",
+                    "value": "SYNTHETIC MARKET"
+                  },
+                  "party": {
+                    "kind": "Unknown"
+                  },
+                  "tags": {
+                    "kind": "Unknown"
+                  }
+                }
+              }
+            ],
+            "manual_observations": [],
+            "next_cursor": null,
+            "ownership_effects": [],
+            "unknown_date_bucket": []
+          }
+        },
+        "processed_head": "10"
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "Preview",
+      "value": {
+        "command_id": "00000000-0000-0000-0000-000000003980",
+        "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+        "expected_head": "10",
+        "operation": {
+          "kind": "SetRule",
+          "value": {
+            "adopted_value": "00000000-0000-0000-0000-000000000643",
+            "field": "Category",
+            "id": "00000000-0000-0000-0000-000000004640",
+            "predicate": [
+              {
+                "name": "description",
+                "value": {
+                  "state": "Known",
+                  "value": "SYNTHETIC MARKET"
+                }
+              }
+            ],
+            "priority": 20,
+            "revision": {
+              "identity": "00000000-0000-0000-0000-000000004640",
+              "prior": null,
+              "version": 1
+            },
+            "scope": {
+              "kind": "Account",
+              "value": "00000000-0000-0000-0000-000000000010"
+            }
+          }
+        },
+        "protocol_version": 1
+      }
+    },
+    "response": {
+      "kind": "Preview",
+      "value": {
+        "approval_scope": {
+          "accounts": [
+            "00000000-0000-0000-0000-000000000010"
+          ],
+          "operation": "Organization"
+        },
+        "closure_digest": "d234485a51f55aa2c89684d9e967db6cf44c3bbdf5759b2c302a098c6c2c26fa",
+        "conflicts": [],
+        "conflicts_count": "0",
+        "digest": "b4e85139fcfc432baa9aeed6ad2ead528c96560cf5973a115c8d9d78a830c0e9",
+        "effects": {
+          "accounts": [
+            "00000000-0000-0000-0000-000000000010"
+          ],
+          "amounts": [],
+          "invalidations": [],
+          "records": [
+            "00000000-0000-0000-0000-000000004640",
+            "c18886b1-6f6d-8528-82b4-e68717487c59",
+            "b5660ddb-c5cb-812b-829f-73d60d070c60"
+          ]
+        },
+        "expected_head": "10",
+        "party_changes": [],
+        "party_changes_count": "0",
+        "skipped": [],
+        "skipped_count": "0",
+        "warnings": []
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "Submit",
+      "value": {
+        "authorization": {
+          "approval": "helper",
+          "capability": "",
+          "session": "00000000-0000-0000-0000-000000000321"
+        },
+        "body": {
+          "command_id": "00000000-0000-0000-0000-000000003980",
+          "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+          "expected_head": "10",
+          "operation": {
+            "kind": "SetRule",
+            "value": {
+              "adopted_value": "00000000-0000-0000-0000-000000000643",
+              "field": "Category",
+              "id": "00000000-0000-0000-0000-000000004640",
+              "predicate": [
+                {
+                  "name": "description",
+                  "value": {
+                    "state": "Known",
+                    "value": "SYNTHETIC MARKET"
+                  }
+                }
+              ],
+              "priority": 20,
+              "revision": {
+                "identity": "00000000-0000-0000-0000-000000004640",
+                "prior": null,
+                "version": 1
+              },
+              "scope": {
+                "kind": "Account",
+                "value": "00000000-0000-0000-0000-000000000010"
+              }
+            }
+          },
+          "protocol_version": 1
+        }
+      }
+    },
+    "response": {
+      "kind": "Result",
+      "value": {
+        "command_id": "00000000-0000-0000-0000-000000003980",
+        "commit": "11",
+        "digest": "b4e85139fcfc432baa9aeed6ad2ead528c96560cf5973a115c8d9d78a830c0e9",
+        "effects": {
+          "accounts": [
+            "00000000-0000-0000-0000-000000000010"
+          ],
+          "amounts": [],
+          "invalidations": [],
+          "records": [
+            "00000000-0000-0000-0000-000000004640",
+            "c18886b1-6f6d-8528-82b4-e68717487c59",
+            "b5660ddb-c5cb-812b-829f-73d60d070c60"
+          ]
+        },
+        "health": [
+          "healthy"
+        ],
+        "rule_runs": [],
+        "state": "Committed"
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "Directory",
+      "value": {
+        "page_cursor": null
+      }
+    },
+    "response": {
+      "kind": "Directory",
+      "value": {
+        "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+        "entries": [
+          {
+            "kind": "Unit",
+            "value": {
+              "exponent": 2,
+              "kind": "Currency",
+              "native_code": "USD",
+              "unit_id": "00000000-0000-0000-0000-000000000001"
+            }
+          },
+          {
+            "kind": "Component",
+            "value": {
+              "account_class": "Asset",
+              "account_id": "00000000-0000-0000-0000-000000000010",
+              "component_id": "00000000-0000-0000-0000-000000000011",
+              "display_name": "Synthetic checking",
+              "lifecycle": "Open",
+              "unit_id": "00000000-0000-0000-0000-000000000001"
+            }
+          },
+          {
+            "kind": "Component",
+            "value": {
+              "account_class": "Expense",
+              "account_id": "00000000-0000-0000-0000-000000000050",
+              "component_id": "00000000-0000-0000-0000-000000000051",
+              "display_name": "Synthetic dining",
+              "lifecycle": "Open",
+              "unit_id": "00000000-0000-0000-0000-000000000001"
+            }
+          },
+          {
+            "kind": "Organization",
+            "value": {
+              "field": "Category",
+              "id": "00000000-0000-0000-0000-000000000641",
+              "parent": null,
+              "text": "Synthetic groceries"
+            }
+          },
+          {
+            "kind": "Organization",
+            "value": {
+              "field": "Category",
+              "id": "00000000-0000-0000-0000-000000000642",
+              "parent": null,
+              "text": "Synthetic dining"
+            }
+          },
+          {
+            "kind": "Organization",
+            "value": {
+              "field": "Category",
+              "id": "00000000-0000-0000-0000-000000000643",
+              "parent": null,
+              "text": "Synthetic household"
+            }
+          }
+        ],
+        "health": [
+          "healthy"
+        ],
+        "next_cursor": null,
+        "processed_head": "11",
+        "query_semantics_version": 1,
+        "selection_policy_version": 1,
+        "through_commit": "11",
+        "unit_catalog_version": 1
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "Query",
+      "value": {
+        "kind": "QueryRules",
+        "value": {
+          "basis": {
+            "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+            "effective_scope": {
+              "basis": "Effective",
+              "end": "2026-11-15",
+              "start": null
+            },
+            "evaluation_instant": "2026-11-15T12:00:00Z",
+            "query_semantics_version": 1,
+            "selection_policy_version": 1,
+            "through_commit": "11",
+            "unit_catalog_version": 1
+          },
+          "listing": "Rules",
+          "page_cursor": null
+        }
+      }
+    },
+    "response": {
+      "kind": "Query",
+      "value": {
+        "basis": {
+          "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+          "effective_scope": {
+            "basis": "Effective",
+            "end": "2026-11-15",
+            "start": null
+          },
+          "evaluation_instant": "2026-11-15T12:00:00Z",
+          "query_semantics_version": 1,
+          "selection_policy_version": 1,
+          "through_commit": "11",
+          "unit_catalog_version": 1
+        },
+        "health": [
+          "healthy"
+        ],
+        "output": {
+          "kind": "Rules",
+          "value": {
+            "grants": [],
+            "next_cursor": null,
+            "rules": [
+              {
+                "adopted_value": "00000000-0000-0000-0000-000000000642",
+                "field": "Category",
+                "id": "00000000-0000-0000-0000-000000004600",
+                "predicate": [
+                  {
+                    "name": "memo",
+                    "value": {
+                      "state": "Known",
+                      "value": "SYNTHETIC STALL"
+                    }
+                  }
+                ],
+                "priority": 10,
+                "revision": {
+                  "identity": "00000000-0000-0000-0000-000000004600",
+                  "prior": null,
+                  "version": 1
+                },
+                "scope": {
+                  "kind": "Account",
+                  "value": "00000000-0000-0000-0000-000000000010"
+                }
+              },
+              {
+                "adopted_value": "00000000-0000-0000-0000-000000000643",
+                "field": "Category",
+                "id": "00000000-0000-0000-0000-000000004630",
+                "predicate": [
+                  {
+                    "name": "description",
+                    "value": {
+                      "state": "Known",
+                      "value": "SYNTHETIC MARKET"
+                    }
+                  }
+                ],
+                "priority": 10,
+                "revision": {
+                  "identity": "00000000-0000-0000-0000-000000004610",
+                  "prior": "00000000-0000-0000-0000-000000004610",
+                  "version": 2
+                },
+                "scope": {
+                  "kind": "Account",
+                  "value": "00000000-0000-0000-0000-000000000010"
+                }
+              },
+              {
+                "adopted_value": "00000000-0000-0000-0000-000000000643",
+                "field": "Category",
+                "id": "00000000-0000-0000-0000-000000004640",
+                "predicate": [
+                  {
+                    "name": "description",
+                    "value": {
+                      "state": "Known",
+                      "value": "SYNTHETIC MARKET"
+                    }
+                  }
+                ],
+                "priority": 20,
+                "revision": {
+                  "identity": "00000000-0000-0000-0000-000000004640",
+                  "prior": null,
+                  "version": 1
+                },
+                "scope": {
+                  "kind": "Account",
+                  "value": "00000000-0000-0000-0000-000000000010"
+                }
+              }
+            ]
+          }
+        },
+        "processed_head": "11"
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "Query",
+      "value": {
+        "kind": "QueryRules",
+        "value": {
+          "basis": {
+            "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+            "effective_scope": {
+              "basis": "Effective",
+              "end": "2026-11-15",
+              "start": null
+            },
+            "evaluation_instant": "2026-11-15T12:00:00Z",
+            "query_semantics_version": 1,
+            "selection_policy_version": 1,
+            "through_commit": "11",
+            "unit_catalog_version": 1
+          },
+          "listing": "Grants",
+          "page_cursor": null
+        }
+      }
+    },
+    "response": {
+      "kind": "Query",
+      "value": {
+        "basis": {
+          "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+          "effective_scope": {
+            "basis": "Effective",
+            "end": "2026-11-15",
+            "start": null
+          },
+          "evaluation_instant": "2026-11-15T12:00:00Z",
+          "query_semantics_version": 1,
+          "selection_policy_version": 1,
+          "through_commit": "11",
+          "unit_catalog_version": 1
+        },
+        "health": [
+          "healthy"
+        ],
+        "output": {
+          "kind": "Rules",
+          "value": {
+            "grants": [
+              {
+                "accounts": [
+                  "00000000-0000-0000-0000-000000000010"
+                ],
+                "conditions": [],
+                "id": "00000000-0000-0000-0000-000000004620",
+                "operation_kinds": [
+                  "Category"
+                ],
+                "revision": {
+                  "identity": "00000000-0000-0000-0000-000000004620",
+                  "prior": null,
+                  "version": 1
+                },
+                "rule_id": "00000000-0000-0000-0000-000000004610",
+                "rule_version": 1
+              }
+            ],
+            "next_cursor": null,
+            "rules": []
+          }
+        },
+        "processed_head": "11"
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "Query",
+      "value": {
+        "kind": "QueryHistory",
+        "value": {
+          "basis": {
+            "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+            "effective_scope": {
+              "basis": "Effective",
+              "end": "2026-11-15",
+              "start": null
+            },
+            "evaluation_instant": "2026-11-15T12:00:00Z",
+            "query_semantics_version": 1,
+            "selection_policy_version": 1,
+            "through_commit": "11",
+            "unit_catalog_version": 1
+          },
+          "filter": {
+            "accounts": [],
+            "categories": [],
+            "components": [],
+            "dates": {
+              "basis": "Effective",
+              "end": null,
+              "start": null
+            },
+            "listing": "Legs",
+            "page_cursor": null,
+            "parties": [],
+            "tags": []
+          }
+        }
+      }
+    },
+    "response": {
+      "kind": "Query",
+      "value": {
+        "basis": {
+          "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+          "effective_scope": {
+            "basis": "Effective",
+            "end": "2026-11-15",
+            "start": null
+          },
+          "evaluation_instant": "2026-11-15T12:00:00Z",
+          "query_semantics_version": 1,
+          "selection_policy_version": 1,
+          "through_commit": "11",
+          "unit_catalog_version": 1
+        },
+        "health": [
+          "healthy"
+        ],
+        "output": {
+          "kind": "History",
+          "value": {
+            "balances": [],
+            "basis": {
+              "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+              "effective_scope": {
+                "basis": "Effective",
+                "end": "2026-11-15",
+                "start": null
+              },
+              "evaluation_instant": "2026-11-15T12:00:00Z",
+              "query_semantics_version": 1,
+              "selection_policy_version": 1,
+              "through_commit": "11",
+              "unit_catalog_version": 1
+            },
+            "incomplete_buckets": [
+              {
+                "accounts": [
+                  "00000000-0000-0000-0000-000000000010"
+                ],
+                "missing_inputs": [
+                  "incomplete_coverage"
+                ],
+                "scope": {
+                  "basis": "Effective",
+                  "end": null,
+                  "start": null
+                }
+              },
+              {
+                "accounts": [
+                  "00000000-0000-0000-0000-000000000050"
+                ],
+                "missing_inputs": [
+                  "incomplete_coverage"
+                ],
+                "scope": {
+                  "basis": "Effective",
+                  "end": null,
+                  "start": null
+                }
+              }
+            ],
+            "items": [
+              {
+                "account": "00000000-0000-0000-0000-000000000010",
+                "amount": {
+                  "state": "Known",
+                  "value": {
+                    "coefficient": "-18",
+                    "scale": 0,
+                    "unit_id": "00000000-0000-0000-0000-000000000001"
+                  }
+                },
+                "effective": {
+                  "civil": "2026-11-03",
+                  "kind": "Date",
+                  "original_text": "2026-11-03"
+                },
+                "evidence": [
+                  "00000000-0000-0000-0000-000000004200"
+                ],
+                "leg": "00000000-0000-0000-0000-000000004301",
+                "organization": [
+                  "00000000-0000-0000-0000-000000004640",
+                  "c18886b1-6f6d-8528-82b4-e68717487c59"
+                ],
+                "posting": {
+                  "civil": "2026-11-03",
+                  "kind": "Date",
+                  "original_text": "2026-11-03"
+                },
+                "values": {
+                  "category": {
+                    "kind": "Known",
+                    "value": {
+                      "tier": "AccountRule",
+                      "value": {
+                        "kind": "Reference",
+                        "value": "00000000-0000-0000-0000-000000000643"
+                      }
+                    }
+                  },
+                  "description": {
+                    "state": "Known",
+                    "value": "SYNTHETIC MARKET"
+                  },
+                  "party": {
+                    "kind": "Unknown"
+                  },
+                  "tags": {
+                    "kind": "Unknown"
+                  }
+                }
+              },
+              {
+                "account": "00000000-0000-0000-0000-000000000010",
+                "amount": {
+                  "state": "Known",
+                  "value": {
+                    "coefficient": "-26",
+                    "scale": 0,
+                    "unit_id": "00000000-0000-0000-0000-000000000001"
+                  }
+                },
+                "effective": {
+                  "civil": "2026-11-06",
+                  "kind": "Date",
+                  "original_text": "2026-11-06"
+                },
+                "evidence": [
+                  "00000000-0000-0000-0000-000000004210"
+                ],
+                "leg": "00000000-0000-0000-0000-000000004311",
+                "organization": [
+                  "00000000-0000-0000-0000-000000004640",
+                  "b5660ddb-c5cb-812b-829f-73d60d070c60"
+                ],
+                "posting": {
+                  "civil": "2026-11-06",
+                  "kind": "Date",
+                  "original_text": "2026-11-06"
+                },
+                "values": {
+                  "category": {
+                    "kind": "Known",
+                    "value": {
+                      "tier": "AccountRule",
+                      "value": {
+                        "kind": "Reference",
+                        "value": "00000000-0000-0000-0000-000000000643"
+                      }
+                    }
+                  },
+                  "description": {
+                    "state": "Known",
+                    "value": "SYNTHETIC MARKET"
+                  },
+                  "party": {
+                    "kind": "Unknown"
+                  },
+                  "tags": {
+                    "kind": "Unknown"
+                  }
+                }
+              }
+            ],
+            "manual_observations": [],
+            "next_cursor": null,
+            "ownership_effects": [],
+            "unknown_date_bucket": []
+          }
+        },
+        "processed_head": "11"
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "Preview",
+      "value": {
+        "command_id": "00000000-0000-0000-0000-000000003990",
+        "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+        "expected_head": "11",
+        "operation": {
+          "kind": "SetRuleGrant",
+          "value": {
+            "accounts": [
+              "00000000-0000-0000-0000-000000000010"
+            ],
+            "conditions": [],
+            "id": "00000000-0000-0000-0000-000000004650",
+            "operation_kinds": [
+              "Category"
+            ],
+            "revision": {
+              "identity": "00000000-0000-0000-0000-000000004620",
+              "prior": "00000000-0000-0000-0000-000000004620",
+              "version": 2
+            },
+            "rule_id": "00000000-0000-0000-0000-000000004610",
+            "rule_version": 1
+          }
+        },
+        "protocol_version": 1
+      }
+    },
+    "response": {
+      "kind": "Preview",
+      "value": {
+        "approval_scope": {
+          "accounts": [
+            "00000000-0000-0000-0000-000000000010"
+          ],
+          "operation": "Organization"
+        },
+        "closure_digest": "736ac5a53ca388a60cdfbdea89753516b07dc9d573d9206b5d4a201d2f76ae08",
+        "conflicts": [],
+        "conflicts_count": "0",
+        "digest": "7c0f974a3bfa4e97720535853e3b9616fb4f5d453c447af5dd4dd46e7083b0bf",
+        "effects": {
+          "accounts": [
+            "00000000-0000-0000-0000-000000000010"
+          ],
+          "amounts": [],
+          "invalidations": [],
+          "records": [
+            "00000000-0000-0000-0000-000000004650"
+          ]
+        },
+        "expected_head": "11",
+        "party_changes": [],
+        "party_changes_count": "0",
+        "skipped": [],
+        "skipped_count": "0",
+        "warnings": []
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "Submit",
+      "value": {
+        "authorization": {
+          "approval": "helper",
+          "capability": "",
+          "session": "00000000-0000-0000-0000-000000000321"
+        },
+        "body": {
+          "command_id": "00000000-0000-0000-0000-000000003990",
+          "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+          "expected_head": "11",
+          "operation": {
+            "kind": "SetRuleGrant",
+            "value": {
+              "accounts": [
+                "00000000-0000-0000-0000-000000000010"
+              ],
+              "conditions": [],
+              "id": "00000000-0000-0000-0000-000000004650",
+              "operation_kinds": [
+                "Category"
+              ],
+              "revision": {
+                "identity": "00000000-0000-0000-0000-000000004620",
+                "prior": "00000000-0000-0000-0000-000000004620",
+                "version": 2
+              },
+              "rule_id": "00000000-0000-0000-0000-000000004610",
+              "rule_version": 1
+            }
+          },
+          "protocol_version": 1
+        }
+      }
+    },
+    "response": {
+      "kind": "Result",
+      "value": {
+        "command_id": "00000000-0000-0000-0000-000000003990",
+        "commit": "12",
+        "digest": "7c0f974a3bfa4e97720535853e3b9616fb4f5d453c447af5dd4dd46e7083b0bf",
+        "effects": {
+          "accounts": [
+            "00000000-0000-0000-0000-000000000010"
+          ],
+          "amounts": [],
+          "invalidations": [],
+          "records": [
+            "00000000-0000-0000-0000-000000004650"
+          ]
+        },
+        "health": [
+          "healthy"
+        ],
+        "rule_runs": [],
+        "state": "Committed"
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "Directory",
+      "value": {
+        "page_cursor": null
+      }
+    },
+    "response": {
+      "kind": "Directory",
+      "value": {
+        "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+        "entries": [
+          {
+            "kind": "Unit",
+            "value": {
+              "exponent": 2,
+              "kind": "Currency",
+              "native_code": "USD",
+              "unit_id": "00000000-0000-0000-0000-000000000001"
+            }
+          },
+          {
+            "kind": "Component",
+            "value": {
+              "account_class": "Asset",
+              "account_id": "00000000-0000-0000-0000-000000000010",
+              "component_id": "00000000-0000-0000-0000-000000000011",
+              "display_name": "Synthetic checking",
+              "lifecycle": "Open",
+              "unit_id": "00000000-0000-0000-0000-000000000001"
+            }
+          },
+          {
+            "kind": "Component",
+            "value": {
+              "account_class": "Expense",
+              "account_id": "00000000-0000-0000-0000-000000000050",
+              "component_id": "00000000-0000-0000-0000-000000000051",
+              "display_name": "Synthetic dining",
+              "lifecycle": "Open",
+              "unit_id": "00000000-0000-0000-0000-000000000001"
+            }
+          },
+          {
+            "kind": "Organization",
+            "value": {
+              "field": "Category",
+              "id": "00000000-0000-0000-0000-000000000641",
+              "parent": null,
+              "text": "Synthetic groceries"
+            }
+          },
+          {
+            "kind": "Organization",
+            "value": {
+              "field": "Category",
+              "id": "00000000-0000-0000-0000-000000000642",
+              "parent": null,
+              "text": "Synthetic dining"
+            }
+          },
+          {
+            "kind": "Organization",
+            "value": {
+              "field": "Category",
+              "id": "00000000-0000-0000-0000-000000000643",
+              "parent": null,
+              "text": "Synthetic household"
+            }
+          }
+        ],
+        "health": [
+          "healthy"
+        ],
+        "next_cursor": null,
+        "processed_head": "12",
+        "query_semantics_version": 1,
+        "selection_policy_version": 1,
+        "through_commit": "12",
+        "unit_catalog_version": 1
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "Query",
+      "value": {
+        "kind": "QueryRules",
+        "value": {
+          "basis": {
+            "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+            "effective_scope": {
+              "basis": "Effective",
+              "end": "2026-11-15",
+              "start": null
+            },
+            "evaluation_instant": "2026-11-15T12:00:00Z",
+            "query_semantics_version": 1,
+            "selection_policy_version": 1,
+            "through_commit": "12",
+            "unit_catalog_version": 1
+          },
+          "listing": "Rules",
+          "page_cursor": null
+        }
+      }
+    },
+    "response": {
+      "kind": "Query",
+      "value": {
+        "basis": {
+          "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+          "effective_scope": {
+            "basis": "Effective",
+            "end": "2026-11-15",
+            "start": null
+          },
+          "evaluation_instant": "2026-11-15T12:00:00Z",
+          "query_semantics_version": 1,
+          "selection_policy_version": 1,
+          "through_commit": "12",
+          "unit_catalog_version": 1
+        },
+        "health": [
+          "healthy"
+        ],
+        "output": {
+          "kind": "Rules",
+          "value": {
+            "grants": [],
+            "next_cursor": null,
+            "rules": [
+              {
+                "adopted_value": "00000000-0000-0000-0000-000000000642",
+                "field": "Category",
+                "id": "00000000-0000-0000-0000-000000004600",
+                "predicate": [
+                  {
+                    "name": "memo",
+                    "value": {
+                      "state": "Known",
+                      "value": "SYNTHETIC STALL"
+                    }
+                  }
+                ],
+                "priority": 10,
+                "revision": {
+                  "identity": "00000000-0000-0000-0000-000000004600",
+                  "prior": null,
+                  "version": 1
+                },
+                "scope": {
+                  "kind": "Account",
+                  "value": "00000000-0000-0000-0000-000000000010"
+                }
+              },
+              {
+                "adopted_value": "00000000-0000-0000-0000-000000000643",
+                "field": "Category",
+                "id": "00000000-0000-0000-0000-000000004630",
+                "predicate": [
+                  {
+                    "name": "description",
+                    "value": {
+                      "state": "Known",
+                      "value": "SYNTHETIC MARKET"
+                    }
+                  }
+                ],
+                "priority": 10,
+                "revision": {
+                  "identity": "00000000-0000-0000-0000-000000004610",
+                  "prior": "00000000-0000-0000-0000-000000004610",
+                  "version": 2
+                },
+                "scope": {
+                  "kind": "Account",
+                  "value": "00000000-0000-0000-0000-000000000010"
+                }
+              },
+              {
+                "adopted_value": "00000000-0000-0000-0000-000000000643",
+                "field": "Category",
+                "id": "00000000-0000-0000-0000-000000004640",
+                "predicate": [
+                  {
+                    "name": "description",
+                    "value": {
+                      "state": "Known",
+                      "value": "SYNTHETIC MARKET"
+                    }
+                  }
+                ],
+                "priority": 20,
+                "revision": {
+                  "identity": "00000000-0000-0000-0000-000000004640",
+                  "prior": null,
+                  "version": 1
+                },
+                "scope": {
+                  "kind": "Account",
+                  "value": "00000000-0000-0000-0000-000000000010"
+                }
+              }
+            ]
+          }
+        },
+        "processed_head": "12"
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "Query",
+      "value": {
+        "kind": "QueryRules",
+        "value": {
+          "basis": {
+            "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+            "effective_scope": {
+              "basis": "Effective",
+              "end": "2026-11-15",
+              "start": null
+            },
+            "evaluation_instant": "2026-11-15T12:00:00Z",
+            "query_semantics_version": 1,
+            "selection_policy_version": 1,
+            "through_commit": "12",
+            "unit_catalog_version": 1
+          },
+          "listing": "Grants",
+          "page_cursor": null
+        }
+      }
+    },
+    "response": {
+      "kind": "Query",
+      "value": {
+        "basis": {
+          "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+          "effective_scope": {
+            "basis": "Effective",
+            "end": "2026-11-15",
+            "start": null
+          },
+          "evaluation_instant": "2026-11-15T12:00:00Z",
+          "query_semantics_version": 1,
+          "selection_policy_version": 1,
+          "through_commit": "12",
+          "unit_catalog_version": 1
+        },
+        "health": [
+          "healthy"
+        ],
+        "output": {
+          "kind": "Rules",
+          "value": {
+            "grants": [
+              {
+                "accounts": [
+                  "00000000-0000-0000-0000-000000000010"
+                ],
+                "conditions": [],
+                "id": "00000000-0000-0000-0000-000000004650",
+                "operation_kinds": [
+                  "Category"
+                ],
+                "revision": {
+                  "identity": "00000000-0000-0000-0000-000000004620",
+                  "prior": "00000000-0000-0000-0000-000000004620",
+                  "version": 2
+                },
+                "rule_id": "00000000-0000-0000-0000-000000004610",
+                "rule_version": 1
+              }
+            ],
+            "next_cursor": null,
+            "rules": []
+          }
+        },
+        "processed_head": "12"
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "Query",
+      "value": {
+        "kind": "QueryHistory",
+        "value": {
+          "basis": {
+            "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+            "effective_scope": {
+              "basis": "Effective",
+              "end": "2026-11-15",
+              "start": null
+            },
+            "evaluation_instant": "2026-11-15T12:00:00Z",
+            "query_semantics_version": 1,
+            "selection_policy_version": 1,
+            "through_commit": "12",
+            "unit_catalog_version": 1
+          },
+          "filter": {
+            "accounts": [],
+            "categories": [],
+            "components": [],
+            "dates": {
+              "basis": "Effective",
+              "end": null,
+              "start": null
+            },
+            "listing": "Legs",
+            "page_cursor": null,
+            "parties": [],
+            "tags": []
+          }
+        }
+      }
+    },
+    "response": {
+      "kind": "Query",
+      "value": {
+        "basis": {
+          "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+          "effective_scope": {
+            "basis": "Effective",
+            "end": "2026-11-15",
+            "start": null
+          },
+          "evaluation_instant": "2026-11-15T12:00:00Z",
+          "query_semantics_version": 1,
+          "selection_policy_version": 1,
+          "through_commit": "12",
+          "unit_catalog_version": 1
+        },
+        "health": [
+          "healthy"
+        ],
+        "output": {
+          "kind": "History",
+          "value": {
+            "balances": [],
+            "basis": {
+              "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+              "effective_scope": {
+                "basis": "Effective",
+                "end": "2026-11-15",
+                "start": null
+              },
+              "evaluation_instant": "2026-11-15T12:00:00Z",
+              "query_semantics_version": 1,
+              "selection_policy_version": 1,
+              "through_commit": "12",
+              "unit_catalog_version": 1
+            },
+            "incomplete_buckets": [
+              {
+                "accounts": [
+                  "00000000-0000-0000-0000-000000000010"
+                ],
+                "missing_inputs": [
+                  "incomplete_coverage"
+                ],
+                "scope": {
+                  "basis": "Effective",
+                  "end": null,
+                  "start": null
+                }
+              },
+              {
+                "accounts": [
+                  "00000000-0000-0000-0000-000000000050"
+                ],
+                "missing_inputs": [
+                  "incomplete_coverage"
+                ],
+                "scope": {
+                  "basis": "Effective",
+                  "end": null,
+                  "start": null
+                }
+              }
+            ],
+            "items": [
+              {
+                "account": "00000000-0000-0000-0000-000000000010",
+                "amount": {
+                  "state": "Known",
+                  "value": {
+                    "coefficient": "-18",
+                    "scale": 0,
+                    "unit_id": "00000000-0000-0000-0000-000000000001"
+                  }
+                },
+                "effective": {
+                  "civil": "2026-11-03",
+                  "kind": "Date",
+                  "original_text": "2026-11-03"
+                },
+                "evidence": [
+                  "00000000-0000-0000-0000-000000004200"
+                ],
+                "leg": "00000000-0000-0000-0000-000000004301",
+                "organization": [
+                  "00000000-0000-0000-0000-000000004640",
+                  "c18886b1-6f6d-8528-82b4-e68717487c59"
+                ],
+                "posting": {
+                  "civil": "2026-11-03",
+                  "kind": "Date",
+                  "original_text": "2026-11-03"
+                },
+                "values": {
+                  "category": {
+                    "kind": "Known",
+                    "value": {
+                      "tier": "AccountRule",
+                      "value": {
+                        "kind": "Reference",
+                        "value": "00000000-0000-0000-0000-000000000643"
+                      }
+                    }
+                  },
+                  "description": {
+                    "state": "Known",
+                    "value": "SYNTHETIC MARKET"
+                  },
+                  "party": {
+                    "kind": "Unknown"
+                  },
+                  "tags": {
+                    "kind": "Unknown"
+                  }
+                }
+              },
+              {
+                "account": "00000000-0000-0000-0000-000000000010",
+                "amount": {
+                  "state": "Known",
+                  "value": {
+                    "coefficient": "-26",
+                    "scale": 0,
+                    "unit_id": "00000000-0000-0000-0000-000000000001"
+                  }
+                },
+                "effective": {
+                  "civil": "2026-11-06",
+                  "kind": "Date",
+                  "original_text": "2026-11-06"
+                },
+                "evidence": [
+                  "00000000-0000-0000-0000-000000004210"
+                ],
+                "leg": "00000000-0000-0000-0000-000000004311",
+                "organization": [
+                  "00000000-0000-0000-0000-000000004640",
+                  "b5660ddb-c5cb-812b-829f-73d60d070c60"
+                ],
+                "posting": {
+                  "civil": "2026-11-06",
+                  "kind": "Date",
+                  "original_text": "2026-11-06"
+                },
+                "values": {
+                  "category": {
+                    "kind": "Known",
+                    "value": {
+                      "tier": "AccountRule",
+                      "value": {
+                        "kind": "Reference",
+                        "value": "00000000-0000-0000-0000-000000000643"
+                      }
+                    }
+                  },
+                  "description": {
+                    "state": "Known",
+                    "value": "SYNTHETIC MARKET"
+                  },
+                  "party": {
+                    "kind": "Unknown"
+                  },
+                  "tags": {
+                    "kind": "Unknown"
+                  }
+                }
+              }
+            ],
+            "manual_observations": [],
+            "next_cursor": null,
+            "ownership_effects": [],
+            "unknown_date_bucket": []
+          }
+        },
+        "processed_head": "12"
+      }
+    }
+  }
+]

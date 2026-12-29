@@ -28,6 +28,8 @@ struct CurrentsApp: App {
     @State private var newName = ""
     @State private var organization: OrganizationModel
     @State private var organizing = false
+    @State private var rules: RulesModel
+    @State private var ruling = false
     @State private var imports: ImportModel
     @State private var importing = false
     @State private var importedRows: ImportedRowsModel
@@ -92,6 +94,7 @@ struct CurrentsApp: App {
         ))
         _accounts = State(initialValue: AccountSetupModel(read: read, directory: directory, flow: commands, newID: newRecordID))
         _organization = State(initialValue: OrganizationModel(directory: directory, flow: commands))
+        _rules = State(initialValue: RulesModel(read: read, directory: directory, flow: commands, newID: newRecordID))
         _imports = State(initialValue: ImportModel(read: read, directory: directory, flow: commands, newID: newRecordID))
         _importedRows = State(initialValue: ImportedRowsModel(
             read: read, directory: directory, flow: commands, newID: newRecordID
@@ -143,6 +146,7 @@ struct CurrentsApp: App {
                         await register.load()
                         organization.reselect(from: register)
                     }
+                    if await rules.afterCommand() { await register.load() }
                     await setup.afterCommand()
                     if await accounts.afterCommand() { await positions.load(effectiveEnd: today) }
                     await imports.afterCommand()
@@ -161,10 +165,11 @@ struct CurrentsApp: App {
                 await accounts.loadCatalog(effectiveEnd: today)
             }
             // The Adopt as Loan Payment sheet, the planning editor, the New
-            // Account sheet and the Organize sheet show their own refusals.
+            // Account sheet, the Organize sheet and the Rules sheet show their
+            // own refusals.
             .sheet(isPresented: Binding {
                 commands.state != .idle && importedRows.loanPayment == nil && planning.editor == nil
-                    && !addingAccount && !organizing
+                    && !addingAccount && !organizing && !ruling
             } set: {
                 if !$0 { _ = commands.close() }
             }) {
@@ -173,6 +178,16 @@ struct CurrentsApp: App {
             .sheet(isPresented: $organizing) {
                 OrganizeView(model: organization, flow: commands, directory: directory.reading.value) { legName($0) } close: {
                     organizing = false
+                }
+            }
+            .sheet(isPresented: $ruling) {
+                RulesView(model: rules, flow: commands, directory: directory.reading.value) { legName($0) } perform: { action in
+                    Task {
+                        await read(after: action)
+                        await rules.load(effectiveEnd: today)
+                    }
+                } close: {
+                    ruling = false
                 }
             }
         }
@@ -216,6 +231,8 @@ struct CurrentsApp: App {
                     Task { await reconciliation.open(account: account, effectiveEnd: today) }
                 }
                 .disabled(selectedAccount == nil || commands.state != .idle)
+                Button("Rules…") { openRules(from: nil) }
+                    .disabled(directory.reading.value == nil || setup.needed || commands.state != .idle)
                 Button("Import File…") {
                     importing = true
                     Task { await imports.loadFormats(effectiveEnd: today) }
@@ -313,6 +330,8 @@ struct CurrentsApp: App {
             } organize: { legs in
                 organization.legs = register.legs(legs)
                 organizing = true
+            } makeRule: { leg in
+                openRules(from: leg)
             }
         } else if selection == .reports {
             ReportsView(model: reports, accounts: directory.reading.value?.accounts ?? [], today: reportEnd) { action in
@@ -429,6 +448,14 @@ struct CurrentsApp: App {
         await directory.load()
         await positions.load(effectiveEnd: today)
         await accounts.loadCatalog(effectiveEnd: today)
+    }
+
+    /// Opens the Rules sheet, with a new rule from `leg` when one is given,
+    /// and reads the rules and grants.
+    private func openRules(from leg: UUID?) {
+        rules.leg = leg.flatMap { register.legs([$0]).first }
+        ruling = true
+        Task { await rules.load(effectiveEnd: today) }
     }
 
     /// A leg's register row, or its ID when the register does not list it.

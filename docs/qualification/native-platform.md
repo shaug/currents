@@ -62,7 +62,8 @@ tests` JSON, rejects missing/skipped/failed or duplicate test cases, and require
 `cur_037_history_register()`, `cur_037_history_reports()`,
 `cur_037_report_paging()`, `cur_037_history_trends()`, `cur_038_setup()`,
 `cur_038_accounts()`, `cur_038_internal_accounts()`,
-`cur_038_account_revisions()`, `cur_038_organization()`, `cur_038_import()`,
+`cur_038_account_revisions()`, `cur_038_organization()`, `cur_038_rules()`,
+`cur_038_import()`,
 `cur_038_adoption()`, `cur_038_loan_payment()`, `cur_038_manual_values()`,
 `cur_038_forecast()`, `cur_038_planning()`, `cur_038_reconciliation()`,
 `cur_038_investments()`, `cur_038_backup_host()`, `cur_038_backup_helper()`
@@ -390,6 +391,20 @@ refuses, keeps the editor's rows and the refusal and sends no `Submit`; 60.00
 and 40.00 sends `Amounts` with both portions, and the register shows the
 split. A party preview's sheet lines give its count of two party changes and
 name both legs. It opens no dataset.
+`cur_038_rules()` in `native/Tests/RulesTests.swift` replays
+`fixtures/native/v1/rules-journey.json`, which `cur_038_rules_fixture`
+records on two checking legs whose source describes both as "SYNTHETIC
+MARKET", the first also matched by the owner's rule at priority 10, with the
+fixture's command and record IDs and a fake helper that approves. The Rules
+list reads the `Rules` and `Grants` listings at one basis. `RulesModel`
+makes a rule from the second leg with one `Preview` of `SetRule` whose
+predicate is that description, and one `Submit`; the sheet lines give one
+conflict and name the first leg. Granting the rule sends `SetRuleGrant` with
+its version and checking. Changing its value sends `SetRule` whose revision
+names the listed revision as prior and keeps its scope, priority, predicate
+and field. A copy at priority 20 sends `SetRule` with a new rule ID and no
+prior. Revoke sends the grant's revoking revision, and the list then shows
+the grant as revoked. It opens no dataset.
 `cur_038_account_revisions()` in the same file replays
 `fixtures/native/v1/account-revisions-journey.json`, which
 `cur_038_account_revisions_fixture` records on a dataset with "Synthetic
