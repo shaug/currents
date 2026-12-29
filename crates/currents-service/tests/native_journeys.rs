@@ -1314,7 +1314,9 @@ const NAME_PARTY: u32 = 3940;
 /// register, sets "Synthetic groceries" on the first two legs, undoes it,
 /// splits the 100-dollar leg 60 and 30, which the owner refuses, then 60
 /// and 40, and previews "Synthetic grocer" as the first two legs' party.
-/// It reads the directory and the register after each commit.
+/// It reads the directory and the register after each commit. The app's
+/// own split check sends no 60 and 30 split, so its test skips that
+/// command.
 async fn organization_journey(path: &Path) -> Vec<Value> {
     use OrganizationFieldV1::{Category, Party};
     let legs = [
@@ -2160,9 +2162,9 @@ fn monthly(n: u32, kind: &str, dollars: i128, day: u8, legs: &[(u32, i128)]) -> 
 /// 100 to savings on the 20th, spending of 300 on checking in January and a
 /// scenario of all three, and December's rent matches the rent's December
 /// occurrence. On 1 January the app reads the directory and the listings,
-/// runs one month and saves it, reads them again and runs 12 months. After
-/// January's rent is adopted, on 1 February it reads them again and compares
-/// the saved run.
+/// runs one month and saves it, reads them again and runs 3 months, then
+/// 12 months. After January's rent is adopted, on 1 February it reads them
+/// again and compares the saved run.
 async fn forecast_journey(path: &Path) -> Vec<Value> {
     use ObservationKind::{Balance, Movement};
     let observations = [
@@ -2257,6 +2259,7 @@ async fn forecast_journey(path: &Path) -> Vec<Value> {
     page = directory(&f, &mut pairs).await;
     basis = read_basis_on(&page, "2027-01-01");
     planning(&f, &mut pairs, &basis).await;
+    run(&f, &mut pairs, &basis, 3).await;
     run(&f, &mut pairs, &basis, 12).await;
     let paid = OperationV1::AdoptActivity(spent(JANUARY_RENT, -1_200, "2027-01-15"));
     submit(&mut f, 40_040, paid).await;
@@ -2578,28 +2581,34 @@ async fn account_revisions_journey() -> Vec<Value> {
     pairs
 }
 
-/// The manual journey's commands: the unrecorded setup and house, then the
-/// appraisal, its correction and a value of unknown share, each with its
-/// observation ID next.
+/// The manual journey's commands: the unrecorded setup, house and car loan,
+/// then the house's appraisal, its correction and a value of unknown share,
+/// and the car loan's payoff quote and its correction, each with its
+/// observation ID next. The house's component is `HOUSE + 2` and the car
+/// loan's `CAR_LOAN + 2`.
 const MANUAL_SETUP: u32 = 4500;
 const HOUSE: u32 = 4510;
 const APPRAISAL: u32 = 4520;
 const REAPPRAISAL: u32 = 4530;
 const UNKNOWN_SHARE: u32 = 4540;
+const CAR_LOAN: u32 = 4550;
+const PAYOFF: u32 = 4560;
+const REPAYOFF: u32 = 4570;
 
 /// The app's `RecordManualPosition` as command `n`, with observation
-/// `n + 1`: `cents` on the house as of `day` by `method` with `share`,
+/// `n + 1`: `cents` on `component` as of `day` by `method` with `share`,
 /// replacing command `prior`'s observation when it names one.
 fn manual_value(
     n: u32,
     prior: Option<u32>,
+    component: u32,
     (cents, day, method): (i128, &str, &str),
     share: SourceValue<Fraction>,
 ) -> OperationV1 {
     OperationV1::RecordManualPosition(ManualPositionV1 {
         id: fixture::id(n + 1),
         prior_observation: prior.map(|prior| fixture::id(prior + 1)),
-        component: fixture::id(HOUSE + 2),
+        component: fixture::id(component),
         amount: Amount::new(cents, 2, fixture::id(MANUAL_SETUP + 3)).unwrap(),
         as_of: fixture::date(day),
         method: method.into(),
@@ -2608,11 +2617,16 @@ fn manual_value(
     })
 }
 
-/// The app's read of the house's values at `basis`.
-async fn manual_values(f: &support::Fixture, pairs: &mut Vec<Value>, basis: &ReadBasis) {
+/// The app's read of `component`'s values at `basis`.
+async fn manual_values(
+    f: &support::Fixture,
+    pairs: &mut Vec<Value>,
+    component: u32,
+    basis: &ReadBasis,
+) {
     let filter = json!({
         "listing": "ManualObservations", "accounts": [],
-        "components": [fixture::id::<RecordId>(HOUSE + 2)], "parties": [], "categories": [],
+        "components": [fixture::id::<RecordId>(component)], "parties": [], "categories": [],
         "tags": [], "page_cursor": null, "dates": {"start": null, "end": null, "basis": "Effective"}
     });
     query(f, pairs, basis, "QueryHistory", json!({"filter": filter})).await;
@@ -2620,12 +2634,16 @@ async fn manual_values(f: &support::Fixture, pairs: &mut Vec<Value>, basis: &Rea
 
 /// The manual journey on a dataset set up in New York with EUR and USD,
 /// with "Synthetic house", an External USD asset the household owns half
-/// of. The app reads the directory and the house's values, records
-/// 450,000.00 as of 1 November by "Synthetic appraisal" with share 1/2,
-/// and reads them again. It corrects that value to 440,000.00, reads them
-/// again and reads them at the basis before the correction. Last, it
-/// records 445,000.00 as of 10 November by "Synthetic estimate" with an
-/// unknown share, and reads them again.
+/// of, and "Synthetic car loan", an External USD liability it owns in full.
+/// The app reads the directory and the house's values, records 450,000.00
+/// as of 1 November by "Synthetic appraisal" with share 1/2, and reads them
+/// again. It corrects that value to 440,000.00, reads them again and reads
+/// them at the basis before the correction. It records 445,000.00 as of
+/// 10 November by "Synthetic estimate" with an unknown share, and reads
+/// them again. Last, it reads the car loan's values, records 12,000.00 as
+/// of 1 November by "Synthetic payoff quote" with share 1, corrects it to
+/// 11,800.00, and reads them at each step and at the basis before the
+/// correction.
 async fn manual_journey() -> Vec<Value> {
     let mut f = support::Fixture::with_planner(Arc::new(DomainPlanner)).await;
     f.host.every_record.store(true, SeqCst);
@@ -2634,34 +2652,60 @@ async fn manual_journey() -> Vec<Value> {
     let half = Fraction::new(1, 2).unwrap();
     let mut house = account(HOUSE + 1, MANUAL_SETUP + 3, "Synthetic house", &[]);
     house.ownership.share = half;
+    let mut loan = account(CAR_LOAN + 1, MANUAL_SETUP + 3, "Synthetic car loan", &[]);
+    loan.catalog.account_class = AccountClass::Liability;
+    loan.catalog.normal_sign = NormalSign::Credit;
     let setup = define(MANUAL_SETUP, "America/New_York");
     submit(&mut f, MANUAL_SETUP.into(), setup).await;
     submit(&mut f, HOUSE.into(), OperationV1::SetAccountCatalog(house)).await;
+    submit(
+        &mut f,
+        CAR_LOAN.into(),
+        OperationV1::SetAccountCatalog(loan),
+    )
+    .await;
     let mut pairs = vec![];
+    let home = HOUSE + 2;
     let page = directory(&f, &mut pairs).await;
-    manual_values(&f, &mut pairs, &read_basis(&page)).await;
+    manual_values(&f, &mut pairs, home, &read_basis(&page)).await;
     let appraisal = (45_000_000, "2026-11-01", "Synthetic appraisal");
-    let first = manual_value(APPRAISAL, None, appraisal, SourceValue::Known(half));
+    let first = manual_value(APPRAISAL, None, home, appraisal, SourceValue::Known(half));
     command(&f, &mut pairs, &page, APPRAISAL, first).await;
     let page = directory(&f, &mut pairs).await;
     let appraised = read_basis(&page);
-    manual_values(&f, &mut pairs, &appraised).await;
+    manual_values(&f, &mut pairs, home, &appraised).await;
     let corrected = (44_000_000, "2026-11-01", "Synthetic appraisal");
     let correction = manual_value(
         REAPPRAISAL,
         Some(APPRAISAL),
+        home,
         corrected,
         SourceValue::Known(half),
     );
     command(&f, &mut pairs, &page, REAPPRAISAL, correction).await;
     let page = directory(&f, &mut pairs).await;
-    manual_values(&f, &mut pairs, &read_basis(&page)).await;
-    manual_values(&f, &mut pairs, &appraised).await;
+    manual_values(&f, &mut pairs, home, &read_basis(&page)).await;
+    manual_values(&f, &mut pairs, home, &appraised).await;
     let estimate = (44_500_000, "2026-11-10", "Synthetic estimate");
-    let unknown = manual_value(UNKNOWN_SHARE, None, estimate, SourceValue::Unknown);
+    let unknown = manual_value(UNKNOWN_SHARE, None, home, estimate, SourceValue::Unknown);
     command(&f, &mut pairs, &page, UNKNOWN_SHARE, unknown).await;
     let page = directory(&f, &mut pairs).await;
-    manual_values(&f, &mut pairs, &read_basis(&page)).await;
+    manual_values(&f, &mut pairs, home, &read_basis(&page)).await;
+
+    let (debt, full) = (CAR_LOAN + 2, SourceValue::Known(Fraction::ONE));
+    manual_values(&f, &mut pairs, debt, &read_basis(&page)).await;
+    let quote = (1_200_000, "2026-11-01", "Synthetic payoff quote");
+    let first = manual_value(PAYOFF, None, debt, quote, full.clone());
+    command(&f, &mut pairs, &page, PAYOFF, first).await;
+    let page = directory(&f, &mut pairs).await;
+    let quoted = read_basis(&page);
+    manual_values(&f, &mut pairs, debt, &quoted).await;
+    let requote = (1_180_000, "2026-11-01", "Synthetic payoff quote");
+    let correction = manual_value(REPAYOFF, Some(PAYOFF), debt, requote, full);
+    command(&f, &mut pairs, &page, REPAYOFF, correction).await;
+    let page = directory(&f, &mut pairs).await;
+    manual_values(&f, &mut pairs, debt, &read_basis(&page)).await;
+    manual_values(&f, &mut pairs, debt, &quoted).await;
     pairs
 }
 

@@ -138,7 +138,7 @@ public final class LoanPaymentForm {
 /// An exact decimal as the engine writes an amount: a coefficient and a
 /// scale with no trailing zeros after the point. Sums are exact, or nil
 /// past `Int`'s range.
-struct ExactDecimal {
+struct ExactDecimal: Equatable {
     let coefficient: Int
     let scale: Int
 

@@ -763,9 +763,10 @@ async fn cur_038_dataset_query() {
         "basis.effective_scope",
     );
 
-    // A revision of P that reports in EUR: the answer at the new head names
-    // P at the revision's version and EUR, and the answer at the earlier
-    // basis is unchanged.
+    // Two revisions of P that report in EUR: the answer at the new head
+    // names EUR and still names version 1 of P, the `DatasetPolicyV1`
+    // version `AdoptActivity` accepts, not revision 2. The answer at the
+    // earlier basis is unchanged.
     let revision = SetDatasetPolicyV1 {
         policy_id: fixture::id(POLICY),
         prior_version: None,
@@ -782,19 +783,26 @@ async fn cur_038_dataset_query() {
             basis: dated(&f, defined),
         }),
     };
-    submit(&mut f, 2, OperationV1::SetDatasetPolicy(revision)).await;
-    let state = f.state();
-    let [revised] = state
-        .records()
-        .of::<DatasetPolicyRevisionV1>()
-        .collect::<Vec<_>>()[..]
-    else {
-        panic!("one revision")
+    submit(&mut f, 2, OperationV1::SetDatasetPolicy(revision.clone())).await;
+    let second = SetDatasetPolicyV1 {
+        prior_version: Some(1),
+        reporting_currency: Some(PolicyChangeV1 {
+            value: SourceValue::Known(fixture::id(EUR)),
+            basis: dated(&f, head(&f)),
+        }),
+        ..revision
     };
+    submit(&mut f, 3, OperationV1::SetDatasetPolicy(second)).await;
+    let state = f.state();
+    let versions: BTreeSet<u32> = (state.records().of::<DatasetPolicyRevisionV1>())
+        .map(|revised| revised.version)
+        .collect();
+    assert_eq!(versions, BTreeSet::from([1, 2]));
     let mut after = first.clone();
-    after.dataset_policy.version = revised.version;
     after.reporting_currency = SourceValue::Known(fixture::id(EUR));
-    assert_eq!(dataset(&f, head(&f)).await.unwrap(), after);
+    let answer = dataset(&f, head(&f)).await.unwrap();
+    assert_eq!(answer.dataset_policy.version, 1);
+    assert_eq!(answer, after);
     assert_eq!(dataset(&f, defined).await.unwrap(), first);
 
     // A session that reads one account, as an MCP session under an agent

@@ -75,6 +75,22 @@ private func object(_ data: Data) -> NSDictionary? {
     #expect(sent.filter { $0["kind"] as? String == "Submit" }.count == 1)
     #expect(model.plan.value?.runs.map(\.id) == [month.run.id])
 
+    // Three months send one `RunForecast` from 1 January for 3 months, and
+    // the view shows 91 days to 1 April under the one-month run's
+    // assumption.
+    model.months = 3
+    await model.run()
+    sent = await link.requests.compactMap(object)
+    let three = sent.last(where: { $0.value(forKeyPath: "value.kind") as? String == "RunForecast" })
+    #expect(three?.value(forKeyPath: "value.value.start") as? String == "2027-01-01")
+    #expect(three?.value(forKeyPath: "value.value.months") as? Int == 3)
+    let quarter = try #require(model.result?.value)
+    #expect(quarter.accounts.map(\.name) == ["Synthetic checking"])
+    #expect(quarter.accounts.first?.days.count == 91)
+    #expect(quarter.accounts.first?.minimum == "-1700.00 USD on 2027-03-20")
+    #expect(quarter.coverage == ["Partial from 2027-01-01 to 2027-04-01"])
+    #expect(quarter.assumptions == month.assumptions)
+
     // Twelve months show the omitted account and the unresolved match the
     // answer lists.
     model.months = 12
