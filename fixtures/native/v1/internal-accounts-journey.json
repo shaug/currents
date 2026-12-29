@@ -1,0 +1,543 @@
+[
+  {
+    "request": {
+      "kind": "Directory",
+      "value": {
+        "page_cursor": null
+      }
+    },
+    "response": {
+      "kind": "Directory",
+      "value": {
+        "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+        "entries": [
+          {
+            "kind": "Unit",
+            "value": {
+              "exponent": 2,
+              "kind": "Currency",
+              "native_code": "EUR",
+              "unit_id": "00000000-0000-0000-0000-000000005202"
+            }
+          },
+          {
+            "kind": "Unit",
+            "value": {
+              "exponent": 2,
+              "kind": "Currency",
+              "native_code": "USD",
+              "unit_id": "00000000-0000-0000-0000-000000005203"
+            }
+          }
+        ],
+        "health": [
+          "healthy"
+        ],
+        "next_cursor": null,
+        "processed_head": "1",
+        "query_semantics_version": 1,
+        "selection_policy_version": 1,
+        "through_commit": "1",
+        "unit_catalog_version": 1
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "Preview",
+      "value": {
+        "command_id": "00000000-0000-0000-0000-000000005210",
+        "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+        "expected_head": "1",
+        "operation": {
+          "kind": "SetAccountCatalog",
+          "value": {
+            "catalog": {
+              "account_class": "Expense",
+              "account_id": "00000000-0000-0000-0000-000000005211",
+              "aliases": [],
+              "component_id": "00000000-0000-0000-0000-000000005212",
+              "display_name": "Synthetic dining",
+              "lifecycle": "Open",
+              "normal_sign": "Debit",
+              "unit_id": "00000000-0000-0000-0000-000000005203"
+            },
+            "origin": {
+              "kind": "Internal",
+              "value": {
+                "created_at": {
+                  "civil": "2026-01-01",
+                  "kind": "Date",
+                  "original_text": "2026-01-01"
+                },
+                "role": "ExpenseFlow"
+              }
+            },
+            "overlaps": [],
+            "ownership": {
+              "account_id": "00000000-0000-0000-0000-000000005211",
+              "share": {
+                "denominator": "1",
+                "numerator": "1"
+              }
+            },
+            "prior_revision": null,
+            "revision_id": "00000000-0000-0000-0000-000000005213"
+          }
+        },
+        "protocol_version": 1
+      }
+    },
+    "response": {
+      "kind": "Preview",
+      "value": {
+        "approval_scope": {
+          "accounts": [
+            "00000000-0000-0000-0000-000000005211"
+          ],
+          "operation": "Catalog"
+        },
+        "closure_digest": "6f1736f37169c1eb0c112fe53889fecaa20e8c99972fee76f33141d5fdd6bd52",
+        "conflicts": [],
+        "conflicts_count": "0",
+        "digest": "b7898c3a70c3db3a8a8de7911ff6ee9d188f900bc0ffa39d609898282c239368",
+        "effects": {
+          "accounts": [
+            "00000000-0000-0000-0000-000000005211"
+          ],
+          "amounts": [],
+          "invalidations": [
+            "00000000-0000-0000-0000-000000005212"
+          ],
+          "records": [
+            "00000000-0000-0000-0000-000000005212",
+            "00000000-0000-0000-0000-000000005213"
+          ]
+        },
+        "expected_head": "1",
+        "party_changes": [],
+        "party_changes_count": "0",
+        "skipped": [],
+        "skipped_count": "0",
+        "warnings": []
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "Submit",
+      "value": {
+        "authorization": {
+          "approval": "helper",
+          "capability": "",
+          "session": "00000000-0000-0000-0000-000000000321"
+        },
+        "body": {
+          "command_id": "00000000-0000-0000-0000-000000005210",
+          "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+          "expected_head": "1",
+          "operation": {
+            "kind": "SetAccountCatalog",
+            "value": {
+              "catalog": {
+                "account_class": "Expense",
+                "account_id": "00000000-0000-0000-0000-000000005211",
+                "aliases": [],
+                "component_id": "00000000-0000-0000-0000-000000005212",
+                "display_name": "Synthetic dining",
+                "lifecycle": "Open",
+                "normal_sign": "Debit",
+                "unit_id": "00000000-0000-0000-0000-000000005203"
+              },
+              "origin": {
+                "kind": "Internal",
+                "value": {
+                  "created_at": {
+                    "civil": "2026-01-01",
+                    "kind": "Date",
+                    "original_text": "2026-01-01"
+                  },
+                  "role": "ExpenseFlow"
+                }
+              },
+              "overlaps": [],
+              "ownership": {
+                "account_id": "00000000-0000-0000-0000-000000005211",
+                "share": {
+                  "denominator": "1",
+                  "numerator": "1"
+                }
+              },
+              "prior_revision": null,
+              "revision_id": "00000000-0000-0000-0000-000000005213"
+            }
+          },
+          "protocol_version": 1
+        }
+      }
+    },
+    "response": {
+      "kind": "Result",
+      "value": {
+        "command_id": "00000000-0000-0000-0000-000000005210",
+        "commit": "2",
+        "digest": "b7898c3a70c3db3a8a8de7911ff6ee9d188f900bc0ffa39d609898282c239368",
+        "effects": {
+          "accounts": [
+            "00000000-0000-0000-0000-000000005211"
+          ],
+          "amounts": [],
+          "invalidations": [
+            "00000000-0000-0000-0000-000000005212"
+          ],
+          "records": [
+            "00000000-0000-0000-0000-000000005212",
+            "00000000-0000-0000-0000-000000005213"
+          ]
+        },
+        "health": [
+          "healthy"
+        ],
+        "rule_runs": [],
+        "state": "Committed"
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "Directory",
+      "value": {
+        "page_cursor": null
+      }
+    },
+    "response": {
+      "kind": "Directory",
+      "value": {
+        "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+        "entries": [
+          {
+            "kind": "Unit",
+            "value": {
+              "exponent": 2,
+              "kind": "Currency",
+              "native_code": "EUR",
+              "unit_id": "00000000-0000-0000-0000-000000005202"
+            }
+          },
+          {
+            "kind": "Unit",
+            "value": {
+              "exponent": 2,
+              "kind": "Currency",
+              "native_code": "USD",
+              "unit_id": "00000000-0000-0000-0000-000000005203"
+            }
+          },
+          {
+            "kind": "Component",
+            "value": {
+              "account_class": "Expense",
+              "account_id": "00000000-0000-0000-0000-000000005211",
+              "component_id": "00000000-0000-0000-0000-000000005212",
+              "display_name": "Synthetic dining",
+              "lifecycle": "Open",
+              "unit_id": "00000000-0000-0000-0000-000000005203"
+            }
+          }
+        ],
+        "health": [
+          "healthy"
+        ],
+        "next_cursor": null,
+        "processed_head": "2",
+        "query_semantics_version": 1,
+        "selection_policy_version": 1,
+        "through_commit": "2",
+        "unit_catalog_version": 1
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "Preview",
+      "value": {
+        "command_id": "00000000-0000-0000-0000-000000005220",
+        "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+        "expected_head": "2",
+        "operation": {
+          "kind": "SetAccountCatalog",
+          "value": {
+            "catalog": {
+              "account_class": "Equity",
+              "account_id": "00000000-0000-0000-0000-000000005221",
+              "aliases": [],
+              "component_id": "00000000-0000-0000-0000-000000005222",
+              "display_name": "Synthetic unresolved",
+              "lifecycle": "Open",
+              "normal_sign": "Credit",
+              "unit_id": "00000000-0000-0000-0000-000000005203"
+            },
+            "origin": {
+              "kind": "Internal",
+              "value": {
+                "created_at": {
+                  "civil": "2026-01-01",
+                  "kind": "Date",
+                  "original_text": "2026-01-01"
+                },
+                "role": "UnresolvedEquity"
+              }
+            },
+            "overlaps": [],
+            "ownership": {
+              "account_id": "00000000-0000-0000-0000-000000005221",
+              "share": {
+                "denominator": "1",
+                "numerator": "1"
+              }
+            },
+            "prior_revision": null,
+            "revision_id": "00000000-0000-0000-0000-000000005223"
+          }
+        },
+        "protocol_version": 1
+      }
+    },
+    "response": {
+      "kind": "Preview",
+      "value": {
+        "approval_scope": {
+          "accounts": [
+            "00000000-0000-0000-0000-000000005221"
+          ],
+          "operation": "Catalog"
+        },
+        "closure_digest": "c86e8c3769cfc11f7e5b4d1bdf018edd7982acfa5c4f9732df7cb7bad982a988",
+        "conflicts": [],
+        "conflicts_count": "0",
+        "digest": "d4f1e15cd01abaf02a5ef216540e604a52b4eb31749d0ea315cee25d3dc41563",
+        "effects": {
+          "accounts": [
+            "00000000-0000-0000-0000-000000005221"
+          ],
+          "amounts": [],
+          "invalidations": [
+            "00000000-0000-0000-0000-000000005222"
+          ],
+          "records": [
+            "00000000-0000-0000-0000-000000005222",
+            "00000000-0000-0000-0000-000000005223"
+          ]
+        },
+        "expected_head": "2",
+        "party_changes": [],
+        "party_changes_count": "0",
+        "skipped": [],
+        "skipped_count": "0",
+        "warnings": []
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "Submit",
+      "value": {
+        "authorization": {
+          "approval": "helper",
+          "capability": "",
+          "session": "00000000-0000-0000-0000-000000000321"
+        },
+        "body": {
+          "command_id": "00000000-0000-0000-0000-000000005220",
+          "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+          "expected_head": "2",
+          "operation": {
+            "kind": "SetAccountCatalog",
+            "value": {
+              "catalog": {
+                "account_class": "Equity",
+                "account_id": "00000000-0000-0000-0000-000000005221",
+                "aliases": [],
+                "component_id": "00000000-0000-0000-0000-000000005222",
+                "display_name": "Synthetic unresolved",
+                "lifecycle": "Open",
+                "normal_sign": "Credit",
+                "unit_id": "00000000-0000-0000-0000-000000005203"
+              },
+              "origin": {
+                "kind": "Internal",
+                "value": {
+                  "created_at": {
+                    "civil": "2026-01-01",
+                    "kind": "Date",
+                    "original_text": "2026-01-01"
+                  },
+                  "role": "UnresolvedEquity"
+                }
+              },
+              "overlaps": [],
+              "ownership": {
+                "account_id": "00000000-0000-0000-0000-000000005221",
+                "share": {
+                  "denominator": "1",
+                  "numerator": "1"
+                }
+              },
+              "prior_revision": null,
+              "revision_id": "00000000-0000-0000-0000-000000005223"
+            }
+          },
+          "protocol_version": 1
+        }
+      }
+    },
+    "response": {
+      "kind": "Result",
+      "value": {
+        "command_id": "00000000-0000-0000-0000-000000005220",
+        "commit": "3",
+        "digest": "d4f1e15cd01abaf02a5ef216540e604a52b4eb31749d0ea315cee25d3dc41563",
+        "effects": {
+          "accounts": [
+            "00000000-0000-0000-0000-000000005221"
+          ],
+          "amounts": [],
+          "invalidations": [
+            "00000000-0000-0000-0000-000000005222"
+          ],
+          "records": [
+            "00000000-0000-0000-0000-000000005222",
+            "00000000-0000-0000-0000-000000005223"
+          ]
+        },
+        "health": [
+          "healthy"
+        ],
+        "rule_runs": [],
+        "state": "Committed"
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "Directory",
+      "value": {
+        "page_cursor": null
+      }
+    },
+    "response": {
+      "kind": "Directory",
+      "value": {
+        "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+        "entries": [
+          {
+            "kind": "Unit",
+            "value": {
+              "exponent": 2,
+              "kind": "Currency",
+              "native_code": "EUR",
+              "unit_id": "00000000-0000-0000-0000-000000005202"
+            }
+          },
+          {
+            "kind": "Unit",
+            "value": {
+              "exponent": 2,
+              "kind": "Currency",
+              "native_code": "USD",
+              "unit_id": "00000000-0000-0000-0000-000000005203"
+            }
+          },
+          {
+            "kind": "Component",
+            "value": {
+              "account_class": "Expense",
+              "account_id": "00000000-0000-0000-0000-000000005211",
+              "component_id": "00000000-0000-0000-0000-000000005212",
+              "display_name": "Synthetic dining",
+              "lifecycle": "Open",
+              "unit_id": "00000000-0000-0000-0000-000000005203"
+            }
+          },
+          {
+            "kind": "Component",
+            "value": {
+              "account_class": "Equity",
+              "account_id": "00000000-0000-0000-0000-000000005221",
+              "component_id": "00000000-0000-0000-0000-000000005222",
+              "display_name": "Synthetic unresolved",
+              "lifecycle": "Open",
+              "unit_id": "00000000-0000-0000-0000-000000005203"
+            }
+          }
+        ],
+        "health": [
+          "healthy"
+        ],
+        "next_cursor": null,
+        "processed_head": "3",
+        "query_semantics_version": 1,
+        "selection_policy_version": 1,
+        "through_commit": "3",
+        "unit_catalog_version": 1
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "Preview",
+      "value": {
+        "command_id": "00000000-0000-0000-0000-000000005230",
+        "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+        "expected_head": "3",
+        "operation": {
+          "kind": "SetAccountCatalog",
+          "value": {
+            "catalog": {
+              "account_class": "Asset",
+              "account_id": "00000000-0000-0000-0000-000000005231",
+              "aliases": [],
+              "component_id": "00000000-0000-0000-0000-000000005232",
+              "display_name": "Synthetic misfiled",
+              "lifecycle": "Open",
+              "normal_sign": "Debit",
+              "unit_id": "00000000-0000-0000-0000-000000005203"
+            },
+            "origin": {
+              "kind": "Internal",
+              "value": {
+                "created_at": {
+                  "civil": "2026-01-01",
+                  "kind": "Date",
+                  "original_text": "2026-01-01"
+                },
+                "role": "ExpenseFlow"
+              }
+            },
+            "overlaps": [],
+            "ownership": {
+              "account_id": "00000000-0000-0000-0000-000000005231",
+              "share": {
+                "denominator": "1",
+                "numerator": "1"
+              }
+            },
+            "prior_revision": null,
+            "revision_id": "00000000-0000-0000-0000-000000005233"
+          }
+        },
+        "protocol_version": 1
+      }
+    },
+    "response": {
+      "kind": "Error",
+      "value": {
+        "affected_scope": [],
+        "class": "invalid_reference",
+        "detail": null,
+        "field": "catalog.account_class",
+        "next_action": "correct_input"
+      }
+    }
+  }
+]
