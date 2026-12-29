@@ -39,280 +39,14 @@
               "lifecycle": "Open",
               "unit_id": "00000000-0000-0000-0000-000000004503"
             }
-          }
-        ],
-        "health": [
-          "healthy"
-        ],
-        "next_cursor": null,
-        "processed_head": "2",
-        "query_semantics_version": 1,
-        "selection_policy_version": 1,
-        "through_commit": "2",
-        "unit_catalog_version": 1
-      }
-    }
-  },
-  {
-    "request": {
-      "kind": "Query",
-      "value": {
-        "kind": "QueryHistory",
-        "value": {
-          "basis": {
-            "dataset_id": "00000000-0000-0000-0000-0000000003e8",
-            "effective_scope": {
-              "basis": "Effective",
-              "end": "2026-11-15",
-              "start": null
-            },
-            "evaluation_instant": "2026-11-15T12:00:00Z",
-            "query_semantics_version": 1,
-            "selection_policy_version": 1,
-            "through_commit": "2",
-            "unit_catalog_version": 1
-          },
-          "filter": {
-            "accounts": [],
-            "categories": [],
-            "components": [
-              "00000000-0000-0000-0000-000000004512"
-            ],
-            "dates": {
-              "basis": "Effective",
-              "end": null,
-              "start": null
-            },
-            "listing": "ManualObservations",
-            "page_cursor": null,
-            "parties": [],
-            "tags": []
-          }
-        }
-      }
-    },
-    "response": {
-      "kind": "Query",
-      "value": {
-        "basis": {
-          "dataset_id": "00000000-0000-0000-0000-0000000003e8",
-          "effective_scope": {
-            "basis": "Effective",
-            "end": "2026-11-15",
-            "start": null
-          },
-          "evaluation_instant": "2026-11-15T12:00:00Z",
-          "query_semantics_version": 1,
-          "selection_policy_version": 1,
-          "through_commit": "2",
-          "unit_catalog_version": 1
-        },
-        "health": [
-          "healthy"
-        ],
-        "output": {
-          "kind": "History",
-          "value": {
-            "balances": [],
-            "basis": {
-              "dataset_id": "00000000-0000-0000-0000-0000000003e8",
-              "effective_scope": {
-                "basis": "Effective",
-                "end": "2026-11-15",
-                "start": null
-              },
-              "evaluation_instant": "2026-11-15T12:00:00Z",
-              "query_semantics_version": 1,
-              "selection_policy_version": 1,
-              "through_commit": "2",
-              "unit_catalog_version": 1
-            },
-            "incomplete_buckets": [],
-            "items": [],
-            "manual_observations": [],
-            "next_cursor": null,
-            "ownership_effects": [],
-            "unknown_date_bucket": []
-          }
-        },
-        "processed_head": "2"
-      }
-    }
-  },
-  {
-    "request": {
-      "kind": "Preview",
-      "value": {
-        "command_id": "00000000-0000-0000-0000-000000004520",
-        "dataset_id": "00000000-0000-0000-0000-0000000003e8",
-        "expected_head": "2",
-        "operation": {
-          "kind": "RecordManualPosition",
-          "value": {
-            "amount": {
-              "coefficient": "450000",
-              "scale": 0,
-              "unit_id": "00000000-0000-0000-0000-000000004503"
-            },
-            "as_of": {
-              "civil": "2026-11-01",
-              "kind": "Date",
-              "original_text": "2026-11-01"
-            },
-            "component": "00000000-0000-0000-0000-000000004512",
-            "evidence": [],
-            "id": "00000000-0000-0000-0000-000000004521",
-            "method": "Synthetic appraisal",
-            "ownership_share": {
-              "state": "Known",
-              "value": {
-                "denominator": "2",
-                "numerator": "1"
-              }
-            },
-            "prior_observation": null
-          }
-        },
-        "protocol_version": 1
-      }
-    },
-    "response": {
-      "kind": "Preview",
-      "value": {
-        "approval_scope": {
-          "accounts": [
-            "00000000-0000-0000-0000-000000004511"
-          ],
-          "operation": "Interpretation"
-        },
-        "closure_digest": "0a5f114a9aa4115ea65732885067d0b3a39d30b4c4f1bb35e46c1d410223074b",
-        "conflicts": [],
-        "conflicts_count": "0",
-        "digest": "e0d762892498216da0be1e0673a67e7264cfc7efdd388041c1380dfa6617e349",
-        "effects": {
-          "accounts": [
-            "00000000-0000-0000-0000-000000004511"
-          ],
-          "amounts": [],
-          "invalidations": [],
-          "records": [
-            "00000000-0000-0000-0000-000000004521"
-          ]
-        },
-        "expected_head": "2",
-        "party_changes": [],
-        "party_changes_count": "0",
-        "skipped": [],
-        "skipped_count": "0",
-        "warnings": []
-      }
-    }
-  },
-  {
-    "request": {
-      "kind": "Submit",
-      "value": {
-        "authorization": {
-          "approval": "helper",
-          "capability": "",
-          "session": "00000000-0000-0000-0000-000000000321"
-        },
-        "body": {
-          "command_id": "00000000-0000-0000-0000-000000004520",
-          "dataset_id": "00000000-0000-0000-0000-0000000003e8",
-          "expected_head": "2",
-          "operation": {
-            "kind": "RecordManualPosition",
-            "value": {
-              "amount": {
-                "coefficient": "450000",
-                "scale": 0,
-                "unit_id": "00000000-0000-0000-0000-000000004503"
-              },
-              "as_of": {
-                "civil": "2026-11-01",
-                "kind": "Date",
-                "original_text": "2026-11-01"
-              },
-              "component": "00000000-0000-0000-0000-000000004512",
-              "evidence": [],
-              "id": "00000000-0000-0000-0000-000000004521",
-              "method": "Synthetic appraisal",
-              "ownership_share": {
-                "state": "Known",
-                "value": {
-                  "denominator": "2",
-                  "numerator": "1"
-                }
-              },
-              "prior_observation": null
-            }
-          },
-          "protocol_version": 1
-        }
-      }
-    },
-    "response": {
-      "kind": "Result",
-      "value": {
-        "command_id": "00000000-0000-0000-0000-000000004520",
-        "commit": "3",
-        "digest": "e0d762892498216da0be1e0673a67e7264cfc7efdd388041c1380dfa6617e349",
-        "effects": {
-          "accounts": [
-            "00000000-0000-0000-0000-000000004511"
-          ],
-          "amounts": [],
-          "invalidations": [],
-          "records": [
-            "00000000-0000-0000-0000-000000004521"
-          ]
-        },
-        "health": [
-          "healthy"
-        ],
-        "rule_runs": [],
-        "state": "Committed"
-      }
-    }
-  },
-  {
-    "request": {
-      "kind": "Directory",
-      "value": {
-        "page_cursor": null
-      }
-    },
-    "response": {
-      "kind": "Directory",
-      "value": {
-        "dataset_id": "00000000-0000-0000-0000-0000000003e8",
-        "entries": [
-          {
-            "kind": "Unit",
-            "value": {
-              "exponent": 2,
-              "kind": "Currency",
-              "native_code": "EUR",
-              "unit_id": "00000000-0000-0000-0000-000000004502"
-            }
-          },
-          {
-            "kind": "Unit",
-            "value": {
-              "exponent": 2,
-              "kind": "Currency",
-              "native_code": "USD",
-              "unit_id": "00000000-0000-0000-0000-000000004503"
-            }
           },
           {
             "kind": "Component",
             "value": {
-              "account_class": "Asset",
-              "account_id": "00000000-0000-0000-0000-000000004511",
-              "component_id": "00000000-0000-0000-0000-000000004512",
-              "display_name": "Synthetic house",
+              "account_class": "Liability",
+              "account_id": "00000000-0000-0000-0000-000000004551",
+              "component_id": "00000000-0000-0000-0000-000000004552",
+              "display_name": "Synthetic car loan",
               "lifecycle": "Open",
               "unit_id": "00000000-0000-0000-0000-000000004503"
             }
@@ -406,30 +140,7 @@
             },
             "incomplete_buckets": [],
             "items": [],
-            "manual_observations": [
-              {
-                "amount": {
-                  "coefficient": "450000",
-                  "scale": 0,
-                  "unit_id": "00000000-0000-0000-0000-000000004503"
-                },
-                "as_of": {
-                  "civil": "2026-11-01",
-                  "kind": "Date",
-                  "original_text": "2026-11-01"
-                },
-                "component": "00000000-0000-0000-0000-000000004512",
-                "id": "00000000-0000-0000-0000-000000004521",
-                "method": "Synthetic appraisal",
-                "ownership_share": {
-                  "state": "Known",
-                  "value": {
-                    "denominator": "2",
-                    "numerator": "1"
-                  }
-                }
-              }
-            ],
+            "manual_observations": [],
             "next_cursor": null,
             "ownership_effects": [],
             "unknown_date_bucket": []
@@ -443,14 +154,14 @@
     "request": {
       "kind": "Preview",
       "value": {
-        "command_id": "00000000-0000-0000-0000-000000004530",
+        "command_id": "00000000-0000-0000-0000-000000004520",
         "dataset_id": "00000000-0000-0000-0000-0000000003e8",
         "expected_head": "3",
         "operation": {
           "kind": "RecordManualPosition",
           "value": {
             "amount": {
-              "coefficient": "440000",
+              "coefficient": "450000",
               "scale": 0,
               "unit_id": "00000000-0000-0000-0000-000000004503"
             },
@@ -461,7 +172,7 @@
             },
             "component": "00000000-0000-0000-0000-000000004512",
             "evidence": [],
-            "id": "00000000-0000-0000-0000-000000004531",
+            "id": "00000000-0000-0000-0000-000000004521",
             "method": "Synthetic appraisal",
             "ownership_share": {
               "state": "Known",
@@ -470,7 +181,7 @@
                 "numerator": "1"
               }
             },
-            "prior_observation": "00000000-0000-0000-0000-000000004521"
+            "prior_observation": null
           }
         },
         "protocol_version": 1
@@ -485,10 +196,10 @@
           ],
           "operation": "Interpretation"
         },
-        "closure_digest": "05feb62967a0631d8ffcd467b1e41632d354b1af7a3f499b4b7e4be6ecd879ac",
+        "closure_digest": "a04214020c238f6a306c28d737017cc8991c5216f6135b12ba3fcd855f159e30",
         "conflicts": [],
         "conflicts_count": "0",
-        "digest": "be136be3e78b12d0f24dff3acfd5ead0c27c5a848b706266f3d2f91abd6c63b1",
+        "digest": "df603af8f047f49b79444ac79c803f69f6424154680c7f2607aa51ca30827a90",
         "effects": {
           "accounts": [
             "00000000-0000-0000-0000-000000004511"
@@ -496,7 +207,7 @@
           "amounts": [],
           "invalidations": [],
           "records": [
-            "00000000-0000-0000-0000-000000004531"
+            "00000000-0000-0000-0000-000000004521"
           ]
         },
         "expected_head": "3",
@@ -518,14 +229,14 @@
           "session": "00000000-0000-0000-0000-000000000321"
         },
         "body": {
-          "command_id": "00000000-0000-0000-0000-000000004530",
+          "command_id": "00000000-0000-0000-0000-000000004520",
           "dataset_id": "00000000-0000-0000-0000-0000000003e8",
           "expected_head": "3",
           "operation": {
             "kind": "RecordManualPosition",
             "value": {
               "amount": {
-                "coefficient": "440000",
+                "coefficient": "450000",
                 "scale": 0,
                 "unit_id": "00000000-0000-0000-0000-000000004503"
               },
@@ -536,7 +247,7 @@
               },
               "component": "00000000-0000-0000-0000-000000004512",
               "evidence": [],
-              "id": "00000000-0000-0000-0000-000000004531",
+              "id": "00000000-0000-0000-0000-000000004521",
               "method": "Synthetic appraisal",
               "ownership_share": {
                 "state": "Known",
@@ -545,7 +256,7 @@
                   "numerator": "1"
                 }
               },
-              "prior_observation": "00000000-0000-0000-0000-000000004521"
+              "prior_observation": null
             }
           },
           "protocol_version": 1
@@ -555,9 +266,9 @@
     "response": {
       "kind": "Result",
       "value": {
-        "command_id": "00000000-0000-0000-0000-000000004530",
+        "command_id": "00000000-0000-0000-0000-000000004520",
         "commit": "4",
-        "digest": "be136be3e78b12d0f24dff3acfd5ead0c27c5a848b706266f3d2f91abd6c63b1",
+        "digest": "df603af8f047f49b79444ac79c803f69f6424154680c7f2607aa51ca30827a90",
         "effects": {
           "accounts": [
             "00000000-0000-0000-0000-000000004511"
@@ -565,7 +276,7 @@
           "amounts": [],
           "invalidations": [],
           "records": [
-            "00000000-0000-0000-0000-000000004531"
+            "00000000-0000-0000-0000-000000004521"
           ]
         },
         "health": [
@@ -613,6 +324,17 @@
               "account_id": "00000000-0000-0000-0000-000000004511",
               "component_id": "00000000-0000-0000-0000-000000004512",
               "display_name": "Synthetic house",
+              "lifecycle": "Open",
+              "unit_id": "00000000-0000-0000-0000-000000004503"
+            }
+          },
+          {
+            "kind": "Component",
+            "value": {
+              "account_class": "Liability",
+              "account_id": "00000000-0000-0000-0000-000000004551",
+              "component_id": "00000000-0000-0000-0000-000000004552",
+              "display_name": "Synthetic car loan",
               "lifecycle": "Open",
               "unit_id": "00000000-0000-0000-0000-000000004503"
             }
@@ -709,115 +431,6 @@
             "manual_observations": [
               {
                 "amount": {
-                  "coefficient": "440000",
-                  "scale": 0,
-                  "unit_id": "00000000-0000-0000-0000-000000004503"
-                },
-                "as_of": {
-                  "civil": "2026-11-01",
-                  "kind": "Date",
-                  "original_text": "2026-11-01"
-                },
-                "component": "00000000-0000-0000-0000-000000004512",
-                "id": "00000000-0000-0000-0000-000000004531",
-                "method": "Synthetic appraisal",
-                "ownership_share": {
-                  "state": "Known",
-                  "value": {
-                    "denominator": "2",
-                    "numerator": "1"
-                  }
-                }
-              }
-            ],
-            "next_cursor": null,
-            "ownership_effects": [],
-            "unknown_date_bucket": []
-          }
-        },
-        "processed_head": "4"
-      }
-    }
-  },
-  {
-    "request": {
-      "kind": "Query",
-      "value": {
-        "kind": "QueryHistory",
-        "value": {
-          "basis": {
-            "dataset_id": "00000000-0000-0000-0000-0000000003e8",
-            "effective_scope": {
-              "basis": "Effective",
-              "end": "2026-11-15",
-              "start": null
-            },
-            "evaluation_instant": "2026-11-15T12:00:00Z",
-            "query_semantics_version": 1,
-            "selection_policy_version": 1,
-            "through_commit": "3",
-            "unit_catalog_version": 1
-          },
-          "filter": {
-            "accounts": [],
-            "categories": [],
-            "components": [
-              "00000000-0000-0000-0000-000000004512"
-            ],
-            "dates": {
-              "basis": "Effective",
-              "end": null,
-              "start": null
-            },
-            "listing": "ManualObservations",
-            "page_cursor": null,
-            "parties": [],
-            "tags": []
-          }
-        }
-      }
-    },
-    "response": {
-      "kind": "Query",
-      "value": {
-        "basis": {
-          "dataset_id": "00000000-0000-0000-0000-0000000003e8",
-          "effective_scope": {
-            "basis": "Effective",
-            "end": "2026-11-15",
-            "start": null
-          },
-          "evaluation_instant": "2026-11-15T12:00:00Z",
-          "query_semantics_version": 1,
-          "selection_policy_version": 1,
-          "through_commit": "3",
-          "unit_catalog_version": 1
-        },
-        "health": [
-          "healthy"
-        ],
-        "output": {
-          "kind": "History",
-          "value": {
-            "balances": [],
-            "basis": {
-              "dataset_id": "00000000-0000-0000-0000-0000000003e8",
-              "effective_scope": {
-                "basis": "Effective",
-                "end": "2026-11-15",
-                "start": null
-              },
-              "evaluation_instant": "2026-11-15T12:00:00Z",
-              "query_semantics_version": 1,
-              "selection_policy_version": 1,
-              "through_commit": "3",
-              "unit_catalog_version": 1
-            },
-            "incomplete_buckets": [],
-            "items": [],
-            "manual_observations": [
-              {
-                "amount": {
                   "coefficient": "450000",
                   "scale": 0,
                   "unit_id": "00000000-0000-0000-0000-000000004503"
@@ -852,30 +465,34 @@
     "request": {
       "kind": "Preview",
       "value": {
-        "command_id": "00000000-0000-0000-0000-000000004540",
+        "command_id": "00000000-0000-0000-0000-000000004530",
         "dataset_id": "00000000-0000-0000-0000-0000000003e8",
         "expected_head": "4",
         "operation": {
           "kind": "RecordManualPosition",
           "value": {
             "amount": {
-              "coefficient": "445000",
+              "coefficient": "440000",
               "scale": 0,
               "unit_id": "00000000-0000-0000-0000-000000004503"
             },
             "as_of": {
-              "civil": "2026-11-10",
+              "civil": "2026-11-01",
               "kind": "Date",
-              "original_text": "2026-11-10"
+              "original_text": "2026-11-01"
             },
             "component": "00000000-0000-0000-0000-000000004512",
             "evidence": [],
-            "id": "00000000-0000-0000-0000-000000004541",
-            "method": "Synthetic estimate",
+            "id": "00000000-0000-0000-0000-000000004531",
+            "method": "Synthetic appraisal",
             "ownership_share": {
-              "state": "Unknown"
+              "state": "Known",
+              "value": {
+                "denominator": "2",
+                "numerator": "1"
+              }
             },
-            "prior_observation": null
+            "prior_observation": "00000000-0000-0000-0000-000000004521"
           }
         },
         "protocol_version": 1
@@ -890,10 +507,10 @@
           ],
           "operation": "Interpretation"
         },
-        "closure_digest": "340f6afa9c5483091f40362f0894f01ade2b198ef2d13e13f9d02f5bce7d6156",
+        "closure_digest": "67abc8d3a3453e3f6d955a69715ba66e1417ff33d10541e4a847491895c40d17",
         "conflicts": [],
         "conflicts_count": "0",
-        "digest": "e15dd056da574d34ec8c6a5a59ffd1256b4546d2fdace2890993857cc9ae56d0",
+        "digest": "ae26c355528fe5a17af47b9f4eb37517cf830b1d5fee47e6f148dd8f1090d228",
         "effects": {
           "accounts": [
             "00000000-0000-0000-0000-000000004511"
@@ -901,7 +518,7 @@
           "amounts": [],
           "invalidations": [],
           "records": [
-            "00000000-0000-0000-0000-000000004541"
+            "00000000-0000-0000-0000-000000004531"
           ]
         },
         "expected_head": "4",
@@ -923,30 +540,34 @@
           "session": "00000000-0000-0000-0000-000000000321"
         },
         "body": {
-          "command_id": "00000000-0000-0000-0000-000000004540",
+          "command_id": "00000000-0000-0000-0000-000000004530",
           "dataset_id": "00000000-0000-0000-0000-0000000003e8",
           "expected_head": "4",
           "operation": {
             "kind": "RecordManualPosition",
             "value": {
               "amount": {
-                "coefficient": "445000",
+                "coefficient": "440000",
                 "scale": 0,
                 "unit_id": "00000000-0000-0000-0000-000000004503"
               },
               "as_of": {
-                "civil": "2026-11-10",
+                "civil": "2026-11-01",
                 "kind": "Date",
-                "original_text": "2026-11-10"
+                "original_text": "2026-11-01"
               },
               "component": "00000000-0000-0000-0000-000000004512",
               "evidence": [],
-              "id": "00000000-0000-0000-0000-000000004541",
-              "method": "Synthetic estimate",
+              "id": "00000000-0000-0000-0000-000000004531",
+              "method": "Synthetic appraisal",
               "ownership_share": {
-                "state": "Unknown"
+                "state": "Known",
+                "value": {
+                  "denominator": "2",
+                  "numerator": "1"
+                }
               },
-              "prior_observation": null
+              "prior_observation": "00000000-0000-0000-0000-000000004521"
             }
           },
           "protocol_version": 1
@@ -956,9 +577,9 @@
     "response": {
       "kind": "Result",
       "value": {
-        "command_id": "00000000-0000-0000-0000-000000004540",
+        "command_id": "00000000-0000-0000-0000-000000004530",
         "commit": "5",
-        "digest": "e15dd056da574d34ec8c6a5a59ffd1256b4546d2fdace2890993857cc9ae56d0",
+        "digest": "ae26c355528fe5a17af47b9f4eb37517cf830b1d5fee47e6f148dd8f1090d228",
         "effects": {
           "accounts": [
             "00000000-0000-0000-0000-000000004511"
@@ -966,7 +587,7 @@
           "amounts": [],
           "invalidations": [],
           "records": [
-            "00000000-0000-0000-0000-000000004541"
+            "00000000-0000-0000-0000-000000004531"
           ]
         },
         "health": [
@@ -1014,6 +635,17 @@
               "account_id": "00000000-0000-0000-0000-000000004511",
               "component_id": "00000000-0000-0000-0000-000000004512",
               "display_name": "Synthetic house",
+              "lifecycle": "Open",
+              "unit_id": "00000000-0000-0000-0000-000000004503"
+            }
+          },
+          {
+            "kind": "Component",
+            "value": {
+              "account_class": "Liability",
+              "account_id": "00000000-0000-0000-0000-000000004551",
+              "component_id": "00000000-0000-0000-0000-000000004552",
+              "display_name": "Synthetic car loan",
               "lifecycle": "Open",
               "unit_id": "00000000-0000-0000-0000-000000004503"
             }
@@ -1129,6 +761,418 @@
                     "numerator": "1"
                   }
                 }
+              }
+            ],
+            "next_cursor": null,
+            "ownership_effects": [],
+            "unknown_date_bucket": []
+          }
+        },
+        "processed_head": "5"
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "Query",
+      "value": {
+        "kind": "QueryHistory",
+        "value": {
+          "basis": {
+            "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+            "effective_scope": {
+              "basis": "Effective",
+              "end": "2026-11-15",
+              "start": null
+            },
+            "evaluation_instant": "2026-11-15T12:00:00Z",
+            "query_semantics_version": 1,
+            "selection_policy_version": 1,
+            "through_commit": "4",
+            "unit_catalog_version": 1
+          },
+          "filter": {
+            "accounts": [],
+            "categories": [],
+            "components": [
+              "00000000-0000-0000-0000-000000004512"
+            ],
+            "dates": {
+              "basis": "Effective",
+              "end": null,
+              "start": null
+            },
+            "listing": "ManualObservations",
+            "page_cursor": null,
+            "parties": [],
+            "tags": []
+          }
+        }
+      }
+    },
+    "response": {
+      "kind": "Query",
+      "value": {
+        "basis": {
+          "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+          "effective_scope": {
+            "basis": "Effective",
+            "end": "2026-11-15",
+            "start": null
+          },
+          "evaluation_instant": "2026-11-15T12:00:00Z",
+          "query_semantics_version": 1,
+          "selection_policy_version": 1,
+          "through_commit": "4",
+          "unit_catalog_version": 1
+        },
+        "health": [
+          "healthy"
+        ],
+        "output": {
+          "kind": "History",
+          "value": {
+            "balances": [],
+            "basis": {
+              "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+              "effective_scope": {
+                "basis": "Effective",
+                "end": "2026-11-15",
+                "start": null
+              },
+              "evaluation_instant": "2026-11-15T12:00:00Z",
+              "query_semantics_version": 1,
+              "selection_policy_version": 1,
+              "through_commit": "4",
+              "unit_catalog_version": 1
+            },
+            "incomplete_buckets": [],
+            "items": [],
+            "manual_observations": [
+              {
+                "amount": {
+                  "coefficient": "450000",
+                  "scale": 0,
+                  "unit_id": "00000000-0000-0000-0000-000000004503"
+                },
+                "as_of": {
+                  "civil": "2026-11-01",
+                  "kind": "Date",
+                  "original_text": "2026-11-01"
+                },
+                "component": "00000000-0000-0000-0000-000000004512",
+                "id": "00000000-0000-0000-0000-000000004521",
+                "method": "Synthetic appraisal",
+                "ownership_share": {
+                  "state": "Known",
+                  "value": {
+                    "denominator": "2",
+                    "numerator": "1"
+                  }
+                }
+              }
+            ],
+            "next_cursor": null,
+            "ownership_effects": [],
+            "unknown_date_bucket": []
+          }
+        },
+        "processed_head": "5"
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "Preview",
+      "value": {
+        "command_id": "00000000-0000-0000-0000-000000004540",
+        "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+        "expected_head": "5",
+        "operation": {
+          "kind": "RecordManualPosition",
+          "value": {
+            "amount": {
+              "coefficient": "445000",
+              "scale": 0,
+              "unit_id": "00000000-0000-0000-0000-000000004503"
+            },
+            "as_of": {
+              "civil": "2026-11-10",
+              "kind": "Date",
+              "original_text": "2026-11-10"
+            },
+            "component": "00000000-0000-0000-0000-000000004512",
+            "evidence": [],
+            "id": "00000000-0000-0000-0000-000000004541",
+            "method": "Synthetic estimate",
+            "ownership_share": {
+              "state": "Unknown"
+            },
+            "prior_observation": null
+          }
+        },
+        "protocol_version": 1
+      }
+    },
+    "response": {
+      "kind": "Preview",
+      "value": {
+        "approval_scope": {
+          "accounts": [
+            "00000000-0000-0000-0000-000000004511"
+          ],
+          "operation": "Interpretation"
+        },
+        "closure_digest": "8bc3f7834b4daecf354d1d85d08cd34c8b815f91331cbf556aa7cdf71063874d",
+        "conflicts": [],
+        "conflicts_count": "0",
+        "digest": "d479e87baea7cf550cd79a2d952270cb469d767e629c31402274fd5f9a640180",
+        "effects": {
+          "accounts": [
+            "00000000-0000-0000-0000-000000004511"
+          ],
+          "amounts": [],
+          "invalidations": [],
+          "records": [
+            "00000000-0000-0000-0000-000000004541"
+          ]
+        },
+        "expected_head": "5",
+        "party_changes": [],
+        "party_changes_count": "0",
+        "skipped": [],
+        "skipped_count": "0",
+        "warnings": []
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "Submit",
+      "value": {
+        "authorization": {
+          "approval": "helper",
+          "capability": "",
+          "session": "00000000-0000-0000-0000-000000000321"
+        },
+        "body": {
+          "command_id": "00000000-0000-0000-0000-000000004540",
+          "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+          "expected_head": "5",
+          "operation": {
+            "kind": "RecordManualPosition",
+            "value": {
+              "amount": {
+                "coefficient": "445000",
+                "scale": 0,
+                "unit_id": "00000000-0000-0000-0000-000000004503"
+              },
+              "as_of": {
+                "civil": "2026-11-10",
+                "kind": "Date",
+                "original_text": "2026-11-10"
+              },
+              "component": "00000000-0000-0000-0000-000000004512",
+              "evidence": [],
+              "id": "00000000-0000-0000-0000-000000004541",
+              "method": "Synthetic estimate",
+              "ownership_share": {
+                "state": "Unknown"
+              },
+              "prior_observation": null
+            }
+          },
+          "protocol_version": 1
+        }
+      }
+    },
+    "response": {
+      "kind": "Result",
+      "value": {
+        "command_id": "00000000-0000-0000-0000-000000004540",
+        "commit": "6",
+        "digest": "d479e87baea7cf550cd79a2d952270cb469d767e629c31402274fd5f9a640180",
+        "effects": {
+          "accounts": [
+            "00000000-0000-0000-0000-000000004511"
+          ],
+          "amounts": [],
+          "invalidations": [],
+          "records": [
+            "00000000-0000-0000-0000-000000004541"
+          ]
+        },
+        "health": [
+          "healthy"
+        ],
+        "rule_runs": [],
+        "state": "Committed"
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "Directory",
+      "value": {
+        "page_cursor": null
+      }
+    },
+    "response": {
+      "kind": "Directory",
+      "value": {
+        "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+        "entries": [
+          {
+            "kind": "Unit",
+            "value": {
+              "exponent": 2,
+              "kind": "Currency",
+              "native_code": "EUR",
+              "unit_id": "00000000-0000-0000-0000-000000004502"
+            }
+          },
+          {
+            "kind": "Unit",
+            "value": {
+              "exponent": 2,
+              "kind": "Currency",
+              "native_code": "USD",
+              "unit_id": "00000000-0000-0000-0000-000000004503"
+            }
+          },
+          {
+            "kind": "Component",
+            "value": {
+              "account_class": "Asset",
+              "account_id": "00000000-0000-0000-0000-000000004511",
+              "component_id": "00000000-0000-0000-0000-000000004512",
+              "display_name": "Synthetic house",
+              "lifecycle": "Open",
+              "unit_id": "00000000-0000-0000-0000-000000004503"
+            }
+          },
+          {
+            "kind": "Component",
+            "value": {
+              "account_class": "Liability",
+              "account_id": "00000000-0000-0000-0000-000000004551",
+              "component_id": "00000000-0000-0000-0000-000000004552",
+              "display_name": "Synthetic car loan",
+              "lifecycle": "Open",
+              "unit_id": "00000000-0000-0000-0000-000000004503"
+            }
+          }
+        ],
+        "health": [
+          "healthy"
+        ],
+        "next_cursor": null,
+        "processed_head": "6",
+        "query_semantics_version": 1,
+        "selection_policy_version": 1,
+        "through_commit": "6",
+        "unit_catalog_version": 1
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "Query",
+      "value": {
+        "kind": "QueryHistory",
+        "value": {
+          "basis": {
+            "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+            "effective_scope": {
+              "basis": "Effective",
+              "end": "2026-11-15",
+              "start": null
+            },
+            "evaluation_instant": "2026-11-15T12:00:00Z",
+            "query_semantics_version": 1,
+            "selection_policy_version": 1,
+            "through_commit": "6",
+            "unit_catalog_version": 1
+          },
+          "filter": {
+            "accounts": [],
+            "categories": [],
+            "components": [
+              "00000000-0000-0000-0000-000000004512"
+            ],
+            "dates": {
+              "basis": "Effective",
+              "end": null,
+              "start": null
+            },
+            "listing": "ManualObservations",
+            "page_cursor": null,
+            "parties": [],
+            "tags": []
+          }
+        }
+      }
+    },
+    "response": {
+      "kind": "Query",
+      "value": {
+        "basis": {
+          "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+          "effective_scope": {
+            "basis": "Effective",
+            "end": "2026-11-15",
+            "start": null
+          },
+          "evaluation_instant": "2026-11-15T12:00:00Z",
+          "query_semantics_version": 1,
+          "selection_policy_version": 1,
+          "through_commit": "6",
+          "unit_catalog_version": 1
+        },
+        "health": [
+          "healthy"
+        ],
+        "output": {
+          "kind": "History",
+          "value": {
+            "balances": [],
+            "basis": {
+              "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+              "effective_scope": {
+                "basis": "Effective",
+                "end": "2026-11-15",
+                "start": null
+              },
+              "evaluation_instant": "2026-11-15T12:00:00Z",
+              "query_semantics_version": 1,
+              "selection_policy_version": 1,
+              "through_commit": "6",
+              "unit_catalog_version": 1
+            },
+            "incomplete_buckets": [],
+            "items": [],
+            "manual_observations": [
+              {
+                "amount": {
+                  "coefficient": "440000",
+                  "scale": 0,
+                  "unit_id": "00000000-0000-0000-0000-000000004503"
+                },
+                "as_of": {
+                  "civil": "2026-11-01",
+                  "kind": "Date",
+                  "original_text": "2026-11-01"
+                },
+                "component": "00000000-0000-0000-0000-000000004512",
+                "id": "00000000-0000-0000-0000-000000004531",
+                "method": "Synthetic appraisal",
+                "ownership_share": {
+                  "state": "Known",
+                  "value": {
+                    "denominator": "2",
+                    "numerator": "1"
+                  }
+                }
               },
               {
                 "amount": {
@@ -1154,7 +1198,824 @@
             "unknown_date_bucket": []
           }
         },
-        "processed_head": "5"
+        "processed_head": "6"
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "Query",
+      "value": {
+        "kind": "QueryHistory",
+        "value": {
+          "basis": {
+            "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+            "effective_scope": {
+              "basis": "Effective",
+              "end": "2026-11-15",
+              "start": null
+            },
+            "evaluation_instant": "2026-11-15T12:00:00Z",
+            "query_semantics_version": 1,
+            "selection_policy_version": 1,
+            "through_commit": "6",
+            "unit_catalog_version": 1
+          },
+          "filter": {
+            "accounts": [],
+            "categories": [],
+            "components": [
+              "00000000-0000-0000-0000-000000004552"
+            ],
+            "dates": {
+              "basis": "Effective",
+              "end": null,
+              "start": null
+            },
+            "listing": "ManualObservations",
+            "page_cursor": null,
+            "parties": [],
+            "tags": []
+          }
+        }
+      }
+    },
+    "response": {
+      "kind": "Query",
+      "value": {
+        "basis": {
+          "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+          "effective_scope": {
+            "basis": "Effective",
+            "end": "2026-11-15",
+            "start": null
+          },
+          "evaluation_instant": "2026-11-15T12:00:00Z",
+          "query_semantics_version": 1,
+          "selection_policy_version": 1,
+          "through_commit": "6",
+          "unit_catalog_version": 1
+        },
+        "health": [
+          "healthy"
+        ],
+        "output": {
+          "kind": "History",
+          "value": {
+            "balances": [],
+            "basis": {
+              "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+              "effective_scope": {
+                "basis": "Effective",
+                "end": "2026-11-15",
+                "start": null
+              },
+              "evaluation_instant": "2026-11-15T12:00:00Z",
+              "query_semantics_version": 1,
+              "selection_policy_version": 1,
+              "through_commit": "6",
+              "unit_catalog_version": 1
+            },
+            "incomplete_buckets": [],
+            "items": [],
+            "manual_observations": [],
+            "next_cursor": null,
+            "ownership_effects": [],
+            "unknown_date_bucket": []
+          }
+        },
+        "processed_head": "6"
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "Preview",
+      "value": {
+        "command_id": "00000000-0000-0000-0000-000000004560",
+        "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+        "expected_head": "6",
+        "operation": {
+          "kind": "RecordManualPosition",
+          "value": {
+            "amount": {
+              "coefficient": "12000",
+              "scale": 0,
+              "unit_id": "00000000-0000-0000-0000-000000004503"
+            },
+            "as_of": {
+              "civil": "2026-11-01",
+              "kind": "Date",
+              "original_text": "2026-11-01"
+            },
+            "component": "00000000-0000-0000-0000-000000004552",
+            "evidence": [],
+            "id": "00000000-0000-0000-0000-000000004561",
+            "method": "Synthetic payoff quote",
+            "ownership_share": {
+              "state": "Known",
+              "value": {
+                "denominator": "1",
+                "numerator": "1"
+              }
+            },
+            "prior_observation": null
+          }
+        },
+        "protocol_version": 1
+      }
+    },
+    "response": {
+      "kind": "Preview",
+      "value": {
+        "approval_scope": {
+          "accounts": [
+            "00000000-0000-0000-0000-000000004551"
+          ],
+          "operation": "Interpretation"
+        },
+        "closure_digest": "0de9e7e42d4e3848dd3618d0036e8aacb108c0a5ea364eefddbafab88fd37d21",
+        "conflicts": [],
+        "conflicts_count": "0",
+        "digest": "bde654d337a67c7e9c4348587cb427bb85f2584c43007ad225b996ac3d8843d4",
+        "effects": {
+          "accounts": [
+            "00000000-0000-0000-0000-000000004551"
+          ],
+          "amounts": [],
+          "invalidations": [],
+          "records": [
+            "00000000-0000-0000-0000-000000004561"
+          ]
+        },
+        "expected_head": "6",
+        "party_changes": [],
+        "party_changes_count": "0",
+        "skipped": [],
+        "skipped_count": "0",
+        "warnings": []
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "Submit",
+      "value": {
+        "authorization": {
+          "approval": "helper",
+          "capability": "",
+          "session": "00000000-0000-0000-0000-000000000321"
+        },
+        "body": {
+          "command_id": "00000000-0000-0000-0000-000000004560",
+          "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+          "expected_head": "6",
+          "operation": {
+            "kind": "RecordManualPosition",
+            "value": {
+              "amount": {
+                "coefficient": "12000",
+                "scale": 0,
+                "unit_id": "00000000-0000-0000-0000-000000004503"
+              },
+              "as_of": {
+                "civil": "2026-11-01",
+                "kind": "Date",
+                "original_text": "2026-11-01"
+              },
+              "component": "00000000-0000-0000-0000-000000004552",
+              "evidence": [],
+              "id": "00000000-0000-0000-0000-000000004561",
+              "method": "Synthetic payoff quote",
+              "ownership_share": {
+                "state": "Known",
+                "value": {
+                  "denominator": "1",
+                  "numerator": "1"
+                }
+              },
+              "prior_observation": null
+            }
+          },
+          "protocol_version": 1
+        }
+      }
+    },
+    "response": {
+      "kind": "Result",
+      "value": {
+        "command_id": "00000000-0000-0000-0000-000000004560",
+        "commit": "7",
+        "digest": "bde654d337a67c7e9c4348587cb427bb85f2584c43007ad225b996ac3d8843d4",
+        "effects": {
+          "accounts": [
+            "00000000-0000-0000-0000-000000004551"
+          ],
+          "amounts": [],
+          "invalidations": [],
+          "records": [
+            "00000000-0000-0000-0000-000000004561"
+          ]
+        },
+        "health": [
+          "healthy"
+        ],
+        "rule_runs": [],
+        "state": "Committed"
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "Directory",
+      "value": {
+        "page_cursor": null
+      }
+    },
+    "response": {
+      "kind": "Directory",
+      "value": {
+        "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+        "entries": [
+          {
+            "kind": "Unit",
+            "value": {
+              "exponent": 2,
+              "kind": "Currency",
+              "native_code": "EUR",
+              "unit_id": "00000000-0000-0000-0000-000000004502"
+            }
+          },
+          {
+            "kind": "Unit",
+            "value": {
+              "exponent": 2,
+              "kind": "Currency",
+              "native_code": "USD",
+              "unit_id": "00000000-0000-0000-0000-000000004503"
+            }
+          },
+          {
+            "kind": "Component",
+            "value": {
+              "account_class": "Asset",
+              "account_id": "00000000-0000-0000-0000-000000004511",
+              "component_id": "00000000-0000-0000-0000-000000004512",
+              "display_name": "Synthetic house",
+              "lifecycle": "Open",
+              "unit_id": "00000000-0000-0000-0000-000000004503"
+            }
+          },
+          {
+            "kind": "Component",
+            "value": {
+              "account_class": "Liability",
+              "account_id": "00000000-0000-0000-0000-000000004551",
+              "component_id": "00000000-0000-0000-0000-000000004552",
+              "display_name": "Synthetic car loan",
+              "lifecycle": "Open",
+              "unit_id": "00000000-0000-0000-0000-000000004503"
+            }
+          }
+        ],
+        "health": [
+          "healthy"
+        ],
+        "next_cursor": null,
+        "processed_head": "7",
+        "query_semantics_version": 1,
+        "selection_policy_version": 1,
+        "through_commit": "7",
+        "unit_catalog_version": 1
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "Query",
+      "value": {
+        "kind": "QueryHistory",
+        "value": {
+          "basis": {
+            "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+            "effective_scope": {
+              "basis": "Effective",
+              "end": "2026-11-15",
+              "start": null
+            },
+            "evaluation_instant": "2026-11-15T12:00:00Z",
+            "query_semantics_version": 1,
+            "selection_policy_version": 1,
+            "through_commit": "7",
+            "unit_catalog_version": 1
+          },
+          "filter": {
+            "accounts": [],
+            "categories": [],
+            "components": [
+              "00000000-0000-0000-0000-000000004552"
+            ],
+            "dates": {
+              "basis": "Effective",
+              "end": null,
+              "start": null
+            },
+            "listing": "ManualObservations",
+            "page_cursor": null,
+            "parties": [],
+            "tags": []
+          }
+        }
+      }
+    },
+    "response": {
+      "kind": "Query",
+      "value": {
+        "basis": {
+          "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+          "effective_scope": {
+            "basis": "Effective",
+            "end": "2026-11-15",
+            "start": null
+          },
+          "evaluation_instant": "2026-11-15T12:00:00Z",
+          "query_semantics_version": 1,
+          "selection_policy_version": 1,
+          "through_commit": "7",
+          "unit_catalog_version": 1
+        },
+        "health": [
+          "healthy"
+        ],
+        "output": {
+          "kind": "History",
+          "value": {
+            "balances": [],
+            "basis": {
+              "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+              "effective_scope": {
+                "basis": "Effective",
+                "end": "2026-11-15",
+                "start": null
+              },
+              "evaluation_instant": "2026-11-15T12:00:00Z",
+              "query_semantics_version": 1,
+              "selection_policy_version": 1,
+              "through_commit": "7",
+              "unit_catalog_version": 1
+            },
+            "incomplete_buckets": [],
+            "items": [],
+            "manual_observations": [
+              {
+                "amount": {
+                  "coefficient": "12000",
+                  "scale": 0,
+                  "unit_id": "00000000-0000-0000-0000-000000004503"
+                },
+                "as_of": {
+                  "civil": "2026-11-01",
+                  "kind": "Date",
+                  "original_text": "2026-11-01"
+                },
+                "component": "00000000-0000-0000-0000-000000004552",
+                "id": "00000000-0000-0000-0000-000000004561",
+                "method": "Synthetic payoff quote",
+                "ownership_share": {
+                  "state": "Known",
+                  "value": {
+                    "denominator": "1",
+                    "numerator": "1"
+                  }
+                }
+              }
+            ],
+            "next_cursor": null,
+            "ownership_effects": [],
+            "unknown_date_bucket": []
+          }
+        },
+        "processed_head": "7"
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "Preview",
+      "value": {
+        "command_id": "00000000-0000-0000-0000-000000004570",
+        "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+        "expected_head": "7",
+        "operation": {
+          "kind": "RecordManualPosition",
+          "value": {
+            "amount": {
+              "coefficient": "11800",
+              "scale": 0,
+              "unit_id": "00000000-0000-0000-0000-000000004503"
+            },
+            "as_of": {
+              "civil": "2026-11-01",
+              "kind": "Date",
+              "original_text": "2026-11-01"
+            },
+            "component": "00000000-0000-0000-0000-000000004552",
+            "evidence": [],
+            "id": "00000000-0000-0000-0000-000000004571",
+            "method": "Synthetic payoff quote",
+            "ownership_share": {
+              "state": "Known",
+              "value": {
+                "denominator": "1",
+                "numerator": "1"
+              }
+            },
+            "prior_observation": "00000000-0000-0000-0000-000000004561"
+          }
+        },
+        "protocol_version": 1
+      }
+    },
+    "response": {
+      "kind": "Preview",
+      "value": {
+        "approval_scope": {
+          "accounts": [
+            "00000000-0000-0000-0000-000000004551"
+          ],
+          "operation": "Interpretation"
+        },
+        "closure_digest": "f983d75a0bc78a6b4465e995d30f838582c2007d7fa0a1f251860dbded0352fb",
+        "conflicts": [],
+        "conflicts_count": "0",
+        "digest": "87bf2e9eca835a8715108013245c17e5702c8b89045591980ca6ad321114a5b8",
+        "effects": {
+          "accounts": [
+            "00000000-0000-0000-0000-000000004551"
+          ],
+          "amounts": [],
+          "invalidations": [],
+          "records": [
+            "00000000-0000-0000-0000-000000004571"
+          ]
+        },
+        "expected_head": "7",
+        "party_changes": [],
+        "party_changes_count": "0",
+        "skipped": [],
+        "skipped_count": "0",
+        "warnings": []
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "Submit",
+      "value": {
+        "authorization": {
+          "approval": "helper",
+          "capability": "",
+          "session": "00000000-0000-0000-0000-000000000321"
+        },
+        "body": {
+          "command_id": "00000000-0000-0000-0000-000000004570",
+          "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+          "expected_head": "7",
+          "operation": {
+            "kind": "RecordManualPosition",
+            "value": {
+              "amount": {
+                "coefficient": "11800",
+                "scale": 0,
+                "unit_id": "00000000-0000-0000-0000-000000004503"
+              },
+              "as_of": {
+                "civil": "2026-11-01",
+                "kind": "Date",
+                "original_text": "2026-11-01"
+              },
+              "component": "00000000-0000-0000-0000-000000004552",
+              "evidence": [],
+              "id": "00000000-0000-0000-0000-000000004571",
+              "method": "Synthetic payoff quote",
+              "ownership_share": {
+                "state": "Known",
+                "value": {
+                  "denominator": "1",
+                  "numerator": "1"
+                }
+              },
+              "prior_observation": "00000000-0000-0000-0000-000000004561"
+            }
+          },
+          "protocol_version": 1
+        }
+      }
+    },
+    "response": {
+      "kind": "Result",
+      "value": {
+        "command_id": "00000000-0000-0000-0000-000000004570",
+        "commit": "8",
+        "digest": "87bf2e9eca835a8715108013245c17e5702c8b89045591980ca6ad321114a5b8",
+        "effects": {
+          "accounts": [
+            "00000000-0000-0000-0000-000000004551"
+          ],
+          "amounts": [],
+          "invalidations": [],
+          "records": [
+            "00000000-0000-0000-0000-000000004571"
+          ]
+        },
+        "health": [
+          "healthy"
+        ],
+        "rule_runs": [],
+        "state": "Committed"
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "Directory",
+      "value": {
+        "page_cursor": null
+      }
+    },
+    "response": {
+      "kind": "Directory",
+      "value": {
+        "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+        "entries": [
+          {
+            "kind": "Unit",
+            "value": {
+              "exponent": 2,
+              "kind": "Currency",
+              "native_code": "EUR",
+              "unit_id": "00000000-0000-0000-0000-000000004502"
+            }
+          },
+          {
+            "kind": "Unit",
+            "value": {
+              "exponent": 2,
+              "kind": "Currency",
+              "native_code": "USD",
+              "unit_id": "00000000-0000-0000-0000-000000004503"
+            }
+          },
+          {
+            "kind": "Component",
+            "value": {
+              "account_class": "Asset",
+              "account_id": "00000000-0000-0000-0000-000000004511",
+              "component_id": "00000000-0000-0000-0000-000000004512",
+              "display_name": "Synthetic house",
+              "lifecycle": "Open",
+              "unit_id": "00000000-0000-0000-0000-000000004503"
+            }
+          },
+          {
+            "kind": "Component",
+            "value": {
+              "account_class": "Liability",
+              "account_id": "00000000-0000-0000-0000-000000004551",
+              "component_id": "00000000-0000-0000-0000-000000004552",
+              "display_name": "Synthetic car loan",
+              "lifecycle": "Open",
+              "unit_id": "00000000-0000-0000-0000-000000004503"
+            }
+          }
+        ],
+        "health": [
+          "healthy"
+        ],
+        "next_cursor": null,
+        "processed_head": "8",
+        "query_semantics_version": 1,
+        "selection_policy_version": 1,
+        "through_commit": "8",
+        "unit_catalog_version": 1
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "Query",
+      "value": {
+        "kind": "QueryHistory",
+        "value": {
+          "basis": {
+            "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+            "effective_scope": {
+              "basis": "Effective",
+              "end": "2026-11-15",
+              "start": null
+            },
+            "evaluation_instant": "2026-11-15T12:00:00Z",
+            "query_semantics_version": 1,
+            "selection_policy_version": 1,
+            "through_commit": "8",
+            "unit_catalog_version": 1
+          },
+          "filter": {
+            "accounts": [],
+            "categories": [],
+            "components": [
+              "00000000-0000-0000-0000-000000004552"
+            ],
+            "dates": {
+              "basis": "Effective",
+              "end": null,
+              "start": null
+            },
+            "listing": "ManualObservations",
+            "page_cursor": null,
+            "parties": [],
+            "tags": []
+          }
+        }
+      }
+    },
+    "response": {
+      "kind": "Query",
+      "value": {
+        "basis": {
+          "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+          "effective_scope": {
+            "basis": "Effective",
+            "end": "2026-11-15",
+            "start": null
+          },
+          "evaluation_instant": "2026-11-15T12:00:00Z",
+          "query_semantics_version": 1,
+          "selection_policy_version": 1,
+          "through_commit": "8",
+          "unit_catalog_version": 1
+        },
+        "health": [
+          "healthy"
+        ],
+        "output": {
+          "kind": "History",
+          "value": {
+            "balances": [],
+            "basis": {
+              "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+              "effective_scope": {
+                "basis": "Effective",
+                "end": "2026-11-15",
+                "start": null
+              },
+              "evaluation_instant": "2026-11-15T12:00:00Z",
+              "query_semantics_version": 1,
+              "selection_policy_version": 1,
+              "through_commit": "8",
+              "unit_catalog_version": 1
+            },
+            "incomplete_buckets": [],
+            "items": [],
+            "manual_observations": [
+              {
+                "amount": {
+                  "coefficient": "11800",
+                  "scale": 0,
+                  "unit_id": "00000000-0000-0000-0000-000000004503"
+                },
+                "as_of": {
+                  "civil": "2026-11-01",
+                  "kind": "Date",
+                  "original_text": "2026-11-01"
+                },
+                "component": "00000000-0000-0000-0000-000000004552",
+                "id": "00000000-0000-0000-0000-000000004571",
+                "method": "Synthetic payoff quote",
+                "ownership_share": {
+                  "state": "Known",
+                  "value": {
+                    "denominator": "1",
+                    "numerator": "1"
+                  }
+                }
+              }
+            ],
+            "next_cursor": null,
+            "ownership_effects": [],
+            "unknown_date_bucket": []
+          }
+        },
+        "processed_head": "8"
+      }
+    }
+  },
+  {
+    "request": {
+      "kind": "Query",
+      "value": {
+        "kind": "QueryHistory",
+        "value": {
+          "basis": {
+            "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+            "effective_scope": {
+              "basis": "Effective",
+              "end": "2026-11-15",
+              "start": null
+            },
+            "evaluation_instant": "2026-11-15T12:00:00Z",
+            "query_semantics_version": 1,
+            "selection_policy_version": 1,
+            "through_commit": "7",
+            "unit_catalog_version": 1
+          },
+          "filter": {
+            "accounts": [],
+            "categories": [],
+            "components": [
+              "00000000-0000-0000-0000-000000004552"
+            ],
+            "dates": {
+              "basis": "Effective",
+              "end": null,
+              "start": null
+            },
+            "listing": "ManualObservations",
+            "page_cursor": null,
+            "parties": [],
+            "tags": []
+          }
+        }
+      }
+    },
+    "response": {
+      "kind": "Query",
+      "value": {
+        "basis": {
+          "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+          "effective_scope": {
+            "basis": "Effective",
+            "end": "2026-11-15",
+            "start": null
+          },
+          "evaluation_instant": "2026-11-15T12:00:00Z",
+          "query_semantics_version": 1,
+          "selection_policy_version": 1,
+          "through_commit": "7",
+          "unit_catalog_version": 1
+        },
+        "health": [
+          "healthy"
+        ],
+        "output": {
+          "kind": "History",
+          "value": {
+            "balances": [],
+            "basis": {
+              "dataset_id": "00000000-0000-0000-0000-0000000003e8",
+              "effective_scope": {
+                "basis": "Effective",
+                "end": "2026-11-15",
+                "start": null
+              },
+              "evaluation_instant": "2026-11-15T12:00:00Z",
+              "query_semantics_version": 1,
+              "selection_policy_version": 1,
+              "through_commit": "7",
+              "unit_catalog_version": 1
+            },
+            "incomplete_buckets": [],
+            "items": [],
+            "manual_observations": [
+              {
+                "amount": {
+                  "coefficient": "12000",
+                  "scale": 0,
+                  "unit_id": "00000000-0000-0000-0000-000000004503"
+                },
+                "as_of": {
+                  "civil": "2026-11-01",
+                  "kind": "Date",
+                  "original_text": "2026-11-01"
+                },
+                "component": "00000000-0000-0000-0000-000000004552",
+                "id": "00000000-0000-0000-0000-000000004561",
+                "method": "Synthetic payoff quote",
+                "ownership_share": {
+                  "state": "Known",
+                  "value": {
+                    "denominator": "1",
+                    "numerator": "1"
+                  }
+                }
+              }
+            ],
+            "next_cursor": null,
+            "ownership_effects": [],
+            "unknown_date_bucket": []
+          }
+        },
+        "processed_head": "8"
       }
     }
   }

@@ -386,10 +386,11 @@ first two legs with one `Preview` of `SetOrganization` naming both, and the
 the preview waited. The register then shows the category on both. Undo sends
 one `Preview` that sets "Synthetic dining" on the first leg again and clears
 the second, which had no category. A split row without a category sends
-nothing. A split of the 100.00 USD leg into 60.00 and 30.00, which the owner
-refuses, keeps the editor's rows and the refusal and sends no `Submit`; 60.00
-and 40.00 sends `Amounts` with both portions, and the register shows the
-split. A party preview's sheet lines give its count of two party changes and
+nothing. Splits of the 100.00 USD leg into 60.00 and 30.00, or 60.00 and
+50.00, send nothing, keep the editor's rows and say "The parts add up to
+90.00 USD, but the leg is 100.00 USD." or "The parts add up to 110.00 USD, but
+the leg is 100.00 USD."; 60.00 and 40.00 sends `Amounts` with both portions,
+and the register shows the split. A party preview's sheet lines give its count of two party changes and
 name both legs. It opens no dataset.
 `cur_038_rules()` in `native/Tests/RulesTests.swift` replays
 `fixtures/native/v1/rules-journey.json`, which `cur_038_rules_fixture`
@@ -467,14 +468,19 @@ the refusal and nothing is submitted. It opens no dataset.
 `cur_038_manual_values()` in `native/Tests/ManualValuesTests.swift` replays
 `fixtures/native/v1/manual-journey.json`, which `cur_038_manual_fixture`
 records on a dataset with "Synthetic house", an External USD asset the
-household owns half of, with the fixture's command and record IDs and a fake
+household owns half of, and "Synthetic car loan", an External USD liability it
+owns in full, with the fixture's command and record IDs and a fake
 helper that approves. With no share chosen, Record sends nothing. Recording
 450,000.00 USD as of 1 November by "Synthetic appraisal" with share 1/2 sends
 one `Preview` of `RecordManualPosition` with no prior observation and one
 `Submit`, and the Values list shows it. Correcting it to 440,000.00 USD sends
 the first value as `prior_observation`; the list then shows 440,000.00 USD, and
 the list read at the earlier basis shows 450,000.00 USD. A value with share
-"Unknown" sends an unknown share, and the list shows it. It opens no dataset.
+"Unknown" sends an unknown share, and the list shows it. On the car loan,
+12,000.00 USD as of 1 November by "Synthetic payoff quote" with share 1, then
+a correction to 11,800.00 USD that names it as `prior_observation`, leave the
+list showing 11,800.00 USD and the list read at the earlier basis showing
+12,000.00 USD. It opens no dataset.
 `cur_038_forecast()` in `native/Tests/ForecastTests.swift` replays
 `fixtures/native/v1/forecast-journey.json`, which `cur_038_forecast_fixture`
 records: checking holds 2,500.00 USD on 31 December and 1,000.00 USD on
@@ -483,7 +489,10 @@ which has no balance, and January spending. A one-month run from 1 January
 2027 sends one `RunForecast` that names each listed version and shows
 checking's minimum of 900.00 USD on 31 January, the coverage and the
 assumption. Save sends the run back in one `SaveForecast` `Preview` and one
-`Submit`, and the Saved list shows it. A 12-month run shows savings omitted
+`Submit`, and the Saved list shows it. A 3-month run sends `RunForecast` for 3
+months from 1 January and shows 91 days through 1 April, a minimum of
+-1,700.00 USD on 20 March, coverage to 1 April and the one-month run's
+assumption. A 12-month run shows savings omitted
 and December's rent match unresolved. On 1 February, Compare shows each
 prediction of 900.00 USD beside the actual 1,000.00 USD. It opens no dataset.
 `cur_038_planning()` in `native/Tests/PlanningTests.swift` replays

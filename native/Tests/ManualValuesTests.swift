@@ -25,8 +25,8 @@ private func object(_ data: Data) -> NSDictionary? {
 @MainActor @Test func cur_038_manual_values() async throws {
     let pairs = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: journey)) as? [NSDictionary])
     let link = try FixtureLink(contentsOf: journey)
-    // Three values, one observation each.
-    #expect(link.commands.count == 3 && link.records.count == 3)
+    // Five values, one observation each.
+    #expect(link.commands.count == 5 && link.records.count == 5)
     let read = ReadClient(link: link, clock: { link.instant ?? Date() })
     let directory = DirectoryModel(read: read)
     var commands = link.commands.makeIterator(), records = link.records.makeIterator()
@@ -101,6 +101,39 @@ private func object(_ data: Data) -> NSDictionary? {
         "2026-11-01, 440000.00 USD, Synthetic appraisal, share 1/2",
         "2026-11-10, 445000.00 USD, Synthetic estimate, share Unknown"
     ])
+
+    // "Synthetic car loan", an External liability owned in full, takes a
+    // value of 12,000.00 with share 1, then a correction to 11,800.00 that
+    // names it as the prior observation. The list then shows 11,800.00, and
+    // the list read at the earlier basis shows 12,000.00.
+    let loan = try #require(directory.reading.value?.accounts.first { $0.displayName == "Synthetic car loan" })
+    await model.load(component: try #require(loan.components.first?.id), effectiveEnd: end)
+    #expect(model.values.value == [])
+    (model.amount, model.asOf, model.method, model.share) = ("12000.00", "2026-11-01", "Synthetic payoff quote", "1")
+    await model.record()
+    await flow.approve()
+    #expect(await model.afterCommand())
+    /// The last `Preview`'s `RecordManualPosition` value.
+    func previewed() async -> NSDictionary? {
+        await sent().last(where: { $0["kind"] as? String == "Preview" })?.value(forKeyPath: "value.operation.value") as? NSDictionary
+    }
+    let quote = try #require(await previewed())
+    #expect(quote.value(forKeyPath: "amount.coefficient") as? String == "12000")
+    #expect(quote["prior_observation"] is NSNull)
+    #expect(model.values.value?.map(\.text) == ["2026-11-01, 12000.00 USD, Synthetic payoff quote, share 1/1"])
+    let quoted = try #require(model.values.basis)
+    model.correct(try #require(model.values.value?.first))
+    model.amount = "11800.00"
+    await model.record()
+    await flow.approve()
+    #expect(await model.afterCommand())
+    let requote = try #require(await previewed())
+    #expect(requote["prior_observation"] as? String == quote["id"] as? String)
+    #expect(requote.value(forKeyPath: "amount.coefficient") as? String == "11800")
+    #expect(model.values.value?.map(\.text) == ["2026-11-01, 11800.00 USD, Synthetic payoff quote, share 1/1"])
+    await model.load(at: quoted)
+    #expect(model.values.value?.map(\.text) == ["2026-11-01, 12000.00 USD, Synthetic payoff quote, share 1/1"])
+    requests = await sent()
     #expect(requests == pairs.compactMap { $0["request"] as? NSDictionary })
 }
 #endif

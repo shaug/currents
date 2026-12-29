@@ -69,16 +69,20 @@ public final class OrganizationModel {
     }
 
     /// Previews each selected leg's category split across the editor's
-    /// rows, by amounts in the leg's unit or by shares. It answers whether
-    /// the preview waits for approval; otherwise `refusal` says why not.
+    /// rows, by amounts in the leg's unit or by shares. Amounts that add up
+    /// to more or less than a leg's amount send nothing, and `refusal`
+    /// gives both totals. It answers whether the preview waits for
+    /// approval; otherwise `refusal` says why not.
     public func split() async -> Bool {
         var values: [(legs: [UUID], change: [String: Any])] = []
         for leg in legs {
             let unit = leg.amount.known?.unitID
+            var total = ExactDecimal(coefficient: 0, scale: 0)
             let rows = portions.compactMap { row -> [String: Any]? in
                 guard let category = row.category.map(Self.text) else { return nil }
                 guard byShares else {
                     guard let unit, let amount = ExactDecimal(signed: row.text) else { return nil }
+                    total = total.flatMap { $0 + amount }
                     return ["category": category, "amount": amount.json(unit)]
                 }
                 guard let share = AccountSetupModel.fraction(row.text) else { return nil }
@@ -87,6 +91,10 @@ public final class OrganizationModel {
             }
             guard rows.count == portions.count, rows.count >= 2 else {
                 refusal = "Give each row a category and " + (byShares ? "a share from 0 to 1." : "an amount, such as 60.00.")
+                return false
+            }
+            if !byShares, let amount = leg.amount.known, let total, total != ExactDecimal(amount) {
+                refusal = "The parts add up to \(words(Amount(total, unitID: amount.unitID))), but the leg is \(words(amount))."
                 return false
             }
             values.append(([leg.leg], Self.set(["kind": byShares ? "Ratios" : "Amounts", "value": rows])))
@@ -208,4 +216,17 @@ public final class OrganizationModel {
 
     /// A UUID as the engine writes it.
     private static func text(_ id: UUID) -> String { id.uuidString.lowercased() }
+
+    /// `amount` as the register shows it.
+    private func words(_ amount: Amount) -> String {
+        directory.reading.value?.units.first { $0.unitID == amount.unitID }.map { AmountText.render(amount, unit: $0) }
+            ?? "\(amount.coefficient) at scale \(amount.scale)"
+    }
+}
+
+private extension Amount {
+    /// `decimal` in the unit `unitID`.
+    init(_ decimal: ExactDecimal, unitID: UUID) {
+        (coefficient, scale, self.unitID) = (String(decimal.coefficient), decimal.scale, unitID)
+    }
 }

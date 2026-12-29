@@ -82,22 +82,26 @@ private func text(_ id: UUID) -> String { id.uuidString.lowercased() }
     await register.load()
     #expect(row(bread).contains("Synthetic dining") && !row(lamp).contains("Synthetic groceries"))
 
-    // A split row without a category sends nothing. A split whose portions
-    // the owner refuses keeps the editor's rows and the refusal, and sends
-    // no `Submit`.
+    // A split row without a category sends nothing. Amounts that add up to
+    // less or more than the 100.00 USD leg send nothing, keep the editor's
+    // rows, and give both totals as the register writes amounts.
     organization.legs = register.legs([refund])
     organization.portions = [SplitPortion(category: groceries, text: "60.00"), SplitPortion(text: "40.00")]
     let before = await link.requests.count
     let incomplete = await organization.split()
     #expect(!incomplete && organization.refusal != nil)
-    #expect(await link.requests.count == before)
     organization.portions[1] = SplitPortion(category: household, text: "30.00")
-    let uneven = await organization.split()
-    #expect(!uneven)
-    #expect(organization.refusal == "The owner refused this change (invalid_reference at value).")
-    #expect(flow.state == .idle && organization.portions[1].text == "30.00")
-    let last = await requested().suffix(1).compactMap(object).map { $0["kind"] as? String }
-    #expect(last == ["Preview"])
+    let under = await organization.split()
+    #expect(!under && organization.refusal == "The parts add up to 90.00 USD, but the leg is 100.00 USD.")
+    organization.portions[1].text = "50.00"
+    let over = await organization.split()
+    #expect(!over && organization.refusal == "The parts add up to 110.00 USD, but the leg is 100.00 USD.")
+    #expect(organization.portions.map(\.text) == ["60.00", "50.00"])
+    #expect(await link.requests.count == before)
+    // The journey also records the owner's refusal of the 60.00 and 30.00
+    // split, which the app does not send, so its command ID goes unused.
+    let skipped = commands.next()
+    let unsent = text(try #require(skipped))
 
     // Splitting the 100.00 USD leg into 60.00 and 40.00 sends `Amounts`
     // with both portions.
@@ -133,6 +137,6 @@ private func text(_ id: UUID) -> String { id.uuidString.lowercased() }
     #expect(lines == ["Party changes: 2", "  " + row(bread), "  " + row(lamp)])
     flow.cancel()
     let all = await requested().compactMap(object)
-    #expect(all == recorded)
+    #expect(all == recorded.filter { $0.value(forKeyPath: "value.command_id") as? String != unsent })
 }
 #endif
