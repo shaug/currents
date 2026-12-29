@@ -24,7 +24,7 @@ tokio = { version = "=1.54.2", default-features = false, features = ["rt-multi-t
 serde = { version = "=1.0.230", default-features = false, features = ["derive", "std"] }
 serde_json = { version = "=1.0.157", default-features = false, features = ["std"] }
 time = { version = "=0.3.55", default-features = false, features = ["serde", "parsing", "formatting"] }
-thiserror = { version = "=2.0.21", default-features = true }
+thiserror = { version = "=2.0.24", default-features = true }
 sha2 = { version = "=0.11.3", default-features = false }
 tracing = { version = "=0.1.45", default-features = false, features = ["std"] }
 proptest = { version = "=1.12.0", default-features = true }
