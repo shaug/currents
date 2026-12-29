@@ -68,7 +68,7 @@ struct RulesView: View {
             ForEach(OrganizeField.allCases, id: \.self) { Text($0.rawValue).tag($0) }
         }
         .onChange(of: field) { value = nil }
-        valuePicker(field.rawValue)
+        valuePicker(field)
         TextField("Priority", text: $priority)
         Toggle("Whole dataset", isOn: $wholeDataset)
         Button("Make Rule") {
@@ -108,7 +108,7 @@ struct RulesView: View {
     }
 
     /// A picker of the directory's names for `field`.
-    private func valuePicker(_ field: String) -> some View {
+    private func valuePicker(_ field: OrganizeField) -> some View {
         Picker("Value", selection: $value) {
             Text("None").tag(UUID?.none)
             ForEach(names(field), id: \.id) { Text($0.text).tag(Optional($0.id)) }
@@ -116,11 +116,11 @@ struct RulesView: View {
     }
 
     /// The directory's names for `field`.
-    private func names(_ field: String) -> [DirectoryOrganization] {
+    private func names(_ field: OrganizeField) -> [DirectoryOrganization] {
         switch field {
-        case "Party": directory?.parties ?? []
-        case "Tag": directory?.tags ?? []
-        default: directory?.categories ?? []
+        case .party: directory?.parties ?? []
+        case .category: directory?.categories ?? []
+        case .tag: directory?.tags ?? []
         }
     }
 
@@ -130,7 +130,7 @@ struct RulesView: View {
     private func line(_ rule: RuleV1) -> String {
         let value = names(rule.field).first { $0.id == rule.adoptedValue }?.text ?? rule.adoptedValue.uuidString.lowercased()
         let when = rule.predicate.map { "\($0.name) is \($0.value.known ?? "unknown")" }.joined(separator: " and ")
-        return "\(rule.field) \(value) when \(when), in \(rule.account.map(account) ?? "the whole dataset"), "
+        return "\(rule.field.rawValue) \(value) when \(when), in \(rule.account.map(account) ?? "the whole dataset"), "
             + "priority \(rule.priority), version \(rule.revision.version)"
     }
 

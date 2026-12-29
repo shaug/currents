@@ -21,7 +21,7 @@ public struct RulesPageV1: QueryOutput {
 public struct RuleV1: Decodable, Sendable {
     public let id: UUID, revision: RevisionV1, account: UUID?, priority: Int
     public let predicate: [UnadoptedRowV1.ReportedField]
-    public let field: String, adoptedValue: UUID
+    public let field: OrganizeField, adoptedValue: UUID
     let wire: JSONValue
 
     private enum Key: String, CodingKey { case id, revision, scope, priority, predicate, field, adoptedValue = "adopted_value" }
@@ -33,7 +33,10 @@ public struct RuleV1: Decodable, Sendable {
         account = try rule.nestedContainer(keyedBy: Scope.self, forKey: .scope).decodeIfPresent(UUID.self, forKey: .value)
         priority = try rule.decode(Int.self, forKey: .priority)
         predicate = try rule.decode([UnadoptedRowV1.ReportedField].self, forKey: .predicate)
-        (field, adoptedValue) = (try rule.decode(String.self, forKey: .field), try rule.decode(UUID.self, forKey: .adoptedValue))
+        guard let field = OrganizeField(rawValue: try rule.decode(String.self, forKey: .field)) else {
+            throw DecodingError.dataCorruptedError(forKey: .field, in: rule, debugDescription: "unknown field")
+        }
+        (self.field, adoptedValue) = (field, try rule.decode(UUID.self, forKey: .adoptedValue))
         wire = try JSONValue(from: decoder)
     }
 }
@@ -143,7 +146,7 @@ public final class RulesModel {
         return await send("SetRuleGrant", [
             "id": Self.text(id), "revision": Self.revision(id, 1, prior: nil), "rule_id": Self.text(rule.revision.identity),
             "rule_version": rule.revision.version, "accounts": accounts.map(Self.text), "conditions": [Any](),
-            "operation_kinds": [rule.field]
+            "operation_kinds": [rule.field.rawValue]
         ])
     }
 
