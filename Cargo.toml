@@ -24,18 +24,18 @@ tokio = { version = "=1.55.0", default-features = false, features = ["rt-multi-t
 serde = { version = "=1.0.230", default-features = false, features = ["derive", "std"] }
 serde_json = { version = "=1.0.157", default-features = false, features = ["std"] }
 time = { version = "=0.3.55", default-features = false, features = ["serde", "parsing", "formatting"] }
-thiserror = { version = "=2.0.21", default-features = true }
+thiserror = { version = "=2.0.24", default-features = true }
 sha2 = { version = "=0.11.3", default-features = false }
 tracing = { version = "=0.1.45", default-features = false, features = ["std"] }
 proptest = { version = "=1.12.0", default-features = true }
 tempfile = { version = "=3.27.0", default-features = true }
-rustix = { version = "=1.1.6", default-features = false, features = ["fs", "process", "std"] }
+rustix = { version = "=1.1.7", default-features = false, features = ["fs", "process", "std"] }
 jiff = { version = "=1.1.1", default-features = false, features = ["std", "tzdb-bundle-always"] }
 jiff-tzdb = { version = "=1.0.0", default-features = true }
 serde_json_canonicalizer = { version = "=0.4.1", default-features = true }
 num-bigint = { version = "=0.5.1", default-features = false, features = ["std"] }
 num-traits = { version = "=0.2.19", default-features = false, features = ["std"] }
-uuid = { version = "=1.29.3", default-features = false, features = ["v4", "serde", "std"] }
+uuid = { version = "=1.30.0", default-features = false, features = ["v4", "serde", "std"] }
 zeroize = { version = "=1.9.2", default-features = false, features = ["alloc"] }
 csv = { version = "=1.4.0", default-features = true }
 tracing-subscriber = { version = "=0.3.24", default-features = false, features = ["fmt", "registry"] }
