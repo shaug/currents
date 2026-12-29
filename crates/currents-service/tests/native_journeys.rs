@@ -5,7 +5,7 @@ use currents_acquisition::{capture::BoundedEvidence, parse::FileParser};
 use currents_protocol::{
     AuthorizationEnvelope, CommandBodyV1, EvidenceBytesV1, EvidenceChunkV1, ExplainQueryV1,
     ImportFormatsQueryV1, OperationV1, PositionQueryV1, ProtocolVersion, QueryV1, ReportQueryV1,
-    RequestV1, ReviewQueryV1, UnadoptedQueryV1, encode_request,
+    RequestV1, ReviewQueryV1, RulesQueryV1, UnadoptedQueryV1, encode_request,
 };
 // The lifecycle support names the service crate this way.
 use currents_service::{self as service_api, DomainPlanner, ImportEvidence};
@@ -27,7 +27,7 @@ use currents_types::{
     organization::{
         CategoryPortionV1, LegValueRequestV1, LegValueV1, OrganizationChangeV1,
         OrganizationFieldV1, OrganizationKindV1, OrganizationRecordV1, OverrideActionV1,
-        ValueChangeV1,
+        RuleDefinitionV1, RuleGrantV1, RuleScopeV1, RulesListingV1, ValueChangeV1,
     },
     policy::{
         DeclareCurrencyV1, DefineDatasetV1, FreshnessSourceV1, FreshnessThresholdV1,
@@ -1273,6 +1273,27 @@ async fn internal_accounts_journey() -> Vec<Value> {
     pairs
 }
 
+/// The app's register query at `basis`: every leg, by effective date.
+fn register(basis: ReadBasis) -> RequestV1 {
+    use currents_protocol::HistoryQueryV1;
+    use currents_types::queries::{HistoryFilterV1, HistoryListingV1};
+    let filter = HistoryFilterV1 {
+        listing: HistoryListingV1::Legs,
+        accounts: vec![],
+        components: vec![],
+        parties: vec![],
+        categories: vec![],
+        tags: vec![],
+        dates: DateScope {
+            start: None,
+            end: None,
+            basis: DateBasis::Effective,
+        },
+        page_cursor: None,
+    };
+    RequestV1::Query(QueryV1::QueryHistory(HistoryQueryV1 { basis, filter }))
+}
+
 /// The organization journey's legs (observation `n`, adopted by `n + 100`
 /// with leg `n + 101`), its party and categories, and the app's commands.
 const BREAD: u32 = 4100;
@@ -1296,8 +1317,6 @@ const NAME_PARTY: u32 = 3940;
 /// It reads the directory and the register after each commit.
 async fn organization_journey(path: &Path) -> Vec<Value> {
     use OrganizationFieldV1::{Category, Party};
-    use currents_protocol::HistoryQueryV1;
-    use currents_types::queries::{HistoryFilterV1, HistoryListingV1};
     let legs = [
         (BREAD, -30, "2026-11-02"),
         (LAMP, -42, "2026-11-05"),
@@ -1362,27 +1381,7 @@ async fn organization_journey(path: &Path) -> Vec<Value> {
     // The app reads the directory, then the whole register at its head.
     async fn read(f: &support::Fixture, pairs: &mut Vec<Value>) -> Value {
         let page = directory(f, pairs).await;
-        let filter = HistoryFilterV1 {
-            listing: HistoryListingV1::Legs,
-            accounts: vec![],
-            components: vec![],
-            parties: vec![],
-            categories: vec![],
-            tags: vec![],
-            dates: DateScope {
-                start: None,
-                end: None,
-                basis: DateBasis::Effective,
-            },
-            page_cursor: None,
-        };
-        let basis = read_basis(&page);
-        exchange(
-            f,
-            pairs,
-            RequestV1::Query(QueryV1::QueryHistory(HistoryQueryV1 { basis, filter })),
-        )
-        .await;
+        exchange(f, pairs, register(read_basis(&page))).await;
         page
     }
     let page = read(&f, &mut pairs).await;
@@ -1434,6 +1433,194 @@ async fn organization_journey(path: &Path) -> Vec<Value> {
         operation: organize(vec![grocer]),
     };
     exchange(&f, &mut pairs, RequestV1::Preview(body)).await;
+    pairs
+}
+
+/// The rules journey's legs (observation `n`, adopted by `n + 100` with
+/// leg `n + 101`), the owner's rule, the app's rules and grants, and the
+/// app's commands.
+const STALL: u32 = 4200;
+const MARKET: u32 = 4210;
+const STALL_RULE: u32 = 4600;
+const MARKET_RULE: u32 = 4610;
+const MARKET_GRANT: u32 = 4620;
+const REVISED_RULE: u32 = 4630;
+const COPIED_RULE: u32 = 4640;
+const REVOKED_GRANT: u32 = 4650;
+const MAKE_RULE: u32 = 3950;
+const GRANT_RULE: u32 = 3960;
+const REVISE_RULE: u32 = 3970;
+const COPY_RULE: u32 = 3980;
+const REVOKE_GRANT: u32 = 3990;
+
+/// The first revision of rule `n` on checking at `priority`: legs whose
+/// observation reports `name` as `text` take category `value`.
+fn rule(n: u32, priority: u32, name: &str, text: &str, value: u32) -> RuleDefinitionV1 {
+    RuleDefinitionV1 {
+        id: fixture::id(n),
+        revision: RevisionV1::first(fixture::id(n)),
+        scope: RuleScopeV1::Account(fixture::id(CHECKING)),
+        priority,
+        predicate: vec![ReportedFieldV1 {
+            name: name.into(),
+            value: SourceValue::Known(text.into()),
+        }],
+        field: OrganizationFieldV1::Category,
+        adopted_value: fixture::id(value),
+    }
+}
+
+/// The rules journey: two checking legs whose source describes both as
+/// "SYNTHETIC MARKET", and the owner's rule at priority 10 that puts the
+/// first, whose memo reads "SYNTHETIC STALL", in "Synthetic dining". The
+/// app reads the directory, both rules listings and the register. It makes
+/// a rule at the same priority that puts "SYNTHETIC MARKET" legs in
+/// "Synthetic groceries", which meets the owner's rule on the first leg,
+/// grants it on checking, changes its value to "Synthetic household",
+/// copies it at priority 20 and revokes the grant. It reads all three again
+/// after each commit.
+async fn rules_journey(path: &Path) -> Vec<Value> {
+    let legs = [(STALL, -18, "2026-11-03"), (MARKET, -26, "2026-11-06")];
+    let texts = legs.map(|(n, ..)| format!("synthetic movement {n}"));
+    let evidence: Vec<RetainedEvidence> = (legs.iter().zip(&texts))
+        .map(|(&(n, value, day), text)| RetainedEvidence {
+            n,
+            value,
+            day,
+            kind: ObservationKind::Movement,
+            text,
+        })
+        .collect();
+    let describe =
+        |n: u32, observation: &mut currents_types::evidence::ObservationVersionV1, _: &mut _| {
+            let memo = (n == STALL).then_some(("memo", "SYNTHETIC STALL"));
+            for (name, text) in [("description", "SYNTHETIC MARKET")]
+                .into_iter()
+                .chain(memo)
+            {
+                observation.reported_fields.push(ReportedFieldV1 {
+                    name: name.into(),
+                    value: SourceValue::Known(text.into()),
+                });
+            }
+        };
+    let (mut f, _) =
+        bootstrap_genesis(path, &evidence, describe, Arc::new(DomainPlanner), &[]).await;
+    let (expense, flow) = (AccountClass::Expense, ControlRoleV1::ExpenseFlow);
+    for (n, request) in (40_000..).zip([
+        account(CHECKING, USD, "Synthetic checking", &[]),
+        internal(DINING, USD, "Synthetic dining", expense, flow),
+    ]) {
+        submit(&mut f, n, OperationV1::SetAccountCatalog(request)).await;
+    }
+    for (n, &(leg, dollars, day)) in (40_010..).zip(&legs) {
+        submit(
+            &mut f,
+            n,
+            OperationV1::AdoptActivity(spent(leg, dollars, day)),
+        )
+        .await;
+    }
+    let category = |n, text| definition(n, OrganizationKindV1::Category { parent: None }, text);
+    let records = vec![
+        category(GROCERY, "Synthetic groceries"),
+        category(EATING_OUT, "Synthetic dining"),
+        category(HOME, "Synthetic household"),
+    ];
+    let change = OrganizationChangeV1 {
+        records,
+        values: vec![],
+    };
+    submit(&mut f, 40_020, OperationV1::SetOrganization(change)).await;
+    let stall = rule(STALL_RULE, 10, "memo", "SYNTHETIC STALL", EATING_OUT);
+    submit(&mut f, 40_021, OperationV1::SetRule(stall)).await;
+
+    f.host.every_record.store(true, SeqCst);
+    f.host.every_account.store(true, SeqCst);
+    f.host.helper.store(true, SeqCst);
+    let mut pairs = vec![];
+    // The app reads the directory, the rules and the grants at its head,
+    // then the register.
+    async fn read(f: &support::Fixture, pairs: &mut Vec<Value>) -> Value {
+        let page = directory(f, pairs).await;
+        let basis = read_basis(&page);
+        for listing in [RulesListingV1::Rules, RulesListingV1::Grants] {
+            let query = RulesQueryV1 {
+                basis: basis.clone(),
+                listing,
+                page_cursor: None,
+            };
+            exchange(f, pairs, RequestV1::Query(QueryV1::QueryRules(query))).await;
+        }
+        exchange(f, pairs, register(basis)).await;
+        page
+    }
+    // Each command commits.
+    let commits = |pairs: &[Value]| {
+        assert_eq!(
+            pairs.last().unwrap()["response"]["value"]["state"],
+            "Committed"
+        );
+    };
+    let page = read(&f, &mut pairs).await;
+    let made = rule(MARKET_RULE, 10, "description", "SYNTHETIC MARKET", GROCERY);
+    let operation = OperationV1::SetRule(made.clone());
+    command(&f, &mut pairs, &page, MAKE_RULE, operation).await;
+    commits(&pairs);
+    let preview = &pairs[pairs.len() - 2]["response"]["value"];
+    assert_eq!(
+        preview["conflicts"],
+        json!([fixture::id::<LegId>(STALL + 101)])
+    );
+    let page = read(&f, &mut pairs).await;
+    let grant = RuleGrantV1 {
+        id: fixture::id(MARKET_GRANT),
+        revision: RevisionV1::first(fixture::id(MARKET_GRANT)),
+        rule_id: made.id,
+        rule_version: 1,
+        accounts: vec![fixture::id(CHECKING)],
+        conditions: vec![],
+        operation_kinds: vec![OrganizationFieldV1::Category],
+    };
+    let operation = OperationV1::SetRuleGrant(grant.clone());
+    command(&f, &mut pairs, &page, GRANT_RULE, operation).await;
+    commits(&pairs);
+    let page = read(&f, &mut pairs).await;
+    let revised = RuleDefinitionV1 {
+        id: fixture::id(REVISED_RULE),
+        revision: made.revision.after(made.id).unwrap(),
+        adopted_value: fixture::id(HOME),
+        ..made
+    };
+    let operation = OperationV1::SetRule(revised.clone());
+    command(&f, &mut pairs, &page, REVISE_RULE, operation).await;
+    commits(&pairs);
+    let page = read(&f, &mut pairs).await;
+    let copied = RuleDefinitionV1 {
+        id: fixture::id(COPIED_RULE),
+        revision: RevisionV1::first(fixture::id(COPIED_RULE)),
+        priority: 20,
+        ..revised
+    };
+    command(
+        &f,
+        &mut pairs,
+        &page,
+        COPY_RULE,
+        OperationV1::SetRule(copied),
+    )
+    .await;
+    commits(&pairs);
+    let page = read(&f, &mut pairs).await;
+    let revoked = RuleGrantV1 {
+        id: fixture::id(REVOKED_GRANT),
+        revision: grant.revision.after(grant.id).unwrap(),
+        ..grant
+    };
+    let operation = OperationV1::SetRuleGrant(revoked);
+    command(&f, &mut pairs, &page, REVOKE_GRANT, operation).await;
+    commits(&pairs);
+    read(&f, &mut pairs).await;
     pairs
 }
 
@@ -2866,6 +3053,15 @@ async fn cur_038_organization_fixture() {
     let dir = tempfile::tempdir().unwrap();
     let pairs = organization_journey(&dir.path().join("organization.db")).await;
     matches_fixture("organization-journey.json", &pairs);
+}
+
+/// The rules journey's recorded pairs equal
+/// `fixtures/native/v1/rules-journey.json` byte for byte.
+#[tokio::test(flavor = "multi_thread")]
+async fn cur_038_rules_fixture() {
+    let dir = tempfile::tempdir().unwrap();
+    let pairs = rules_journey(&dir.path().join("rules.db")).await;
+    matches_fixture("rules-journey.json", &pairs);
 }
 
 /// The import journey's recorded pairs equal

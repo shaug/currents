@@ -5,11 +5,13 @@ import SwiftUI
 /// and its basis, the ranges no source covers, a table of dated legs and
 /// then the "Unknown date" group, "Load more" while a page remains, and the
 /// reading's state, whose action `perform` takes. Organize opens the
-/// selected legs in `organize`.
+/// selected legs in `organize`, and Make Rule opens the one selected leg in
+/// `makeRule`.
 struct RegisterView: View {
     @Bindable var model: HistoryModel
     let perform: (ReadingAction) -> Void
     let organize: (Set<UUID>) -> Void
+    let makeRule: (UUID) -> Void
     @State private var selection: Set<RegisterRow.ID> = []
     @State private var start = ""
     @State private var end = ""
@@ -56,6 +58,8 @@ struct RegisterView: View {
             HStack {
                 Button("Organize…") { organize(selection) }
                     .disabled(selection.isEmpty)
+                Button("Make Rule…") { selection.first.map(makeRule) }
+                    .disabled(selection.count != 1)
                 if model.nextCursor != nil {
                     Button("Load more") { Task { await model.nextPage() } }
                 }
