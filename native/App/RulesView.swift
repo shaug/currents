@@ -1,4 +1,5 @@
 import CurrentsClient
+import CurrentsTransport
 import SwiftUI
 
 /// The Rules sheet: a new rule from the register's leg, each rule with a
